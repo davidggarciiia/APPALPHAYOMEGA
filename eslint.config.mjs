@@ -10,6 +10,8 @@ export default tseslint.config(
       "**/.expo/**",
       "**/coverage/**",
       "**/.claude/worktrees/**",
+      // Proyecto aparte de los tutoriales en 3D, con su propia configuración.
+      "muneco-david/**",
     ],
   },
   js.configs.recommended,

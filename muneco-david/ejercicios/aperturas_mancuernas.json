@@ -1,0 +1,20 @@
+{
+  "titulo": "Aperturas",
+  "grupo": "Pecho",
+  "planos": {
+    "apertura": {
+      "titulo": "Apertura",
+      "llamadas": [
+        { "texto": ["Codos un poco", "flexionados"], "ancla": "codo.L", "origen": [1460, 640], "lado": "abajo", "desde": 8, "curva": 0.14 },
+        { "texto": ["Sin pasar la línea", "de los hombros"], "ancla": "mancuerna.R", "origen": [360, 480], "lado": "abajo", "desde": 30, "curva": -0.14 }
+      ]
+    },
+    "subida": {
+      "titulo": "Subida",
+      "llamadas": [
+        { "texto": ["Vuelve por el", "mismo arco"], "ancla": "mancuerna.R", "origen": [420, 250], "lado": "izq", "desde": 8, "curva": 0.12 },
+        { "texto": ["Pies apoyados", "en el suelo"], "ancla": "pie.R", "origen": [1560, 700], "lado": "der", "desde": 30, "curva": -0.12 }
+      ]
+    }
+  }
+}

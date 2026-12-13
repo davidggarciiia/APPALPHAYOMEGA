@@ -1,0 +1,20 @@
+{
+  "titulo": "Press banca",
+  "grupo": "Pecho",
+  "planos": {
+    "bajada": {
+      "titulo": "Bajada",
+      "llamadas": [
+        { "texto": ["Barra al pecho,", "controlada"], "ancla": "barra", "origen": [520, 250], "lado": "arriba", "desde": 8, "curva": 0.14 },
+        { "texto": ["Codos a 45°", "del cuerpo"], "ancla": "codo.R", "origen": [1500, 760], "lado": "abajo", "desde": 30, "curva": 0.14 }
+      ]
+    },
+    "empuje": {
+      "titulo": "Empuje",
+      "llamadas": [
+        { "texto": ["Empuja", "en vertical"], "ancla": "barra", "origen": [520, 250], "lado": "arriba", "desde": 8, "curva": 0.12 },
+        { "texto": ["Glúteos pegados", "al banco"], "ancla": "cadera", "origen": [1480, 780], "lado": "abajo", "desde": 30, "curva": -0.12 }
+      ]
+    }
+  }
+}

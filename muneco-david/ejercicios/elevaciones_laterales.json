@@ -1,0 +1,20 @@
+{
+  "titulo": "Elevaciones laterales",
+  "grupo": "Hombros",
+  "planos": {
+    "subida": {
+      "titulo": "Subida",
+      "llamadas": [
+        { "texto": ["Hasta la altura", "de los hombros"], "ancla": "mancuerna.L", "origen": [1500, 250], "lado": "arriba", "desde": 8, "curva": 0.14 },
+        { "texto": ["Codos algo", "flexionados"], "ancla": "codo.R", "origen": [420, 300], "lado": "arriba", "desde": 30, "curva": -0.14 }
+      ]
+    },
+    "bajada": {
+      "titulo": "Bajada",
+      "llamadas": [
+        { "texto": ["Baja despacio,", "sin dejar caer"], "ancla": "mancuerna.R", "origen": [470, 620], "lado": "izq", "desde": 8, "curva": 0.14 },
+        { "texto": ["Tronco quieto,", "sin balancearte"], "ancla": "pecho", "origen": [1480, 250], "lado": "arriba", "desde": 30, "curva": 0.14 }
+      ]
+    }
+  }
+}

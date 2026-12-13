@@ -18,6 +18,12 @@ compass_artifact_*.md
 # Referencia HTML aportada por el usuario: se conserva sin reformatar.
 Alpha & Omega · Pantallas con el plan.html
 
+# Tutoriales en 3D (Blender + Remotion, con su propio formato), capturas de
+# referencia y vídeos del tour: no son código de la app.
+muneco-david/
+referencias-david/
+tour-videos/
+
 # Cliente de Prisma y migraciones. El SQL lo escribe la herramienta, o lo
 # escribimos a mano con un formato que Prettier no debe tocar.
 **/prisma/migrations/

@@ -1,0 +1,20 @@
+{
+  "titulo": "Hip thrust",
+  "grupo": "Glúteos",
+  "planos": {
+    "apoyo": {
+      "titulo": "Apoyo",
+      "llamadas": [
+        { "texto": ["Escápulas en el", "borde del banco"], "ancla": "hombro.R", "origen": [430, 330], "lado": "arriba", "desde": 8, "curva": 0.14 },
+        { "texto": ["Barra sobre", "la cadera"], "ancla": "barra", "origen": [1560, 260], "lado": "arriba", "desde": 30, "curva": -0.14 }
+      ]
+    },
+    "subida": {
+      "titulo": "Subida",
+      "llamadas": [
+        { "texto": ["Empuja con", "los talones"], "ancla": "tobillo.R", "origen": [1500, 780], "lado": "abajo", "desde": 8, "curva": 0.12 },
+        { "texto": ["Hombros, cadera", "y rodillas en línea"], "ancla": "cadera", "origen": [620, 560], "lado": "izq", "desde": 30, "curva": -0.12 }
+      ]
+    }
+  }
+}

@@ -1,0 +1,20 @@
+{
+  "titulo": "Sentadilla trasera",
+  "grupo": "Cuádriceps",
+  "planos": {
+    "bajada": {
+      "titulo": "Bajada",
+      "llamadas": [
+        { "texto": ["Barra en la espalda,", "no en el cuello"], "ancla": "barra", "origen": [1300, 280], "lado": "arriba", "desde": 8, "curva": -0.12 },
+        { "texto": ["Cadera atrás", "y abajo"], "ancla": "cadera", "origen": [560, 640], "lado": "izq", "desde": 30, "curva": 0.12 }
+      ]
+    },
+    "subida": {
+      "titulo": "Subida",
+      "llamadas": [
+        { "texto": ["Rodillas hacia", "las puntas"], "ancla": "rodilla.L", "origen": [1360, 700], "lado": "der", "desde": 8, "curva": 0.12 },
+        { "texto": ["Empuja el suelo", "con todo el pie"], "ancla": "pie.R", "origen": [580, 660], "lado": "arriba", "desde": 30, "curva": -0.12 }
+      ]
+    }
+  }
+}

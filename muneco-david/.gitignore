@@ -1,0 +1,7 @@
+# Fotogramas de render (unos 2 GB). Se regeneran con `bash tutorial.sh final <slug>`.
+/frames/
+/frames_press/
+/salida/*/public/frames/
+
+# Copias de seguridad automáticas de Blender.
+*.blend1

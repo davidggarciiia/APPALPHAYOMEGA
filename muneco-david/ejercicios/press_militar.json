@@ -1,0 +1,20 @@
+{
+  "titulo": "Press militar",
+  "grupo": "Hombros",
+  "planos": {
+    "inicio": {
+      "titulo": "Inicio",
+      "llamadas": [
+        { "texto": ["Barra en la parte", "alta del pecho"], "ancla": "barra", "origen": [520, 300], "lado": "arriba", "desde": 8, "curva": 0.14 },
+        { "texto": ["Abdomen y glúteos", "firmes"], "ancla": "cadera", "origen": [1450, 700], "lado": "abajo", "desde": 30, "curva": -0.12 }
+      ]
+    },
+    "bloqueo": {
+      "titulo": "Bloqueo",
+      "llamadas": [
+        { "texto": ["Arriba, mete la", "cabeza bajo la barra"], "ancla": "cabeza", "origen": [600, 330], "lado": "izq", "desde": 8, "curva": 0.12 },
+        { "texto": ["Sin arquear", "la zona lumbar"], "ancla": "cadera", "origen": [1450, 760], "lado": "abajo", "desde": 30, "curva": -0.12 }
+      ]
+    }
+  }
+}

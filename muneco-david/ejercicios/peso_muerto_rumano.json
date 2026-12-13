@@ -1,0 +1,20 @@
+{
+  "titulo": "Peso muerto rumano",
+  "grupo": "Isquiotibiales",
+  "planos": {
+    "bisagra": {
+      "titulo": "Bisagra",
+      "llamadas": [
+        { "texto": ["Cadera atrás,", "rodillas fijas"], "ancla": "cadera", "origen": [620, 430], "lado": "izq", "desde": 8, "curva": 0.14 },
+        { "texto": ["Espalda recta,", "sin redondear"], "ancla": "pecho", "origen": [1000, 280], "lado": "arriba", "desde": 30, "curva": -0.14 }
+      ]
+    },
+    "barra": {
+      "titulo": "Barra",
+      "llamadas": [
+        { "texto": ["Barra rozando", "las piernas"], "ancla": "barra", "origen": [560, 470], "lado": "izq", "desde": 8, "curva": 0.14 },
+        { "texto": ["Sube llevando la", "cadera al frente"], "ancla": "cadera", "origen": [1380, 360], "lado": "der", "desde": 30, "curva": -0.12 }
+      ]
+    }
+  }
+}
