@@ -1,3 +1,4 @@
+import { CambiarApariencia } from "../src/componentes/apariencia"
 import { zodResolver } from "@hookform/resolvers/zod"
 import Constants from "expo-constants"
 import { useRouter } from "expo-router"
@@ -20,7 +21,7 @@ import { Icono } from "../src/componentes/iconos"
 import { TarjetaConsentimiento } from "../src/consentimiento"
 import { ErrorDeRed, guardarPerfil, leerPerfil } from "../src/lib/api"
 import { useSesion } from "../src/sesion"
-import { alto, espacio, radio, tema, tipo } from "../src/tema"
+import { alto, espacio, radio, crearEstilos, useTema } from "../src/tema"
 
 const campos = [
   { nombre: "nombre", etiqueta: "Nombre", teclado: "default", placeholder: "Tu nombre" },
@@ -57,6 +58,8 @@ const datosEditables = (p: PerfilPropio): FormularioPerfil => ({
 const VERSION = Constants.expoConfig?.version ?? null
 
 export default function Perfil(): React.JSX.Element {
+  const { tema } = useTema()
+  const s = useEstilos()
   const { estado, salir, pedir } = useSesion()
   const router = useRouter()
   const [perfil, setPerfil] = useState<PerfilPropio | null>(null)
@@ -173,7 +176,7 @@ export default function Perfil(): React.JSX.Element {
       <View style={s.contenido}>
         {volver}
         <View style={s.contenido}>
-          <View style={[s.tarjeta, s.identidad]}>
+          <View style={s.identidad}>
             <View style={s.avatar}>
               <Text style={s.iniciales}>{iniciales}</Text>
             </View>
@@ -263,6 +266,26 @@ export default function Perfil(): React.JSX.Element {
               Datos guardados
             </Text>
           )}
+          <CambiarApariencia />
+          {(perfil.rol === "cliente" || perfil.rol === "entrenador") && (
+            <Pressable
+              accessibilityRole="button"
+              onPress={() => router.push("/reservas")}
+              style={({ pressed }) => [s.tarjeta, s.filaEnlace, pressed && s.pulsada]}
+            >
+              <View style={s.textos}>
+                <Text style={s.tituloFila}>
+                  {perfil.rol === "cliente" ? "Mis citas" : "Agenda"}
+                </Text>
+                <Text style={s.detalleFila}>
+                  {perfil.rol === "cliente"
+                    ? "Citas, bonos y movimientos"
+                    : "Disponibilidad y citas presenciales"}
+                </Text>
+              </View>
+              <Icono nombre="adelante" color={tema.textoTenue} />
+            </Pressable>
+          )}
           {perfil.rol === "cliente" && <TarjetaConsentimiento />}
           {perfil.rol === "entrenador" && (
             <Pressable
@@ -285,76 +308,76 @@ export default function Perfil(): React.JSX.Element {
     </PantallaDeFormulario>
   )
 }
-const s = StyleSheet.create({
-  contenido: { gap: espacio[24] },
-  tarjeta: {
-    padding: espacio[16],
-    borderRadius: radio.tarjeta,
-    borderColor: tema.borde,
-    borderWidth: 1,
-    backgroundColor: tema.superficie,
-    gap: espacio[8],
-  },
-  identidad: { flexDirection: "row", alignItems: "center", gap: espacio[16] },
-  avatar: {
-    width: 72,
-    height: 72,
-    borderRadius: 16,
-    backgroundColor: tema.acentoSuave,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  iniciales: { fontSize: 24, fontFamily: tema.fuenteBoton, color: tema.acento },
-  textos: { flex: 1, gap: espacio[8] },
-  nombre: {
-    fontSize: 28,
-    lineHeight: 32,
-    fontFamily: tema.fuenteTitulo,
-    color: tema.texto,
-    textTransform: "uppercase",
-  },
-  insignias: { flexDirection: "row", flexWrap: "wrap", gap: espacio[8] },
-  insignia: {
-    ...tipo.secundario,
-    color: tema.textoTenue,
-    backgroundColor: tema.superficieAlta,
-    borderRadius: radio.pastilla,
-    paddingVertical: espacio[4],
-    paddingHorizontal: espacio[8],
-    textTransform: "capitalize",
-  },
-  activo: { color: tema.exito, backgroundColor: tema.exitoSuave },
-  etiqueta: {
-    color: tema.textoTenue,
-    fontFamily: tema.fuenteBoton,
-    fontSize: 11,
-    letterSpacing: 1,
-    marginTop: 8,
-  },
-  valor: { color: tema.texto, fontSize: 16, fontFamily: tema.fuenteTexto },
-  titulo: { color: tema.texto, fontSize: 15, fontFamily: tema.fuenteBoton },
-  cabeceraDatos: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    gap: espacio[12],
-  },
-  filaEnlace: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: espacio[12],
-    minHeight: 64,
-  },
-  pulsada: { opacity: 0.85 },
-  tituloFila: { color: tema.texto, fontSize: 16, fontFamily: tema.fuenteBoton },
-  detalleFila: { ...tipo.secundario },
-  version: { ...tipo.secundario, textAlign: "center" },
-  separador: { height: 1, backgroundColor: tema.borde, marginVertical: 6 },
-  confirmacion: { color: tema.exito, fontFamily: tema.fuenteBoton, textAlign: "center" },
-  volver: {
-    width: alto.tactil,
-    minHeight: alto.tactil,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-})
+const useEstilos = crearEstilos(({ tema, tipo }) =>
+  StyleSheet.create({
+    contenido: { gap: espacio[24] },
+    tarjeta: {
+      padding: espacio[16],
+      borderRadius: radio.tarjeta,
+      backgroundColor: tema.superficie,
+      gap: espacio[8],
+    },
+    identidad: { flexDirection: "row", alignItems: "center", gap: espacio[16] },
+    avatar: {
+      width: 72,
+      height: 72,
+      borderRadius: 36,
+      backgroundColor: tema.acentoSuave,
+      alignItems: "center",
+      justifyContent: "center",
+    },
+    iniciales: { fontSize: 24, fontFamily: tema.fuenteBoton, color: tema.acento },
+    textos: { flex: 1, gap: espacio[8] },
+    nombre: {
+      fontSize: 32,
+      lineHeight: 40,
+      fontFamily: tema.fuentePortada,
+      color: tema.texto,
+      textTransform: "uppercase",
+    },
+    insignias: { flexDirection: "row", flexWrap: "wrap", gap: espacio[8] },
+    insignia: {
+      ...tipo.secundario,
+      color: tema.textoTenue,
+      backgroundColor: tema.superficieAlta,
+      borderRadius: radio.pastilla,
+      paddingVertical: espacio[4],
+      paddingHorizontal: espacio[8],
+      textTransform: "capitalize",
+    },
+    activo: { color: tema.exito, backgroundColor: tema.exitoSuave },
+    etiqueta: {
+      color: tema.textoTenue,
+      fontFamily: tema.fuenteBoton,
+      fontSize: 11,
+      letterSpacing: 1,
+      marginTop: 8,
+    },
+    valor: { color: tema.texto, fontSize: 16, fontFamily: tema.fuenteTexto },
+    titulo: { ...tipo.titulo, color: tema.texto, flexShrink: 1 },
+    cabeceraDatos: {
+      flexDirection: "row",
+      alignItems: "center",
+      justifyContent: "space-between",
+      gap: espacio[12],
+    },
+    filaEnlace: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: espacio[12],
+      minHeight: 64,
+    },
+    pulsada: { opacity: 0.85 },
+    tituloFila: { color: tema.texto, fontSize: 16, fontFamily: tema.fuenteBoton },
+    detalleFila: { ...tipo.secundario },
+    version: { ...tipo.secundario, textAlign: "center" },
+    separador: { height: 1, backgroundColor: tema.borde, marginVertical: 6 },
+    confirmacion: { color: tema.exito, fontFamily: tema.fuenteBoton, textAlign: "center" },
+    volver: {
+      width: alto.tactil,
+      minHeight: alto.tactil,
+      alignItems: "center",
+      justifyContent: "center",
+    },
+  }),
+)
