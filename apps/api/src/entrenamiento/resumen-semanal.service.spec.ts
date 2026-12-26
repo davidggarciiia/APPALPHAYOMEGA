@@ -57,8 +57,17 @@ function entorno(clientes = [cliente], filas = [enviada(20, "2026-10-19", 60)]) 
     }
   const prisma = {
     usuario: { findMany: consultar(clientes) },
+    $queryRaw: consultar(
+      filas.map((fila) => ({
+        id: fila.id,
+        clienteId: fila.clienteId,
+        version: fila.version,
+        fecha: fila.agenda.fechaActual.toISOString().slice(0, 10),
+        cambio: "1234",
+        documento: JSON.stringify(fila.resultado),
+      })),
+    ),
     sesionEntrenamiento: {
-      findMany: consultar(filas),
       groupBy: consultar([{ clienteId: cliente.id, _count: { _all: 3 } }]),
     },
     molestia: { findMany: consultar([]) },
@@ -235,12 +244,12 @@ describe("ResumenSemanalService", () => {
       expect(JSON.stringify(consultas)).not.toContain("revisadaEn")
       expect(JSON.stringify(resumen)).not.toMatch(/revisad|porRevisar|sinRevisar/i)
       expect(consultas[0]).toMatchObject({ where: { rol: "cliente", estado: "activo" } })
-      expect(consultas[1]).toMatchObject({
-        where: {
-          enviadoEn: { not: null },
-          agenda: { fechaActual: { lt: new Date("2026-10-26") } },
-        },
-      })
+      const consulta = consultas[1] as { sql: string; values: unknown[] }
+      expect(consulta.sql).toContain('s."enviadoEn" IS NOT NULL')
+      expect(consulta.sql).toContain("s.resultado IS NOT NULL")
+      expect(consulta.sql).toContain('a."fechaActual" <')
+      expect(consulta.values).toContain("2026-10-26")
+      for (const { id } of clientes) expect(consulta.values).toContain(id)
     }
   })
 })

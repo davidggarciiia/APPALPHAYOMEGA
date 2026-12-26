@@ -1,4 +1,4 @@
-import { StyleSheet, Text, View } from "react-native"
+import { Platform, StyleSheet, Text, View } from "react-native"
 import {
   compararSemanas,
   estadoDeProgresion,
@@ -124,7 +124,12 @@ export function ListaProgresion({
               <Pulsable
                 key={id}
                 style={[s.fila, i > 0 && s.separador]}
-                accessibilityLabel={`${nombre}, ${resumen}${comparacion ? `, ${textoDelta(comparacion)}` : ""}${estado ? `, ${estado}` : ""}`}
+                accessibilityHint="Abre el historial de este ejercicio"
+                accessibilityLabel={
+                  Platform.OS === "web"
+                    ? undefined
+                    : `${nombre}, ${resumen}${comparacion ? `, ${textoDelta(comparacion)}` : ""}${estado ? `, ${estado}` : ""}`
+                }
                 onPress={() => abrir(id)}
               >
                 <View style={s.flex}>

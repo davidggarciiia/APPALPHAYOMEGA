@@ -54,11 +54,13 @@ export function adherencia(cliente: Cliente): string {
 export function TarjetaCliente({
   fila,
   compacta,
+  alternar,
   actual,
   abrir,
 }: {
   fila: ActividadCliente
   compacta: boolean
+  alternar?: () => void
   actual: boolean
   abrir: (ruta: Href) => void
 }): React.JSX.Element {
@@ -99,17 +101,6 @@ export function TarjetaCliente({
   const detalle = [
     sinPlan ? null : sesiones,
     compacta && descenso ? `Descenso en ${descenso.nombre}` : null,
-    ...ejercicios.map((ejercicio) =>
-      [
-        ejercicio.nombre,
-        serieLegible(ejercicio),
-        comparacionLegible(ejercicio),
-        ejercicio.estado,
-        ejercicio.record ? "Récord" : null,
-      ]
-        .filter(Boolean)
-        .join(". "),
-    ),
     !hayMarcas ? sinMarcas : null,
     ...molestias,
   ]
@@ -120,35 +111,56 @@ export function TarjetaCliente({
   const crearPlan = () => abrir({ pathname: "/entrenador/cliente/[id]/plan", params: { id } })
   return (
     <View style={[s.tarjeta, atencion && s.atencion, soloPlan && s.soloPlan]}>
-      <Pulsable
-        style={[s.contenido, soloPlan && s.fichaPlan]}
-        accessibilityLabel={
-          Platform.OS === "web" ? undefined : `Ver ficha de ${nombre}. ${detalle}`
-        }
-        accessibilityHint="Abre la ficha del cliente"
-        onPress={() =>
-          abrir({ pathname: "/entrenador/cliente/[id]", params: { id: cliente.clienteId } })
-        }
-      >
-        <View style={s.cabecera}>
-          <View aria-hidden style={[s.avatar, atencion && s.avatarAviso]}>
-            <Text aria-hidden style={s.inicial}>
-              {cliente.nombre.charAt(0).toUpperCase()}
-              {cliente.apellidos?.charAt(0).toUpperCase()}
-            </Text>
-          </View>
-          <View style={s.textos}>
-            <Text style={s.nombre}>{nombre}</Text>
-            <Text style={s.tenue}>
-              {hayMarcas && !compacta ? sesiones : hayMarcas ? "Sesiones enviadas" : sinMarcas}
-            </Text>
-          </View>
-          {(compacta || !hayMarcas) && cliente.sesionesPrevistas > 0 && (
-            <Text style={s.fraccion} accessibilityLabel={sesiones}>
-              {cliente.sesionesEnviadas}/{cliente.sesionesPrevistas}
-            </Text>
+      <View style={[s.contenido, soloPlan && s.fichaPlan]}>
+        <View style={s.fila}>
+          <Pulsable
+            style={s.accesoFicha}
+            accessibilityLabel={
+              Platform.OS === "web" ? undefined : `Ver ficha de ${nombre}. ${detalle}`
+            }
+            accessibilityHint="Abre la ficha del cliente"
+            onPress={() => abrir({ pathname: "/entrenador/cliente/[id]", params: { id } })}
+          >
+            <View style={s.cabecera}>
+              <View aria-hidden style={[s.avatar, atencion && s.avatarAviso]}>
+                <Text aria-hidden style={s.inicial}>
+                  {cliente.nombre.charAt(0).toUpperCase()}
+                  {cliente.apellidos?.charAt(0).toUpperCase()}
+                </Text>
+              </View>
+              <View style={s.textos}>
+                <Text style={s.nombre}>{nombre}</Text>
+                <Text style={s.tenue}>
+                  {!hayMarcas
+                    ? sinMarcas
+                    : compacta
+                      ? `${cliente.sesionesEnviadas}/${cliente.sesionesPrevistas} sesiones`
+                      : sesiones}
+                </Text>
+              </View>
+              {!hayMarcas && cliente.sesionesPrevistas > 0 && (
+                <Text style={s.fraccion} accessibilityLabel={sesiones}>
+                  {cliente.sesionesEnviadas}/{cliente.sesionesPrevistas}
+                </Text>
+              )}
+              {!soloPlan && !(hayMarcas && alternar) && (
+                <Icono nombre="adelante" color={tema.textoTenue} />
+              )}
+            </View>
+          </Pulsable>
+          {hayMarcas && alternar && (
+            <Pulsable
+              style={[s.desplegar, !compacta && s.desplegada]}
+              accessibilityLabel={`Marcas de ${nombre}`}
+              accessibilityState={{ expanded: !compacta }}
+              onPress={alternar}
+            >
+              <Text style={s.planTexto}>Marcas</Text>
+              <View style={{ transform: [{ rotate: compacta ? "90deg" : "-90deg" }] }}>
+                <Icono nombre="adelante" color={tema.acento} tamano={16} />
+              </View>
+            </Pulsable>
           )}
-          {!soloPlan && <Icono nombre="adelante" color={tema.textoTenue} />}
         </View>
         {cliente.sesionesPrevistas > 0 && (
           <View
@@ -170,27 +182,68 @@ export function TarjetaCliente({
             {molestia}
           </Text>
         ))}
-        {ejercicios.map((ejercicio) => (
-          <View key={ejercicio.ejercicioId} style={s.ejercicio}>
-            <Text style={s.ejercicioNombre}>{ejercicio.nombre}</Text>
-            <Text style={s.serie}>{serieLegible(ejercicio)}</Text>
-            {comparacionLegible(ejercicio) && (
-              <Text style={s.tenue}>{comparacionLegible(ejercicio)}</Text>
-            )}
-            {(ejercicio.estado || ejercicio.record) && (
-              <View style={s.estados}>
-                {ejercicio.estado && (
-                  <Text style={[s.estado, ejercicio.estado === "Baja" && s.aviso]}>
-                    {ejercicio.estado}
-                  </Text>
-                )}
-                {ejercicio.record && <Text style={s.estado}>Récord</Text>}
-              </View>
-            )}
-          </View>
-        ))}
         {compacta && descenso && <Text style={s.avisoTexto}>Descenso en {descenso.nombre}</Text>}
-      </Pulsable>
+        {ejercicios.map((ejercicio) => {
+          const serie = ejercicio.mejorSerie
+          const comparacion = comparacionLegible(ejercicio)
+          const textoSerie = serieLegible(ejercicio)
+          const texto = (
+            <View style={s.textos}>
+              <Text style={s.ejercicioNombre}>{ejercicio.nombre}</Text>
+              <Text style={s.serie}>{textoSerie}</Text>
+              {comparacion && <Text style={s.tenue}>{comparacion}</Text>}
+              {(ejercicio.estado || ejercicio.record) && (
+                <View style={s.estados}>
+                  {ejercicio.estado && (
+                    <Text style={[s.estado, ejercicio.estado === "Baja" && s.aviso]}>
+                      {ejercicio.estado}
+                    </Text>
+                  )}
+                  {ejercicio.record && <Text style={s.estado}>Récord</Text>}
+                </View>
+              )}
+            </View>
+          )
+          if (!serie)
+            return (
+              <View key={ejercicio.ejercicioId} style={s.ejercicio}>
+                {texto}
+              </View>
+            )
+          const fecha = fechaLegible(serie.fecha)
+          return (
+            <Pulsable
+              key={ejercicio.ejercicioId}
+              style={s.ejercicio}
+              accessibilityHint={`Abre la sesión de ${nombre}`}
+              accessibilityLabel={
+                Platform.OS === "web"
+                  ? undefined
+                  : [
+                      `Abrir sesión de ${nombre}`,
+                      ejercicio.nombre,
+                      textoSerie,
+                      comparacion,
+                      ejercicio.estado,
+                      ejercicio.record ? "Récord" : null,
+                      fecha,
+                    ]
+                      .filter(Boolean)
+                      .join(". ")
+              }
+              onPress={() =>
+                abrir({ pathname: "/entrenamiento/[id]", params: { id: serie.sesionId, nombre } })
+              }
+            >
+              {texto}
+              <View style={s.enlaceSerie}>
+                <Text style={s.fecha}>{fecha}</Text>
+                <Icono nombre="adelante" tamano={18} color={tema.textoTenue} />
+              </View>
+            </Pulsable>
+          )
+        })}
+      </View>
       {soloPlan ? (
         <Pulsable
           style={s.plan}
@@ -245,8 +298,8 @@ export function TarjetaCliente({
                 etiquetaAccesible={`Ver todos los ejercicios de ${nombre}`}
                 onPress={() =>
                   abrir({
-                    pathname: "/entrenador/cliente/[id]",
-                    params: { id, pestana: "progreso" },
+                    pathname: "/entrenador/cliente/[id]/progreso",
+                    params: { id },
                   })
                 }
               />
@@ -303,6 +356,24 @@ const useEstilos = crearEstilos(({ tema, tipo }) =>
     },
     planTexto: { ...tipo.secundario, fontFamily: tema.fuenteBoton, color: tema.acento },
     contenido: { borderRadius: radio.campo, paddingVertical: 10, gap: espacio[12] },
+    fila: { flexDirection: "row", alignItems: "center", gap: espacio[8], flexWrap: "wrap" },
+    accesoFicha: {
+      minWidth: 0,
+      flexGrow: 1,
+      flexBasis: 154,
+      minHeight: 44,
+      justifyContent: "center",
+    },
+    desplegar: {
+      minHeight: 44,
+      flexDirection: "row",
+      alignItems: "center",
+      justifyContent: "center",
+      gap: espacio[4],
+      paddingHorizontal: espacio[8],
+      borderRadius: radio.campo,
+    },
+    desplegada: { backgroundColor: tema.acentoSuave },
     cabecera: { flexDirection: "row", gap: espacio[12], alignItems: "center" },
     textos: { flex: 1, minWidth: 0, gap: espacio[4] },
     nombre: { ...tipo.fila, color: tema.texto },
@@ -311,8 +382,12 @@ const useEstilos = crearEstilos(({ tema, tipo }) =>
       borderTopWidth: 1,
       borderTopColor: tema.borde,
       paddingTop: espacio[12],
-      gap: espacio[4],
+      flexDirection: "row",
+      alignItems: "center",
+      gap: espacio[8],
     },
+    enlaceSerie: { alignItems: "flex-end", gap: espacio[8], maxWidth: "32%" },
+    fecha: { ...tipo.secundario, textAlign: "right", color: tema.textoTenue },
     ejercicioNombre: { ...tipo.cuerpo, fontFamily: tema.fuenteSemi, color: tema.textoSecundario },
     serie: { ...tipo.fila, ...tipo.cifras, color: tema.texto },
     estados: { flexDirection: "row", flexWrap: "wrap", gap: espacio[12] },

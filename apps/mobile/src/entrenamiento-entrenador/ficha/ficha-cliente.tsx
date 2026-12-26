@@ -222,6 +222,13 @@ function FichaActual(props: Propiedades): React.JSX.Element {
         ]
       : []),
     {
+      titulo: "Fotos de progreso",
+      detalle: "Solicitudes y comparación por fechas",
+      icono: "fotos",
+      onPress: () =>
+        router.push({ pathname: "/entrenador/cliente/[id]/fotos", params: { id: clienteId } }),
+    },
+    {
       titulo: "Valoraciones",
       detalle: datos.totalValoraciones
         ? `${datos.totalValoraciones} hechas${datos.ultimaValoracion ? ` · última ${fechaCorta(datos.ultimaValoracion)}` : ""}`

@@ -1,6 +1,9 @@
 import { Injectable, NotFoundException } from "@nestjs/common"
 import {
+  BandejaFotosSchema,
   SolicitudFotosSchema,
+  vistasPendientes,
+  type BandejaFotos,
   type CrearSolicitudFotos,
   type ListadoSolicitudesFotos,
   type SolicitudFotos,
@@ -109,12 +112,76 @@ export class SolicitudesFotosService {
     }
   }
 
+  /** Consultas por lotes. La bandeja no lee ni firma objetos, notas o datos de contacto. */
+  async bandeja(): Promise<BandejaFotos> {
+    const activos = { estado: "activo", rol: "cliente" } as const
+    const [clientes, ultimas] = await Promise.all([
+      this.prisma.usuario.findMany({
+        where: activos,
+        orderBy: [{ nombre: "asc" }, { apellidos: "asc" }, { id: "asc" }],
+        select: {
+          id: true,
+          nombre: true,
+          apellidos: true,
+          solicitudesFotos: {
+            where: { estado: { not: "revisada" } },
+            select: {
+              vistas: true,
+              fechaLimite: true,
+              medios: {
+                where: { estado: "disponible" },
+                select: { vista: true, estado: true },
+              },
+            },
+          },
+        },
+      }),
+      this.prisma.medioFoto.groupBy({
+        by: ["clienteId"],
+        where: { estado: "disponible", cliente: activos },
+        _max: { fechaToma: true },
+      }),
+    ])
+    const toma = new Map(ultimas.map((f) => [f.clienteId, f._max.fechaToma]))
+    return BandejaFotosSchema.parse({
+      clientes: clientes.map(({ id, nombre, apellidos, solicitudesFotos }) => {
+        let recibidas = 0
+        let pendientes = 0
+        let limite: Date | null = null
+        for (const { vistas, medios, fechaLimite } of solicitudesFotos) {
+          const faltan = vistasPendientes(vistas, medios).length
+          recibidas += vistas.length - faltan
+          pendientes += faltan
+          if (faltan && fechaLimite && (!limite || fechaLimite < limite)) limite = fechaLimite
+        }
+        return {
+          clienteId: id,
+          nombre,
+          apellidos,
+          recibidas,
+          pendientes,
+          fechaLimite: limite?.toISOString().slice(0, 10) ?? null,
+          ultimaToma: toma.get(id)?.toISOString().slice(0, 10) ?? null,
+        }
+      }),
+    })
+  }
+
   async listar(clienteId: string): Promise<ListadoSolicitudesFotos> {
-    const filas = await this.prisma.solicitudFotos.findMany({
-      where: { clienteId },
-      include: INCLUIR,
+    // El límite del historial nunca debe esconder una petición todavía abierta.
+    const revisadas = await this.prisma.solicitudFotos.findMany({
+      where: { clienteId, estado: "revisada" },
+      select: { id: true },
       orderBy: [{ creadaEn: "desc" }, { id: "desc" }],
       take: 50,
+    })
+    const filas = await this.prisma.solicitudFotos.findMany({
+      where: {
+        clienteId,
+        OR: [{ estado: { not: "revisada" } }, { id: { in: revisadas.map(({ id }) => id) } }],
+      },
+      include: INCLUIR,
+      orderBy: [{ creadaEn: "desc" }, { id: "desc" }],
     })
     return { solicitudes: filas.map(solicitud) }
   }

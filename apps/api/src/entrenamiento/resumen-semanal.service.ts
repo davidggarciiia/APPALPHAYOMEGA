@@ -1,5 +1,4 @@
 import { ForbiddenException, Injectable } from "@nestjs/common"
-import { Prisma } from "@prisma/client"
 import {
   compararSemanas,
   estimar1RM,
@@ -7,11 +6,9 @@ import {
   mejorSerieDeSemana,
   mejorSerieDeSesion,
   nivelDeMolestia,
-  ResultadoEntrenamientoSchema,
   ResumenSemanalSchema,
   SintomaDeMolestiaSchema,
   type ResumenSemanal,
-  type SerieRegistrada,
   type SerieRegistradaRepeticiones,
   type SerieResumenSemanal,
   type SesionDeProgresion,
@@ -20,7 +17,7 @@ import { z } from "zod"
 import { fechaSql, sumarDias } from "../agenda/fechas.js"
 import type { IdentidadVerificada } from "../identity/peticion.js"
 import { PrismaService } from "../prisma/prisma.service.js"
-import { leerDocumento } from "./documentos.js"
+import { MarcasEnviadas } from "./marcas-enviadas.js"
 
 type Sesion = SesionDeProgresion & { sesionId: string }
 type Historial = Map<string, { nombre: string; sesiones: Sesion[] }>
@@ -44,7 +41,13 @@ function seriePublica(
 
 @Injectable()
 export class ResumenSemanalService {
+  private readonly marcas = new MarcasEnviadas()
+
   constructor(private readonly prisma: PrismaService) {}
+
+  onModuleDestroy(): void {
+    this.marcas.vaciar()
+  }
 
   async resumen(identidad: IdentidadVerificada, semana: string): Promise<ResumenSemanal> {
     if (identidad.rol !== "entrenador") throw new ForbiddenException()
@@ -53,28 +56,17 @@ export class ResumenSemanalService {
       select: { id: true, nombre: true, apellidos: true },
       orderBy: [{ nombre: "asc" }, { apellidos: "asc" }, { id: "asc" }],
     })
-    if (clientes.length === 0) return { semana, clientes: [] }
+    if (clientes.length === 0) {
+      this.marcas.vaciar()
+      return { semana, clientes: [] }
+    }
     const clienteId = { in: clientes.map(({ id }) => id) }
     const inicio = fechaSql(semana)
-    const fin = fechaSql(sumarDias(semana, 7))
+    const hasta = sumarDias(semana, 7)
+    const fin = fechaSql(hasta)
     const anterior = sumarDias(semana, -7)
     const [enviadas, previstas, molestias] = await Promise.all([
-      this.prisma.sesionEntrenamiento.findMany({
-        where: {
-          clienteId,
-          enviadoEn: { not: null },
-          resultado: { not: Prisma.DbNull },
-          agenda: { fechaActual: { lt: fin } },
-        },
-        select: {
-          id: true,
-          clienteId: true,
-          version: true,
-          resultado: true,
-          agenda: { select: { fechaActual: true } },
-        },
-        orderBy: [{ agenda: { fechaActual: "asc" } }, { id: "asc" }],
-      }),
+      this.marcas.leer(this.prisma, clienteId.in, hasta),
       this.prisma.sesionEntrenamiento.groupBy({
         by: ["clienteId"],
         where: { clienteId, agenda: { fechaActual: { gte: inicio, lt: fin } } },
@@ -99,47 +91,22 @@ export class ResumenSemanalService {
     const enviadasPorCliente = new Map<string, number>()
     const ultimaFechaPorCliente = new Map<string, string>()
     for (const enviada of enviadas) {
-      const fecha = enviada.agenda.fechaActual.toISOString().slice(0, 10)
+      const { fecha } = enviada
       ultimaFechaPorCliente.set(enviada.clienteId, fecha)
       if (fecha >= semana)
         enviadasPorCliente.set(
           enviada.clienteId,
           (enviadasPorCliente.get(enviada.clienteId) ?? 0) + 1,
         )
-      const resultado = leerDocumento(
-        enviada.resultado,
-        ResultadoEntrenamientoSchema,
-        enviada.version,
-      )
-      const hechas = new Map(
-        resultado.series.flatMap((serie) =>
-          serie.hecha
-            ? [[serie.serieId, { ...serie.valores, serieId: serie.serieId, hecha: true }] as const]
-            : [],
-        ),
-      )
-      const ejerciciosEnSesion = new Map<string, { nombre: string; series: SerieRegistrada[] }>()
-      for (const ejercicio of resultado.prescripcion.ejercicios) {
-        if (!ejercicio.compuesto || (ejercicio.seccion ?? "principal") !== "principal") continue
-        const entrada = ejerciciosEnSesion.get(ejercicio.ejercicioId) ?? {
-          nombre: ejercicio.nombre,
-          series: [],
-        }
-        for (const prescrita of ejercicio.series) {
-          const hecha = hechas.get(prescrita.id)
-          if (hecha) entrada.series.push(hecha)
-        }
-        ejerciciosEnSesion.set(ejercicio.ejercicioId, entrada)
-      }
       const historial = historiales.get(enviada.clienteId) ?? new Map()
-      for (const [ejercicioId, ejercicio] of ejerciciosEnSesion) {
-        const entrada = historial.get(ejercicioId) ?? { nombre: ejercicio.nombre, sesiones: [] }
-        entrada.nombre = ejercicio.nombre
+      for (const { ejercicioId, nombre, mejor } of enviada.ejercicios) {
+        const entrada = historial.get(ejercicioId) ?? { nombre, sesiones: [] }
+        entrada.nombre = nombre
         entrada.sesiones.push({
           sesionId: enviada.id,
           fecha,
-          enviadoEn: resultado.enviadoEn,
-          series: ejercicio.series,
+          enviadoEn: enviada.enviadoEn,
+          series: mejor ? [mejor] : [],
         })
         historial.set(ejercicioId, entrada)
       }

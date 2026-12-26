@@ -1,5 +1,5 @@
 import { useCallback, useRef, useState } from "react"
-import { AppState, Platform, ScrollView, Text, View } from "react-native"
+import { AppState, Platform, ScrollView, Text, View, type ScrollViewInstance } from "react-native"
 import { useFocusEffect } from "expo-router"
 import { fechaLegible, hoyAgenda, sumarDias } from "../entrenamiento/fechas"
 import { BotonAtras } from "../entrenamiento/sesion/controles"
@@ -52,7 +52,7 @@ function SelectorSemana({
   const s = useEstilos()
   const { tema } = useTema()
   const { desde } = semanaDe(fecha)
-  const cinta = useRef<React.ComponentRef<typeof ScrollView>>(null)
+  const cinta = useRef<ScrollViewInstance>(null)
   return (
     <View style={s.bloque}>
       <View style={s.entre}>

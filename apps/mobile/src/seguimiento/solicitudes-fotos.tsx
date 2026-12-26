@@ -1,9 +1,14 @@
 import { useCallback, useEffect, useRef, useState } from "react"
 import { useFocusEffect } from "expo-router"
-import { Image, Linking, Pressable, StyleSheet, Text, View } from "react-native"
+import { AppState, Image, Linking, Platform, Pressable, StyleSheet, Text, View } from "react-native"
 import type { CrearSolicitudFotos, MedioFoto, SolicitudFotos, VistaFoto } from "@alpha-omega/shared"
 
-import { AvisoDeError, BotonPrincipal, BotonSecundario, Campo } from "../componentes/formulario"
+import {
+  AvisoDeError,
+  BotonPrincipal,
+  BotonSecundario,
+  BotonEnlace,
+} from "../componentes/formulario"
 import guiaFotos from "../../assets/guia-fotos.webp"
 import { useSalidaProtegida } from "../componentes/salida-protegida"
 import { fechaLegible, hoyAgenda } from "../entrenamiento/fechas"
@@ -11,24 +16,18 @@ import { Fila, Tarjeta, Titulo } from "../entrenamiento/plan/piezas"
 import { faltaDe } from "../lib/errores"
 import { ErrorDePeticion, ErrorDePermiso } from "../lib/http"
 import { crearEstilos } from "../tema"
+import { vistasPendientes } from "@alpha-omega/shared"
+import { VISTAS } from "./poses"
+import { PedirFotos } from "./pedir-fotos"
+import { PreviaSolicitud } from "./previa-solicitud"
+import { FotoRecibida, ordenarFotos, RevisionSolicitud } from "./revision-solicitud"
+import { plazoDeFotos } from "./estado-fotos"
 import type { ApiMedios } from "./medios-api"
 import { obtenerFoto, type FotoPreparada, type OrigenFoto } from "./preparar-foto"
 import { soltarCopia, subirFoto } from "./subir-foto"
 
 type VistaPedible = Exclude<VistaFoto, "otra">
-const VISTAS: Array<{ valor: VistaPedible; texto: string }> = [
-  { valor: "frente", texto: "Frente" },
-  { valor: "espalda", texto: "Espalda" },
-  { valor: "perfilIzquierdo", texto: "Perfil izquierdo" },
-  { valor: "perfilDerecho", texto: "Perfil derecho" },
-]
-const NOMBRE_DE_VISTA: Record<VistaFoto, string> = {
-  frente: "Frente",
-  espalda: "Espalda",
-  perfilIzquierdo: "Perfil izquierdo",
-  perfilDerecho: "Perfil derecho",
-  otra: "Otra",
-}
+const NOMBRE_DE_VISTA: Record<VistaFoto, string> = { ...VISTAS, otra: "Otra" }
 const NOMBRE_DE_ESTADO: Record<SolicitudFotos["estado"], string> = {
   pendiente: "Pendiente",
   recibida: "Recibida, sin revisar",
@@ -74,81 +73,6 @@ function motivoSinReintento(pendiente: FotoPendiente, lista: SolicitudFotos[]): 
   return null
 }
 
-/** Formulario del entrenador para pedir fotos concretas. */
-function PedirFotos({
-  pedir,
-  ocupado,
-  pendiente,
-}: {
-  pedir: (vistas: VistaPedible[], fechaLimite: string | null, mensaje: string | null) => void
-  ocupado: boolean
-  pendiente: boolean
-}): React.JSX.Element {
-  const s = useEstilos()
-  const [vistas, setVistas] = useState<VistaPedible[]>(["frente"])
-  const [fecha, setFecha] = useState("")
-  const [mensaje, setMensaje] = useState("")
-  const [error, setError] = useState("")
-  const enviar = (): void => {
-    if (vistas.length === 0) return setError("Elige al menos una vista.")
-    const limite = fecha.trim()
-    if (limite !== "" && (!/^\d{4}-\d{2}-\d{2}$/.test(limite) || Number.isNaN(Date.parse(limite))))
-      return setError("Escribe la fecha límite como AAAA-MM-DD o déjala vacía.")
-    setError("")
-    pedir(vistas, limite === "" ? null : limite, mensaje.trim() === "" ? null : mensaje.trim())
-  }
-  return (
-    <View style={s.grupo}>
-      <View style={s.chips}>
-        {VISTAS.map((v) => {
-          const elegida = vistas.includes(v.valor)
-          return (
-            <Pressable
-              key={v.valor}
-              accessibilityRole="checkbox"
-              aria-checked={elegida}
-              accessibilityLabel={v.texto}
-              accessibilityState={{ checked: elegida, disabled: ocupado || pendiente }}
-              disabled={ocupado || pendiente}
-              onPress={() =>
-                setVistas(elegida ? vistas.filter((x) => x !== v.valor) : [...vistas, v.valor])
-              }
-              style={[s.chip, elegida && s.chipElegido]}
-            >
-              <Text style={s.textoChip}>{v.texto}</Text>
-            </Pressable>
-          )
-        })}
-      </View>
-      <Campo
-        etiqueta="Fecha límite (AAAA-MM-DD, opcional)"
-        value={fecha}
-        editable={!ocupado && !pendiente}
-        maxLength={10}
-        onChangeText={setFecha}
-      />
-      <Campo
-        etiqueta="Indicación para el cliente (opcional)"
-        value={mensaje}
-        editable={!ocupado && !pendiente}
-        maxLength={200}
-        onChangeText={setMensaje}
-      />
-      {error !== "" && <AvisoDeError mensaje={error} />}
-      {pendiente && (
-        <Text style={s.tenue}>
-          Reintenta para confirmar esta solicitud antes de pedir otras fotos.
-        </Text>
-      )}
-      <BotonPrincipal
-        texto={ocupado ? "Enviando…" : "Pedir fotos"}
-        ocupado={ocupado}
-        onPress={enviar}
-      />
-    </View>
-  )
-}
-
 /**
  * Solicitudes de fotos. El entrenador pide vistas, ve lo recibido, lo incorpora a
  * la visita en curso sin volver a subirlo y marca la solicitud revisada. El
@@ -161,8 +85,12 @@ export function SolicitudesFotos({
   nuevoId,
   valoracionAbiertaId = null,
   registrarCierre,
+  actualizacion = 0,
+  titulo,
 }: {
   clienteId: string
+  actualizacion?: number
+  titulo?: string
   api: Pick<
     ApiMedios,
     | "solicitudes"
@@ -171,7 +99,8 @@ export function SolicitudesFotos({
     | "vincularFoto"
     | "solicitarSubida"
     | "confirmar"
-  >
+  > &
+    Partial<Pick<ApiMedios, "acceso">>
   modo: "cliente" | "entrenador"
   nuevoId: () => string
   /** Visita con borrador abierto a la que se pueden incorporar fotos recibidas. */
@@ -180,6 +109,10 @@ export function SolicitudesFotos({
 }): React.JSX.Element {
   const s = useEstilos()
   const [solicitudes, setSolicitudes] = useState<SolicitudFotos[] | null>(null)
+  const [abierta, mostrar] = useState<string | null>(null)
+  const [historial, verHistorial] = useState(false)
+  const [falloLectura, falloAlLeer] = useState(false)
+  const [sinPermiso, denegar] = useState(false)
   const [pidiendo, setPidiendo] = useState(false)
   const [solicitudPendiente, setSolicitudPendiente] = useState<CrearSolicitudFotos | null>(null)
   const solicitudPendienteRef = useRef<CrearSolicitudFotos | null>(null)
@@ -199,8 +132,8 @@ export function SolicitudesFotos({
   // Cambiar de pestaña o volver atrás desmonta Progreso y aborta la subida: se pregunta
   // antes, porque la foto solo existe en el móvil hasta que el servidor la confirma.
   const { proteccion, proteger } = useSalidaProtegida(
-    fotoPendiente !== null || vistaPrevia !== null,
-    TEXTOS_FOTO,
+    fotoPendiente !== null || vistaPrevia !== null || pidiendo,
+    modo === "cliente" ? TEXTOS_FOTO : undefined,
   )
   const protegerActual = useRef(proteger)
   protegerActual.current = proteger
@@ -271,6 +204,19 @@ export function SolicitudesFotos({
       }
     }
   }, [])
+  useEffect(() => {
+    if (!abierta) return
+    const ocultar = () => mostrar(null)
+    const estado = AppState.addEventListener("change", (estado) => {
+      if (estado !== "active") ocultar()
+    })
+    const fuera = Platform.OS === "android" ? AppState.addEventListener("blur", ocultar) : null
+    return () => {
+      estado.remove()
+      fuera?.remove()
+    }
+  }, [abierta])
+
   // Una operación por acción: un reintento tras una respuesta perdida no duplica.
   const operaciones = useRef(new Map<string, string>())
   const operacion = (clave: string): string => {
@@ -286,6 +232,8 @@ export function SolicitudesFotos({
         .solicitudes(clienteId)
         .then(({ solicitudes: lista }) => {
           if (!vigente) return
+          falloAlLeer(false)
+          denegar(false)
           listaServidor.current = lista
           setSolicitudes(lista)
           const motivo = soltarSiNoSeReintenta(lista) ?? soltarPreviaSiNoSirve(lista)
@@ -293,21 +241,32 @@ export function SolicitudesFotos({
           setError(motivo ?? (fotoPendienteRef.current?.fase === "fallo" ? NO_SE_ENVIO : ""))
         })
         .catch((fallo: unknown) => {
-          if (vigente)
-            setError(faltaDe(fallo, "No se pudieron cargar las solicitudes de fotos.").texto)
+          if (!vigente) return
+          const falta = faltaDe(fallo, "No se pudieron cargar las solicitudes de fotos.")
+          falloAlLeer(falta.reintentable)
+          if (!falta.reintentable) {
+            mostrar(null)
+            denegar(true)
+            listaServidor.current = null
+            setSolicitudes(null)
+          }
+          setError(falta.texto)
         })
       return () => {
         vigente = false
+        mostrar(null)
       }
-    }, [api, clienteId, intento]),
+    }, [api, clienteId, intento, actualizacion]),
   )
 
+  const actuando = useRef(false)
   const accion = async (
     clave: string,
     hacer: () => Promise<void>,
     respaldo: string,
   ): Promise<void> => {
-    if (ocupado) return
+    if (actuando.current || ocupado) return
+    actuando.current = true
     setOcupado(true)
     setError("")
     try {
@@ -315,8 +274,17 @@ export function SolicitudesFotos({
       operaciones.current.delete(clave)
       setIntento((n) => n + 1)
     } catch (fallo) {
-      setError(faltaDe(fallo, respaldo).texto)
+      const falta = faltaDe(fallo, respaldo)
+      if (!falta.reintentable) {
+        mostrar(null)
+        denegar(true)
+        setSolicitudes(null)
+        listaServidor.current = null
+        setPidiendo(false)
+      }
+      setError(falta.texto)
     } finally {
+      actuando.current = false
       setOcupado(false)
     }
   }
@@ -424,7 +392,7 @@ export function SolicitudesFotos({
   }
 
   /** «Usar esta»: ahora sí se envía, con una operación nueva para esta foto. */
-  const usarFoto = async (): Promise<void> => {
+  const usarFoto = async (fechaToma: string): Promise<void> => {
     const previa = vistaPreviaRef.current
     if (!previa || ocupado || enviandoFoto.current || fotoPendienteRef.current) return
     enviandoFoto.current = true
@@ -433,7 +401,7 @@ export function SolicitudesFotos({
       const pendiente: FotoPendiente = {
         solicitudId: previa.solicitudId,
         vista: previa.vista,
-        fechaToma: hoyAgenda(),
+        fechaToma,
         operacionId: nuevoId(),
         foto: previa.foto,
         fase: "subiendo",
@@ -484,18 +452,82 @@ export function SolicitudesFotos({
     setIntento((n) => n + 1)
   }
 
+  const abiertas = (solicitudes ?? []).filter((x) => x.estado !== "revisada")
+  const anteriores = (solicitudes ?? []).filter((x) => x.estado === "revisada")
   const visibles =
     modo === "cliente"
-      ? (solicitudes ?? []).filter((x) => x.estado !== "revisada")
-      : (solicitudes ?? [])
+      ? abiertas
+      : [
+          ...abiertas.sort(
+            (a, b) =>
+              Number(b.estado === "recibida") - Number(a.estado === "recibida") ||
+              (a.fechaLimite ?? "9999-12-31").localeCompare(b.fechaLimite ?? "9999-12-31"),
+          ),
+          ...(historial ? anteriores : []),
+        ]
+  const revelada =
+    abierta &&
+    visibles.find((s) => s.medios.some((m) => m.id === abierta && m.estado === "disponible"))
+  const hoy = hoyAgenda()
 
   return (
     <View style={s.grupo}>
       {proteccion}
       <Titulo>
-        {modo === "cliente" ? "Fotos que te pide tu entrenador" : "Fotos del cliente"}
+        {titulo ?? (modo === "cliente" ? "Fotos que te pide tu entrenador" : "Fotos del cliente")}
       </Titulo>
       {error !== "" && <AvisoDeError mensaje={error} />}
+      {falloLectura && (
+        <BotonSecundario texto="Reintentar solicitudes" onPress={() => setIntento((n) => n + 1)} />
+      )}
+      {modo === "entrenador" &&
+        !sinPermiso &&
+        (pidiendo ? (
+          <PedirFotos
+            anteriores={solicitudes?.[0]?.vistas}
+            cancelar={() => setPidiendo(false)}
+            ocupado={ocupado}
+            pendiente={solicitudPendiente !== null}
+            pedir={(vistas, fechaLimite, mensaje) =>
+              void accion(
+                "pedir",
+                async () => {
+                  const datos = solicitudPendienteRef.current ?? {
+                    operacionId: operacion("pedir"),
+                    vistas: [...vistas],
+                    fechaLimite,
+                    mensaje,
+                  }
+                  solicitudPendienteRef.current = datos
+                  setSolicitudPendiente(datos)
+                  try {
+                    await api.pedirFotos(clienteId, datos)
+                  } catch (fallo) {
+                    if (
+                      (fallo instanceof ErrorDePeticion && fallo.detalle.statusCode === 400) ||
+                      fallo instanceof ErrorDePermiso
+                    ) {
+                      solicitudPendienteRef.current = null
+                      setSolicitudPendiente(null)
+                      operaciones.current.delete("pedir")
+                    }
+                    throw fallo
+                  }
+                  solicitudPendienteRef.current = null
+                  setSolicitudPendiente(null)
+                  setPidiendo(false)
+                },
+                "No se pudo enviar la solicitud. Vuelve a intentarlo: no se duplicará.",
+              )
+            }
+          />
+        ) : (
+          <BotonPrincipal
+            sinMargen
+            texto="Pedir fotos al cliente"
+            onPress={() => setPidiendo(true)}
+          />
+        ))}
       {ofrecerAjustes && error !== "" && (
         <BotonSecundario
           texto="Abrir ajustes"
@@ -512,7 +544,9 @@ export function SolicitudesFotos({
         <Text style={s.tenue}>
           {modo === "cliente"
             ? "No tienes fotos pendientes de enviar."
-            : "Aún no has pedido fotos."}
+            : anteriores.length
+              ? "No hay solicitudes abiertas."
+              : "Aún no has pedido fotos."}
         </Text>
       ) : (
         visibles.map((solicitud) => (
@@ -522,26 +556,21 @@ export function SolicitudesFotos({
                 <Text style={s.fuerte}>
                   {solicitud.vistas.map((v) => NOMBRE_DE_VISTA[v]).join(" · ")}
                 </Text>
+                <Text style={s.estado}>
+                  {modo === "cliente" && solicitud.estado === "recibida"
+                    ? estadoCliente(solicitud)
+                    : NOMBRE_DE_ESTADO[solicitud.estado]}
+                </Text>
                 <Text style={s.tenue}>
                   Pedidas el {fechaLegible(solicitud.creadaEn.slice(0, 10))}
-                  {solicitud.fechaLimite
-                    ? ` · antes del ${fechaLegible(solicitud.fechaLimite)}`
+                  {solicitud.fechaLimite &&
+                  solicitud.estado !== "revisada" &&
+                  vistasPendientes(solicitud.vistas, solicitud.medios).length > 0
+                    ? ` · ${plazoDeFotos(solicitud.fechaLimite, hoy)}`
                     : ""}
                 </Text>
                 {solicitud.mensaje && <Text style={s.texto}>{solicitud.mensaje}</Text>}
               </View>
-              <Text style={s.estado}>
-                {modo === "cliente" && solicitud.estado === "recibida"
-                  ? (() => {
-                      const faltan = solicitud.vistas.filter(
-                        (v) => !enviadaPara(solicitud, v),
-                      ).length
-                      return faltan > 0
-                        ? `Recibida · faltan ${faltan} ${faltan === 1 ? "vista" : "vistas"}`
-                        : NOMBRE_DE_ESTADO.recibida
-                    })()
-                  : NOMBRE_DE_ESTADO[solicitud.estado]}
-              </Text>
             </Fila>
             {modo === "cliente" && (
               <View style={s.grupo}>
@@ -586,36 +615,18 @@ export function SolicitudesFotos({
                             : "Subiendo foto…"}
                         </Text>
                       ) : previa ? (
-                        <View style={s.accionesFoto}>
-                          <Image
-                            accessible
-                            accessibilityRole="image"
-                            accessibilityLabel={`Vista previa de la foto de ${NOMBRE_DE_VISTA[vista]}`}
-                            source={{ uri: previa.foto.uri }}
-                            resizeMode="contain"
-                            style={[
-                              s.previa,
-                              {
-                                aspectRatio:
-                                  previa.foto.alto > 0
-                                    ? previa.foto.ancho / previa.foto.alto
-                                    : 0.75,
-                              },
-                            ]}
-                          />
-                          <BotonPrincipal
-                            texto="Usar esta"
-                            etiquetaAccesible={`Usar esta foto de ${NOMBRE_DE_VISTA[vista]} y enviarla`}
-                            ocupado={ocupado}
-                            onPress={() => void usarFoto()}
-                          />
-                          <BotonSecundario
-                            texto="Repetir"
-                            etiquetaAccesible={`Repetir la foto de ${NOMBRE_DE_VISTA[vista]}`}
-                            deshabilitado={ocupado}
-                            onPress={() => void repetirFoto()}
-                          />
-                        </View>
+                        <PreviaSolicitud
+                          foto={previa.foto}
+                          nombre={NOMBRE_DE_VISTA[vista]}
+                          galeria={previa.origen === "galeria"}
+                          ocupado={ocupado}
+                          enviar={(fecha) => void usarFoto(fecha)}
+                          repetir={() => void repetirFoto()}
+                          descartar={() => {
+                            guardarVistaPrevia(null)
+                            soltarCopia(previa.foto.uri, porLiberar.current)
+                          }}
+                        />
                       ) : !medio && solicitud.estado !== "revisada" ? (
                         <View style={s.accionesFoto}>
                           <BotonSecundario
@@ -643,20 +654,14 @@ export function SolicitudesFotos({
                 })}
               </View>
             )}
-            {modo === "entrenador" &&
-              solicitud.medios.map((medio) => (
-                <Fila key={medio.id}>
-                  <Text style={[s.texto, s.textos]}>
-                    {NOMBRE_DE_VISTA[medio.vista]} · {fechaLegible(medio.fechaToma)}
-                    {medio.estado !== "disponible" ? " · retirada" : ""}
-                    {medio.valoracionId ? " · en una visita" : ""}
-                  </Text>
-                  {valoracionAbiertaId && medio.estado === "disponible" && !medio.valoracionId && (
-                    <Pressable
-                      accessibilityRole="button"
-                      accessibilityLabel={`Incorporar ${NOMBRE_DE_VISTA[medio.vista]} a la visita en curso`}
-                      disabled={ocupado}
-                      onPress={() =>
+            {modo === "entrenador" && (
+              <RevisionSolicitud
+                solicitud={solicitud}
+                ocupado={ocupado || solicitudPendiente !== null}
+                ver={api.acceso ? (foto) => mostrar(foto.id) : undefined}
+                incorporar={
+                  valoracionAbiertaId
+                    ? (medio) =>
                         void accion(
                           `vincular:${medio.id}`,
                           async () => {
@@ -664,18 +669,9 @@ export function SolicitudesFotos({
                           },
                           "No se pudo incorporar la foto.",
                         )
-                      }
-                      style={s.accion}
-                    >
-                      <Text style={s.enlace}>Incorporar</Text>
-                    </Pressable>
-                  )}
-                </Fila>
-              ))}
-            {modo === "entrenador" && solicitud.estado === "recibida" && (
-              <BotonSecundario
-                texto="Marcar como revisada"
-                onPress={() =>
+                    : undefined
+                }
+                revisar={() =>
                   void accion(
                     `revisar:${solicitud.id}`,
                     async () => {
@@ -693,49 +689,30 @@ export function SolicitudesFotos({
           </Tarjeta>
         ))
       )}
-      {modo === "entrenador" &&
-        (pidiendo ? (
-          <PedirFotos
-            ocupado={ocupado}
-            pendiente={solicitudPendiente !== null}
-            pedir={(vistas, fechaLimite, mensaje) =>
-              void accion(
-                "pedir",
-                async () => {
-                  const datos = solicitudPendienteRef.current ?? {
-                    operacionId: operacion("pedir"),
-                    vistas: [...vistas],
-                    fechaLimite,
-                    mensaje,
-                  }
-                  solicitudPendienteRef.current = datos
-                  setSolicitudPendiente(datos)
-                  try {
-                    await api.pedirFotos(clienteId, datos)
-                  } catch (fallo) {
-                    if (
-                      (fallo instanceof ErrorDePeticion && fallo.detalle.statusCode === 400) ||
-                      fallo instanceof ErrorDePermiso
-                    ) {
-                      solicitudPendienteRef.current = null
-                      setSolicitudPendiente(null)
-                      operaciones.current.delete("pedir")
-                    }
-                    throw fallo
-                  }
-                  solicitudPendienteRef.current = null
-                  setSolicitudPendiente(null)
-                  setPidiendo(false)
-                },
-                "No se pudo enviar la solicitud. Vuelve a intentarlo: no se duplicará.",
-              )
-            }
-          />
-        ) : (
-          <BotonSecundario texto="Pedir fotos al cliente" onPress={() => setPidiendo(true)} />
-        ))}
+      {modo === "entrenador" && anteriores.length > 0 && (
+        <BotonEnlace
+          texto={historial ? "Ocultar historial" : `Ver revisadas · ${anteriores.length}`}
+          onPress={() => verHistorial(!historial)}
+        />
+      )}
+      {revelada && api.acceso && (
+        <FotoRecibida
+          id={abierta}
+          fotos={ordenarFotos(revelada).filter((f) => f.estado === "disponible")}
+          acceso={api.acceso}
+          ver={mostrar}
+          cerrar={() => mostrar(null)}
+        />
+      )}
     </View>
   )
+}
+
+function estadoCliente(solicitud: SolicitudFotos): string {
+  const faltan = vistasPendientes(solicitud.vistas, solicitud.medios).length
+  return faltan
+    ? `Recibida · faltan ${faltan} ${faltan === 1 ? "vista" : "vistas"}`
+    : NOMBRE_DE_ESTADO.recibida
 }
 
 function GuiaFotos(): React.JSX.Element {
@@ -796,7 +773,6 @@ const useEstilos = crearEstilos(({ tema }) =>
     tenue: { color: tema.textoTenue, fontFamily: tema.fuenteTexto, fontSize: 13, lineHeight: 18 },
     estado: { color: tema.textoSecundario, fontFamily: tema.fuenteSemi, fontSize: 13 },
     enlace: { color: tema.acento, fontFamily: tema.fuenteBoton, fontSize: 14 },
-    accion: { minHeight: 44, justifyContent: "center" },
     guia: {
       backgroundColor: tema.superficieAlta,
       borderRadius: 18,
@@ -813,22 +789,5 @@ const useEstilos = crearEstilos(({ tema }) =>
     ejemplo: { width: "100%", aspectRatio: 3 / 2, borderRadius: 12 },
     vistaSolicitada: { gap: 8 },
     accionesFoto: { gap: 8 },
-    previa: {
-      width: "100%",
-      maxHeight: 360,
-      borderRadius: 14,
-      backgroundColor: tema.hundido,
-    },
-    chips: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
-    chip: {
-      minHeight: 44,
-      paddingHorizontal: 14,
-      borderRadius: 22,
-      borderWidth: 1,
-      borderColor: tema.bordeFuerte,
-      justifyContent: "center",
-    },
-    chipElegido: { borderColor: tema.acento, backgroundColor: tema.acentoSuave },
-    textoChip: { color: tema.texto, fontFamily: tema.fuenteTexto, fontSize: 14 },
   }),
 )

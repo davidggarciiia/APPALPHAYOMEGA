@@ -20,7 +20,8 @@ import { BotonAtras } from "../../entrenamiento/sesion/controles"
 import { useNutricion } from "../../nutricion/api"
 import { ValoracionesProfesional } from "../../seguimiento/editor-valoracion"
 import { Pestanas } from "../../componentes/piezas"
-import { EvolucionValoraciones } from "../../seguimiento/evolucion-valoraciones"
+import { EvolucionValoraciones, FotosEvolucion } from "../../seguimiento/evolucion-valoraciones"
+import { SolicitudesFotos } from "../../seguimiento/solicitudes-fotos"
 import { ProgresoCliente } from "../../seguimiento/progreso"
 import { useSeguimiento } from "../../seguimiento/use-seguimiento"
 import { useMedios } from "../../seguimiento/use-medios"
@@ -32,9 +33,10 @@ import { DialogoResponder, textoDeMolestia } from "./atencion"
 import { SesionesDelCliente } from "./sesiones"
 import { useDatosFicha, type FuentesFicha } from "./use-datos-ficha"
 
-type Destino = "sesiones" | "progreso" | "valoraciones" | "molestias"
+type Destino = "sesiones" | "progreso" | "valoraciones" | "molestias" | "fotos"
 const TITULOS = {
   sesiones: "Sesiones",
+  fotos: "Fotos de progreso",
   progreso: "Progreso",
   valoraciones: "Valoraciones",
   molestias: "Molestias",
@@ -103,6 +105,7 @@ function ContenidoDestino(
   const [vista, cambiarVista] = useState<"visitas" | "registro">(
     props.abrirVisitas ? "visitas" : "registro",
   )
+  const [actualizacion, actualizarSolicitudes] = useState(0)
   const [editando, setEditando] = useState(false)
   const [respondiendo, setRespondiendo] = useState<Molestia | null>(null)
   const { proteger, proteccion } = useSalidaProtegida(editando)
@@ -120,8 +123,11 @@ function ContenidoDestino(
     <View style={s.contenido}>
       {proteccion}
       <View style={s.barra}>
-        <BotonAtras etiqueta="Volver a la ficha" onPress={() => proteger(volver)} />
-        <Text style={s.tenue}>{nombre}</Text>
+        <BotonAtras
+          etiqueta={destino === "fotos" ? "Volver" : "Volver a la ficha"}
+          onPress={() => proteger(volver)}
+        />
+        <Text style={[s.tenue, s.nombre]}>{nombre}</Text>
       </View>
       {(destino !== "valoraciones" || !datos) && (
         <Text style={s.titulo} accessibilityRole="header">
@@ -163,6 +169,33 @@ function ContenidoDestino(
         )
       ) : (
         <View style={s.contenido}>
+          {destino === "fotos" && (
+            <>
+              <FotosEvolucion
+                desdeResumen
+                clienteId={clienteId}
+                fotos={{ api: medios, puedeBorrar: () => true }}
+                alRetirar={() => actualizarSolicitudes((n) => n + 1)}
+              />
+              <SolicitudesFotos
+                clienteId={clienteId}
+                api={medios}
+                modo="entrenador"
+                titulo="Solicitudes"
+                nuevoId={randomUUID}
+                actualizacion={actualizacion}
+              />
+              <BotonEnlace
+                texto="Abrir valoraciones"
+                onPress={() =>
+                  router.push({
+                    pathname: "/entrenador/cliente/[id]/valoraciones",
+                    params: { id: clienteId },
+                  })
+                }
+              />
+            </>
+          )}
           {destino === "progreso" && (
             <Pestanas<"visitas" | "registro">
               variante="pil"
@@ -304,6 +337,7 @@ const useEstilos = crearEstilos(({ tipo, tema }) =>
     titulo: { ...tipo.tituloPantalla, color: tema.texto },
     texto: { ...tipo.cuerpo, color: tema.texto },
     tenue: tipo.secundario,
+    nombre: { flex: 1 },
     tarjeta: {
       backgroundColor: tema.superficie,
       borderRadius: radio.tarjeta,

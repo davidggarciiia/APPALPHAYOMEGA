@@ -12,10 +12,12 @@ export function CabeceraEntrenador({
   nombre,
   hoy,
   agenda,
+  fotos,
 }: {
   nombre: string
   hoy: string
   agenda: () => void
+  fotos: () => void
 }): React.JSX.Element {
   const s = useEstilos()
   const id = useId()
@@ -50,10 +52,20 @@ export function CabeceraEntrenador({
           {saludo}
         </Text>
       </View>
-      <Pulsable style={s.agenda} accessibilityLabel="Abrir agenda de reservas" onPress={agenda}>
-        <Icono nombre="plan" color={oscuro.tema.sobreAcento} tamano={20} />
-        <Text style={s.agendaTexto}>Abrir agenda</Text>
-      </Pulsable>
+      <View style={s.atajos}>
+        <Pulsable style={s.agenda} accessibilityLabel="Abrir agenda de reservas" onPress={agenda}>
+          <Icono nombre="plan" color={oscuro.tema.sobreAcento} tamano={20} />
+          <Text style={s.agendaTexto}>Agenda</Text>
+        </Pulsable>
+        <Pulsable
+          style={[s.agenda, s.fotos]}
+          accessibilityLabel="Fotos de progreso"
+          onPress={fotos}
+        >
+          <Icono nombre="fotos" color={marca.marfil} tamano={20} />
+          <Text style={[s.agendaTexto, s.fotosTexto]}>Fotos</Text>
+        </Pulsable>
+      </View>
     </View>
   )
 }
@@ -85,6 +97,9 @@ const useEstilos = crearEstilos(({ tipo, tema }) =>
     },
     estrecho: { fontSize: 34, lineHeight: 41 },
     grande: { fontSize: 56, lineHeight: 64 },
+    atajos: { flexDirection: "row", alignItems: "center", flexWrap: "wrap", gap: espacio[8] },
+    fotos: { backgroundColor: oscuro.tema.scrim, borderColor: marca.marfil, borderWidth: 1 },
+    fotosTexto: { color: marca.marfil },
     agenda: {
       flexDirection: "row",
       alignItems: "center",

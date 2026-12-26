@@ -7,7 +7,7 @@ type Cliente = ResumenSemanal["clientes"][number]
 export const nombreCliente = (cliente: { nombre: string; apellidos: string | null }): string =>
   [cliente.nombre, cliente.apellidos].filter(Boolean).join(" ")
 
-const normalizar = (texto: string): string =>
+export const normalizar = (texto: string): string =>
   texto
     .normalize("NFD")
     .replace(/[\u0300-\u036f]/g, "")

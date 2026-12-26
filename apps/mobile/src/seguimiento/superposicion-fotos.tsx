@@ -185,7 +185,7 @@ const useEstilos = crearEstilos(({ tema }) =>
       ...StyleSheet.absoluteFill,
       zIndex: 2,
       ...(Platform.OS === "web"
-        ? { touchAction: "pan-y" as const, cursor: "ew-resize" as const }
+        ? { touchAction: "pan-y" as const, cursor: "pointer" as const }
         : {}),
     },
     linea: {

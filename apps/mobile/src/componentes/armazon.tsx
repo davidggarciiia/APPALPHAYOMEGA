@@ -45,6 +45,7 @@ const titulosDeFicha: Record<string, string> = {
   entrenos: "Entrenos",
   progreso: "Progreso",
   valoraciones: "Valoraciones",
+  fotos: "Fotos de progreso",
   molestias: "Molestias",
   ejercicio: "Ejercicio",
 }
@@ -52,6 +53,7 @@ function tituloDeRuta(ruta: string, principal: string): string | undefined {
   if (ruta === "/cliente/nuevo") return "Alta"
   if (principal !== "entrenador") return titulos[principal]
   const [, grupo, , apartado] = ruta.split("/").filter(Boolean)
+  if (grupo === "fotos") return "Fotos de progreso"
   if (grupo === "sesion") return "Ajustar sesión"
   return (apartado !== undefined ? titulosDeFicha[apartado] : undefined) ?? titulos[principal]
 }
@@ -132,13 +134,17 @@ export function Armazon({ children }: { children: ReactNode }): React.JSX.Elemen
   const enPrincipal = PRINCIPALES.includes(ruta)
   // A pantalla completa, con su propio botón de volver: la sesión y cada comida.
   const sesionCompleta = esCliente && /^\/(entrenamiento\/[^/]+|nutricion\/comida)$/.test(ruta)
+  const enFotos =
+    esEntrenador &&
+    (ruta === "/entrenador/fotos" || /^\/entrenador\/cliente\/[^/]+\/fotos$/.test(ruta))
   const cabeceraPropia =
     principal === "reservas" ||
     principal === "perfil" ||
     (esEntrenador &&
-      (/^\/entrenador\/cliente\/[^/]+(?:\/(?:plan|sesiones|progreso|valoraciones|molestias)|\/ejercicio\/[^/]+)?$/.test(
-        ruta,
-      ) ||
+      (enFotos ||
+        /^\/entrenador\/cliente\/[^/]+(?:\/(?:plan|sesiones|progreso|valoraciones|molestias)|\/ejercicio\/[^/]+)?$/.test(
+          ruta,
+        ) ||
         /^\/entrenamiento\/[^/]+$/.test(ruta)))
   const cabeceraDeMarca =
     enPrincipal &&
@@ -194,6 +200,11 @@ export function Armazon({ children }: { children: ReactNode }): React.JSX.Elemen
     ...(usuario.rol === "entrenador"
       ? [
           {
+            ruta: "/entrenador/fotos" as const,
+            nombre: "Fotos",
+            icono: "fotos" as const,
+          },
+          {
             ruta: "/nutricionista" as const,
             nombre: "Nutricionista",
             icono: "nutricion" as const,
@@ -218,7 +229,10 @@ export function Armazon({ children }: { children: ReactNode }): React.JSX.Elemen
             />
             <View style={s.menu} accessibilityRole="tablist">
               {lateral.map((d) => {
-                const activa = ruta === d.ruta || `/${principal}` === d.ruta
+                const activa =
+                  ruta === d.ruta ||
+                  `/${principal}` === d.ruta ||
+                  (enFotos && d.ruta === "/entrenador/fotos")
                 return (
                   <Pressable
                     key={String(d.ruta)}
@@ -255,11 +269,15 @@ export function Armazon({ children }: { children: ReactNode }): React.JSX.Elemen
             {escritorio ? (
               <View role="banner" style={[s.cabecera, s.cabeceraEscritorio]}>
                 <View style={s.fila}>
-                  {atras}
+                  {!enFotos && atras}
                   <View style={s.titulos}>
-                    <Text accessibilityRole="header" aria-level={1} style={s.titulo}>
-                      {titulo}
-                    </Text>
+                    {enFotos ? (
+                      <Text style={s.contexto}>Área del entrenador</Text>
+                    ) : (
+                      <Text accessibilityRole="header" aria-level={1} style={s.titulo}>
+                        {titulo}
+                      </Text>
+                    )}
                   </View>
                   {avatar}
                 </View>
@@ -346,6 +364,7 @@ const useEstilos = crearEstilos(({ fondoDeMarca, tema, tipo }) =>
     cabeceraEscritorio: { paddingTop: 36 },
     fila: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 12 },
     titulos: { flex: 1, gap: 6 },
+    contexto: { color: tema.textoTenue, fontFamily: tema.fuenteSemi, fontSize: 15 },
     emblema: { width: 124, height: 46 },
     titulo: {
       ...tipo.tituloPantalla,

@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react"
+import { useCallback, useEffect, useState } from "react"
 import { AppState, Platform, StyleSheet, Text, View } from "react-native"
 import Svg, { Path, Circle } from "react-native-svg"
 import { Pulsable } from "../componentes/pulsable"
@@ -8,7 +8,7 @@ import { crearEstilos, useTema } from "../tema"
 export function usePrivacidadFotos(
   activo: boolean,
   inicial = false,
-): { ocultas: boolean; alternar: () => void } {
+): { ocultas: boolean; alternar: () => void; ocultar: () => void } {
   const [ocultas, ocultar] = useState(inicial)
   useEffect(() => {
     if (!activo) return
@@ -22,7 +22,8 @@ export function usePrivacidadFotos(
       fuera?.remove()
     }
   }, [activo])
-  return { ocultas, alternar: () => ocultar((v) => !v) }
+  const cerrar = useCallback(() => ocultar(true), [])
+  return { ocultas, alternar: () => ocultar((v) => !v), ocultar: cerrar }
 }
 
 export function CabeceraFotos({

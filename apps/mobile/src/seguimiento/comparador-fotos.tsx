@@ -4,7 +4,6 @@ import {
   Image,
   Platform,
   Pressable,
-  ScrollView,
   StyleSheet,
   Text,
   View,
@@ -19,6 +18,8 @@ import type { ApiMedios } from "./medios-api"
 import { agrupar, AVANCE, parejaInicial, VISTAS, VISTAS_ESTANDAR, type Grupo } from "./poses"
 import { ParDeFotos } from "./superposicion-fotos"
 import { Pulsable } from "../componentes/pulsable"
+import { Hoja } from "../componentes/hoja"
+import { Icono } from "../componentes/iconos"
 
 type Api = Pick<ApiMedios, "acceso" | "borrar">
 type Hueco = "primera" | "segunda"
@@ -191,6 +192,23 @@ export function ComparadorFotos({
   const disponible = (f: MedioFoto | undefined) =>
     f?.estado === "disponible" && !retiros[f.id] && !errores.has(f.id)
   const sePuedeComparar = disponible(primera) && disponible(segunda)
+  // Los atajos escogen días distintos, aunque haya varios intentos en la misma fecha.
+  const validas = grupo?.fotos.filter(disponible) ?? []
+  const ultima = validas.at(-1)
+  const anterior = ultima && [...validas].reverse().find((f) => f.fechaToma < ultima.fechaToma)
+  const dias =
+    primera && segunda
+      ? Math.abs(Date.parse(segunda.fechaToma) - Date.parse(primera.fechaToma)) / 86400000
+      : 0
+  const compararConUltima = (foto: MedioFoto) => {
+    if (!grupo || !ultima || foto.fechaToma === ultima.fechaToma) return
+    const opcion = (f: MedioFoto) => ({ id: f.id, etiqueta: etiquetaDe(grupo, f) })
+    setElegidas((antes) => ({
+      ...antes,
+      [grupo.clave]: { primera: opcion(foto), segunda: opcion(ultima) },
+    }))
+    setPerdidas(null)
+  }
   const superponer = comparar && sePuedeComparar
   const panel = (hueco: Hueco, g: Grupo, foto: MedioFoto, otra?: MedioFoto): React.JSX.Element => (
     <PanelFoto
@@ -261,6 +279,31 @@ export function ComparadorFotos({
         </Text>
       )}
 
+      {anterior && ultima && anterior.id !== validas[0]?.id && (
+        <View style={s.atajos}>
+          {[
+            { texto: "Desde el inicio", foto: validas[0]! },
+            { texto: "Dos últimas fechas", foto: anterior },
+          ].map(({ texto, foto }) => {
+            const seleccionada = foto.id === primera?.id && ultima.id === segunda?.id
+            return (
+              <Pulsable
+                key={texto}
+                onPress={() => compararConUltima(foto)}
+                accessibilityState={{ selected: seleccionada }}
+                style={[s.atajo, seleccionada && s.atajoActivo]}
+              >
+                <Text style={s.textoAtajo}>{texto}</Text>
+              </Pulsable>
+            )
+          })}
+        </View>
+      )}
+      {sePuedeComparar && dias > 0 && (
+        <Text style={s.intervalo} accessibilityLiveRegion="polite">
+          {dias === 1 ? "1 día entre fotos" : `${dias} días entre fotos`}
+        </Text>
+      )}
       {sePuedeComparar && (
         <View style={s.modos}>
           {(["En paralelo", "Superponer"] as const).map((titulo, i) => {
@@ -335,7 +378,10 @@ function PanelFoto({
   pedirBorrado: (etiqueta: string) => void
   reintentarBorrado: () => void
 }): React.JSX.Element {
-  const { degradadoOro } = useTema()
+  const { degradadoOro, tema } = useTema()
+  const [mostrarFechas, mostrar] = useState(false)
+  const fechaElegida = grupo.rotulos.get(foto.id)!
+  const tituloSelector = `Fecha de la ${hueco} foto`
   const s = useEstilos()
   const etiqueta = etiquetaDe(grupo, foto)
   // Un fallo al retirar solo cuenta mientras la foto sigue disponible: si la
@@ -345,46 +391,75 @@ function PanelFoto({
   return (
     <View style={s.panel}>
       {otra && !superponer && (
-        <ScrollView
-          horizontal
-          showsHorizontalScrollIndicator={false}
-          accessibilityRole="radiogroup"
-          accessibilityLabel={`Fecha de la ${hueco} foto`}
-          contentContainerStyle={s.fechas}
-        >
-          {grupo.fotos.map((f) => {
-            const opcion = grupo.rotulos.get(f.id)!
-            const marcada = f.id === foto.id
-            // La fecha que ya ocupa la otra foto no se compara consigo misma.
-            const ocupada = f.id === otra.id
-            return (
-              <Pressable
-                key={f.id}
-                accessibilityRole="radio"
-                aria-checked={marcada}
-                accessibilityLabel={
-                  retirada(f) ? `${opcion.accesible}, foto retirada` : opcion.accesible
-                }
-                accessibilityState={{ checked: marcada, disabled: ocupada }}
-                disabled={ocupada}
-                onPress={() => elegir(f.id)}
-                style={[
-                  s.fecha,
-                  marcada && [s.fechaElegida, degradadoOro],
-                  ocupada && s.fechaOcupada,
-                ]}
+        <>
+          <Pulsable
+            style={s.cambiarFecha}
+            accessibilityLabel={
+              Platform.OS === "web" ? `${tituloSelector}, ${fechaElegida.texto}` : tituloSelector
+            }
+            accessibilityValue={{ text: fechaElegida.accesible }}
+            accessibilityState={{ expanded: mostrarFechas }}
+            onPress={() => mostrar(true)}
+          >
+            <Text style={s.elegida}>{fechaElegida.texto}</Text>
+            <View style={s.desplegar}>
+              <Icono nombre="adelante" color={tema.acento} tamano={16} />
+            </View>
+          </Pulsable>
+          {mostrarFechas && (
+            <Hoja visible titulo={tituloSelector} alCerrar={() => mostrar(false)}>
+              <View
+                accessibilityRole="radiogroup"
+                accessibilityLabel={`Opciones de la ${hueco} foto`}
+                style={s.fechas}
               >
-                <Text style={[s.textoFecha, marcada && s.textoFechaElegida]}>{opcion.texto}</Text>
-              </Pressable>
-            )
-          })}
-        </ScrollView>
+                {[...grupo.fotos].reverse().map((f) => {
+                  const opcion = grupo.rotulos.get(f.id)!
+                  const marcada = f.id === foto.id
+                  // La fecha que ya ocupa la otra foto no se compara consigo misma.
+                  const ocupada = f.id === otra.id
+                  return (
+                    <Pressable
+                      key={f.id}
+                      accessibilityRole="radio"
+                      aria-checked={marcada}
+                      accessibilityLabel={
+                        retirada(f) ? `${opcion.accesible}, foto retirada` : opcion.accesible
+                      }
+                      accessibilityState={{ checked: marcada, disabled: ocupada }}
+                      disabled={ocupada}
+                      onPress={() => {
+                        mostrar(false)
+                        elegir(f.id)
+                      }}
+                      style={[
+                        s.fecha,
+                        marcada && [s.fechaElegida, degradadoOro],
+                        ocupada && s.fechaOcupada,
+                      ]}
+                    >
+                      <Text style={[s.textoFecha, marcada && s.textoFechaElegida]}>
+                        {opcion.texto}
+                      </Text>
+                      {ocupada && <Text style={s.autor}>Ya elegida en la otra foto</Text>}
+                      {retirada(f) && (
+                        <Text style={[s.autor, marcada && s.textoFechaElegida]}>Foto retirada</Text>
+                      )}
+                    </Pressable>
+                  )
+                })}
+              </View>
+            </Hoja>
+          )}
+        </>
       )}
 
       {/* El lector lee la vista y la fecha en la propia imagen o en su hueco. */}
       {!superponer && (
         <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
-          <Text style={s.rotulo}>{`${grupo.nombre}, ${grupo.rotulos.get(foto.id)!.titulo}`}</Text>
+          <Text style={s.rotulo}>
+            {otra ? grupo.nombre : `${grupo.nombre}, ${fechaElegida.titulo}`}
+          </Text>
         </View>
       )}
       {!superponer && <Text style={s.autor}>Subida por {foto.autor.nombre}</Text>}
@@ -660,6 +735,23 @@ const useEstilos = crearEstilos(({ tema }) =>
       lineHeight: 21,
     },
     aviso: { color: tema.aviso, fontFamily: tema.fuenteSemi, fontSize: 15, lineHeight: 21 },
+    atajos: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
+    atajo: {
+      flexGrow: 1,
+      alignItems: "center",
+      justifyContent: "center",
+      paddingHorizontal: 6,
+      borderBottomWidth: 2,
+      borderColor: "transparent",
+    },
+    atajoActivo: { borderColor: tema.acento },
+    textoAtajo: { fontSize: 14, fontFamily: tema.fuenteSemi, color: tema.acento },
+    intervalo: {
+      fontSize: 14,
+      fontFamily: tema.fuenteSemi,
+      color: tema.textoSecundario,
+      textAlign: "center",
+    },
     modos: {
       flexDirection: "row",
       flexWrap: "wrap",
@@ -684,17 +776,32 @@ const useEstilos = crearEstilos(({ tema }) =>
     marcado: { color: tema.fondo },
     panel: { gap: 8, maxWidth: 480 },
 
-    fechas: { flexDirection: "row", gap: 8 },
-    fecha: {
+    cambiarFecha: {
       minHeight: 44,
+      borderRadius: 12,
+      paddingHorizontal: 12,
+      borderWidth: 1,
+      borderColor: tema.bordeFuerte,
+      flexDirection: "row",
+      alignItems: "center",
+      justifyContent: "space-between",
+      gap: 4,
+    },
+    desplegar: { transform: [{ rotate: "90deg" }] },
+    elegida: { color: tema.acento, fontFamily: tema.fuenteSemi, fontSize: 14, flexShrink: 1 },
+    fechas: { gap: 8 },
+    fecha: {
+      minHeight: 48,
       paddingHorizontal: 14,
-      borderRadius: 999,
+      paddingVertical: 10,
+      gap: 4,
+      borderRadius: 12,
       borderWidth: 1,
       borderColor: tema.bordeFuerte,
       justifyContent: "center",
     },
     fechaElegida: { borderColor: "transparent" },
-    fechaOcupada: { opacity: 0.45 },
+    fechaOcupada: { backgroundColor: tema.superficieAlta, borderColor: tema.borde },
     textoFecha: { color: tema.texto, fontFamily: tema.fuenteSemi, fontSize: 14 },
     textoFechaElegida: { color: tema.sobreAcento, fontFamily: tema.fuenteBoton },
     rotulo: { color: tema.texto, fontFamily: tema.fuenteBoton, fontSize: 16 },

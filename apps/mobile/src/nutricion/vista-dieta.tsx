@@ -1,6 +1,14 @@
 import { useCallback, useRef, useState } from "react"
 import { useFocusEffect } from "expo-router"
-import { Platform, Pressable, ScrollView, StyleSheet, Text, View } from "react-native"
+import {
+  Platform,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
+  type ScrollViewInstance,
+} from "react-native"
 import type {
   Comida,
   ComidaRegistrada,
@@ -45,7 +53,7 @@ function TiraDias({
   seleccionar: (dia: number) => void
 }): React.JSX.Element {
   const s = useEstilos()
-  const tira = useRef<React.ComponentRef<typeof ScrollView>>(null)
+  const tira = useRef<ScrollViewInstance>(null)
   const ancho = useRef(0)
   const centros = useRef<number[]>([])
   function centrar(indice: number): void {

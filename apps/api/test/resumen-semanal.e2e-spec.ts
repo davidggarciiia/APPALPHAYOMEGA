@@ -442,6 +442,38 @@ describe("Resumen semanal agregado del entrenador", () => {
     })
   })
 
+  it("vuelve a consultar la agenda y el acceso aunque la serie guardada no cambie", async () => {
+    const clienteId = clientes[8]!
+    const ultima = sesiones.find((s) => s.clienteId === clienteId && s.fecha === "2026-11-01")!
+    const { prisma } = entorno
+    const mover = (fechaActual: string) =>
+      prisma.sesionProgramada.update({
+        where: { id: ultima.id },
+        data: { fechaActual: new Date(fechaActual) },
+      })
+    const estado = (nuevo: "activo" | "desactivado") =>
+      prisma.usuario.update({ where: { id: clienteId }, data: { estado: nuevo } })
+    expect(delCliente(await resumen(), clienteId).ultimaFechaEnviada).toBe(ultima.fecha)
+    try {
+      // La agenda solo permite mover sesiones dentro de su propia semana.
+      await mover("2026-10-30")
+      expect(delCliente(await resumen(), clienteId)).toMatchObject({
+        sesionesEnviadas: 3,
+        ultimaFechaEnviada: "2026-10-30",
+      })
+      expect(delCliente(await resumen("2026-11-02"), clienteId)).toMatchObject({
+        sesionesEnviadas: 0,
+        ultimaFechaEnviada: "2026-10-30",
+      })
+      await estado("desactivado")
+      expect((await resumen()).clientes.map((c) => c.clienteId)).not.toContain(clienteId)
+    } finally {
+      await estado("activo")
+      await mover(ultima.fecha)
+    }
+    expect(delCliente(await resumen(), clienteId).ultimaFechaEnviada).toBe(ultima.fecha)
+  })
+
   it("exige sesión de entrenador y una consulta de semana válida", async () => {
     const http = entorno.app.getHttpServer()
     const ruta = "/entrenamiento/resumen-semanal?semana=2026-10-26"

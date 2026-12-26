@@ -182,3 +182,28 @@ export type ListadoSolicitudesFotos = z.infer<typeof ListadoSolicitudesFotosSche
 /** `POST solicitudes-fotos/:id/revision`: acción explícita del entrenador. */
 export const RevisarSolicitudFotosSchema = z.strictObject({ operacionId: z.uuid() })
 export type RevisarSolicitudFotos = z.infer<typeof RevisarSolicitudFotosSchema>
+
+/** Por solicitud y por vista. Una foto retirada no satisface la petición. */
+export function vistasPendientes<V extends VistaFoto>(
+  vistas: readonly V[],
+  medios: readonly { vista: VistaFoto; estado: EstadoMedio }[],
+): V[] {
+  const recibidas = new Set(medios.filter((m) => m.estado === "disponible").map((m) => m.vista))
+  return vistas.filter((vista) => !recibidas.has(vista))
+}
+
+/** GET /seguimiento/bandeja-fotos. Solo recuentos de vistas en solicitudes abiertas. */
+export const BandejaFotosSchema = z.strictObject({
+  clientes: z.array(
+    z.strictObject({
+      clienteId: z.uuid(),
+      nombre: z.string(),
+      apellidos: z.string().nullable(),
+      recibidas: z.number().int().nonnegative(),
+      pendientes: z.number().int().nonnegative(),
+      fechaLimite: FechaAgendaSchema.nullable(),
+      ultimaToma: FechaAgendaSchema.nullable(),
+    }),
+  ),
+})
+export type BandejaFotos = z.infer<typeof BandejaFotosSchema>

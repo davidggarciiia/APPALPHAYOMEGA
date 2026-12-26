@@ -1,5 +1,6 @@
 import { Module } from "@nestjs/common"
 
+import { BandejaFotosController } from "./bandeja-fotos.controller.js"
 import { EvolucionValoracionesController } from "./evolucion-valoraciones.controller.js"
 import { EvolucionValoracionesService } from "./evolucion-valoraciones.service.js"
 import { PlantillasValoracionService } from "./plantillas-valoracion.service.js"
@@ -20,6 +21,7 @@ import { ValoracionesService } from "./valoraciones.service.js"
 @Module({
   controllers: [
     SeguimientoController,
+    BandejaFotosController,
     ValoracionesController,
     SolicitudesFotosController,
     EvolucionValoracionesController,

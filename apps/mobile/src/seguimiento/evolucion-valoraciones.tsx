@@ -451,12 +451,16 @@ function TarjetaSerie({
  * Abre el comparador con las fotos del cliente. La lista se pide al abrir y se
  * suelta al cerrar; los enlaces de lectura los gestiona el comparador en memoria.
  */
-function FotosEvolucion({
+export function FotosEvolucion({
   clienteId,
   fotos,
+  alRetirar,
+  desdeResumen = false,
 }: {
   clienteId: string
   fotos: FotosDeEvolucion
+  alRetirar?: (foto: MedioFoto) => void
+  desdeResumen?: boolean
 }): React.JSX.Element {
   const s = useEstilos()
   const privacidad = usePrivacidadFotos(true, true)
@@ -465,6 +469,18 @@ function FotosEvolucion({
   const [falta, setFalta] = useState<Falta | null>(null)
   const [intento, setIntento] = useState(0)
   const { api, puedeBorrar } = fotos
+  const { ocultar } = privacidad
+  // La navegación puede conservar la ruta montada bajo otra pantalla.
+  useFocusEffect(
+    useCallback(
+      () => () => {
+        ocultar()
+        setLista(null)
+        setFalta(null)
+      },
+      [ocultar],
+    ),
+  )
 
   useEffect(() => {
     if (!abiertas) return
@@ -509,7 +525,13 @@ function FotosEvolucion({
         ) : lista === null ? (
           <Text style={s.tenue}>Cargando fotos…</Text>
         ) : (
-          <ComparadorFotos fotos={lista} api={api} puedeBorrar={puedeBorrar} />
+          <ComparadorFotos
+            fotos={lista}
+            api={api}
+            puedeBorrar={puedeBorrar}
+            desdeResumen={desdeResumen}
+            alConfirmarBorrado={alRetirar}
+          />
         ))}
     </View>
   )

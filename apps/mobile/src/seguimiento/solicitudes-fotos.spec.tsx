@@ -1,5 +1,5 @@
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react-native"
-import { Linking } from "react-native"
+import { AppState, Linking } from "react-native"
 import type {
   CrearSolicitudFotos,
   IntencionSubida,
@@ -10,11 +10,15 @@ import type {
 
 import { NavigationContext } from "expo-router/react-navigation"
 
-import { ErrorDePeticion, ErrorDeRed } from "../lib/http"
+import { ErrorDePeticion, ErrorDePermiso, ErrorDeRed } from "../lib/http"
 import type { ApiMedios } from "./medios-api"
 import { liberarFoto, obtenerFoto } from "./preparar-foto"
 import { SolicitudesFotos } from "./solicitudes-fotos"
 
+jest.mock("react-native-safe-area-context", () => ({
+  ...jest.requireActual("react-native-safe-area-context"),
+  useSafeAreaInsets: () => ({ top: 0, right: 0, bottom: 0, left: 0 }),
+}))
 jest.mock("./preparar-foto", () => ({ obtenerFoto: jest.fn(), liberarFoto: jest.fn() }))
 
 // Pantallas montadas: `volverALaPantalla` repite el efecto de foco como al
@@ -119,6 +123,92 @@ function api(lista: SolicitudFotos[] = []) {
   >
 }
 
+it("repite solo las vistas, permite pedir las cuatro y valida días reales en formato local", async () => {
+  const falsa = api([solicitud({ estado: "revisada", vistas: ["perfilDerecho", "espalda"] })])
+  await render(
+    <SolicitudesFotos clienteId={CLIENTE} api={falsa} modo="entrenador" nuevoId={nuevoId} />,
+  )
+  await screen.findByText("No hay solicitudes abiertas.")
+  await fireEvent.press(screen.getByRole("button", { name: "Pedir fotos al cliente" }))
+  await fireEvent.press(
+    screen.getByRole("button", { name: "Repetir vistas de la última solicitud" }),
+  )
+  expect(screen.getByRole("checkbox", { name: "Perfil derecho" })).toBeChecked()
+  expect(screen.getByRole("checkbox", { name: "Frente" })).not.toBeChecked()
+  expect(screen.getByLabelText("Indicación para el cliente (opcional)").props.value).toBe("")
+  await fireEvent.press(screen.getByRole("button", { name: "Las cuatro vistas" }))
+  await fireEvent.changeText(screen.getByLabelText("Fecha límite (opcional)"), "31/02/2028")
+  await fireEvent.press(screen.getByRole("button", { name: "Pedir fotos" }))
+  expect(falsa.pedirFotos).not.toHaveBeenCalled()
+  await fireEvent.press(screen.getByRole("button", { name: "En 7 días" }))
+  expect(screen.getByLabelText("Fecha límite (opcional)").props.value).toMatch(
+    /^\d{2}\/\d{2}\/\d{4}$/,
+  )
+  await fireEvent.changeText(screen.getByLabelText("Fecha límite (opcional)"), "29/02/2028")
+  await fireEvent.press(screen.getByRole("button", { name: "Pedir fotos" }))
+  await waitFor(() =>
+    expect(falsa.pedirFotos).toHaveBeenCalledWith(
+      CLIENTE,
+      expect.objectContaining({
+        vistas: ["frente", "espalda", "perfilIzquierdo", "perfilDerecho"],
+        fechaLimite: "2028-02-29",
+        mensaje: null,
+      }),
+    ),
+  )
+})
+
+it("no precarga imágenes y las oculta al perder el primer plano o el permiso", async () => {
+  const acceso = jest.fn(async (id: string) => ({
+    medioId: id,
+    lectura: {
+      metodo: "GET" as const,
+      cabeceras: {},
+      caducaEn: "2099-01-01T00:00:00.000Z",
+      url: "https://imagen.test/sintetica",
+    },
+  }))
+  const espalda = { ...medio, id: nuevoId(), vista: "espalda" as const }
+  const retirada = { ...medio, id: nuevoId(), estado: "eliminado" as const }
+  const falsa = {
+    ...api([solicitud({ estado: "recibida", medios: [espalda, retirada, medio] })]),
+    acceso,
+  }
+  let actividad: (estado: "background") => void = () => undefined
+  const eventos = jest.spyOn(AppState, "addEventListener")
+  const origen = eventos.getMockImplementation()
+  eventos.mockImplementation((tipo, listener) => {
+    if (tipo === "change") actividad = listener
+    return { remove: jest.fn() }
+  })
+  try {
+    await render(
+      <SolicitudesFotos clienteId={CLIENTE} api={falsa} modo="entrenador" nuevoId={nuevoId} />,
+    )
+    const ver = await screen.findByRole("button", { name: /Ver foto de Frente del/ })
+    expect(acceso).not.toHaveBeenCalled()
+    await fireEvent.press(ver)
+    await waitFor(() => expect(acceso).toHaveBeenCalledWith(medio.id))
+    expect(await screen.findByRole("button", { name: "Ocultar foto" })).toBeOnTheScreen()
+    expect(acceso).toHaveBeenCalledTimes(1)
+    await fireEvent.press(screen.getByRole("button", { name: "Siguiente, Espalda" }))
+    await waitFor(() => expect(acceso).toHaveBeenLastCalledWith(espalda.id))
+    expect(screen.getByRole("button", { name: "Siguiente" })).toBeDisabled()
+    await fireEvent.press(screen.getByRole("button", { name: "Anterior, Frente" }))
+    expect(acceso).not.toHaveBeenCalledWith(retirada.id)
+    await act(() => actividad("background"))
+    expect(screen.queryByRole("button", { name: "Ocultar foto" })).toBeNull()
+    falsa.solicitudes.mockRejectedValueOnce(new ErrorDePermiso())
+    await volverALaPantalla()
+    expect(await screen.findByText(/No tienes permiso/)).toBeOnTheScreen()
+    expect(screen.queryByText("Con la misma luz")).toBeNull()
+    expect(screen.queryByRole("button", { name: /Pedir fotos/ })).toBeNull()
+  } finally {
+    if (origen) eventos.mockImplementation(origen)
+    else eventos.mockRestore()
+  }
+})
+
 it("el entrenador pide vistas concretas y un reintento reutiliza la operación", async () => {
   const falsa = api()
   falsa.pedirFotos.mockRejectedValueOnce(new ErrorDeRed())
@@ -128,14 +218,11 @@ it("el entrenador pide vistas concretas y un reintento reutiliza la operación",
   expect(await screen.findByText("Aún no has pedido fotos.")).toBeTruthy()
   await fireEvent.press(screen.getByRole("button", { name: "Pedir fotos al cliente" }))
   await fireEvent.press(screen.getByRole("checkbox", { name: "Espalda" }))
-  await fireEvent.changeText(screen.getByLabelText("Fecha límite (AAAA-MM-DD, opcional)"), "1 oct")
+  await fireEvent.changeText(screen.getByLabelText("Fecha límite (opcional)"), "1 oct")
   await fireEvent.press(screen.getByRole("button", { name: "Pedir fotos" }))
   expect(screen.getByText(/Escribe la fecha límite como AAAA-MM-DD/)).toBeTruthy()
   expect(falsa.pedirFotos).not.toHaveBeenCalled()
-  await fireEvent.changeText(
-    screen.getByLabelText("Fecha límite (AAAA-MM-DD, opcional)"),
-    "2026-10-01",
-  )
+  await fireEvent.changeText(screen.getByLabelText("Fecha límite (opcional)"), "2026-10-01")
   await fireEvent.press(screen.getByRole("button", { name: "Pedir fotos" }))
   expect(await screen.findByText(/No hemos podido conectar/)).toBeTruthy()
   await fireEvent.press(screen.getByRole("button", { name: "Pedir fotos" }))
@@ -166,6 +253,12 @@ it("recibida no es revisada: el entrenador la revisa y puede incorporar la foto"
   )
   await waitFor(() => expect(falsa.vincularFoto).toHaveBeenCalledWith(CLIENTE, VISITA, medio.id))
   await fireEvent.press(await screen.findByRole("button", { name: "Marcar como revisada" }))
+  expect(await screen.findByText("¿Cerrar con vistas pendientes?")).toBeOnTheScreen()
+  expect(falsa.revisarSolicitud).not.toHaveBeenCalled()
+  await fireEvent.press(screen.getByRole("button", { name: "Seguir esperando" }))
+  expect(falsa.revisarSolicitud).not.toHaveBeenCalled()
+  await fireEvent.press(screen.getByRole("button", { name: "Marcar como revisada" }))
+  await fireEvent.press(await screen.findByRole("button", { name: "Cerrar solicitud" }))
   await waitFor(() =>
     expect(falsa.revisarSolicitud).toHaveBeenCalledWith(
       CLIENTE,
@@ -613,6 +706,44 @@ describe("copia local de la foto (RI07b)", () => {
     expect(falsa.solicitarSubida).not.toHaveBeenCalled()
     expect(liberarFoto).not.toHaveBeenCalled()
     expect(screen.queryByRole("alert")).toBeNull()
+  })
+
+  it("respeta el día de la galería y no envía fechas inexistentes o futuras", async () => {
+    const foto = fotoSintetica("fecha")
+    jest.mocked(obtenerFoto).mockResolvedValueOnce({ tipo: "lista", foto })
+    almacen(() => correcta)
+    const falsa = api([solicitud()])
+    falsa.solicitarSubida.mockResolvedValue({ medio: enviando, subida: SUBIDA })
+    await pantallaCliente(falsa)
+    await fireEvent.press(elegirDeGaleria("Frente"))
+    const campo = await screen.findByLabelText("Fecha de la foto")
+    for (const dia of ["29/02/2025", "01/01/2099"]) {
+      await fireEvent.changeText(campo, dia)
+      await usarLaFoto("Frente")
+      expect(falsa.solicitarSubida).not.toHaveBeenCalled()
+      expect(screen.getByText(/fecha real de hoy/)).toBeOnTheScreen()
+    }
+    await fireEvent.changeText(campo, "24/09/2026")
+    await usarLaFoto("Frente")
+    await waitFor(() =>
+      expect(falsa.solicitarSubida).toHaveBeenCalledWith(
+        expect.objectContaining({ fechaToma: "2026-09-24" }),
+      ),
+    )
+  })
+
+  it("descartar la vista previa libera la copia y vuelve a habilitar las demás vistas", async () => {
+    const foto = fotoSintetica("descartar")
+    jest.mocked(obtenerFoto).mockResolvedValueOnce({ tipo: "lista", foto })
+    const falsa = api([solicitud()])
+    await pantallaCliente(falsa)
+    await fireEvent.press(elegirDeGaleria("Frente"))
+    await fireEvent.press(
+      await screen.findByRole("button", { name: "Descartar vista previa de Frente" }),
+    )
+    expect(liberarFoto).toHaveBeenCalledWith(foto.uri)
+    expect(elegirDeGaleria("Espalda")).toBeEnabled()
+    expect(falsa.solicitarSubida).not.toHaveBeenCalled()
   })
 
   it("enseña la foto elegida y no envía nada hasta pulsar «Usar esta»", async () => {

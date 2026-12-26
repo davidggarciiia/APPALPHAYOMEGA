@@ -82,6 +82,7 @@ export function InicioEntrenador({
   const [busqueda, setBusqueda] = useState("")
   const [grupo, setGrupo] = useState<GrupoActividad>("todos")
   const [compactar, setCompactar] = useState<boolean | null>(null)
+  const [desplegada, desplegar] = useState<string | null>(null)
   const [tramos, setTramos] = useState(1)
   useFocusEffect(
     useCallback(() => {
@@ -132,6 +133,7 @@ export function InicioEntrenador({
   }
   const cambiarSemana = (nueva: string): void => {
     if (grupo === "plan") setGrupo("todos")
+    desplegar(null)
     setSemana(nueva === actual ? null : nueva)
     setTramos(1)
   }
@@ -141,7 +143,12 @@ export function InicioEntrenador({
   }
   return (
     <View style={s.contenido}>
-      <CabeceraEntrenador nombre={nombre} hoy={hoy} agenda={() => abrir("/reservas")} />
+      <CabeceraEntrenador
+        nombre={nombre}
+        hoy={hoy}
+        agenda={() => abrir("/reservas")}
+        fotos={() => abrir("/entrenador/fotos")}
+      />
       <View style={s.semana}>
         <Text style={s.intervalo} accessibilityLiveRegion="polite">
           {intervaloSemana(semana, hoy)}
@@ -316,7 +323,10 @@ export function InicioEntrenador({
                       clientes.length > 1 && (
                         <BotonEnlace
                           texto={compacta ? "Mostrar marcas" : "Vista compacta"}
-                          onPress={() => setCompactar(!compacta)}
+                          onPress={() => {
+                            desplegar(null)
+                            setCompactar(!compacta)
+                          }}
                         />
                       )
                     )}
@@ -362,7 +372,15 @@ export function InicioEntrenador({
                     <TarjetaCliente
                       key={fila.cliente.clienteId}
                       fila={fila}
-                      compacta={compacta}
+                      compacta={compacta && desplegada !== fila.cliente.clienteId}
+                      alternar={
+                        compacta
+                          ? () =>
+                              desplegar((previa) =>
+                                previa === fila.cliente.clienteId ? null : fila.cliente.clienteId,
+                              )
+                          : undefined
+                      }
                       actual={semana === actual}
                       abrir={abrir}
                     />

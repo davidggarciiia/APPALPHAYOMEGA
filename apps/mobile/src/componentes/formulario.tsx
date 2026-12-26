@@ -17,6 +17,8 @@ import {
   Text,
   TextInput,
   View,
+  type ScrollViewInstance,
+  type TextInputInstance,
   type TextInputProps,
 } from "react-native"
 import { SafeAreaView } from "react-native-safe-area-context"
@@ -50,7 +52,7 @@ export function PantallaDeFormulario({
 }): React.JSX.Element {
   const { tema } = useTema()
   const estilos = useEstilos()
-  const scroll = useRef<React.ComponentRef<typeof ScrollView>>(null)
+  const scroll = useRef<ScrollViewInstance>(null)
   return (
     <SafeAreaView
       edges={acceso ? undefined : ["left", "right"]}
@@ -111,7 +113,7 @@ export function Campo({
   const estilos = useEstilos()
   const [enfocado, fijarFoco] = useState(false)
   const idError = useId()
-  const campo = useRef<React.ComponentRef<typeof TextInput>>(null)
+  const campo = useRef<TextInputInstance>(null)
   useImperativeHandle(refCampo, () => ({ focus: () => campo.current?.focus() }), [])
   return (
     <>

@@ -7,6 +7,18 @@ import { ComparadorFotos } from "./comparador-fotos"
 import type { ApiMedios } from "./medios-api"
 
 // Datos sintéticos: ninguna foto, nombre ni enlace pertenece a una persona real.
+jest.mock("react-native-safe-area-context", () => ({
+  ...jest.requireActual<object>("react-native-safe-area-context"),
+  useSafeAreaInsets: () => ({ top: 0, right: 0, bottom: 0, left: 0 }),
+}))
+
+async function abrirFechas(hueco: "primera" | "segunda") {
+  const titulo = `Opciones de la ${hueco} foto`
+  if (!screen.queryByLabelText(titulo))
+    await fireEvent.press(screen.getByRole("button", { name: `Fecha de la ${hueco} foto` }))
+  return screen.getByLabelText(titulo)
+}
+
 const CLIENTE = "10000000-0000-4000-8000-000000000000"
 const ENTRENADORA = { id: "70000000-0000-4000-8000-000000000001", nombre: "Entrenadora Demo" }
 const CLIENTA = { id: "70000000-0000-4000-8000-000000000002", nombre: "Clienta Demo" }
@@ -103,17 +115,48 @@ describe("comparar dos fechas de la misma vista", () => {
     })
 
     // Otra fecha de la misma vista en la segunda foto.
-    const segunda = screen.getByLabelText("Fecha de la segunda foto")
+    const segunda = await abrirFechas("segunda")
     await fireEvent.press(within(segunda).getByRole("radio", { name: "10 may 2026" }))
     expect(await screen.findByLabelText("Frente, 10 may 2026")).toBeTruthy()
     expect(screen.queryByLabelText("Frente, 24 sep 2026")).toBeNull()
     expect(screen.getByLabelText("Frente, 10 ene 2026")).toBeTruthy()
 
     // La fecha que ya ocupa la otra foto no se puede elegir dos veces.
-    const primera = screen.getByLabelText("Fecha de la primera foto")
+    const primera = await abrirFechas("primera")
     expect(
       within(primera).getByRole("radio", { name: "10 may 2026" }).props.accessibilityState,
     ).toMatchObject({ disabled: true })
+  })
+
+  it("compara los dos últimos días disponibles sin confundir otra pose, duplicados ni retiradas", async () => {
+    const api = apiFalsa()
+    const otroIntento = foto(5, { fechaToma: "2026-09-24", creadoEn: "2026-09-24T11:00:00.000Z" })
+    const retirada = foto(6, { fechaToma: "2026-07-14", estado: "eliminado" })
+    await render(
+      <ComparadorFotos
+        fotos={[
+          frenteEnero,
+          frenteMayo,
+          retirada,
+          espaldaSeptiembre,
+          frenteSeptiembre,
+          otroIntento,
+        ]}
+        api={api}
+        puedeBorrar={nadie}
+      />,
+    )
+    await screen.findByLabelText("Frente, 10 ene 2026")
+    await fireEvent.press(screen.getByRole("button", { name: "Dos últimas fechas" }))
+    expect(await screen.findByLabelText("Frente, 10 may 2026")).toBeTruthy()
+    expect(screen.getByText("137 días entre fotos")).toBeTruthy()
+    expect(pedidasPara(api, otroIntento)).toBe(1)
+    expect(pedidasPara(api, retirada)).toBe(0)
+    expect(pedidasPara(api, frenteSeptiembre)).toBe(0)
+    expect(pedidasPara(api, espaldaSeptiembre)).toBe(0)
+    await fireEvent.press(screen.getByRole("button", { name: "Desde el inicio" }))
+    expect(await screen.findByLabelText("Frente, 10 ene 2026")).toBeTruthy()
+    expect(screen.getByText("257 días entre fotos")).toBeTruthy()
   })
 
   it("una vista con una sola foto se explica y no se completa con otra vista ni otra fecha", async () => {
@@ -219,7 +262,7 @@ describe("comparar dos fechas de la misma vista", () => {
     expect(screen.queryByLabelText("Frente, 10 may 2026")).toBeNull()
     expect(api.acceso).not.toHaveBeenCalled()
     expect(
-      within(screen.getByLabelText("Fecha de la primera foto")).getByRole("radio", {
+      within(await abrirFechas("primera")).getByRole("radio", {
         name: "10 ene 2026, foto retirada",
       }),
     ).toBeTruthy()
@@ -258,7 +301,7 @@ describe("comparar dos fechas de la misma vista", () => {
     ).toBeTruthy()
 
     // El mismo rótulo que en el selector de fechas.
-    const primera = screen.getByLabelText("Fecha de la primera foto")
+    const primera = await abrirFechas("primera")
     expect(
       within(primera).getByRole("radio", { name: "24 sep 2026, subida por Entrenadora Demo" }).props
         .accessibilityState,
@@ -268,6 +311,7 @@ describe("comparar dos fechas de la misma vista", () => {
         .accessibilityState,
     ).toMatchObject({ disabled: true })
     expect(within(primera).getByText("24 sep 2026 · Clienta Demo")).toBeTruthy()
+    await fireEvent.press(screen.getByRole("button", { name: "Cerrar" }))
 
     expect(
       screen.getByRole("button", { name: `Eliminar la foto de ${DE_LA_CLIENTA}` }),
@@ -385,7 +429,7 @@ describe("comparar dos fechas de la misma vista", () => {
     )
     await screen.findByLabelText("Frente, 24 sep 2026")
     await fireEvent.press(
-      within(screen.getByLabelText("Fecha de la segunda foto")).getByRole("radio", {
+      within(await abrirFechas("segunda")).getByRole("radio", {
         name: "10 may 2026",
       }),
     )
@@ -405,7 +449,7 @@ describe("comparar dos fechas de la misma vista", () => {
     expect(await screen.findByLabelText("Frente, 24 sep 2026")).toBeTruthy()
     expect(screen.queryByLabelText("Frente, 15 jul 2026")).toBeNull()
     expect(
-      within(screen.getByLabelText("Fecha de la segunda foto")).getByRole("radio", {
+      within(await abrirFechas("segunda")).getByRole("radio", {
         name: "24 sep 2026",
       }).props.accessibilityState,
     ).toMatchObject({ checked: true })
@@ -424,7 +468,7 @@ describe("comparar dos fechas de la misma vista", () => {
 
     // Elegir otra fecha retira el aviso.
     await fireEvent.press(
-      within(screen.getByLabelText("Fecha de la segunda foto")).getByRole("radio", {
+      within(await abrirFechas("segunda")).getByRole("radio", {
         name: "15 jul 2026",
       }),
     )
@@ -443,7 +487,7 @@ describe("comparar dos fechas de la misma vista", () => {
     )
     await screen.findByLabelText("Frente, 24 sep 2026")
     await fireEvent.press(
-      within(screen.getByLabelText("Fecha de la primera foto")).getByRole("radio", {
+      within(await abrirFechas("primera")).getByRole("radio", {
         name: "10 may 2026",
       }),
     )
@@ -951,7 +995,7 @@ describe("uso en pantallas estrechas", () => {
     await screen.findByLabelText("Frente, 24 sep 2026")
     const controles = [
       screen.getByRole("radio", { name: "Espalda" }),
-      within(screen.getByLabelText("Fecha de la primera foto")).getByRole("radio", {
+      within(await abrirFechas("primera")).getByRole("radio", {
         name: "10 ene 2026",
       }),
       screen.getByRole("button", { name: "Eliminar la foto de Frente, 24 sep 2026" }),
@@ -1027,7 +1071,7 @@ describe("superposición de dos vistas", () => {
     await fireEvent.press(screen.getByRole("button", { name: "Mitad" }))
     expect(valor()).toBe(50)
     await fireEvent.press(screen.getByRole("button", { name: "En paralelo" }))
-    expect(screen.getByLabelText("Fecha de la primera foto")).toBeTruthy()
+    expect(screen.getByRole("button", { name: "Fecha de la primera foto" })).toBeTruthy()
     expect(api.acceso).toHaveBeenCalledTimes(2)
   })
 

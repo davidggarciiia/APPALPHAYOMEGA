@@ -14,6 +14,7 @@ export type NombreIcono =
   | "plan"
   | "nutricion"
   | "perfil"
+  | "fotos"
   | "clientes"
   | "ejercicios"
   | "inicio"
@@ -69,6 +70,15 @@ export function Icono({
           <>
             <Path d="M4 11h16a8 8 0 0 1-16 0z" {...trazo} />
             <Path d="M12 4v3M8 5l1 2M16 5l-1 2" {...trazo} />
+          </>
+        )}
+        {nombre === "fotos" && (
+          <>
+            <Path
+              d="M5 6h2l2-3h6l2 3h2a3 3 0 0 1 3 3v8a3 3 0 0 1-3 3H5a3 3 0 0 1-3-3V9a3 3 0 0 1 3-3Z"
+              {...trazo}
+            />
+            <Circle cx={12} cy={13} r={4} {...trazo} />
           </>
         )}
         {nombre === "perfil" && (

@@ -129,6 +129,35 @@ it("muestra serie, RIR desconocido, diferencia, estado y récord y abre la ficha
   })
 })
 
+it("despliega solo una persona, abre su sesión y conserva una única lectura", async () => {
+  pedir.mockResolvedValue(
+    resumen([
+      cliente,
+      ...["Berta", "Caro", "Diana"].map((nombre) => ({ ...cliente, clienteId: nombre, nombre })),
+    ]),
+  )
+  await render(vista())
+  const ana = await screen.findByRole("button", { name: "Marcas de Ana López" })
+  expect(ana).toHaveProp("accessibilityState", expect.objectContaining({ expanded: false }))
+  await fireEvent.press(ana)
+  expect(ana).toHaveProp("accessibilityState", expect.objectContaining({ expanded: true }))
+  expect(screen.getAllByText("Press inclinado")).toHaveLength(1)
+  await fireEvent.press(
+    screen.getByRole("button", { name: /^Abrir sesión de Ana López. Press inclinado/ }),
+  )
+  expect(abrir).toHaveBeenLastCalledWith({
+    pathname: "/entrenamiento/[id]",
+    params: { id: "s", nombre: "Ana López" },
+  })
+  const otra = screen.getByRole("button", { name: "Marcas de Berta López" })
+  await fireEvent.press(otra)
+  expect(screen.queryByRole("button", { name: /^Abrir sesión de Ana López/ })).toBeNull()
+  expect(screen.getAllByText("Press inclinado")).toHaveLength(1)
+  await fireEvent.press(otra)
+  expect(screen.queryByText("Press inclinado")).toBeNull()
+  expect(pedir).toHaveBeenCalledTimes(1)
+})
+
 it("ordena los 15 activos por atención y nombre, pinta por tramos y no duplica molestias", async () => {
   const sinEnvios = {
     ...cliente,
@@ -508,8 +537,8 @@ it("muestra cuatro ejercicios como máximo, prioriza marcas e historial y enlaza
     screen.getByRole("button", { name: "Ver todos los ejercicios de Ana López" }),
   )
   expect(abrir).toHaveBeenLastCalledWith({
-    pathname: "/entrenador/cliente/[id]",
-    params: { id: "a", pestana: "progreso" },
+    pathname: "/entrenador/cliente/[id]/progreso",
+    params: { id: "a" },
   })
 })
 
@@ -680,7 +709,9 @@ it("respeta movimiento reducido al mostrar tarjetas y cambiar de semana", async 
 it("anuncia las cargas en el nombre accesible aunque el lector omita las indicaciones", async () => {
   pedir.mockResolvedValue(resumen([cliente]))
   await render(vista())
-  const tarjeta = await screen.findByRole("button", { name: /^Ver ficha de Ana López/ })
+  const tarjeta = await screen.findByRole("button", {
+    name: /^Abrir sesión de Ana López. Press inclinado/,
+  })
   expect(tarjeta.props.accessibilityLabel).toContain("62,5 kg × 10 @ RIR —")
   expect(tarjeta.props.accessibilityLabel).toContain("Sube · +2,5 kg · +1 rep")
 })
@@ -881,6 +912,13 @@ it("el resumen que seguía la semana actual salta al lunes tras volver de segund
     ResumenSemanalSchema,
     expect.anything(),
   )
+})
+
+it("abre la bandeja de fotos sin descargar imágenes desde el panel", async () => {
+  await render(vista())
+  await fireEvent.press(await screen.findByRole("button", { name: "Fotos de progreso" }))
+  expect(abrir).toHaveBeenLastCalledWith("/entrenador/fotos")
+  expect(pedir).toHaveBeenCalledTimes(1)
 })
 
 it("permite abrir la agenda completa sin elegir un cliente", async () => {

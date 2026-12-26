@@ -236,3 +236,18 @@ it("en móvil distingue el alta de una ficha ya creada", async () => {
   expect(screen.getByRole("header", { name: "Alta" })).toBeOnTheScreen()
   expect(screen.queryByText("Ficha de cliente")).toBeNull()
 })
+
+it.each(["/entrenador/fotos", "/entrenador/cliente/abc/fotos"])(
+  "en %s señala Fotos en la barra lateral y deja el título y la vuelta a la pantalla",
+  async (ruta) => {
+    mockAncho = 1440
+    jest.mocked(usePathname).mockReturnValue(ruta)
+    await render(<Pantalla />)
+    const fotos = screen.getByRole("tab", { name: "Fotos" })
+    expect(fotos).toBeSelected()
+    expect(screen.queryByRole("button", { name: "Volver" })).toBeNull()
+    expect(screen.queryByRole("header", { name: "Fotos de progreso" })).toBeNull()
+    await fireEvent.press(fotos)
+    expect(mockRouter.replace).toHaveBeenCalledWith("/entrenador/fotos")
+  },
+)
