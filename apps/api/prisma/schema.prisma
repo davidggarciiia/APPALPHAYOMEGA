@@ -741,6 +741,7 @@ model PruebaFisica {
   @@unique([autorId, operacionId])
   @@index([clienteId, nombre, fecha])
   @@index([clienteId, pruebaId, fecha])
+  @@index([clienteId, fecha, creadoEn, id], map: "pruebas_fisicas_historial_idx")
   @@map("pruebas_fisicas")
 }
 

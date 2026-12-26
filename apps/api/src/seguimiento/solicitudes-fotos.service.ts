@@ -19,7 +19,7 @@ const INCLUIR = {
   medios: {
     where: { estado: { not: "pendiente" } },
     include: { autor: AUTOR },
-    orderBy: { creadoEn: "asc" },
+    orderBy: [{ creadoEn: "asc" }, { id: "asc" }],
   },
 } satisfies Prisma.SolicitudFotosInclude
 

@@ -1,6 +1,9 @@
+import { randomUUID } from "node:crypto"
 import { Injectable, NotFoundException } from "@nestjs/common"
 import {
   BorradorValoracionSchema,
+  PASOS_INICIALES,
+  protocoloInicial,
   DocumentoValoracionSchema,
   ProximaRevisionSchema,
   PublicacionValoracionSchema,
@@ -317,7 +320,24 @@ export class ValoracionesService {
           })
           if (!anterior) throw new NotFoundException("Valoración anterior no disponible")
         }
-        const plantilla = await this.plantillas.leer(clienteId, tx)
+        let plantilla = await this.plantillas.leer(clienteId, tx)
+        if (peticion.tipo === "inicial" && peticion.protocoloInicial) {
+          if (peticion.bloques.join() !== PASOS_INICIALES.join())
+            throw invalida("El protocolo inicial requiere los cinco pasos en orden.")
+          if (
+            plantilla.revision !== 0 ||
+            (await tx.valoracion.findFirst({ where: { clienteId }, select: { id: true } }))
+          )
+            throw conflicto(
+              "revision_obsoleta",
+              "Ya hay una plantilla o una visita. Vuelve a abrir la ficha.",
+            )
+          const definiciones = protocoloInicial(randomUUID)
+          await tx.plantillaValoracion.create({
+            data: { clienteId, revision: 1, documento: definiciones },
+          })
+          plantilla = { ...definiciones, revision: 1 }
+        }
         const documento = documentoInicial(
           copiaDePlantilla(plantilla, peticion.bloques),
           peticion.bloques,
@@ -359,6 +379,8 @@ export class ValoracionesService {
       if (esCodigoPrisma(error, "P2002")) {
         const ganadora = await repetida()
         if (ganadora) return ganadora
+        if (peticion.tipo === "inicial" && peticion.protocoloInicial)
+          throw conflicto("revision_obsoleta", "La valoración ya se ha iniciado. Recarga la ficha.")
       }
       throw error
     }

@@ -432,7 +432,7 @@ export class MediosService {
         }),
       },
       include: { autor: { select: { id: true, nombre: true, apellidos: true } } },
-      orderBy: [{ vista: "asc" }, { fechaToma: "asc" }, { creadoEn: "asc" }],
+      orderBy: [{ vista: "asc" }, { fechaToma: "asc" }, { creadoEn: "asc" }, { id: "asc" }],
     })
     return { fotos: filas.map(medioPublico) }
   }

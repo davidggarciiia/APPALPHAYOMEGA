@@ -139,12 +139,28 @@ export class EvolucionValoracionesService {
       }),
       this.prisma.medidaCorporal.findMany({
         where: { clienteId, fecha: periodo },
-        orderBy: [{ fecha: "asc" }, { creadoEn: "asc" }],
+        select: {
+          autorId: true,
+          fecha: true,
+          pesoKg: true,
+          cinturaCm: true,
+          grasaPct: true,
+          alturaCm: true,
+        },
+        orderBy: [{ fecha: "asc" }, { creadoEn: "asc" }, { id: "asc" }],
       }),
       conPruebas
         ? this.prisma.pruebaFisica.findMany({
             where: { clienteId, fecha: periodo },
-            orderBy: [{ fecha: "asc" }, { creadoEn: "asc" }],
+            select: {
+              autorId: true,
+              pruebaId: true,
+              nombre: true,
+              unidad: true,
+              fecha: true,
+              valor: true,
+            },
+            orderBy: [{ fecha: "asc" }, { creadoEn: "asc" }, { id: "asc" }],
           })
         : Promise.resolve([]),
       this.prisma.diaSeguimiento.findMany({

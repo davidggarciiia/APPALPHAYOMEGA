@@ -576,6 +576,45 @@ describe("Evolución: publicaciones vigentes e histórico en series comparables 
     await request(http()).get(ruta("evolucion")).set(como("nutricionista")).expect(403)
   })
 
+  it("ordena las tomas simultáneas igual que el histórico, incluso al insertarlas al revés", async () => {
+    const { prisma, ids } = entorno
+    const base = {
+      clienteId: ids.cliente!,
+      autorId: ids.cliente!,
+      fecha: new Date("2026-03-10"),
+      creadoEn: new Date("2026-03-10T09:00:00Z"),
+    }
+    const identificadores = [randomUUID(), randomUUID(), randomUUID()].sort().reverse()
+    try {
+      await prisma.medidaCorporal.createMany({
+        data: identificadores.map((id, i) => ({
+          ...base,
+          id,
+          operacionId: randomUUID(),
+          pesoKg: 80 + i,
+        })),
+      })
+      await prisma.pruebaFisica.createMany({
+        data: identificadores.map((id, i) => ({
+          ...base,
+          id,
+          operacionId: randomUUID(),
+          nombre: "Serie",
+          unidad: "s",
+          valor: 10 + i,
+        })),
+      })
+      const e = await evolucion("cliente", "?desde=2026-03-10&hasta=2026-03-10")
+      const datos = (clave: string) => serie(e, clave).puntos.map((p) => p.valor)
+      expect(datos("h:medida:pesoKg:autorregistro")).toEqual([82, 81, 80])
+      expect(datos("h:prueba-libre:Serie|s:autorregistro")).toEqual([12, 11, 10])
+    } finally {
+      const where = { clienteId: ids.cliente!, id: { in: identificadores } }
+      await prisma.pruebaFisica.deleteMany({ where })
+      await prisma.medidaCorporal.deleteMany({ where })
+    }
+  })
+
   it("nadie ve la evolución de otro cliente", async () => {
     const { como, ids } = entorno
     await request(http()).get(ruta("evolucion")).set(como("otro")).expect(403)
