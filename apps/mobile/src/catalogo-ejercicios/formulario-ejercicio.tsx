@@ -19,7 +19,7 @@ import {
 } from "../componentes/formulario"
 import { faltaDe, type Falta } from "../lib/errores"
 import { useSalidaProtegida } from "../componentes/salida-protegida"
-import { degradadoOro, tema } from "../tema"
+import { crearEstilos, useTema } from "../tema"
 
 import { ErrorDeNombreDuplicado, type ApiDeCatalogo } from "./api"
 import { ETIQUETA_DE_GRUPO } from "./catalogo"
@@ -55,6 +55,8 @@ export function FormularioDeEjercicio({
   onGuardado: (ejercicio: Ejercicio) => void
   onCancelar: () => void
 }): React.JSX.Element {
+  const { tema } = useTema()
+  const estilos = useEstilos()
   const [carga, setCarga] = useState<Carga>({ fase: id === undefined ? "lista" : "cargando" })
   const [intento, setIntento] = useState(0)
   const [errorGeneral, setErrorGeneral] = useState<string | null>(null)
@@ -396,6 +398,7 @@ function Opcion({
   desactivada?: boolean
   onPress: () => void
 }): React.JSX.Element {
+  const estilos = useEstilos()
   return (
     <Pressable
       style={[
@@ -416,44 +419,46 @@ function Opcion({
   )
 }
 
-const estilos = StyleSheet.create({
-  titulo: { fontFamily: tema.fuenteSemi, color: tema.texto, fontSize: 18 },
-  espera: { marginTop: 24 },
-  etiqueta: {
-    fontFamily: tema.fuenteTexto,
-    color: tema.textoSecundario,
-    fontSize: 11,
-    letterSpacing: 2,
-    marginBottom: 8,
-    marginTop: 16,
-  },
-  opciones: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
-  opcion: {
-    borderColor: tema.borde,
-    borderWidth: 1,
-    borderRadius: 999,
-    paddingHorizontal: 14,
-    paddingVertical: 10,
-  },
-  opcionMarcada: { ...degradadoOro, borderColor: "transparent" },
-  opcionApagada: { opacity: 0.35 },
-  textoOpcion: { fontFamily: tema.fuenteTexto, color: tema.texto, fontSize: 13 },
-  textoOpcionMarcada: { fontFamily: tema.fuenteBoton, color: tema.fondo },
-  error: { fontFamily: tema.fuenteTexto, color: tema.error, fontSize: 12, marginTop: 6 },
-  avisoRetirado: {
-    fontFamily: tema.fuenteTexto,
-    color: tema.textoSecundario,
-    fontSize: 13,
-    lineHeight: 19,
-    marginTop: 8,
-  },
-  zonaRetirada: { marginTop: 20 },
-  panel: {
-    borderColor: tema.error,
-    borderWidth: 1,
-    borderRadius: 8,
-    marginTop: 20,
-    padding: 14,
-  },
-  textoPanel: { fontFamily: tema.fuenteTexto, color: tema.texto, fontSize: 13, lineHeight: 19 },
-})
+const useEstilos = crearEstilos(({ tema, degradadoOro }) =>
+  StyleSheet.create({
+    titulo: { fontFamily: tema.fuenteSemi, color: tema.texto, fontSize: 18 },
+    espera: { marginTop: 24 },
+    etiqueta: {
+      fontFamily: tema.fuenteTexto,
+      color: tema.textoSecundario,
+      fontSize: 11,
+      letterSpacing: 2,
+      marginBottom: 8,
+      marginTop: 16,
+    },
+    opciones: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
+    opcion: {
+      borderColor: tema.borde,
+      borderWidth: 1,
+      borderRadius: 999,
+      paddingHorizontal: 14,
+      paddingVertical: 10,
+    },
+    opcionMarcada: { ...degradadoOro, borderColor: "transparent" },
+    opcionApagada: { opacity: 0.35 },
+    textoOpcion: { fontFamily: tema.fuenteTexto, color: tema.texto, fontSize: 13 },
+    textoOpcionMarcada: { fontFamily: tema.fuenteBoton, color: tema.fondo },
+    error: { fontFamily: tema.fuenteTexto, color: tema.error, fontSize: 12, marginTop: 6 },
+    avisoRetirado: {
+      fontFamily: tema.fuenteTexto,
+      color: tema.textoSecundario,
+      fontSize: 13,
+      lineHeight: 19,
+      marginTop: 8,
+    },
+    zonaRetirada: { marginTop: 20 },
+    panel: {
+      borderColor: tema.error,
+      borderWidth: 1,
+      borderRadius: 8,
+      marginTop: 20,
+      padding: 14,
+    },
+    textoPanel: { fontFamily: tema.fuenteTexto, color: tema.texto, fontSize: 13, lineHeight: 19 },
+  }),
+)

@@ -4,10 +4,11 @@ import type { Ejercicio, MedioDisponible } from "@alpha-omega/shared"
 
 import { AvisoDeError, BotonSecundario, Campo } from "../componentes/formulario"
 import { faltaDe, type Falta } from "../lib/errores"
-import { tema } from "../tema"
+import { crearEstilos, useTema } from "../tema"
 
 import type { ApiDeCatalogo } from "./api"
-import { FiguraDeEjercicio, type AccesoAFiguras } from "./figura-ejercicio"
+import type { AccesoAFiguras } from "./figura-ejercicio"
+import { MedioTecnica } from "./medio-tecnica"
 
 type Lista =
   | { fase: "cerrada" }
@@ -42,6 +43,8 @@ export function SelectorDeFigura({
   ejercicio: Ejercicio
   onCambio: (ejercicio: Ejercicio) => void
 }): React.JSX.Element {
+  const { tema } = useTema()
+  const estilos = useEstilos()
   const [lista, setLista] = useState<Lista>({ fase: "cerrada" })
   const [filtro, setFiltro] = useState("")
   const [guardando, setGuardando] = useState<string | null>(null)
@@ -88,24 +91,19 @@ export function SelectorDeFigura({
     <View style={estilos.seccion}>
       <Text style={estilos.etiqueta}>ANIMACIÓN DE LA TÉCNICA</Text>
 
+      <MedioTecnica key={figura?.medioId ?? "sin-figura"} ejercicio={ejercicio} acceso={acceso} />
       {figura === null ? (
         <Text style={estilos.nota}>
-          Sin animación. El cliente verá solo el nombre y las instrucciones.
+          {ejercicio.video
+            ? "Puedes añadir una animación del movimiento al vídeo de técnica."
+            : "Sin animación. El cliente verá solo el nombre y las instrucciones."}
         </Text>
       ) : (
-        <>
-          <FiguraDeEjercicio
-            acceso={acceso}
-            ejercicioId={ejercicio.id}
-            figura={figura}
-            nombre={ejercicio.nombre}
-          />
-          <Text style={estilos.nota}>
-            {figura.sinConexion
-              ? "El móvil del cliente la guarda al verla con conexión; el sistema puede borrarla si necesita espacio."
-              : "Esta animación solo se ve con conexión."}
-          </Text>
-        </>
+        <Text style={estilos.nota}>
+          {figura.sinConexion
+            ? "El móvil del cliente la guarda al verla con conexión; el sistema puede borrarla si necesita espacio."
+            : "Esta animación solo se ve con conexión."}
+        </Text>
       )}
 
       {error !== null && <AvisoDeError mensaje={error} />}
@@ -198,28 +196,30 @@ export function SelectorDeFigura({
   )
 }
 
-const estilos = StyleSheet.create({
-  seccion: { gap: 10, marginTop: 20 },
-  etiqueta: {
-    fontFamily: tema.fuenteTexto,
-    color: tema.textoSecundario,
-    fontSize: 11,
-    letterSpacing: 2,
-  },
-  nota: { fontFamily: tema.fuenteTexto, color: tema.textoTenue, fontSize: 13, lineHeight: 19 },
-  lista: { gap: 8 },
-  fila: {
-    minHeight: 48,
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    gap: 8,
-    paddingHorizontal: 14,
-    paddingVertical: 10,
-    borderBottomWidth: 1,
-    borderBottomColor: tema.borde,
-  },
-  filaElegida: { backgroundColor: tema.acentoSuave },
-  nombre: { fontFamily: tema.fuenteTexto, color: tema.texto, fontSize: 15, flexShrink: 1 },
-  distintivo: { fontFamily: tema.fuenteTexto, color: tema.textoTenue, fontSize: 12 },
-})
+const useEstilos = crearEstilos(({ tema }) =>
+  StyleSheet.create({
+    seccion: { gap: 10, marginTop: 20 },
+    etiqueta: {
+      fontFamily: tema.fuenteTexto,
+      color: tema.textoSecundario,
+      fontSize: 11,
+      letterSpacing: 2,
+    },
+    nota: { fontFamily: tema.fuenteTexto, color: tema.textoTenue, fontSize: 13, lineHeight: 19 },
+    lista: { gap: 8 },
+    fila: {
+      minHeight: 48,
+      flexDirection: "row",
+      alignItems: "center",
+      justifyContent: "space-between",
+      gap: 8,
+      paddingHorizontal: 14,
+      paddingVertical: 10,
+      borderBottomWidth: 1,
+      borderBottomColor: tema.borde,
+    },
+    filaElegida: { backgroundColor: tema.acentoSuave },
+    nombre: { fontFamily: tema.fuenteTexto, color: tema.texto, fontSize: 15, flexShrink: 1 },
+    distintivo: { fontFamily: tema.fuenteTexto, color: tema.textoTenue, fontSize: 12 },
+  }),
+)

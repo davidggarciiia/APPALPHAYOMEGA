@@ -4,6 +4,8 @@ import { AccessibilityInfo, Platform } from "react-native"
 import type { Figura } from "@alpha-omega/shared"
 
 import { FiguraDeEjercicio, type AccesoAFiguras } from "./figura-ejercicio"
+import { MedioTecnica } from "./medio-tecnica"
+import { ejercicioDePrueba } from "./pruebas/catalogo-en-memoria"
 
 /** Reproductor falso: guarda lo que se le pidió y deja emitir su estado. */
 type MockJugador = {
@@ -13,12 +15,15 @@ type MockJugador = {
   reproduciendo: boolean
   liberado: boolean
   pausas: number
+  currentTime: number
+  duration: number
   release: () => void
   status: string
   emitir: (status: string) => void
 }
 type MockOyente = (evento: { status: string }) => void
 const mockJugadores: MockJugador[] = []
+const mockAmpliar = jest.fn<() => Promise<void>>().mockResolvedValue(undefined)
 const mockFocos: Array<{ salir: () => void; entrar: () => void }> = []
 
 jest.mock("expo-video", () => {
@@ -33,6 +38,8 @@ jest.mock("expo-video", () => {
       reproduciendo: false,
       liberado: false,
       pausas: 0,
+      currentTime: 0,
+      duration: 0,
       status: "loading",
       play: () => {
         if (jugador.liberado) throw new Error("Cannot use shared object that was already released")
@@ -71,7 +78,25 @@ jest.mock("expo-video", () => {
       React.useEffect(() => () => jugador.release(), [jugador])
       return jugador
     },
-    VideoView: () => React.createElement(View, { testID: "video" }),
+    VideoView: ({
+      ref,
+      nativeControls,
+      fullscreenOptions,
+      requiresLinearPlayback,
+    }: {
+      ref: { current: unknown }
+      nativeControls: boolean
+      fullscreenOptions: { enable: boolean; orientation: string }
+      requiresLinearPlayback: boolean
+    }) => {
+      React.useImperativeHandle(ref, () => ({ enterFullscreen: mockAmpliar }))
+      return React.createElement(View, {
+        testID: "video",
+        accessibilityValue: {
+          text: JSON.stringify({ nativeControls, fullscreenOptions, requiresLinearPlayback }),
+        },
+      })
+    },
   }
 })
 jest.mock("expo-router", () => ({
@@ -136,6 +161,68 @@ afterEach(() => {
 })
 
 describe("Figura de un ejercicio en el móvil", () => {
+  it("la guía espera al toque, se amplía en horizontal y deja pausar y desplazarse", async () => {
+    const ejercicio = {
+      ...ejercicioDePrueba(EJERCICIO, "Sentadilla", "cuadriceps"),
+      video: { tipo: "guia" as const, version: "1234567890abcdef12345678" },
+    }
+    await render(<MedioTecnica ejercicio={ejercicio} acceso={acceso()} />)
+    expect(mockJugadores).toHaveLength(0)
+    await fireEvent.press(
+      screen.getByRole("button", { name: "Reproducir guía animada de Sentadilla" }),
+    )
+    expect(mockJugadores[0]).toMatchObject({ loop: false, reproduciendo: true })
+    expect(JSON.parse(screen.getByTestId("video").props.accessibilityValue.text)).toEqual({
+      nativeControls: true,
+      fullscreenOptions: { enable: true, orientation: "landscape" },
+      requiresLinearPlayback: false,
+    })
+    await fireEvent.press(screen.getByRole("button", { name: "Pantalla completa" }))
+    expect(mockAmpliar).toHaveBeenCalledTimes(1)
+  })
+
+  it("permite leer y saltar pasos aunque los controles del vídeo estén visibles", async () => {
+    const ejercicio = {
+      ...ejercicioDePrueba(EJERCICIO, "Sentadilla", "cuadriceps"),
+      pasos: ["Paso inicial.", "Segundo paso."],
+      video: { tipo: "guia" as const, version: "1234567890abcdef12345678" },
+    }
+    await render(<MedioTecnica ejercicio={ejercicio} acceso={acceso()} />)
+    await fireEvent.press(screen.getByText("Ver guía animada"))
+    const jugador = mockJugadores[0]!
+    jugador.duration = 4.5
+    await act(async () => jugador.emitir("readyToPlay"))
+    expect(screen.getByText("Paso inicial.")).toBeTruthy()
+    expect(
+      screen.getByRole("button", { name: "Paso anterior" }).props.accessibilityState,
+    ).toMatchObject({ disabled: true })
+    await fireEvent.press(screen.getByRole("button", { name: "Paso siguiente" }))
+    expect(jugador.currentTime).toBeCloseTo(2.3)
+    expect(screen.getByText("Segundo paso.")).toBeTruthy()
+    expect(
+      screen.getByRole("button", { name: "Paso siguiente" }).props.accessibilityState,
+    ).toMatchObject({ disabled: true })
+    jugador.currentTime = 0
+    await waitFor(() => expect(screen.getByText("Paso inicial.")).toBeTruthy())
+  })
+
+  it("pide el tutorial propio por la ruta del ejercicio con caché versionada y sesión", async () => {
+    const version = "1234567890abcdef12345678"
+    await render(
+      <FiguraDeEjercicio
+        acceso={acceso()}
+        ejercicioId={EJERCICIO}
+        figura={{ tipo: "guia", version }}
+        nombre="Sentadilla"
+      />,
+    )
+    expect(mockJugadores[0]?.fuente).toEqual({
+      uri: `http://localhost:3000/ejercicios/${EJERCICIO}/video?v=${version}`,
+      headers: { Authorization: "Bearer token-1" },
+      useCaching: true,
+    })
+  })
+
   it("el desmontaje tolera la liberación de Expo anterior al cleanup de foco", async () => {
     const vista = await pintar(acceso())
     const jugador = mockJugadores[0]!
@@ -262,6 +349,61 @@ describe("Figura de un ejercicio en la web", () => {
   function comoWeb(): void {
     jest.replaceProperty(Platform, "OS", "web")
   }
+
+  it("descarga solo la fuente elegida entre demostración, figura y guía, cada una con su versión", async () => {
+    comoWeb()
+    const video = {
+      tipo: "movimiento" as const,
+      version: "1234567890abcdef12345678",
+      versionGuia: "6543210987abcdef12345678",
+    }
+    const ejercicio = {
+      ...ejercicioDePrueba(EJERCICIO, "Sentadilla", "cuadriceps"),
+      video,
+      figura: VITAL,
+    }
+    const peticion = jest
+      .spyOn(globalThis, "fetch")
+      .mockImplementation(async () => new Response(new Blob(["mp4"])))
+    jest.spyOn(URL, "createObjectURL").mockReturnValue("blob:medio")
+    const revocar = jest.spyOn(URL, "revokeObjectURL").mockImplementation(() => undefined)
+    const vista = await render(<MedioTecnica ejercicio={ejercicio} acceso={acceso()} />)
+    await screen.findByText("Pantalla completa")
+    const base = `http://localhost:3000/ejercicios/${EJERCICIO}/video?v=`
+    expect(peticion.mock.calls.map(([url]) => url)).toEqual([base + video.version])
+    await fireEvent.press(screen.getByRole("button", { name: "Guía animada" }))
+    await screen.findByText("Pantalla completa")
+    await fireEvent.press(screen.getByRole("button", { name: "Guía animada" }))
+    expect(peticion).toHaveBeenCalledTimes(2)
+    await fireEvent.press(screen.getByRole("button", { name: "Figura" }))
+    await screen.findByLabelText("Animación de la técnica: Sentadilla")
+    expect(peticion.mock.calls.map(([url]) => url)).toEqual([
+      base + video.version,
+      base + video.versionGuia,
+      URL_VITAL,
+    ])
+    expect(screen.getAllByTestId("video")).toHaveLength(1)
+    expect(revocar).toHaveBeenCalledTimes(2)
+    await vista.unmount()
+    expect(revocar).toHaveBeenCalledTimes(3)
+  })
+
+  it("si solo hay guía, desplegar la ficha no inicia ninguna descarga", async () => {
+    comoWeb()
+    const ejercicio = {
+      ...ejercicioDePrueba(EJERCICIO, "Sentadilla", "cuadriceps"),
+      video: { tipo: "guia" as const, version: "1234567890abcdef12345678" },
+    }
+    const peticion = jest
+      .spyOn(globalThis, "fetch")
+      .mockResolvedValue(new Response(new Blob(["mp4"])))
+    jest.spyOn(URL, "createObjectURL").mockReturnValue("blob:guia")
+    await render(<MedioTecnica ejercicio={ejercicio} acceso={acceso()} />)
+    expect(peticion).not.toHaveBeenCalled()
+    await fireEvent.press(screen.getByText("Ver guía animada"))
+    await screen.findByText("Pantalla completa")
+    expect(peticion).toHaveBeenCalledTimes(1)
+  })
 
   it("descarga con la sesión y reproduce el archivo local, que libera al salir", async () => {
     comoWeb()

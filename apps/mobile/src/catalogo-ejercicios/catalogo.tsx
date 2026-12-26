@@ -2,22 +2,29 @@ import { useEffect, useRef, useState } from "react"
 import {
   ActivityIndicator,
   FlatList,
+  Platform,
   Pressable,
   RefreshControl,
   StyleSheet,
   Text,
   TextInput,
+  useWindowDimensions,
   View,
 } from "react-native"
 import { SafeAreaView } from "react-native-safe-area-context"
-import type { Ejercicio, GrupoMuscular } from "@alpha-omega/shared"
+import type { Ejercicio } from "@alpha-omega/shared"
 
+import hierro from "../../assets/hierro.webp"
+import { FotoPortada } from "../componentes/foto-portada"
+import { Pulsable } from "../componentes/pulsable"
 import { faltaDe, type Falta } from "../lib/errores"
-import { tema } from "../tema"
+import { crearEstilos, useTema } from "../tema"
 
 import type { ApiDeCatalogo } from "./api"
-import { FiltroDeGrupo } from "./filtro-de-grupo"
+import { FiltroDeGrupo, type FiltroMuscular } from "./filtro-de-grupo"
 import { ETIQUETA_DE_GRUPO } from "./grupos"
+import { MiniZona } from "./mini-zona"
+import { TecnicaEjercicio } from "./tecnica-ejercicio"
 
 export { ETIQUETA_DE_GRUPO }
 
@@ -40,16 +47,27 @@ type Fase = "cargando" | "listo" | "error"
  */
 export function Catalogo({
   api,
+  visita = 0,
   onNuevo,
   onAbrir,
 }: {
+  visita?: number
   api: ApiDeCatalogo
   onNuevo: () => void
   onAbrir: (id: string) => void
 }): React.JSX.Element {
+  const { tema } = useTema()
+  const estilos = useEstilos()
+  const { width, height } = useWindowDimensions()
+  const [escribiendo, fijarEscribiendo] = useState(false)
+  // En web, restaurar la cabecera en blur desplazaría la fila antes del clic.
+  const sinCabecera = Platform.OS !== "web" && escribiendo && height < 820
+  const compacta = height < 620 || width < 360
+  const [vista, setVista] = useState<string | null>(null)
   const [texto, setTexto] = useState("")
   const [busqueda, setBusqueda] = useState("")
-  const [grupo, setGrupo] = useState<GrupoMuscular | null>(null)
+  const [filtro, setFiltro] = useState<FiltroMuscular>(null)
+  const grupo = filtro?.grupoPrincipal ?? filtro?.grupo ?? null
   const [verRetirados, setVerRetirados] = useState(false)
   const [intento, setIntento] = useState(0)
 
@@ -57,6 +75,7 @@ export function Catalogo({
   const [actualizando, setActualizando] = useState(false)
   const [refrescando, setRefrescando] = useState(false)
   const [ejercicios, setEjercicios] = useState<Ejercicio[]>([])
+  const [origen, setOrigen] = useState("")
   const [total, setTotal] = useState(0)
   const [cargandoMas, setCargandoMas] = useState(false)
   const [errorMas, setErrorMas] = useState(false)
@@ -83,6 +102,7 @@ export function Catalogo({
     // y no pisa a la búsqueda actual.
     let vigente = true
     consulta.current += 1
+    setVista(null)
     setActualizando(true)
     setCargandoMas(false)
     setErrorMas(false)
@@ -90,13 +110,15 @@ export function Catalogo({
     api
       .buscar({
         buscar: busqueda === "" ? undefined : busqueda,
-        grupo: grupo ?? undefined,
+        ...filtro,
         estado: verRetirados ? "retirado" : "publicado",
         limite: POR_PAGINA,
       })
       .then((listado) => {
         if (!vigente) return
 
+        // Solo una consulta distinta vuelve arriba. Actualizar una ficha conserva la posición.
+        setOrigen(JSON.stringify([busqueda, filtro, verRetirados]))
         setEjercicios(listado.ejercicios)
         setTotal(listado.total)
         setFase("listo")
@@ -115,7 +137,7 @@ export function Catalogo({
     return () => {
       vigente = false
     }
-  }, [api, busqueda, grupo, verRetirados, intento])
+  }, [api, busqueda, filtro, verRetirados, intento, visita])
 
   const cargarMas = (): void => {
     if (cargandoMas || actualizando || ejercicios.length >= total) return
@@ -126,7 +148,7 @@ export function Catalogo({
     api
       .buscar({
         buscar: busqueda === "" ? undefined : busqueda,
-        grupo: grupo ?? undefined,
+        ...filtro,
         estado: verRetirados ? "retirado" : "publicado",
         limite: POR_PAGINA,
         desplazamiento: ejercicios.length,
@@ -152,56 +174,121 @@ export function Catalogo({
   const hayFiltroPuesto = busqueda !== "" || grupo !== null
   const recortada = ejercicios.length < total
 
+  const accionesCabecera = (
+    <View style={estilos.accionesCabecera}>
+      {/* Los retirados no se mezclan con los vigentes: se piden aparte. */}
+      <Pressable
+        onPress={() => {
+          setVerRetirados((ver) => !ver)
+        }}
+        accessibilityRole="button"
+        accessibilityLabel={Platform.OS === "web" ? undefined : "Ver los ejercicios retirados"}
+        style={[estilos.control, verRetirados && estilos.marcado]}
+        accessibilityState={{ selected: verRetirados }}
+        {...(Platform.OS === "web" && { "aria-pressed": verRetirados })}
+      >
+        <Text style={[estilos.retirados, verRetirados && estilos.retiradosPuesto]}>Retirados</Text>
+      </Pressable>
+      <Pressable
+        onPress={onNuevo}
+        accessibilityRole="button"
+        accessibilityLabel={Platform.OS === "web" ? undefined : "Crear un ejercicio nuevo"}
+        style={[estilos.control, estilos.marcado]}
+      >
+        <Text style={estilos.nuevo}>+ Nuevo</Text>
+      </Pressable>
+    </View>
+  )
+  const horizontal = width >= 630 && height < 490
+  const desplazable = !horizontal && height < 490 && fase === "listo"
+  const cabecera = sinCabecera ? undefined : (
+    <View
+      style={[
+        estilos.cabecera,
+        compacta && estilos.cabeceraCorta,
+        desplazable && estilos.desplazable,
+      ]}
+    >
+      <FotoPortada fuente={hierro} />
+      <View style={{ maxWidth: "100%" }}>
+        <Text
+          accessibilityRole="header"
+          aria-level={width >= 1024 ? 2 : 1}
+          style={[estilos.titulo, compacta && estilos.tituloCorto]}
+        >
+          {grupo
+            ? ETIQUETA_DE_GRUPO[grupo]
+            : width >= 1024
+              ? verRetirados
+                ? "Retirados"
+                : "Publicados"
+              : "Ejercicios"}
+        </Text>
+        <Text style={estilos.cuenta} accessibilityLiveRegion="polite">
+          {fase === "listo" && !actualizando
+            ? total + (total === 1 ? " resultado" : " resultados")
+            : "Catálogo"}
+        </Text>
+      </View>
+      {accionesCabecera}
+    </View>
+  )
   return (
     <SafeAreaView edges={["left", "right"]} style={estilos.pantalla}>
-      <View style={estilos.cabecera}>
-        <Text accessibilityRole="header" style={estilos.titulo}>
-          Ejercicios
-        </Text>
-        <View style={estilos.accionesCabecera}>
-          {/* Los retirados no se mezclan con los vigentes: se piden aparte. */}
-          <Pressable
-            onPress={() => {
-              setVerRetirados((ver) => !ver)
-            }}
-            accessibilityRole="button"
-            accessibilityLabel="Ver los ejercicios retirados"
-            accessibilityState={{ selected: verRetirados }}
-            hitSlop={12}
+      {!horizontal && !desplazable && cabecera}
+      <View
+        style={[
+          estilos.buscador,
+          (sinCabecera || horizontal || desplazable) && estilos.buscadorActivo,
+        ]}
+      >
+        {horizontal && (
+          <Text
+            accessibilityRole="header"
+            aria-level={width >= 1024 ? 2 : 1}
+            style={[estilos.titulo, estilos.tituloCorto, estilos.tituloHorizontal]}
           >
-            <Text style={[estilos.retirados, verRetirados && estilos.retiradosPuesto]}>
-              Retirados
-            </Text>
-          </Pressable>
-          <Pressable
-            onPress={onNuevo}
-            accessibilityRole="button"
-            accessibilityLabel="Crear un ejercicio nuevo"
-            hitSlop={12}
-          >
-            <Text style={estilos.nuevo}>+ Nuevo</Text>
-          </Pressable>
-        </View>
-      </View>
-
-      <View style={estilos.buscador}>
+            Ejercicios
+          </Text>
+        )}
         <TextInput
           style={estilos.campo}
           value={texto}
           onChangeText={(valor) => setTexto(valor.slice(0, 120))}
           maxLength={120}
-          placeholder="Buscar por nombre"
+          placeholder="Buscar ejercicio o material"
+          onFocus={() => fijarEscribiendo(true)}
+          onBlur={() => fijarEscribiendo(false)}
           placeholderTextColor={tema.textoTenue}
-          accessibilityLabel="Buscar ejercicio"
+          accessibilityLabel={Platform.OS === "web" ? "Buscar por nombre" : "Buscar ejercicio"}
           autoCorrect={false}
           autoCapitalize="none"
           returnKeyType="search"
         />
-        {actualizando && <ActivityIndicator color={tema.acento} style={estilos.girando} />}
+        {(grupo !== null || texto !== "") && (
+          <Pulsable
+            style={estilos.limpiar}
+            onPress={() => {
+              setTexto("")
+              setBusqueda("")
+              setFiltro(null)
+            }}
+          >
+            <Text style={estilos.enlace}>Limpiar</Text>
+          </Pulsable>
+        )}
+        {fase === "listo" && (actualizando || texto.trim() !== busqueda) && (
+          <ActivityIndicator
+            accessibilityLabel="Actualizando resultados"
+            color={tema.acento}
+            style={estilos.girando}
+          />
+        )}
+        {horizontal && accionesCabecera}
       </View>
 
       {/* Doce filtros en vertical se comen media pantalla; en una fila se deslizan. */}
-      <FiltroDeGrupo grupo={grupo} cambiar={setGrupo} margenHorizontal={16} />
+      <FiltroDeGrupo filtro={filtro} cambiar={setFiltro} margenHorizontal={16} />
 
       {fase === "cargando" ? (
         <View style={estilos.centrado}>
@@ -233,6 +320,8 @@ export function Catalogo({
       ) : (
         <FlatList
           testID="lista-ejercicios"
+          ListHeaderComponent={desplazable ? cabecera : undefined}
+          key={origen}
           data={ejercicios}
           keyExtractor={(fila) => fila.id}
           contentContainerStyle={estilos.lista}
@@ -253,6 +342,8 @@ export function Catalogo({
           renderItem={({ item }) => (
             <Fila
               ejercicio={item}
+              abierta={vista === item.id}
+              alternar={() => setVista((actual) => (actual === item.id ? null : item.id))}
               onAbrir={() => {
                 onAbrir(item.id)
               }}
@@ -306,147 +397,203 @@ export function Catalogo({
 
 function Fila({
   ejercicio,
+  abierta,
+  alternar,
   onAbrir,
 }: {
+  abierta: boolean
+  alternar: () => void
   ejercicio: Ejercicio
   onAbrir: () => void
 }): React.JSX.Element {
+  const estilos = useEstilos()
   const principal = ETIQUETA_DE_GRUPO[ejercicio.grupoPrincipal]
   const secundarios = ejercicio.gruposSecundarios.map((grupo) => ETIQUETA_DE_GRUPO[grupo])
   const retirado = ejercicio.estado === "retirado"
+  const conTecnica =
+    ejercicio.instrucciones ||
+    ejercicio.pasos.length ||
+    ejercicio.evita ||
+    ejercicio.consejos.length
 
   return (
-    <Pressable
-      style={({ pressed }) => [
-        estilos.fila,
-        retirado && estilos.filaApagada,
-        pressed && estilos.filaPulsada,
-      ]}
-      onPress={onAbrir}
-      // Un lector de pantalla lee la fila de una vez y no en trozos sueltos.
-      accessible
-      accessibilityRole="button"
-      accessibilityLabel={`${ejercicio.nombre}. ${principal}${retirado ? ". Retirado" : ""}`}
-      accessibilityHint="Abre el ejercicio para editarlo"
-    >
-      <Text style={estilos.nombre} numberOfLines={1}>
-        {ejercicio.nombre}
-      </Text>
-      <Text style={estilos.grupos} numberOfLines={1}>
-        {[principal, ...secundarios].join(" · ")}
-      </Text>
-      {retirado && <Text style={estilos.marcaRetirado}>RETIRADO</Text>}
-    </Pressable>
+    <View style={estilos.fila}>
+      <View style={estilos.linea}>
+        <Pressable
+          style={({ pressed }) => [
+            estilos.descripcion,
+            retirado && estilos.filaApagada,
+            pressed && estilos.filaPulsada,
+          ]}
+          onPress={onAbrir}
+          // Un lector de pantalla lee la fila de una vez y no en trozos sueltos.
+          accessible
+          accessibilityRole="button"
+          accessibilityLabel={
+            Platform.OS === "web"
+              ? undefined
+              : `${ejercicio.nombre}. ${principal}${retirado ? ". Retirado" : ""}`
+          }
+          accessibilityHint="Abre el ejercicio para editarlo"
+        >
+          <MiniZona grupo={ejercicio.grupoPrincipal} />
+          <View style={estilos.nombres}>
+            <Text style={estilos.nombre}>{ejercicio.nombre}</Text>
+            <Text style={estilos.grupos}>{[principal, ...secundarios].join(" · ")}</Text>
+            {retirado && <Text style={estilos.marcaRetirado}>RETIRADO</Text>}
+          </View>
+        </Pressable>
+        {Boolean(conTecnica) && (
+          <Pulsable
+            style={estilos.limpiar}
+            accessibilityState={{ expanded: abierta }}
+            aria-expanded={abierta}
+            accessibilityLabel={(abierta ? "Cerrar técnica de " : "Técnica de ") + ejercicio.nombre}
+            onPress={alternar}
+          >
+            <Text style={estilos.enlace}>{abierta ? "Cerrar" : "Técnica"}</Text>
+          </Pulsable>
+        )}
+      </View>
+      {abierta && (
+        <View style={estilos.detalle}>
+          <TecnicaEjercicio ejercicio={ejercicio} />
+          <Pulsable style={estilos.limpiar} onPress={onAbrir}>
+            <Text style={estilos.enlace}>Editar ejercicio</Text>
+          </Pulsable>
+        </View>
+      )}
+    </View>
   )
 }
 
-const estilos = StyleSheet.create({
-  pantalla: { flex: 1, backgroundColor: tema.fondo },
-  cabecera: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    paddingHorizontal: 16,
-    paddingTop: 12,
-    paddingBottom: 8,
-  },
-  titulo: {
-    color: tema.texto,
-    fontSize: 28,
-    lineHeight: 32,
-    fontFamily: tema.fuenteTitulo,
-    textTransform: "uppercase",
-  },
-  accionesCabecera: { flexDirection: "row", alignItems: "center", gap: 16 },
-  nuevo: {
-    fontFamily: tema.fuenteBoton,
-    color: tema.acento,
-    fontSize: 12,
-    letterSpacing: 2,
-    textTransform: "uppercase",
-  },
-  retirados: {
-    fontFamily: tema.fuenteTexto,
-    color: tema.textoTenue,
-    fontSize: 12,
-    letterSpacing: 2,
-    textTransform: "uppercase",
-  },
-  retiradosPuesto: { fontFamily: tema.fuenteBoton, color: tema.acento },
-  buscador: { flexDirection: "row", alignItems: "center", paddingHorizontal: 16, gap: 10 },
-  campo: {
-    flex: 1,
-    backgroundColor: tema.superficie,
-    borderColor: tema.borde,
-    borderWidth: 1,
-    borderRadius: 14,
-    color: tema.texto,
-    fontSize: 15,
-    paddingHorizontal: 12,
-    paddingVertical: 12,
-    minHeight: 44,
-  },
-  girando: { width: 20 },
-  lista: { padding: 16, gap: 12, flexGrow: 1 },
-  fila: {
-    backgroundColor: tema.superficie,
-    borderColor: tema.borde,
-    borderWidth: 1,
-    borderRadius: 18,
-    padding: 14,
-    gap: 3,
-  },
-  filaApagada: { opacity: 0.55 },
-  filaPulsada: { borderColor: tema.acento },
-  nombre: { color: tema.texto, fontSize: 17, fontFamily: tema.fuenteBoton },
-  grupos: { fontFamily: tema.fuenteTexto, color: tema.textoTenue, fontSize: 12 },
-  marcaRetirado: {
-    fontFamily: tema.fuenteBoton,
-    color: tema.error,
-    fontSize: 10,
-    letterSpacing: 2,
-  },
-  centrado: { flex: 1, alignItems: "center", justifyContent: "center", padding: 24 },
-  aviso: { fontFamily: tema.fuenteTexto, color: tema.texto, fontSize: 15, textAlign: "center" },
-  vacio: {
-    fontFamily: tema.fuenteTexto,
-    color: tema.textoTenue,
-    fontSize: 14,
-    textAlign: "center",
-    lineHeight: 20,
-    marginTop: 40,
-  },
-  pie: {
-    fontFamily: tema.fuenteTexto,
-    color: tema.textoTenue,
-    fontSize: 12,
-    textAlign: "center",
-    marginTop: 12,
-    lineHeight: 18,
-  },
-  boton: {
-    borderColor: tema.acento,
-    borderWidth: 1,
-    borderRadius: 14,
-    marginTop: 24,
-    paddingHorizontal: 32,
-    paddingVertical: 14,
-  },
-  pulsado: { opacity: 0.6 },
-  textoBoton: {
-    fontFamily: tema.fuenteBoton,
-    color: tema.acento,
-    fontSize: 13,
-    letterSpacing: 2,
-    textTransform: "uppercase",
-  },
-  pieCarga: { alignItems: "center", gap: 8, marginTop: 4 },
-  botonMas: {
-    borderColor: tema.acento,
-    borderWidth: 1,
-    borderRadius: 14,
-    minHeight: 44,
-    justifyContent: "center",
-    paddingHorizontal: 32,
-  },
-})
+const useEstilos = crearEstilos(({ tema }) =>
+  StyleSheet.create({
+    pantalla: { flex: 1, backgroundColor: tema.fondo },
+    cabecera: {
+      flexDirection: "row",
+      alignItems: "flex-end",
+      flexWrap: "wrap",
+      justifyContent: "space-between",
+      padding: 16,
+      minHeight: 116,
+      gap: 8,
+      backgroundColor: "#101011",
+      marginBottom: 14,
+    },
+    desplazable: { marginHorizontal: -18, marginTop: 4 },
+    cabeceraCorta: { minHeight: 72, paddingVertical: 10, marginBottom: 8 },
+    tituloHorizontal: { color: tema.texto },
+    tituloCorto: { fontSize: 24, lineHeight: 31 },
+    buscadorActivo: { paddingTop: 8 },
+    cuenta: { fontFamily: tema.fuenteSemi, fontSize: 13, color: "#f3f1ea" },
+    titulo: {
+      fontFamily: tema.fuentePortada,
+      fontSize: 32,
+      lineHeight: 42,
+      color: "#fff",
+      textTransform: "uppercase",
+    },
+    accionesCabecera: { flexDirection: "row", alignItems: "center", gap: 6 },
+    control: {
+      paddingHorizontal: 12,
+      minHeight: 44,
+      borderRadius: 24,
+      justifyContent: "center",
+      backgroundColor: "rgba(12,12,12,0.84)",
+    },
+    marcado: { backgroundColor: "#f3f1ea" },
+    nuevo: { fontFamily: tema.fuenteBoton, color: "#101011", fontSize: 14 },
+    retirados: { fontFamily: tema.fuenteSemi, color: "#fff", fontSize: 14 },
+    retiradosPuesto: { color: "#101011" },
+    limpiar: { minHeight: 44, justifyContent: "center", paddingHorizontal: 4, alignSelf: "center" },
+    enlace: { fontFamily: tema.fuenteSemi, fontSize: 14, color: tema.acento },
+    buscador: { flexDirection: "row", alignItems: "center", paddingHorizontal: 16, gap: 10 },
+    campo: {
+      flex: 1,
+      minWidth: 0,
+      backgroundColor: tema.superficie,
+      borderColor: tema.borde,
+      borderWidth: 1,
+      borderRadius: 14,
+      color: tema.texto,
+      fontSize: 15,
+      paddingHorizontal: 12,
+      paddingVertical: 12,
+      minHeight: 44,
+    },
+    girando: { width: 20 },
+    lista: { paddingHorizontal: 18, paddingBottom: 24, flexGrow: 1 },
+    fila: { borderBottomWidth: StyleSheet.hairlineWidth, borderColor: tema.borde },
+    linea: { flexDirection: "row", gap: 10, alignItems: "center" },
+    descripcion: {
+      flex: 1,
+      minHeight: 80,
+      flexDirection: "row",
+      alignItems: "center",
+      paddingVertical: 10,
+      gap: 12,
+    },
+    nombres: { flex: 1, minWidth: 0, gap: 5 },
+    detalle: {
+      padding: 14,
+      marginBottom: 12,
+      borderRadius: 14,
+      backgroundColor: tema.superficie,
+      gap: 8,
+    },
+    filaApagada: { opacity: 0.85 },
+    filaPulsada: { backgroundColor: tema.superficie },
+    nombre: { color: tema.texto, fontSize: 17, fontFamily: tema.fuenteBoton },
+    grupos: { fontFamily: tema.fuenteTexto, color: tema.textoTenue, fontSize: 12 },
+    marcaRetirado: {
+      fontFamily: tema.fuenteBoton,
+      color: tema.error,
+      fontSize: 10,
+      letterSpacing: 2,
+    },
+    centrado: { flex: 1, alignItems: "center", justifyContent: "center", padding: 24 },
+    aviso: { fontFamily: tema.fuenteTexto, color: tema.texto, fontSize: 15, textAlign: "center" },
+    vacio: {
+      fontFamily: tema.fuenteTexto,
+      color: tema.textoTenue,
+      fontSize: 14,
+      textAlign: "center",
+      lineHeight: 20,
+      marginTop: 40,
+    },
+    pie: {
+      fontFamily: tema.fuenteTexto,
+      color: tema.textoTenue,
+      fontSize: 12,
+      textAlign: "center",
+      marginTop: 12,
+      lineHeight: 18,
+    },
+    boton: {
+      borderColor: tema.acento,
+      borderWidth: 1,
+      borderRadius: 14,
+      marginTop: 24,
+      paddingHorizontal: 32,
+      paddingVertical: 14,
+    },
+    pulsado: { opacity: 0.6 },
+    textoBoton: {
+      fontFamily: tema.fuenteBoton,
+      color: tema.acento,
+      fontSize: 13,
+      letterSpacing: 2,
+      textTransform: "uppercase",
+    },
+    pieCarga: { alignItems: "center", gap: 8, marginTop: 4 },
+    botonMas: {
+      borderColor: tema.acento,
+      borderWidth: 1,
+      borderRadius: 14,
+      minHeight: 44,
+      justifyContent: "center",
+      paddingHorizontal: 32,
+    },
+  }),
+)

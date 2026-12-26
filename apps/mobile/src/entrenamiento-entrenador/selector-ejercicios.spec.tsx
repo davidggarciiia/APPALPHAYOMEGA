@@ -301,3 +301,39 @@ it("con «alTerminar» se añaden varios sin cerrar, se confirma cada uno y «He
   await fireEvent.press(screen.getByRole("button", { name: "Hecho" }))
   expect(alTerminar).toHaveBeenCalledTimes(1)
 })
+
+it("consulta la técnica de la ficha antes de elegirla, sin añadir ni buscar de nuevo", async () => {
+  const api = catalogoEnMemoria([REMO, PRESS])
+  const buscar = jest.spyOn(api, "buscar")
+  const elegir = jest.fn()
+  await render(<SelectorEjercicios api={api} elegir={elegir} />)
+  await avanzar(250)
+  await fireEvent.press(screen.getByRole("button", { name: "Técnica de Remo" }))
+  expect(screen.getByText(REMO.instrucciones)).toBeOnTheScreen()
+  await fireEvent.press(screen.getByRole("button", { name: "Cerrar técnica de Remo" }))
+  expect(screen.queryByText(REMO.instrucciones)).toBeNull()
+  expect(elegir).not.toHaveBeenCalled()
+  expect(buscar).toHaveBeenCalledTimes(1)
+})
+
+it("la revisión de la sesión impide añadir un ejercicio por encima del límite de cuarenta", async () => {
+  const elegir = jest.fn()
+  const ejercicios = Array.from({ length: 40 }, (_, i) => ({
+    id: String(i),
+    nombre: PRESS.nombre,
+    ejercicioId: PRESS.id,
+  }))
+  await render(
+    <SelectorEjercicios
+      api={catalogoEnMemoria([REMO, PRESS])}
+      elegir={elegir}
+      alTerminar={jest.fn()}
+      edicion={{ ejercicios, quitar: jest.fn(), mover: jest.fn() }}
+    />,
+  )
+  await avanzar(250)
+  expect(screen.getByText("Sesión completa · 40 ejercicios")).toBeOnTheScreen()
+  expect(screen.getByRole("button", { name: "Añadir Remo" })).toBeDisabled()
+  await fireEvent.press(screen.getByRole("button", { name: "Añadir Remo" }))
+  expect(elegir).not.toHaveBeenCalled()
+})

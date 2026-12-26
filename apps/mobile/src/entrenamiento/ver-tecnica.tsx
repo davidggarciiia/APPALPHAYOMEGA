@@ -2,6 +2,7 @@ import { useEffect, useState } from "react"
 import {
   ActivityIndicator,
   Modal,
+  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -11,11 +12,14 @@ import {
 import { SafeAreaView } from "react-native-safe-area-context"
 import type { Ejercicio } from "@alpha-omega/shared"
 
-import { ETIQUETA_DE_GRUPO } from "../catalogo-ejercicios/catalogo"
-import { FiguraDeEjercicio, type AccesoAFiguras } from "../catalogo-ejercicios/figura-ejercicio"
+import { ETIQUETA_DE_GRUPO } from "../catalogo-ejercicios/grupos"
+import { LicenciaMapa, ZonasEjercicio } from "../catalogo-ejercicios/mapa-muscular"
+import { TecnicaEjercicio } from "../catalogo-ejercicios/tecnica-ejercicio"
+import type { AccesoAFiguras } from "../catalogo-ejercicios/figura-ejercicio"
+import { MedioTecnica } from "../catalogo-ejercicios/medio-tecnica"
 import { BotonSecundario } from "../componentes/formulario"
 import { Icono } from "../componentes/iconos"
-import { fondoDeMarca, tema } from "../tema"
+import { crearEstilos, useTema } from "../tema"
 import type { AlmacenLocal } from "./almacen-local"
 import { guardarFicha, leerFicha } from "./ficha-local"
 
@@ -45,6 +49,8 @@ export function VerTecnica({
   acceso: AccesoAFiguras
   cerrar: () => void
 }): React.JSX.Element {
+  const { tema } = useTema()
+  const estilos = useEstilos()
   const [carga, setCarga] = useState<Carga>({ fase: "cargando" })
   const [intento, setIntento] = useState(0)
 
@@ -79,9 +85,14 @@ export function VerTecnica({
       : null
 
   return (
-    <Modal visible animationType="none" onRequestClose={cerrar}>
+    <Modal
+      visible
+      animationType="none"
+      onRequestClose={cerrar}
+      {...(Platform.OS === "web" ? { "aria-label": "Técnica de " + nombre } : {})}
+    >
       <SafeAreaView style={estilos.pantalla}>
-        <ScrollView contentContainerStyle={estilos.contenido}>
+        <View style={estilos.barra}>
           <Pressable
             style={estilos.atras}
             accessibilityRole="button"
@@ -90,28 +101,29 @@ export function VerTecnica({
           >
             <Icono nombre="atras" color={tema.texto} />
           </Pressable>
+          <Text style={estilos.leyenda}>Técnica</Text>
+        </View>
+        <ScrollView contentContainerStyle={estilos.contenido}>
+          <View style={estilos.bloque}>
+            <Text accessibilityRole="header" aria-level={1} style={estilos.titulo}>
+              {carga.fase === "lista" ? carga.ejercicio.nombre : nombre}
+            </Text>
+            {carga.fase === "lista" && carga.ejercicio.figura && grupos !== null && (
+              <Text style={estilos.grupos}>{grupos}</Text>
+            )}
+          </View>
           {carga.fase === "cargando" && (
             <ActivityIndicator color={tema.acento} accessibilityLabel="Cargando la técnica" />
           )}
-          {carga.fase === "lista" &&
-            (carga.ejercicio.figura === null ? (
-              <View style={estilos.sinFigura}>
-                <Text style={estilos.nota}>Este ejercicio todavía no tiene animación.</Text>
-              </View>
-            ) : (
-              <FiguraDeEjercicio
-                acceso={acceso}
-                ejercicioId={carga.ejercicio.id}
-                figura={carga.ejercicio.figura}
-                nombre={carga.ejercicio.nombre}
-              />
-            ))}
-          <View style={estilos.bloque}>
-            <Text accessibilityRole="header" style={estilos.titulo}>
-              {carga.fase === "lista" ? carga.ejercicio.nombre : nombre}
-            </Text>
-            {grupos !== null && <Text style={estilos.grupos}>{grupos}</Text>}
-          </View>
+          {carga.fase === "lista" && (
+            <MedioTecnica key={carga.ejercicio.id} acceso={acceso} ejercicio={carga.ejercicio} />
+          )}
+          {carga.fase === "lista" && carga.ejercicio.figura === null && (
+            <ZonasEjercicio
+              principal={carga.ejercicio.grupoPrincipal}
+              secundarios={carga.ejercicio.gruposSecundarios}
+            />
+          )}
           {carga.fase === "error" && (
             <>
               <Text style={estilos.texto}>
@@ -129,44 +141,12 @@ export function VerTecnica({
                 </Text>
               )}
               <View style={estilos.bloque}>
-                <Text style={estilos.subtitulo} accessibilityRole="header">
+                <Text style={estilos.subtitulo} accessibilityRole="header" aria-level={2}>
                   Cómo hacerlo
                 </Text>
-                {carga.ejercicio.pasos.length === 0 ? (
-                  <Text style={estilos.texto}>{carga.ejercicio.instrucciones}</Text>
-                ) : (
-                  carga.ejercicio.pasos.map((paso, n) => (
-                    <View key={`${n}-${paso}`} style={estilos.paso}>
-                      <Text style={estilos.numero}>{n + 1}</Text>
-                      <Text style={[estilos.texto, estilos.flexible]}>{paso}</Text>
-                    </View>
-                  ))
-                )}
+                <TecnicaEjercicio ejercicio={carga.ejercicio} mostrarVideo={false} />
               </View>
-              {carga.ejercicio.evita !== null && (
-                <View style={estilos.bloque}>
-                  <Text style={estilos.subtitulo} accessibilityRole="header">
-                    Evita
-                  </Text>
-                  <Text style={estilos.texto}>{carga.ejercicio.evita}</Text>
-                </View>
-              )}
-              {carga.ejercicio.consejos.length > 0 && (
-                <View style={estilos.consejos}>
-                  {carga.ejercicio.consejos.map((consejo, n) => (
-                    <View
-                      key={`${n}-${consejo.titulo}`}
-                      style={[
-                        estilos.consejo,
-                        n < carga.ejercicio.consejos.length - 1 && estilos.separado,
-                      ]}
-                    >
-                      <Text style={estilos.tituloConsejo}>{consejo.titulo}</Text>
-                      <Text style={estilos.nota}>{consejo.texto}</Text>
-                    </View>
-                  ))}
-                </View>
-              )}
+              {!carga.ejercicio.figura && <LicenciaMapa />}
             </>
           )}
         </ScrollView>
@@ -175,55 +155,53 @@ export function VerTecnica({
   )
 }
 
-const estilos = StyleSheet.create({
-  pantalla: { flex: 1, ...fondoDeMarca },
-  contenido: {
-    padding: 20,
-    gap: 24,
-    width: "100%",
-    maxWidth: 560,
-    alignSelf: "center",
-  },
-  atras: {
-    width: 44,
-    height: 44,
-    borderRadius: 12,
-    backgroundColor: tema.superficie,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  sinFigura: {
-    minHeight: 160,
-    borderRadius: 20,
-    backgroundColor: tema.superficie,
-    alignItems: "center",
-    justifyContent: "center",
-    padding: 20,
-  },
-  bloque: { gap: 8 },
-  titulo: {
-    color: tema.texto,
-    fontSize: 34,
-    lineHeight: 38,
-    fontFamily: tema.fuenteTitulo,
-    textTransform: "uppercase",
-  },
-  grupos: { color: tema.textoTenue, fontFamily: tema.fuenteTexto, fontSize: 15 },
-  subtitulo: { color: tema.texto, fontFamily: tema.fuenteBoton, fontSize: 20 },
-  texto: { color: tema.texto, fontFamily: tema.fuenteTexto, fontSize: 15, lineHeight: 22 },
-  nota: { color: tema.textoTenue, fontFamily: tema.fuenteTexto, fontSize: 15, lineHeight: 21 },
-  aviso: { color: tema.aviso, fontFamily: tema.fuenteSemi, fontSize: 13, lineHeight: 19 },
-  paso: { flexDirection: "row", gap: 16, alignItems: "flex-start" },
-  numero: {
-    color: tema.acento,
-    fontFamily: tema.fuenteBoton,
-    fontSize: 15,
-    lineHeight: 22,
-    width: 12,
-  },
-  flexible: { flex: 1 },
-  consejos: { backgroundColor: tema.superficie, borderRadius: 20, paddingHorizontal: 16 },
-  consejo: { paddingVertical: 14, gap: 2 },
-  separado: { borderBottomWidth: 1, borderBottomColor: tema.borde },
-  tituloConsejo: { color: tema.texto, fontFamily: tema.fuenteBoton, fontSize: 15 },
-})
+const useEstilos = crearEstilos(({ fondoDeMarca, tema }) =>
+  StyleSheet.create({
+    pantalla: { flex: 1, ...fondoDeMarca },
+    contenido: {
+      padding: 20,
+      paddingTop: 8,
+      gap: 20,
+      width: "100%",
+      maxWidth: 560,
+      alignSelf: "center",
+    },
+    atras: {
+      width: 44,
+      height: 44,
+      borderRadius: 12,
+      backgroundColor: tema.superficie,
+      alignItems: "center",
+      justifyContent: "center",
+    },
+    barra: {
+      width: "100%",
+      maxWidth: 560,
+      alignSelf: "center",
+      paddingHorizontal: 20,
+      paddingVertical: 8,
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 12,
+    },
+    leyenda: {
+      color: tema.textoSecundario,
+      fontFamily: tema.fuenteSemi,
+      fontSize: 13,
+      textTransform: "uppercase",
+      letterSpacing: 1.6,
+    },
+    bloque: { gap: 8 },
+    titulo: {
+      color: tema.texto,
+      fontSize: 34,
+      lineHeight: 38,
+      fontFamily: tema.fuentePortada,
+      textTransform: "uppercase",
+    },
+    grupos: { color: tema.textoTenue, fontFamily: tema.fuenteTexto, fontSize: 15 },
+    subtitulo: { color: tema.texto, fontFamily: tema.fuenteBoton, fontSize: 20 },
+    texto: { color: tema.texto, fontFamily: tema.fuenteTexto, fontSize: 15, lineHeight: 22 },
+    aviso: { color: tema.aviso, fontFamily: tema.fuenteSemi, fontSize: 13, lineHeight: 19 },
+  }),
+)

@@ -1,5 +1,6 @@
 import { describe, it, jest } from "@jest/globals"
-import { fireEvent, render, screen, waitFor } from "@testing-library/react-native"
+import { Dimensions } from "react-native"
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react-native"
 import { ListadoEjerciciosSchema, type ListadoEjercicios } from "@alpha-omega/shared"
 
 import { ErrorDeRed } from "../lib/api"
@@ -43,6 +44,15 @@ function pintar(
 }
 
 describe("Catálogo de ejercicios", () => {
+  it("consulta la técnica en la lista y abre la edición solo si se pide", async () => {
+    const onAbrir = jest.fn()
+    await pintar(catalogoEnMemoria([PRESS]), { onAbrir })
+    await fireEvent.press(await screen.findByLabelText("Técnica de Press de banca"))
+    expect(screen.getByText(PRESS.instrucciones!)).toBeOnTheScreen()
+    expect(onAbrir).not.toHaveBeenCalled()
+    await fireEvent.press(screen.getByText("Editar ejercicio"))
+    expect(onAbrir).toHaveBeenCalledWith(PRESS.id)
+  })
   it("el selector también limita las búsquedas pegadas antes de validar el contrato", async () => {
     const rutas: string[] = []
     const api = crearApiDeCatalogo(async (ruta, esquema) => {
@@ -247,6 +257,22 @@ describe("Catálogo de ejercicios", () => {
     })
   })
 
+  it("mantiene los controles de crear y ver retirados con el móvil en horizontal", async () => {
+    const original = Dimensions.get("window")
+    try {
+      await act(() => Dimensions.set({ window: { ...original, width: 740, height: 360 } }))
+      const onNuevo = jest.fn()
+      await pintar(catalogoEnMemoria([PRESS, REMO]), { onNuevo })
+      await screen.findByRole("button", { name: "Press de banca. Pecho" })
+      await fireEvent.press(screen.getByRole("button", { name: "Crear un ejercicio nuevo" }))
+      expect(onNuevo).toHaveBeenCalledTimes(1)
+      await fireEvent.press(screen.getByRole("button", { name: "Ver los ejercicios retirados" }))
+      expect(await screen.findByText("Remo con barra")).toBeOnTheScreen()
+    } finally {
+      await act(() => Dimensions.set({ window: original }))
+    }
+  })
+
   it("da acceso al alta y a la edición de un ejercicio", async () => {
     const onNuevo = jest.fn()
     const onAbrir = jest.fn()
@@ -285,4 +311,32 @@ describe("Catálogo de ejercicios", () => {
 
     await screen.findByText("No hay ejercicios retirados.")
   })
+})
+
+it("la técnica evita repetir el párrafo ya dividido en pasos y distingue los avisos", async () => {
+  const pasos = ["Adopta la posición inicial.", "Regresa al inicio."]
+  await pintar(
+    catalogoEnMemoria([
+      {
+        ...PRESS,
+        pasos,
+        instrucciones: pasos.join(" "),
+        evita: "Impulso excesivo.",
+        consejos: [{ titulo: "Ajuste", texto: "Revisa el asiento." }],
+      },
+    ]),
+  )
+  await fireEvent.press(await screen.findByLabelText("Técnica de Press de banca"))
+  expect(screen.queryByText(pasos.join(" "))).toBeNull()
+  expect(screen.getByText("Adopta la posición inicial.")).toBeOnTheScreen()
+  expect(screen.getByText("Regresa al inicio.")).toBeOnTheScreen()
+  expect(screen.getByText("Impulso excesivo.")).toBeOnTheScreen()
+  expect(screen.getByText("Revisa el asiento.")).toBeOnTheScreen()
+})
+
+it("el texto introductorio escrito por el entrenador se conserva si aporta otras indicaciones", async () => {
+  await pintar(catalogoEnMemoria([{ ...PRESS, pasos: ["Adopta la posición inicial."] }]))
+  await fireEvent.press(await screen.findByLabelText("Técnica de Press de banca"))
+  expect(screen.getByText(PRESS.instrucciones)).toBeOnTheScreen()
+  expect(screen.getByText("Adopta la posición inicial.")).toBeOnTheScreen()
 })

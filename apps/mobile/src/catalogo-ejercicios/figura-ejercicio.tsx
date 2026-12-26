@@ -10,13 +10,13 @@ import {
 } from "react-native"
 import { useFocusEffect } from "expo-router"
 import { useVideoPlayer, VideoView, type VideoSource } from "expo-video"
-import { EjercicioSchema, type Figura } from "@alpha-omega/shared"
+import { EjercicioSchema, type Figura, type VideoEjercicio } from "@alpha-omega/shared"
 
 import { BotonSecundario } from "../componentes/formulario"
 import { Icono } from "../componentes/iconos"
 import { direccionDeLaApi } from "../lib/direccion-api"
 import { useSesion } from "../sesion"
-import { tema } from "../tema"
+import { crearEstilos, useTema } from "../tema"
 
 /**
  * Lo que necesita la figura para pedir su archivo: la API, el token vigente y
@@ -45,7 +45,9 @@ export function useAccesoAFiguras(): AccesoAFiguras {
  * La versión va en la dirección: si el entrenador cambia de figura o se sustituye
  * el archivo, la caché del móvil no puede servir el clip anterior.
  */
-export function rutaDeFigura(ejercicioId: string, figura: Figura): string {
+export function rutaDeFigura(ejercicioId: string, figura: Figura | VideoEjercicio): string {
+  if ("tipo" in figura)
+    return `/ejercicios/${encodeURIComponent(ejercicioId)}/video?v=${encodeURIComponent(figura.version)}`
   const version = encodeURIComponent(`${figura.medioId}.${figura.version}`)
   return `/ejercicios/${encodeURIComponent(ejercicioId)}/figura?v=${version}`
 }
@@ -69,7 +71,7 @@ type Fuente =
 function useFuente(
   acceso: AccesoAFiguras,
   ejercicioId: string,
-  figura: Figura,
+  figura: Figura | VideoEjercicio,
   intento: number,
 ): Fuente {
   const web = Platform.OS === "web"
@@ -123,7 +125,7 @@ function useFuente(
   if (token === null) return { fase: "error" }
   return {
     fase: "lista",
-    fuente: fuenteNativa(url, token, figura.sinConexion),
+    fuente: fuenteNativa(url, token, "tipo" in figura || figura.sinConexion),
     clave: `${url}#${String(intento)}`,
   }
 }
@@ -140,21 +142,26 @@ export function FiguraDeEjercicio({
   ejercicioId,
   figura,
   nombre,
+  pasos,
   alto,
 }: {
   acceso: AccesoAFiguras
   ejercicioId: string
-  figura: Figura
+  figura: Figura | VideoEjercicio
   nombre: string
+  pasos?: string[]
   /** Alto fijo en lugar del lienzo cuadrado: la tarjeta «Hoy toca» usa 184. */
   alto?: number
 }): React.JSX.Element {
+  const { tema } = useTema()
+  const estilos = useEstilos()
   const [intento, setIntento] = useState(0)
   const tamano =
     alto === undefined ? null : { height: alto, aspectRatio: undefined, maxWidth: undefined }
   const [fallo, setFallo] = useState(false)
   const [reintentando, setReintentando] = useState(false)
   const fuente = useFuente(acceso, ejercicioId, figura, intento)
+  const tutorial = "tipo" in figura
   const alFallar = useCallback(() => {
     setFallo(true)
   }, [])
@@ -177,8 +184,8 @@ export function FiguraDeEjercicio({
     return (
       <View style={estilos.aviso} accessibilityLiveRegion="polite">
         <Text style={estilos.textoAviso}>
-          No se ha podido cargar la animación.{" "}
-          {figura.sinConexion
+          {tutorial ? "No se ha podido cargar el vídeo. " : "No se ha podido cargar la animación. "}
+          {tutorial || figura.sinConexion
             ? "Revisa la conexión y vuelve a intentarlo."
             : "Esta animación solo se ve con conexión."}
         </Text>
@@ -193,8 +200,18 @@ export function FiguraDeEjercicio({
 
   if (fuente.fase === "cargando") {
     return (
-      <View style={[estilos.lienzo, tamano, estilos.centro]}>
-        <ActivityIndicator color={tema.acento} accessibilityLabel="Cargando la animación" />
+      <View
+        style={[
+          estilos.lienzo,
+          tamano,
+          tutorial && figura.tipo === "guia" && estilos.guia,
+          estilos.centro,
+        ]}
+      >
+        <ActivityIndicator
+          color={tema.acento}
+          accessibilityLabel={tutorial ? "Cargando el vídeo" : "Cargando la animación"}
+        />
       </View>
     )
   }
@@ -203,8 +220,10 @@ export function FiguraDeEjercicio({
     <Reproductor
       key={fuente.clave}
       fuente={fuente.fuente}
+      tutorial={tutorial ? figura.tipo : undefined}
       nombre={nombre}
       alFallar={alFallar}
+      pasos={pasos}
       alto={alto}
     />
   )
@@ -212,19 +231,27 @@ export function FiguraDeEjercicio({
 
 function Reproductor({
   fuente,
+  tutorial,
   nombre,
   alFallar,
+  pasos,
   alto,
 }: {
   fuente: VideoSource
+  tutorial?: VideoEjercicio["tipo"]
   nombre: string
   alFallar: () => void
+  pasos?: string[]
   alto?: number
 }): React.JSX.Element {
+  const { tema } = useTema()
+  const estilos = useEstilos()
   const tamano =
     alto === undefined ? null : { height: alto, aspectRatio: undefined, maxWidth: undefined }
   // La fuente se fija al montar: un token renovado no debe reiniciar el clip.
   const [inicial] = useState(fuente)
+  const vista = useRef<VideoView>(null)
+  const [avisoCompleta, setAvisoCompleta] = useState(false)
   const montado = useRef(false)
   useLayoutEffect(() => {
     montado.current = true
@@ -233,13 +260,13 @@ function Reproductor({
     }
   }, [])
   const jugador = useVideoPlayer(inicial, (nuevo) => {
-    nuevo.loop = true
+    nuevo.loop = tutorial !== "guia"
     nuevo.muted = true
   })
   const [lista, setLista] = useState(jugador.status === "readyToPlay")
   const [pausadaPorPersona, setPausadaPorPersona] = useState(false)
   const pausada = useRef(false)
-  pausada.current = pausadaPorPersona
+  if (!tutorial) pausada.current = pausadaPorPersona
 
   useEffect(() => {
     if (jugador.status === "error") alFallar()
@@ -254,6 +281,7 @@ function Reproductor({
 
   // Quien pide menos movimiento la ve parada hasta que pulse reanudar.
   useEffect(() => {
+    if (tutorial === "guia") return
     let vigente = true
     AccessibilityInfo.isReduceMotionEnabled()
       .catch(() => false)
@@ -266,7 +294,7 @@ function Reproductor({
     return () => {
       vigente = false
     }
-  }, [jugador])
+  }, [jugador, tutorial])
 
   // Salir de la pantalla la para; volver la reanuda si nadie la había pausado.
   useFocusEffect(
@@ -276,9 +304,12 @@ function Reproductor({
         // El cleanup pasivo de useVideoPlayer libera el objeto antes de este.
         // El cleanup de layout ya marcó el desmontaje: Expo se ocupa de pararlo.
         // Un blur con la pantalla aún montada sí tiene que pausar el jugador.
-        if (montado.current) jugador.pause()
+        if (montado.current) {
+          if (tutorial) pausada.current = !jugador.playing
+          jugador.pause()
+        }
       }
-    }, [jugador]),
+    }, [jugador, tutorial]),
   )
 
   function alternar(): void {
@@ -288,72 +319,212 @@ function Reproductor({
   }
 
   return (
-    <View style={[estilos.marco, alto !== undefined && estilos.marcoCompleto]}>
+    <View
+      style={[estilos.marco, (alto !== undefined || tutorial === "guia") && estilos.marcoCompleto]}
+    >
       <View
-        style={[estilos.lienzo, tamano, alto !== undefined && estilos.lienzoCompleto]}
-        accessible
-        accessibilityRole="image"
-        accessibilityLabel={`Animación de la técnica: ${nombre}`}
+        style={[
+          estilos.lienzo,
+          tamano,
+          alto !== undefined && estilos.lienzoCompleto,
+          tutorial === "guia" && estilos.guia,
+        ]}
+        accessible={!tutorial}
+        accessibilityRole={tutorial ? undefined : "image"}
+        accessibilityLabel={
+          tutorial ? `Vídeo de técnica: ${nombre}` : `Animación de la técnica: ${nombre}`
+        }
       >
         <VideoView
+          ref={vista}
           player={jugador}
-          nativeControls={false}
+          nativeControls={!!tutorial}
+          fullscreenOptions={{
+            enable: !!tutorial,
+            orientation: tutorial === "guia" ? "landscape" : "default",
+          }}
+          requiresLinearPlayback={false}
+          playsInline
           contentFit="contain"
           style={estilos.video}
         />
         {!lista && (
-          <View style={[StyleSheet.absoluteFill, estilos.centro]}>
+          <View pointerEvents="none" style={[StyleSheet.absoluteFill, estilos.centro]}>
             <ActivityIndicator color={tema.acento} />
           </View>
         )}
       </View>
-      <Pressable
-        onPress={alternar}
-        accessibilityRole="button"
-        accessibilityLabel={pausadaPorPersona ? "Reanudar la animación" : "Pausar la animación"}
-        style={estilos.pausa}
-        hitSlop={6}
-      >
-        <Icono nombre={pausadaPorPersona ? "reproducir" : "pausa"} color={tema.texto} tamano={20} />
-      </Pressable>
+      {tutorial ? (
+        <Pressable
+          accessibilityRole="button"
+          style={estilos.ampliar}
+          onPress={() => {
+            setAvisoCompleta(false)
+            void vista.current?.enterFullscreen().catch(() => setAvisoCompleta(true))
+          }}
+        >
+          <Text style={estilos.textoAmpliar}>Pantalla completa</Text>
+        </Pressable>
+      ) : (
+        <Pressable
+          onPress={alternar}
+          accessibilityRole="button"
+          accessibilityLabel={pausadaPorPersona ? "Reanudar la animación" : "Pausar la animación"}
+          style={estilos.pausa}
+          hitSlop={6}
+        >
+          <Icono
+            nombre={pausadaPorPersona ? "reproducir" : "pausa"}
+            color={tema.texto}
+            tamano={20}
+          />
+        </Pressable>
+      )}
+      {lista && tutorial === "guia" && pasos && pasos.length > 0 && (
+        <LecturaDeGuia jugador={jugador} pasos={pasos} />
+      )}
+      {avisoCompleta && (
+        <Text style={estilos.textoAviso}>Usa los controles del vídeo para ampliarlo.</Text>
+      )}
     </View>
   )
 }
 
-const estilos = StyleSheet.create({
-  // El botón de pausa va encima del clip, arriba a la derecha, como en el diseño.
-  marco: { width: "100%", maxWidth: 420, alignSelf: "center" },
-  marcoCompleto: { maxWidth: undefined },
-  lienzoCompleto: { borderRadius: 14 },
-  lienzo: {
-    aspectRatio: 1,
-    width: "100%",
-    maxWidth: 420,
-    alignSelf: "center",
-    borderRadius: 20,
-    overflow: "hidden",
-    backgroundColor: tema.hundido,
-  },
-  video: { flex: 1 },
-  centro: { alignItems: "center", justifyContent: "center" },
-  pausa: {
-    position: "absolute",
-    top: 8,
-    right: 8,
-    width: 44,
-    height: 44,
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: tema.bordeFuerte,
-    backgroundColor: "rgba(14,13,11,.7)",
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  aviso: { gap: 8, padding: 16, borderRadius: 20, backgroundColor: tema.superficie },
-  textoAviso: {
-    color: tema.textoSecundario,
-    fontFamily: tema.fuenteTexto,
-    fontSize: 15,
-    lineHeight: 21,
-  },
-})
+/** Permite leer los pasos incluso si los controles nativos cubren el vídeo al pausarlo. */
+function LecturaDeGuia({
+  jugador,
+  pasos,
+}: {
+  jugador: ReturnType<typeof useVideoPlayer>
+  pasos: string[]
+}): React.JSX.Element | null {
+  const s = useEstilos()
+  const { inicios, duracion } = useMemo(() => {
+    // Misma cadencia que tools/tutoriales/guias.py, 20 fps y un mínimo de 45 fotogramas.
+    let cuadros = 0
+    const inicios = pasos.map((t) => {
+      const inicio = cuadros / 20
+      cuadros += Math.max(45, Array.from(t.trim().replace(/\s+/g, " ")).length)
+      return inicio
+    })
+    return { inicios, duracion: cuadros / 20 }
+  }, [pasos])
+  const [indice, cambiar] = useState(-1)
+  useFocusEffect(
+    useCallback(() => {
+      function leer() {
+        const posicion = jugador.currentTime
+        // Si el entrenador actualizó el texto y el vídeo es anterior, conserva los controles nativos.
+        if (!Number.isFinite(posicion) || !(Math.abs(jugador.duration - duracion) < 0.15)) {
+          cambiar(-1)
+          return
+        }
+        let actual = 0
+        while (actual + 1 < inicios.length && inicios[actual + 1]! <= posicion) actual++
+        cambiar(actual)
+      }
+      leer()
+      const reloj = setInterval(leer, 250)
+      return () => clearInterval(reloj)
+    }, [jugador, inicios, duracion]),
+  )
+  if (indice < 0) return null
+  function saltar(i: number) {
+    jugador.currentTime = inicios[i]! + 0.05
+    cambiar(i)
+  }
+  return (
+    <View style={s.lectura}>
+      <View style={s.saltos}>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Paso anterior"
+          disabled={indice === 0}
+          onPress={() => saltar(indice - 1)}
+          style={s.salto}
+        >
+          <Text style={indice === 0 ? s.inactivo : s.textoAmpliar}>Anterior</Text>
+        </Pressable>
+        <Text style={s.numeroPaso}>
+          Paso {indice + 1} de {pasos.length}
+        </Text>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Paso siguiente"
+          disabled={indice === pasos.length - 1}
+          onPress={() => saltar(indice + 1)}
+          style={s.salto}
+        >
+          <Text style={indice === pasos.length - 1 ? s.inactivo : s.textoAmpliar}>Siguiente</Text>
+        </Pressable>
+      </View>
+      <Text selectable style={s.paso}>
+        {pasos[indice]}
+      </Text>
+    </View>
+  )
+}
+
+const useEstilos = crearEstilos(({ tema }) =>
+  StyleSheet.create({
+    // El botón de pausa va encima del clip, arriba a la derecha, como en el diseño.
+    marco: { width: "100%", maxWidth: 420, alignSelf: "center" },
+    marcoCompleto: { maxWidth: undefined },
+    lienzoCompleto: { borderRadius: 14 },
+    lienzo: {
+      aspectRatio: 1,
+      width: "100%",
+      maxWidth: 420,
+      alignSelf: "center",
+      borderRadius: 20,
+      overflow: "hidden",
+      backgroundColor: tema.hundido,
+    },
+    guia: { aspectRatio: 16 / 9, maxWidth: undefined, borderRadius: 12 },
+    ampliar: { minHeight: 44, justifyContent: "center", alignSelf: "flex-end" },
+    textoAmpliar: { fontFamily: tema.fuenteSemi, fontSize: 14, color: tema.acento },
+    video: { flex: 1, width: "100%", height: "100%" },
+    centro: { alignItems: "center", justifyContent: "center" },
+    pausa: {
+      position: "absolute",
+      top: 8,
+      right: 8,
+      width: 44,
+      height: 44,
+      borderRadius: 12,
+      borderWidth: 1,
+      borderColor: tema.bordeFuerte,
+      backgroundColor: "rgba(14,13,11,.7)",
+      alignItems: "center",
+      justifyContent: "center",
+    },
+    lectura: {
+      borderTopColor: tema.bordeFuerte,
+      borderTopWidth: StyleSheet.hairlineWidth,
+      paddingBottom: 10,
+    },
+    saltos: {
+      flexDirection: "row",
+      alignItems: "center",
+      justifyContent: "space-between",
+      flexWrap: "wrap",
+      columnGap: 4,
+    },
+    salto: { minHeight: 44, justifyContent: "center", paddingHorizontal: 2 },
+    numeroPaso: { fontFamily: tema.fuenteSemi, fontSize: 14, color: tema.texto },
+    inactivo: {
+      fontFamily: tema.fuenteSemi,
+      fontSize: 14,
+      color: tema.textoSecundario,
+      opacity: 0.65,
+    },
+    paso: { fontFamily: tema.fuenteTexto, fontSize: 16, lineHeight: 23, color: tema.texto },
+    aviso: { gap: 8, padding: 16, borderRadius: 20, backgroundColor: tema.superficie },
+    textoAviso: {
+      color: tema.textoSecundario,
+      fontFamily: tema.fuenteTexto,
+      fontSize: 15,
+      lineHeight: 21,
+    },
+  }),
+)

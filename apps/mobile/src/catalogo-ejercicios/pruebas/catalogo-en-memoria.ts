@@ -108,6 +108,8 @@ export function catalogoEnMemoria(
         (fila) =>
           (estado === "todos" || fila.estado === estado) &&
           normalizar(fila.nombre).includes(texto) &&
+          (filtros.grupoPrincipal === undefined ||
+            filtros.grupoPrincipal === fila.grupoPrincipal) &&
           (filtros.grupo === undefined ||
             fila.grupoPrincipal === filtros.grupo ||
             fila.gruposSecundarios.includes(filtros.grupo)),

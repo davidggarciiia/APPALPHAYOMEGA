@@ -1,4 +1,4 @@
-import { describe, expect, it, jest } from "@jest/globals"
+import { describe, it, jest } from "@jest/globals"
 import { fireEvent, render, screen, waitFor } from "@testing-library/react-native"
 import { EjercicioSchema, type Ejercicio, type EjercicioPrescrito } from "@alpha-omega/shared"
 
@@ -87,6 +87,34 @@ async function pintar(
 }
 
 describe("Ver la técnica durante el entrenamiento", () => {
+  it("una demostración tiene etiqueta y pantalla completa, junto al mapa y los pasos", async () => {
+    const video = { tipo: "movimiento" as const, version: "1234567890abcdef12345678" }
+    const { local } = await pintar(async () => ({ ...ficha(null), video }))
+    expect(await screen.findByText("Demostración en vídeo")).toBeOnTheScreen()
+    expect(screen.getByText("Principal · Cuádriceps")).toBeOnTheScreen()
+    expect(screen.getByText(/Pies a la anchura/)).toBeOnTheScreen()
+    expect(screen.getByRole("button", { name: "Pantalla completa" })).toBeOnTheScreen()
+    await waitFor(async () =>
+      expect((await leerFicha(local, CUENTA, EJERCICIO))?.video).toEqual(video),
+    )
+  })
+
+  it("con guía y figura, muestra primero la figura y permite cambiar de medio sin dos reproductores", async () => {
+    await pintar(async () => ({
+      ...CON_FIGURA,
+      video: { tipo: "guia", version: "1234567890abcdef12345678" },
+    }))
+    expect(
+      await screen.findByLabelText("Animación de la técnica: Sentadilla trasera"),
+    ).toBeOnTheScreen()
+    await fireEvent.press(screen.getByRole("button", { name: "Guía animada" }))
+    expect(screen.getByLabelText("Vídeo de técnica: Sentadilla trasera")).toBeOnTheScreen()
+    expect(screen.queryByLabelText("Pausar la animación")).toBeNull()
+    await fireEvent.press(screen.getByRole("button", { name: "Movimiento" }))
+    expect(screen.queryByText("Pantalla completa")).toBeNull()
+    expect(screen.getByLabelText("Pausar la animación")).toBeOnTheScreen()
+  })
+
   it("enseña la animación y las instrucciones, también de un ejercicio retirado, y guarda la ficha", async () => {
     const { local } = await pintar(async () => CON_FIGURA)
 
@@ -125,8 +153,40 @@ describe("Ver la técnica durante el entrenamiento", () => {
     expect(await screen.findByText(/La primera vez necesitas conexión/)).toBeTruthy()
     await fireEvent.press(screen.getByRole("button", { name: "Reintentar" }))
 
-    expect(await screen.findByText("Este ejercicio todavía no tiene animación.")).toBeTruthy()
-    expect(screen.queryByRole("image")).toBeNull()
+    expect(await screen.findByText("Principal · Cuádriceps")).toBeOnTheScreen()
+    expect(screen.getByText("Secundario · Glúteos")).toBeOnTheScreen()
+    expect(screen.queryByRole("image", { name: /Animación de la técnica/ })).toBeNull()
+    await fireEvent.press(screen.getByRole("button", { name: "Licencia del mapa" }))
+    expect(screen.getByText(/Copyright \(c\) 2022 ELABBASSI Hicham/)).toBeOnTheScreen()
+  })
+
+  it("conserva la indicación propia del entrenador aunque la ficha tenga pasos", async () => {
+    const ejercicio = {
+      ...ficha(null),
+      pasos: ["Paso inicial", "Paso siguiente"],
+      evita: "Evita perder el ritmo",
+    }
+    await pintar(async () => ejercicio)
+    expect(await screen.findByText(ejercicio.instrucciones)).toBeOnTheScreen()
+    expect(screen.getByLabelText("Paso 2 de 2. Paso siguiente")).toBeOnTheScreen()
+    expect(screen.getByText("Evita perder el ritmo")).toBeOnTheScreen()
+  })
+
+  it("sin grupos secundarios muestra solo la zona principal incluso desde la copia sin red", async () => {
+    const ejercicio = {
+      ...ficha(null),
+      gruposSecundarios: [],
+      instrucciones: "Paso inicial Paso siguiente",
+      pasos: ["Paso inicial", "Paso siguiente"],
+    }
+    const local = almacen()
+    await pintar(async () => ejercicio, local)
+    await waitFor(async () => expect(await leerFicha(local, CUENTA, EJERCICIO)).not.toBeNull())
+    await pintar(() => Promise.reject(new ErrorDeRed("sin red")), local)
+    expect(await screen.findByText("Principal · Cuádriceps")).toBeOnTheScreen()
+    expect(screen.queryByText(/Secundarios? ·/)).toBeNull()
+    expect(screen.queryByText(ejercicio.instrucciones)).toBeNull()
+    expect(screen.getByText("Paso siguiente")).toBeOnTheScreen()
   })
 
   it("volver cierra la técnica sin tocar el entrenamiento", async () => {
