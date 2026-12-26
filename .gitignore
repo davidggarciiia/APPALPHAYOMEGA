@@ -24,6 +24,9 @@ Thumbs.db
 # Objetos del almacén local de fotos (desarrollo y pruebas). Nunca a Git.
 .almacen-local/
 
+# Registros, capturas y pruebas sueltas de las sesiones de trabajo.
+.tmp/
+
 # Cachés de Python de tools/ (se regeneran solas).
 __pycache__/
 *.pyc

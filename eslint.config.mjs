@@ -12,6 +12,10 @@ export default tseslint.config(
       "**/.claude/worktrees/**",
       // Proyecto aparte de los tutoriales en 3D, con su propia configuración.
       "muneco-david/**",
+      // Generador de vídeos (WebGL) y material de marca: tampoco son código de la app.
+      "tools/animaciones-3d/**",
+      "marca/**",
+      ".tmp/**",
     ],
   },
   js.configs.recommended,
