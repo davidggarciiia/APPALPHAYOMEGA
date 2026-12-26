@@ -351,3 +351,9 @@ Integración Bluetooth de dispositivos, importación automática de informes de 
 Un entrenador puede completar una valoración inicial, guardar y continuar, publicar, programar y realizar una revisión con medidas/pruebas/fotos distintas. El cliente ve exactamente lo publicado y compara resultados equivalentes, con acceso al historial previo. No puede editar el protocolo ni los resultados profesionales ni consultar otro cliente. Los reintentos, el uso simultáneo de dos dispositivos y los cambios de versión no pierden ni duplican datos.
 
 Las pruebas de código, visuales y físicas se registran por separado. Se siguen pendientes hasta existir evidencia real, incluidas las comprobaciones T05/T06/T17 de la entrega anterior. Preparar este plan no ejecuta migraciones, modifica cuentas, publica valoraciones ni introduce datos de salud de prueba en la cuenta principal.
+
+## Progreso visual y revisiones con plicómetro
+
+Se amplía el módulo de seguimiento existente. El [diagnóstico y criterios](progreso-visual.md) delimitan la intervención. Se conserva el resto del plan y sus comprobaciones pendientes.
+
+Empezar por el orden y coste de las consultas con PostgreSQL aislado. Usar las series publicadas y los permisos actuales en gráficos y comparaciones. A continuación, trabajar la galería privada y el registro en consulta. Unirlo en las rutas de cliente y entrenador. Comprobar cada cambio con pruebas específicas antes de la revisión completa. Los controles de publicación y de consentimiento se conservan.

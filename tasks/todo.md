@@ -1355,3 +1355,29 @@ No crear tareas, formulario, API, tabla ni señal de «actividad realizada» de 
 **Dependencias:** Q02 y disponibilidad real de dispositivo/participantes. **Responsable:** Claude principal coordina evidencia; observación humana necesaria. **Archivos previstos:** `tasks/evidencia-valoraciones.md`. **Tamaño:** S, 1 archivo; no estimar como una prueba automatizable.
 
 **Punto de control Q · Q01–Q03:** [ ] técnica, visual, físico y observado tienen resultados separados; [ ] cada criterio aprobado enlaza evidencia; [ ] solo se marcan terminadas las tareas demostradas y se entrega la relación precisa de pendientes, decisiones del PDF y almacenamiento de producción.
+
+## Progreso visual y revisiones con plicómetro
+
+Ampliación de [seguimiento corporal](progreso-visual.md). La verificación de este bloque es independiente de las tareas anteriores.
+
+- [x] PV1. Medir y ordenar el acceso al histórico en Prisma y en los servicios de seguimiento. Comprobar PostgreSQL, migraciones y E2E de paginación, evolución y permisos.
+- [x] PV2. Hacer legibles las series, periodos y puntos de la gráfica. Probar un dato, fechas repetidas, precisión decimal y movimiento reducido.
+- [x] PV3. Integrar la evolución en Progreso. Verificar que se abre la serie seleccionada con sus datos publicados y que los registros sin datos suficientes se describen con precisión.
+- [x] PV4. Unificar la pareja inicial de fotos entre resumen y galería. Verificar coincidencia de pose, autor, retiradas y cambios de fecha con pruebas de componente.
+- [x] PV5. Integrar la comparación visual y privacidad de las fotos. Probar manejo sin arrastre, error de carga, retirada y recuperación.
+- [x] PV6. Agilizar la toma de pliegues y la revisión de puntos. Probar lecturas, selección, datos pendientes y bloqueo al guardar.
+- [x] PV7. Revisar la primera visita y la siguiente desde las rutas profesionales. Probar la separación entre borrador y publicación.
+- [x] PV8. Contrastar las tareas y los estados de los tres perfiles con datos ficticios, anchos móviles y temas claro y oscuro.
+- [x] PV9. Verificar tipos, estilo, pruebas de los paquetes, pruebas HTTP y exportaciones. Documentar resultados y límites de las pruebas.
+
+- [x] PV10. Facilitar la localización y selección de ejercicios en el catálogo y al preparar sesiones.
+- [x] PV11. Añadir formas de crear y revisar dietas por tipo de día y comprobar su uso como cliente.
+- [x] PV12. Mejorar la atención de clientes desde la cartera y el resumen del entrenador.
+
+- [x] PV13. Conectar los contratos de reservas, huecos, notificaciones y bonos existentes a la app. Verificar los permisos del entrenador y el modo de consulta del cliente.
+- [x] PV14. Cubrir la agenda del entrenador, apertura de huecos y asignación, cancelación con decisión de saldo, asistencia y gestión de bonos desde cada ficha.
+- [x] PV15. Incorporar las citas del cliente, el saldo y los avisos a sus pantallas habituales.
+- [x] PV16. Revisar la navegación general, Hoy, sesión de entrenamiento, recuperación de acceso, perfil, notificaciones y accesibilidad. Probar recorridos completos.
+
+- [x] PV17. Revisar la composición con solo pliegues, fechas comparadas y acceso desde la ficha profesional aunque no haya sesiones ni peso. Contrastar con el recorrido real del cliente.
+- [x] PV18. Afinar los colores desde el rayo, las imágenes de cabecera y la tipografía de las acciones principales en ambos temas sin perder contraste.
