@@ -1,6 +1,6 @@
 import { useCallback, useMemo, useState } from "react"
 import { useFocusEffect } from "expo-router"
-import { StyleSheet, Text, View, useWindowDimensions } from "react-native"
+import { Platform, StyleSheet, Text, View, useWindowDimensions } from "react-native"
 import {
   compararSemanas,
   estadoDeProgresion,
@@ -249,50 +249,85 @@ function SesionProgresion({
 }): React.JSX.Element {
   const s = useEstilos()
   const { fontScale } = useWindowDimensions()
+  const partes = sesion.partes ?? [{ ejercicio: sesion.ejercicio, series: sesion.series }]
+  const varias = partes.length > 1
+  const etiqueta = partes
+    .map(({ ejercicio, series }, indice) => {
+      const resumen = series
+        .map(
+          (serie, i) =>
+            `Serie ${i + 1}, ${serieLegible(serie)}${serie.hecha ? `, RIR ${serie.rir ?? "sin registrar"}` : ""}`,
+        )
+        .join(". ")
+      return (
+        (varias ? "Bloque " + (indice + 1) + ". " : "") +
+        pautaDelEjercicio(ejercicio) +
+        ". " +
+        resumen
+      )
+    })
+    .join(". ")
   return (
     <Pulsable
       testID="sesion-progresion"
       style={s.sesion}
-      accessibilityLabel={`${fechaLegible(sesion.fecha)}, ${pautaDelEjercicio(sesion.ejercicio)}. ${sesion.series.map((s, i) => `Serie ${i + 1}, ${serieLegible(s)}${s.hecha ? `, RIR ${s.rir ?? "sin registrar"}` : ""}`).join(". ")}. Abrir sesión`}
+      accessibilityHint="Abrir sesión"
+      accessibilityLabel={
+        Platform.OS === "web"
+          ? undefined
+          : `${fechaLegible(sesion.fecha)}, ${etiqueta}. Abrir sesión`
+      }
       onPress={abrir}
     >
       <View style={s.cabeceraSesion}>
         <Text style={s.texto}>{fechaLegible(sesion.fecha)}</Text>
-        <Text style={s.tenue}>{pautaDelEjercicio(sesion.ejercicio)}</Text>
+        {!varias && <Text style={s.tenue}>{pautaDelEjercicio(sesion.ejercicio)}</Text>}
       </View>
-      <View style={s.series}>
-        {sesion.series.map((serie, i) => (
-          <View
-            key={serie.serieId}
-            style={[
-              s.serie,
-              !serie.hecha && { opacity: 0.5 },
-              {
-                flexBasis:
-                  fontScale > 1.3 ? "45%" : `${100 / Math.min(sesion.series.length, 4) - 3}%`,
-              },
-            ]}
-            accessible
-            accessibilityLabel={`Serie ${i + 1}, ${serieLegible(serie)}${serie.hecha ? `, RIR ${serie.rir ?? "sin registrar"}` : ""}`}
-          >
-            <Text style={[s.valor, !serie.hecha && s.tenue]}>{serieLegible(serie)}</Text>
-            {serie.hecha && (
-              <Text
+      {partes.map(({ ejercicio, series }, parte) => (
+        <View key={ejercicio.id} style={s.parte}>
+          {varias && (
+            <Text style={s.tenue}>
+              Bloque {parte + 1} · {pautaDelEjercicio(ejercicio)}
+            </Text>
+          )}
+          <View style={s.series}>
+            {series.map((serie, i) => (
+              <View
+                key={serie.serieId}
                 style={[
-                  s.tenue,
-                  serie.rir != null &&
-                  sesion.rirPorSerie[serie.serieId] &&
-                  serie.rir < sesion.rirPorSerie[serie.serieId]!.min
-                    ? s.aviso
-                    : null,
+                  s.serie,
+                  !serie.hecha && { opacity: 0.5 },
+                  {
+                    flexBasis: fontScale > 1.3 ? "45%" : `${100 / Math.min(series.length, 4) - 3}%`,
+                  },
                 ]}
+                accessible
+                accessibilityLabel={
+                  Platform.OS === "web"
+                    ? undefined
+                    : `Serie ${i + 1}, ${serieLegible(serie)}${serie.hecha ? `, RIR ${serie.rir ?? "sin registrar"}` : ""}`
+                }
               >
-                RIR {serie.rir ?? "—"}
-              </Text>
-            )}
+                <Text style={[s.valor, !serie.hecha && s.tenue]}>{serieLegible(serie)}</Text>
+                {serie.hecha && (
+                  <Text
+                    style={[
+                      s.tenue,
+                      serie.rir != null &&
+                      sesion.rirPorSerie[serie.serieId] &&
+                      serie.rir < sesion.rirPorSerie[serie.serieId]!.min
+                        ? s.aviso
+                        : null,
+                    ]}
+                  >
+                    RIR {serie.rir === 5 ? "5+" : (serie.rir ?? "—")}
+                  </Text>
+                )}
+              </View>
+            ))}
           </View>
-        ))}
-      </View>
+        </View>
+      ))}
     </Pulsable>
   )
 }
@@ -349,6 +384,7 @@ const useEstilos = crearEstilos(({ tipo, tema }) =>
     flex: { flex: 1, gap: 4 },
     sesion: { backgroundColor: tema.superficie, borderRadius: radio.tarjeta, padding: 16, gap: 16 },
     cabeceraSesion: { gap: 4 },
+    parte: { gap: 8 },
     series: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
     serie: { gap: 4, minHeight: 44 },
     valor: {

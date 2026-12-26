@@ -10,116 +10,34 @@ import Animated, {
 import Svg, { Path } from "react-native-svg"
 import type { Anterior, ValoresEjecutados } from "@alpha-omega/shared"
 
-import type { BarraAjusteProps } from "../componentes/barra-ajuste"
 import { Anillo } from "../componentes/anillo"
 import { ChipsRir } from "../componentes/chips-rir"
-import { FilaSerie, type CeldaSerie } from "../componentes/fila-serie"
+import { FilaSerie, anchoAnterior, type CeldaSerie } from "../componentes/fila-serie"
 import { Icono } from "../componentes/iconos"
 import { useMovimientoReducido } from "../componentes/movimiento"
 import { crearEstilos, useTema } from "../tema"
-import type { EdicionRegistro, EjercicioConDistancia, SerieConDistancia } from "./registro-modelo"
+import {
+  serieDeRirFinal,
+  type EjercicioConDistancia,
+  type SerieConDistancia,
+} from "./registro-modelo"
 import { resumenPrescrito } from "./sesion/modelo"
 import { cargaSugeridaDeFase, decimalDeFase } from "./plan/ajustes-fase"
 
-type SerieReal = EdicionRegistro["series"][number]
-type Unidad = SerieConDistancia["tipoMedicion"]
+import {
+  UNIDADES,
+  cargaDePartida,
+  cantidadObjetivo,
+  completarSerie,
+  decimal,
+  llevaPeso,
+  modoDeRir,
+  type SerieReal,
+} from "./sesion/campos-serie"
+export { ajusteDeSerie, cargaDePartida, cantidadObjetivo } from "./sesion/campos-serie"
 export type FocoSerie = { serieId: string; celda: CeldaSerie }
 export type DeshacerSerie = { mensaje: string; deshacer: () => void }
 export type RecordPersonal = { serieId: string; mejora: string }
-
-const UNIDADES = {
-  repeticiones: { cabecera: "REPS", corta: "REPS", ajuste: "reps", maximo: 10000 },
-  tiempo: { cabecera: "SEG", corta: "S", ajuste: "seg", maximo: 86400 },
-  distancia: { cabecera: "M", corta: "M", ajuste: "m", maximo: 100000 },
-} as const satisfies Record<
-  Unidad,
-  { cabecera: string; corta: string; ajuste: "reps" | "seg" | "m"; maximo: number }
->
-
-function decimal(valor: number): string {
-  return String(valor).replace(".", ",")
-}
-
-/** La dosis prescrita es también la sugerencia al marcar una celda vacía. */
-export function cantidadObjetivo(serie: SerieConDistancia): number {
-  switch (serie.tipoMedicion) {
-    case "repeticiones":
-      return serie.repeticiones
-    case "tiempo":
-      return serie.segundos
-    case "distancia":
-      return serie.metros
-  }
-}
-
-/**
- * Carga con la que arranca una celda de peso vacía: la pauta del entrenador; si no
- * hay, la última serie del ejercicio ya escrita en esta sesión; después, la de la fase
- * y, por último, lo que se levantó la última vez («Anterior»). Es solo una sugerencia:
- * no se registra hasta que el cliente la ajusta o marca la serie.
- */
-export function cargaDePartida(
-  ejercicio: EjercicioConDistancia,
-  series: readonly SerieReal[],
-  serieId: string,
-  sugerenciaDeFase: number | null = null,
-  anterior?: Pick<Anterior, "valores" | "series">,
-): number | null {
-  const indice = ejercicio.series.findIndex((serie) => serie.id === serieId)
-  if (indice < 0) return null
-  const pautada = ejercicio.series[indice]!.pesoKg
-  if (pautada !== null) return pautada
-  for (let i = indice - 1; i >= 0; i--) {
-    const texto = series.find((real) => real.serieId === ejercicio.series[i]!.id)?.peso.trim() ?? ""
-    if (texto === "") continue
-    const valor = Number(texto.replace(",", "."))
-    if (Number.isFinite(valor) && valor >= 0) return valor
-  }
-  if (sugerenciaDeFase !== null) return sugerenciaDeFase
-  const previa = anterior?.series?.find((serie) => serie.numero === indice + 1)?.valores.pesoKg
-  return previa ?? anterior?.valores.pesoKg ?? null
-}
-
-/** La pantalla deriva su única barra fija de la serie enfocada. */
-export function ajusteDeSerie(
-  ejercicio: EjercicioConDistancia,
-  real: SerieReal,
-  celda: CeldaSerie,
-  sugerenciaCarga: number | null = null,
-): Pick<
-  BarraAjusteProps,
-  "unidad" | "valor" | "subidaKg" | "objetivo" | "minimo" | "maximo"
-> | null {
-  const prescrita = ejercicio.series.find((serie) => serie.id === real.serieId)
-  if (!prescrita) return null
-  const numero = (texto: string, sugerido: number | null): number | null => {
-    if (texto.trim() === "") return sugerido
-    const valor = Number(texto.replace(",", "."))
-    return Number.isFinite(valor) ? valor : null
-  }
-  if (celda === "peso")
-    return {
-      unidad: "kg",
-      valor: numero(real.peso, prescrita.pesoKg ?? sugerenciaCarga),
-      subidaKg: ejercicio.subidaKg,
-      minimo: 0,
-      maximo: 1000,
-    }
-  if (celda === "rir")
-    return {
-      unidad: "rir",
-      valor: real.rir ?? ejercicio.rir?.min ?? null,
-      objetivo: ejercicio.rir?.min,
-      minimo: 0,
-      maximo: 5,
-    }
-  return {
-    unidad: UNIDADES[prescrita.tipoMedicion].ajuste,
-    valor: numero(real.valor, cantidadObjetivo(prescrita)),
-    minimo: 1,
-    maximo: UNIDADES[prescrita.tipoMedicion].maximo,
-  }
-}
 
 function cabecera(series: SerieConDistancia[]): string {
   const unidades = new Set(series.map((serie) => serie.tipoMedicion))
@@ -146,6 +64,7 @@ export function TablaSeries({
   individual = false,
   ejercicio,
   series,
+  indiceSeries,
   bloqueado,
   pausado = false,
   reanudar,
@@ -167,6 +86,7 @@ export function TablaSeries({
   individual?: boolean
   ejercicio: EjercicioConDistancia
   series: SerieReal[]
+  indiceSeries?: ReadonlyMap<string, SerieReal>
   bloqueado: boolean
   /** Sesión en pausa: se ve apagada y tocar una serie ofrece continuar. */
   pausado?: boolean
@@ -206,29 +126,27 @@ export function TablaSeries({
           )
     return () => cancelAnimation(sacudida)
   }, [error, intentoError, reducido, sacudida])
-  const modoRir = ejercicio.modoRir ?? (ejercicio.rir ? "cadaSerie" : "desactivado")
-  const mostrarPeso =
-    ejercicio.tipoCarga !== "sinCarga" &&
-    (ejercicio.tipoCarga === "conCargaExterna" ||
-      ejercicio.calibrar === true ||
-      ejercicio.series.some((serie) => serie.pesoKg !== null))
-  const sugerenciaCarga = cargaSugeridaDeFase(ejercicio, factorCarga, anterior?.valores)
+  const modoRir = modoDeRir(ejercicio)
+  const mostrarPeso = llevaPeso(ejercicio)
+  const sugerenciaCarga = ejercicio.series.every(
+    (s) => s.tipoMedicion === anterior?.valores.tipoMedicion,
+  )
+    ? cargaSugeridaDeFase(ejercicio, factorCarga, anterior?.valores)
+    : null
   const porcentaje =
     factorCarga !== undefined && factorCarga !== 1
       ? decimalDeFase(Number((factorCarga * 100).toFixed(1)))
       : null
   const mostrarSugerencia =
     mostrarPeso && porcentaje !== null && ejercicio.series.some((serie) => serie.pesoKg === null)
+  const porId = indiceSeries ?? new Map(series.map((serie) => [serie.serieId, serie]))
   const pendientes = ejercicio.series.filter((prescrita) => {
-    const real = series.find((serie) => serie.serieId === prescrita.id)
+    const real = porId.get(prescrita.id)
     return !real?.hecha && !real?.omitida
   })
-  const ultimaHecha = [...ejercicio.series]
-    .reverse()
-    .find((prescrita) => series.find((serie) => serie.serieId === prescrita.id)?.hecha)
+  const ultimaHecha = serieDeRirFinal(ejercicio, porId)
   const inactivo = bloqueado || pausado
-  const rirEnfocado =
-    enfocada?.celda === "rir" && series.find((serie) => serie.serieId === enfocada.serieId)
+  const rirEnfocado = enfocada?.celda === "rir" && porId.get(enfocada.serieId)
   /** En pausa, tocar una serie no registra nada: ofrece seguir entrenando. */
   const siPausa = (): boolean => {
     if (!pausado) return false
@@ -341,7 +259,9 @@ export function TablaSeries({
         <Text accessibilityLabel="Serie" numberOfLines={1} style={[s.etiqueta, s.numero]}>
           #
         </Text>
-        {width >= 360 && fontScale <= 1.3 && <Text style={[s.etiqueta, s.anterior]}>ANT.</Text>}
+        {width >= 360 && fontScale <= 1.3 && (
+          <Text style={[s.etiqueta, { width: anchoAnterior(width) }]}>ANT.</Text>
+        )}
         {mostrarPeso && <Text style={[s.etiqueta, s.valor]}>KG</Text>}
         <Text style={[s.etiqueta, s.valor]}>{cabecera(ejercicio.series)}</Text>
         {modoRir === "cadaSerie" && <Text style={[s.etiqueta, s.marca]}>RIR</Text>}
@@ -349,14 +269,17 @@ export function TablaSeries({
       </View>
       <Animated.View style={validacion}>
         {ejercicio.series.map((prescrita, n) => {
-          const real = series.find((serie) => serie.serieId === prescrita.id)
+          const real = porId.get(prescrita.id)
           // Sin detalle (servidor antiguo) no atribuimos la mejor marca a todas las filas.
-          const previa = anterior?.series?.find((serie) => serie.numero === n + 1)?.valores
+          const previa = anterior?.series?.find(
+            (serie) =>
+              serie.numero === n + 1 && serie.valores.tipoMedicion === prescrita.tipoMedicion,
+          )?.valores
           const pesoSugerido = cargaDePartida(
             ejercicio,
             series,
             prescrita.id,
-            sugerenciaCarga,
+            cargaSugeridaDeFase(ejercicio, factorCarga, anterior?.valores, prescrita.tipoMedicion),
             anterior,
           )
           if (!real)
@@ -403,16 +326,7 @@ export function TablaSeries({
                   }
                   conDeshacer(
                     real,
-                    {
-                      hecha: true,
-                      omitida: undefined,
-                      ...(real.valor.trim() === "" && {
-                        valor: String(cantidadObjetivo(prescrita)),
-                      }),
-                      ...(real.peso.trim() === "" &&
-                        mostrarPeso &&
-                        pesoSugerido !== null && { peso: decimal(pesoSugerido) }),
-                    },
+                    completarSerie(real, prescrita, mostrarPeso, pesoSugerido),
                     "Serie hecha",
                   )
                 }}
@@ -444,20 +358,23 @@ export function TablaSeries({
             <Text style={s.resumen}>Sin anotar</Text>
           </Pressable>
         )}
-      {modoRir === "alFinalizarEjercicio" &&
-        pendientes.length === 0 &&
-        ultimaHecha &&
-        !inactivo && (
-          <View testID="rir-final-lista" style={s.rirFinal}>
-            <Text style={s.resumen}>RIR del ejercicio</Text>
-            <ChipsRir
-              etiqueta={`Repeticiones que te quedaban al terminar ${ejercicio.nombre}`}
-              objetivo={ejercicio.rir?.min}
-              valor={series.find((serie) => serie.serieId === ultimaHecha.id)?.rir ?? null}
-              cambiar={(rir) => cambiar(ultimaHecha.id, { rir })}
-            />
-          </View>
-        )}
+      {ultimaHecha && !inactivo && (
+        <View testID="rir-final-lista" style={s.rirFinal}>
+          <Text style={s.resumen}>RIR del ejercicio</Text>
+          <ChipsRir
+            registro
+            objetivoMaximo={ejercicio.rir?.max}
+            etiqueta={`Repeticiones que te quedaban al terminar ${ejercicio.nombre}`}
+            objetivo={ejercicio.rir?.min}
+            valor={ultimaHecha.rir ?? null}
+            cambiar={(rir) =>
+              cambiar(ultimaHecha.serieId, {
+                rir: ultimaHecha.rir === rir ? null : rir,
+              })
+            }
+          />
+        </View>
+      )}
     </View>
   )
 }
@@ -512,7 +429,6 @@ const useEstilos = crearEstilos(({ tema }) =>
       textAlign: "center",
     },
     numero: { width: 22, minWidth: 22 },
-    anterior: { width: 52 },
     valor: { flex: 1, minWidth: 52 },
     marca: { width: 44 },
     enlace: { minHeight: 44, alignSelf: "flex-end", justifyContent: "center" },

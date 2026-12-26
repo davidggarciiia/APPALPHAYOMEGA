@@ -21,12 +21,14 @@ import { espacio, crearEstilos, useTema } from "../tema"
 import { faltaDe } from "../lib/errores"
 import { ErrorDePermiso, ErrorDeSesion } from "../lib/http"
 import { resumenDeResultado } from "./ficha-modelo"
+import { PautaPendiente } from "./pauta-pendiente"
 import { EjerciciosRevision } from "./ejercicios-revision"
 
 type Propiedades = {
   id: string
   api: ApiEntrenamiento
   nombreCliente?: string
+  marca?: string
   salir?: () => void
   nuevoId?: () => string
 }
@@ -38,7 +40,8 @@ export function DetalleEntrenador(props: Propiedades): React.JSX.Element {
 function RevisionSesion({
   id,
   api,
-  nombreCliente = "Cliente",
+  nombreCliente,
+  marca,
   salir,
   nuevoId,
 }: Propiedades): React.JSX.Element {
@@ -137,6 +140,8 @@ function RevisionSesion({
       month: "short",
       timeZone: "UTC",
     }).format(new Date(`${sesion.agenda.fechaActual}T00:00:00Z`))
+  // Solo las API anteriores necesitan el nombre recibido de la pantalla de origen.
+  const nombreVisible = sesion ? sesion.nombreCliente || nombreCliente?.trim() || "Cliente" : ""
   const resumen = resultado && resumenDeResultado(resultado)
   return (
     <SafeAreaView edges={["left", "right"]} style={s.pantalla}>
@@ -153,7 +158,9 @@ function RevisionSesion({
           >
             <Icono nombre="atras" tamano={20} color={tema.texto} />
           </Pressable>
-          <Text style={s.tenue}>{nombreCliente}</Text>
+          <Text style={[s.tenue, s.cliente]} numberOfLines={2}>
+            {nombreVisible}
+          </Text>
         </View>
         <ScrollView
           style={s.pantalla}
@@ -179,29 +186,38 @@ function RevisionSesion({
                 <Text style={s.titulo} accessibilityRole="header">
                   {sesion.prescripcion.nombre}
                 </Text>
-                <Text style={s.tenue}>{[fecha, resumen].filter(Boolean).join(" · ")}</Text>
+                <Text style={s.tenue}>
+                  {[fecha, !sesion.enviadoEn ? "Pendiente de envío" : resumen]
+                    .filter(Boolean)
+                    .join(" · ")}
+                </Text>
               </View>
               {resultado?.notas && <Text style={s.nota}>«{resultado.notas}»</Text>}
               {resultado ? (
                 <EjerciciosRevision
                   resultado={resultado}
+                  marca={marca}
                   clienteId={sesion.agenda.clienteId}
-                  nombreCliente={nombreCliente}
+                  nombreCliente={nombreVisible}
                   api={api}
                   nuevoId={nuevoId}
                   sinAcceso={retirarAcceso}
                 />
               ) : sesion.enviadoEn ? (
                 <EsqueletoRevision />
-              ) : (
-                <Text style={s.tenue}>Aún no ha terminado el entrenamiento</Text>
-              )}
+              ) : null}
               {sesion.permiteAjuste && (
                 <BotonEnlace
                   texto="Ajustar esta sesión"
                   onPress={() =>
                     router.push({ pathname: "/entrenador/sesion/[id]/ajustar", params: { id } })
                   }
+                />
+              )}
+              {!sesion.enviadoEn && !resultado && (
+                <PautaPendiente
+                  key={sesion.revisionPrescripcion}
+                  prescripcion={sesion.prescripcion}
                 />
               )}
             </View>
@@ -253,6 +269,7 @@ const useEstilos = crearEstilos(({ tipo, tema }) =>
       alignSelf: "center",
     },
     sesion: { gap: espacio[24] },
+    cliente: { flexShrink: 1 },
     cabecera: { gap: espacio[8] },
     titulo: { ...tipo.tituloPantalla, color: tema.texto },
     tenue: { ...tipo.secundario, ...tipo.cifras },

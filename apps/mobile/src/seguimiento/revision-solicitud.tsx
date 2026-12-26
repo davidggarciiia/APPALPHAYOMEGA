@@ -1,7 +1,12 @@
 import { useState } from "react"
-import { StyleSheet, Text, View } from "react-native"
-import { vistasPendientes, type MedioFoto, type SolicitudFotos } from "@alpha-omega/shared"
-import { BotonEnlace, BotonSecundario } from "../componentes/botones"
+import { Platform, Pressable, StyleSheet, Text, View } from "react-native"
+import {
+  vistasPendientes,
+  type MedioFoto,
+  type FotoParaRevision,
+  type SolicitudFotos,
+} from "@alpha-omega/shared"
+import { BotonEnlace, BotonPrincipal, BotonSecundario } from "../componentes/botones"
 import { Dialogo } from "../componentes/dialogo"
 import { Hoja } from "../componentes/hoja"
 import { crearEstilos, espacio } from "../tema"
@@ -106,20 +111,67 @@ export function RevisionSolicitud({
   )
 }
 
+export function AvisoFotosDirectas({
+  cantidad,
+  hayMas,
+  ocupado,
+  abrir,
+}: {
+  cantidad: number
+  hayMas: boolean
+  ocupado: boolean
+  abrir: () => void
+}): React.JSX.Element {
+  const s = useEstilos()
+  const pendientes = hayMas
+    ? "Más de " + cantidad + " fotos nuevas"
+    : cantidad === 1
+      ? "1 foto nueva"
+      : cantidad + " fotos nuevas"
+  return (
+    <Pressable
+      style={s.directas}
+      accessibilityRole="button"
+      accessibilityLabel={
+        Platform.OS === "web" ? undefined : "Fotos del cliente. " + pendientes + ". Revisar"
+      }
+      disabled={ocupado}
+      accessibilityState={{ disabled: ocupado }}
+      onPress={abrir}
+    >
+      <View style={s.titular}>
+        <Text style={s.texto}>Fotos del cliente</Text>
+        <Text style={s.tenue}>{pendientes}</Text>
+      </View>
+      <Text style={s.cuenta}>Revisar</Text>
+    </Pressable>
+  )
+}
+
 export function FotoRecibida({
   id,
   fotos,
   acceso,
   ver,
   cerrar,
+  revisar,
+  ocupado,
 }: {
   id: string
-  fotos: MedioFoto[]
+  fotos: FotoParaRevision[]
+  revisar?: (medioId: string) => void
+  ocupado?: boolean
   acceso: ApiMedios["acceso"]
   ver: (id: string) => void
   cerrar: () => void
 }): React.JSX.Element | null {
   const s = useEstilos()
+  const [lista, cargada] = useState<string | null>(null)
+  const cambiar = (destino: FotoParaRevision | undefined): void => {
+    if (!destino) return
+    cargada(null)
+    ver(destino.id)
+  }
   const indice = fotos.findIndex((f) => f.id === id)
   const foto = fotos[indice]
   if (!foto) return null
@@ -129,14 +181,20 @@ export function FotoRecibida({
   return (
     <Hoja visible titulo={titulo} alCerrar={cerrar}>
       <View style={s.imagen}>
-        <ImagenPrivada key={foto.id} medioId={foto.id} etiqueta={titulo} acceso={acceso} />
+        <ImagenPrivada
+          key={foto.id}
+          medioId={foto.id}
+          etiqueta={titulo}
+          acceso={acceso}
+          alVer={(si) => cargada(si ? foto.id : null)}
+        />
         {fotos.length > 1 && (
           <View style={s.navegacion}>
             <BotonEnlace
               texto="Anterior"
               etiquetaAccesible={anterior ? `Anterior, ${nombreDePose(anterior)}` : "Anterior"}
               deshabilitado={!anterior}
-              onPress={() => anterior && ver(anterior.id)}
+              onPress={() => cambiar(anterior)}
             />
             <Text
               style={s.cuenta}
@@ -149,9 +207,16 @@ export function FotoRecibida({
               texto="Siguiente"
               etiquetaAccesible={siguiente ? `Siguiente, ${nombreDePose(siguiente)}` : "Siguiente"}
               deshabilitado={!siguiente}
-              onPress={() => siguiente && ver(siguiente.id)}
+              onPress={() => cambiar(siguiente)}
             />
           </View>
+        )}
+        {revisar && (
+          <BotonPrincipal
+            texto="Marcar revisada"
+            deshabilitado={lista !== foto.id || ocupado}
+            onPress={() => revisar(foto.id)}
+          />
         )}
         <BotonSecundario texto="Ocultar foto" onPress={cerrar} />
       </View>
@@ -185,6 +250,16 @@ const useEstilos = crearEstilos(({ tipo, tema }) =>
     texto: { ...tipo.cuerpo, color: tema.texto, fontFamily: tema.fuenteSemi },
     tenue: tipo.secundario,
     cuenta: { ...tipo.cuerpo, ...tipo.cifras, color: tema.acento, fontFamily: tema.fuenteSemi },
+    directas: {
+      flexDirection: "row",
+      flexWrap: "wrap",
+      alignItems: "center",
+      gap: 12,
+      padding: 14,
+      borderRadius: 16,
+      borderWidth: 1,
+      borderColor: tema.borde,
+    },
     imagen: { alignSelf: "center", width: "100%", maxWidth: 430 },
   }),
 )

@@ -68,6 +68,24 @@ export const EdicionRegistroSchema = z.strictObject({
 })
 export type EdicionRegistro = z.infer<typeof EdicionRegistroSchema>
 
+type SerieEditada = EdicionRegistro["series"][number]
+
+/** Para un único RIR por ejercicio cuenta la última serie realizada según la pauta.
+ * Reabrir una serie quita el cierre hasta que todas estén hechas u omitidas. */
+export function serieDeRirFinal(
+  ejercicio: EjercicioPrescrito,
+  porId: ReadonlyMap<string, SerieEditada>,
+): SerieEditada | undefined {
+  if (ejercicio.modoRir !== "alFinalizarEjercicio") return
+  let ultima: SerieEditada | undefined
+  for (const pauta of ejercicio.series) {
+    const real = porId.get(pauta.id)
+    if (!real?.hecha && !real?.omitida) return
+    if (real.hecha && !real.omitida) ultima = real
+  }
+  return ultima
+}
+
 /** Lo registrado en la unidad de la serie; nunca se lee de otra. */
 function cantidadRegistrada(serie: SerieRegistradaConDistancia): number | null {
   switch (serie.tipoMedicion) {
@@ -118,9 +136,20 @@ export function registroSinValidar(
   prescripcion: PrescripcionConDistancia,
   edicion: EdicionRegistro,
 ): RegistroConDistancia {
-  const unidades = new Map(
-    prescripcion.ejercicios.flatMap((e) => e.series.map((s) => [s.id, s.tipoMedicion] as const)),
-  )
+  const porId = new Map(edicion.series.map((s) => [s.serieId, s]))
+  const reglas = new Map<string, { unidad: SeriePrescrita["tipoMedicion"]; admiteRir: boolean }>()
+  for (const ejercicio of prescripcion.ejercicios) {
+    const final = serieDeRirFinal(ejercicio, porId)
+    for (const serie of ejercicio.series) {
+      reglas.set(serie.id, {
+        unidad: serie.tipoMedicion,
+        admiteRir:
+          ejercicio.modoRir === "alFinalizarEjercicio"
+            ? serie.id === final?.serieId
+            : ejercicio.modoRir !== "desactivado",
+      })
+    }
+  }
   const numero = (texto: string): number | null =>
     texto.trim() === "" ? null : Number(texto.replace(",", "."))
   return {
@@ -132,16 +161,17 @@ export function registroSinValidar(
     }),
     cierre: edicion.cierre ?? null,
     series: edicion.series.map((s): SerieRegistradaConDistancia => {
+      const regla = reglas.get(s.serieId)
       const comun = {
         serieId: s.serieId,
         pesoKg: numero(s.peso),
         hecha: s.hecha,
         ...(s.omitida === true && { omitida: true as const }),
-        ...(typeof s.rir === "number" && { rir: s.rir }),
+        ...(regla?.admiteRir && !s.omitida && typeof s.rir === "number" && { rir: s.rir }),
       }
       const valor = numero(s.valor)
       // Una serie ajena a la prescripción no tiene unidad; la validación la rechaza igual.
-      switch (unidades.get(s.serieId) ?? "repeticiones") {
+      switch (regla?.unidad ?? "repeticiones") {
         case "repeticiones":
           return { ...comun, tipoMedicion: "repeticiones", repeticiones: valor }
         case "tiempo":

@@ -115,7 +115,7 @@ function rotulosDeFecha(fotos: MedioFoto[]): Grupo["rotulos"] {
   return rotulos
 }
 
-export const nombreDePose = (foto: MedioFoto): string =>
+export const nombreDePose = (foto: Pick<MedioFoto, "vista" | "etiqueta">): string =>
   foto.vista === "otra" ? nombreDeOtra(foto.etiqueta ?? "Otra") : VISTAS[foto.vista]
 export function parejaInicial(
   grupos: Grupo[],

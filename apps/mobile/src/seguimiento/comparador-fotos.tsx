@@ -76,8 +76,10 @@ export function ComparadorFotos({
   puedeBorrar,
   alConfirmarBorrado,
   desdeResumen = false,
+  compacto = false,
 }: {
   desdeResumen?: boolean
+  compacto?: boolean
   fotos: MedioFoto[]
   api: Api
   puedeBorrar: (foto: MedioFoto) => boolean
@@ -90,6 +92,7 @@ export function ComparadorFotos({
   /** Elecciones que dejaron de llegar en la lista, para avisar en su vista. */
   const [perdidas, setPerdidas] = useState<{ clave: string; etiquetas: string[] } | null>(null)
   const [comparar, setComparar] = useState(false)
+  const [detalles, mostrarDetalles] = useState(false)
   const [errores, setErrores] = useState<ReadonlySet<string>>(new Set())
 
   const grupos = useMemo(
@@ -218,6 +221,7 @@ export function ComparadorFotos({
       foto={foto}
       otra={desdeResumen && g.fotos.length === 2 ? undefined : otra}
       superponer={superponer}
+      compacto={compacto}
       alCambiarError={(fallo) => {
         if (fallo) setComparar(false)
         setErrores((antes) => {
@@ -246,14 +250,11 @@ export function ComparadorFotos({
         cambiar={([clave]) => {
           if (!clave) return
           setVista(clave)
+          mostrarDetalles(false)
           setComparar(false)
           setPerdidas(null)
         }}
       />
-
-      {sinFotos.length > 0 && (
-        <Text style={s.explicacion}>{`Sin fotos de ${enumerar(sinFotos)}.`}</Text>
-      )}
 
       {aviso && (
         <Text style={s.aviso} accessibilityRole="alert" accessibilityLiveRegion="polite">
@@ -279,31 +280,6 @@ export function ComparadorFotos({
         </Text>
       )}
 
-      {anterior && ultima && anterior.id !== validas[0]?.id && (
-        <View style={s.atajos}>
-          {[
-            { texto: "Desde el inicio", foto: validas[0]! },
-            { texto: "Dos últimas fechas", foto: anterior },
-          ].map(({ texto, foto }) => {
-            const seleccionada = foto.id === primera?.id && ultima.id === segunda?.id
-            return (
-              <Pulsable
-                key={texto}
-                onPress={() => compararConUltima(foto)}
-                accessibilityState={{ selected: seleccionada }}
-                style={[s.atajo, seleccionada && s.atajoActivo]}
-              >
-                <Text style={s.textoAtajo}>{texto}</Text>
-              </Pulsable>
-            )
-          })}
-        </View>
-      )}
-      {sePuedeComparar && dias > 0 && (
-        <Text style={s.intervalo} accessibilityLiveRegion="polite">
-          {dias === 1 ? "1 día entre fotos" : `${dias} días entre fotos`}
-        </Text>
-      )}
       {sePuedeComparar && (
         <View style={s.modos}>
           {(["En paralelo", "Superponer"] as const).map((titulo, i) => {
@@ -333,6 +309,74 @@ export function ComparadorFotos({
         />
       )}
 
+      {sePuedeComparar && dias > 0 && (
+        <Text style={s.intervalo} accessibilityLiveRegion="polite">
+          {dias === 1 ? "1 día entre fotos" : `${dias} días entre fotos`}
+        </Text>
+      )}
+      {anterior && ultima && anterior.id !== validas[0]?.id && (
+        <View style={s.atajos}>
+          {[
+            { texto: "Desde el inicio", foto: validas[0]! },
+            { texto: "Dos últimas fechas", foto: anterior },
+          ].map(({ texto, foto }) => {
+            const seleccionada = foto.id === primera?.id && ultima.id === segunda?.id
+            return (
+              <Pulsable
+                key={texto}
+                onPress={() => compararConUltima(foto)}
+                accessibilityState={{ selected: seleccionada }}
+                style={[s.atajo, seleccionada && s.atajoActivo]}
+              >
+                <Text style={s.textoAtajo}>{texto}</Text>
+              </Pulsable>
+            )
+          })}
+        </View>
+      )}
+      {sinFotos.length > 0 && (
+        <Text style={s.explicacion}>{`Sin fotos de ${enumerar(sinFotos)}.`}</Text>
+      )}
+
+      {compacto && primera && grupo && (
+        <View style={s.detalles}>
+          <Pulsable
+            style={s.verDetalles}
+            onPress={() => mostrarDetalles(!detalles)}
+            accessibilityState={{ expanded: detalles }}
+          >
+            <Text style={s.textoDetalle}>
+              {detalles ? "Ocultar detalles" : "Detalles de las fotos"}
+            </Text>
+            <View style={detalles ? s.plegar : s.desplegar}>
+              <Icono nombre="adelante" color={s.textoDetalle.color} tamano={16} />
+            </View>
+          </Pulsable>
+          {detalles &&
+            [primera, segunda].map((foto) => {
+              if (!foto) return null
+              const etiqueta = etiquetaDe(grupo, foto)
+              const retiro = retiros[foto.id]
+              return (
+                <View style={s.infoFoto} key={foto.id}>
+                  <View style={s.dato}>
+                    <Text style={s.rotulo}>
+                      {grupo.nombre} · {grupo.rotulos.get(foto.id)!.texto}
+                    </Text>
+                    <Text style={s.autor}>Subida por {foto.autor.nombre}</Text>
+                  </View>
+                  {puedeBorrar(foto) && foto.estado === "disponible" && !retiro?.fallo && (
+                    <RetirarFoto
+                      enCurso={!!retiro?.enCurso}
+                      etiqueta={etiqueta}
+                      pedirBorrado={() => setABorrar({ foto, etiqueta })}
+                    />
+                  )}
+                </View>
+              )
+            })}
+        </View>
+      )}
       <Dialogo
         visible={aBorrar !== null}
         titulo="¿Eliminar esta foto?"
@@ -356,6 +400,7 @@ function PanelFoto({
   grupo,
   foto,
   otra,
+  compacto,
   superponer,
   alCambiarError,
   elegir,
@@ -369,6 +414,7 @@ function PanelFoto({
   grupo: Grupo
   foto: MedioFoto
   otra: MedioFoto | undefined
+  compacto: boolean
   superponer: boolean
   alCambiarError: (fallo: boolean) => void
   elegir: (medioId: string) => void
@@ -455,14 +501,22 @@ function PanelFoto({
       )}
 
       {/* El lector lee la vista y la fecha en la propia imagen o en su hueco. */}
-      {!superponer && (
+      {!superponer && !otra && (
         <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
           <Text style={s.rotulo}>
-            {otra ? grupo.nombre : `${grupo.nombre}, ${fechaElegida.titulo}`}
+            {compacto ? fechaElegida.titulo : `${grupo.nombre}, ${fechaElegida.titulo}`}
           </Text>
         </View>
       )}
-      {!superponer && <Text style={s.autor}>Subida por {foto.autor.nombre}</Text>}
+      {!superponer && (
+        <Text style={s.autor}>
+          {compacto
+            ? foto.origen === "profesional"
+              ? "Entrenador"
+              : "Cliente"
+            : "Subida por " + foto.autor.nombre}
+        </Text>
+      )}
 
       {retirada(foto) ? (
         <View
@@ -501,15 +555,11 @@ function PanelFoto({
           No se ha podido retirar la foto: sigue pendiente de retirar.
         </Text>
       )}
-      {!superponer && borrable && foto.estado === "disponible" && !fallo && (
-        <Accion
-          texto={enCurso ? "Retirando…" : "Eliminar la foto"}
-          etiqueta={
-            enCurso ? `Retirando la foto de ${etiqueta}` : `Eliminar la foto de ${etiqueta}`
-          }
-          ocupado={enCurso}
-          peligro
-          onPress={() => pedirBorrado(etiqueta)}
+      {!compacto && !superponer && borrable && foto.estado === "disponible" && !fallo && (
+        <RetirarFoto
+          enCurso={enCurso}
+          etiqueta={etiqueta}
+          pedirBorrado={() => pedirBorrado(etiqueta)}
         />
       )}
       {borrable && (fallo || foto.estado === "eliminando") && (
@@ -592,7 +642,9 @@ export function ImagenPrivada({
   etiqueta,
   acceso,
   alCambiarError,
+  alVer,
 }: {
+  alVer?: (visible: boolean) => void
   alCambiarError?: (fallo: boolean) => void
   medioId: string
   etiqueta: string
@@ -647,16 +699,19 @@ export function ImagenPrivada({
         style={s.marco}
         resizeMode="contain"
         accessible
-        accessibilityRole="image"
+        // En web, Image ya crea un <img> con texto alternativo dentro del contenedor.
+        accessibilityRole={Platform.OS === "web" ? undefined : "image"}
         accessibilityLabel={etiqueta}
-        onLoad={() =>
+        onLoad={() => {
+          alVer?.(true)
           // Si carga, el enlace servía: si más tarde caduca y la imagen vuelve a
           // pedirse (al girar o cambiar de tamaño), se puede renovar otra vez.
           setCarga((antes) =>
             antes.fase === "lista" && antes.renovada ? { ...antes, renovada: false } : antes,
           )
-        }
+        }}
         onError={() => {
+          alVer?.(false)
           if (!carga.renovada) volverAPedir(true)
           else setCarga({ fase: "fallo" })
         }}
@@ -690,6 +745,26 @@ export function ImagenPrivada({
     >
       <ActivityIndicator color={tema.acento} />
     </View>
+  )
+}
+
+function RetirarFoto({
+  enCurso,
+  etiqueta,
+  pedirBorrado,
+}: {
+  enCurso: boolean
+  etiqueta: string
+  pedirBorrado: () => void
+}): React.JSX.Element {
+  return (
+    <Accion
+      texto={enCurso ? "Retirando…" : "Eliminar la foto"}
+      etiqueta={enCurso ? `Retirando la foto de ${etiqueta}` : `Eliminar la foto de ${etiqueta}`}
+      ocupado={enCurso}
+      peligro
+      onPress={pedirBorrado}
+    />
   )
 }
 
@@ -728,6 +803,27 @@ function Accion({
 const useEstilos = crearEstilos(({ tema }) =>
   StyleSheet.create({
     comparador: { gap: 14 },
+    detalles: {
+      borderTopWidth: StyleSheet.hairlineWidth,
+      borderTopColor: tema.borde,
+      paddingTop: 4,
+      gap: 10,
+    },
+    verDetalles: {
+      flexDirection: "row",
+      gap: 6,
+      alignItems: "center",
+      justifyContent: "space-between",
+    },
+    textoDetalle: {
+      color: tema.textoSecundario,
+      fontFamily: tema.fuenteSemi,
+      fontSize: 14,
+      flexShrink: 1,
+    },
+    infoFoto: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 10 },
+    dato: { flexBasis: 164, flexGrow: 1, gap: 3 },
+    plegar: { transform: [{ rotate: "-90deg" }] },
     explicacion: {
       color: tema.textoTenue,
       fontFamily: tema.fuenteTexto,

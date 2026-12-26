@@ -1,4 +1,4 @@
-import { StyleSheet, Text, View } from "react-native"
+import { Platform, StyleSheet, Text, View } from "react-native"
 import {
   compararSemanas,
   estadoDeProgresion,
@@ -90,7 +90,11 @@ export function CargasFicha({
         {cargas.map(({ ejercicio, actual, anterior, estado, comparacion }, i) => (
           <Pulsable
             key={ejercicio.ejercicioId}
-            accessibilityLabel={`${ejercicio.nombre}. ${estado ? `${estado}. ` : ""}${comparacion ? `${String(comparacion.diferenciaKg || comparacion.diferenciaRepeticiones).replace(".", ",")} ${comparacion.diferenciaKg ? "kg" : "reps"}. ` : ""}${actual ? `${serieLegible(actual)}. RIR ${actual.rir ?? "sin registrar"}` : `Sin hacer${anterior ? `, antes ${serieLegible(anterior)}` : ""}`}`}
+            accessibilityLabel={
+              Platform.OS === "web"
+                ? undefined
+                : `${ejercicio.nombre}. ${estado ? `${estado}. ` : ""}${comparacion ? `${String(comparacion.diferenciaKg || comparacion.diferenciaRepeticiones).replace(".", ",")} ${comparacion.diferenciaKg ? "kg" : "reps"}. ` : ""}${actual ? `${serieLegible(actual)}. RIR ${actual.rir ?? "sin registrar"}` : `Sin hacer${anterior ? `, antes ${serieLegible(anterior)}` : ""}`}`
+            }
             style={[s.fila, i > 0 && s.separador]}
             onPress={() => abrir(ejercicio.ejercicioId)}
           >

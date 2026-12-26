@@ -86,3 +86,44 @@ it("una actualización de la misma revisión conserva los cambios e informa al s
   await arbol.unmount()
   expect(alEditar).toHaveBeenLastCalledWith(false)
 })
+
+it("permite plegar la configuración sin perder cambios y realmente mueve las filas", async () => {
+  const guardar = jest.fn(async (v: ConfiguracionSeguimiento) => ({
+    ...v,
+    revision: v.revision + 1,
+  }))
+  const alEditar = jest.fn()
+  await render(
+    <EditorConfiguracionSeguimiento
+      plegable
+      alEditar={alEditar}
+      valor={{ ...inicial, indicadores: ["peso", "pasos", "sueno"] }}
+      guardar={guardar}
+      recargar={jest.fn()}
+    />,
+  )
+  const boton = (name: string | RegExp) => screen.getByRole("button", { name })
+  const abrir = () => fireEvent.press(boton(/^Configurar seguimiento/))
+  await abrir()
+  expect(boton("Subir Peso")).toBeDisabled()
+  expect(boton("Bajar Sueño")).toBeDisabled()
+  await fireEvent.press(boton("Bajar Peso"))
+  expect(boton("Subir Pasos")).toBeDisabled()
+  await fireEvent.press(boton("Pruebas prescritas"))
+  expect(screen.queryByText("Vista previa del cliente")).toBeNull()
+  await fireEvent.changeText(screen.getByLabelText("Nombre de prueba 1"), "Flexiones completas")
+  await abrir()
+  expect(screen.getByText("Cambios sin guardar")).toBeOnTheScreen()
+  expect(alEditar).toHaveBeenLastCalledWith(true)
+  expect(guardar).not.toHaveBeenCalled()
+  await abrir()
+  expect(screen.getByLabelText("Nombre de prueba 1")).toHaveProp("value", "Flexiones completas")
+  await fireEvent.press(boton("Guardar seguimiento"))
+  expect(guardar).toHaveBeenCalledWith(
+    expect.objectContaining({
+      indicadores: ["pasos", "peso", "sueno"],
+      pruebasPrescritas: [expect.objectContaining({ nombre: "Flexiones completas" })],
+    }),
+  )
+  expect(alEditar).toHaveBeenLastCalledWith(false)
+})

@@ -1,0 +1,308 @@
+{
+  "banca": [
+    "Press de banca",
+    "Press banca",
+    "Press de banca con barra",
+    "Press banca con barra",
+    "Press de banca plano",
+    "Press de banca plano con barra",
+    "Barbell bench press",
+    "Bench press"
+  ],
+  "sentadilla": [
+    "Sentadilla",
+    "Sentadilla trasera con barra",
+    "Sentadilla con barra",
+    "Sentadilla trasera",
+    "Back squat",
+    "Barbell back squat"
+  ],
+  "peso-muerto": [
+    "Peso muerto",
+    "Peso muerto con barra",
+    "Peso muerto convencional",
+    "Peso muerto convencional con barra",
+    "Barbell deadlift",
+    "Deadlift"
+  ],
+  "remo-barra": [
+    "Remo con barra",
+    "Remo inclinado con barra",
+    "Remo con barra inclinado",
+    "Barbell bent over row",
+    "Barbell row"
+  ],
+  "press-militar": [
+    "Press militar",
+    "Press militar de pie con barra",
+    "Press militar con barra",
+    "Press militar de pie",
+    "Press de hombros de pie con barra",
+    "Standing barbell overhead press"
+  ],
+  "jalon-pecho": [
+    "Jalón al pecho",
+    "Jalón al pecho en polea",
+    "Jalón al pecho con agarre ancho",
+    "Lat pulldown",
+    "Jalón al pecho en polea con barra",
+    "Jalón en polea con barra de dorsales",
+    "Jalón al pecho con barra",
+    "Jalón al pecho con agarre prono"
+  ],
+  "remo-polea": [
+    "Remo en polea baja",
+    "Remo sentado en polea",
+    "Remo sentado en polea baja",
+    "Remo en polea baja con agarre neutro"
+  ],
+  "curl-mancuernas": [
+    "Curl de bíceps con mancuernas",
+    "Curl con mancuernas de pie",
+    "Curl de bíceps de pie con mancuernas",
+    "Dumbbell biceps curl"
+  ],
+  "triceps-cuerda": [
+    "Extensión de tríceps en polea con cuerda",
+    "Extensión de tríceps con cuerda",
+    "Tríceps en polea con cuerda",
+    "Extensión de tríceps en polea alta con cuerda"
+  ],
+  "elevaciones-laterales": [
+    "Elevaciones laterales con mancuernas",
+    "Elevaciones laterales de pie con mancuernas",
+    "Elevación lateral con mancuernas",
+    "Dumbbell lateral raise"
+  ],
+  "dominadas": [
+    "Dominadas",
+    "Dominada prona",
+    "Dominadas pronas",
+    "Dominadas con agarre prono",
+    "Dominadas con agarre a la anchura de los hombros",
+    "Pull up"
+  ],
+  "press-inclinado-mancuernas": [
+    "Press inclinado con mancuernas",
+    "Press de banca inclinado con mancuernas",
+    "Press banca inclinado con mancuernas"
+  ],
+  "remo-mancuerna": [
+    "Remo con mancuerna a una mano",
+    "Remo con mancuerna a un brazo",
+    "Remo unilateral con mancuerna en banco",
+    "Remo a una mano con mancuerna",
+    "Remo a un brazo con mancuerna en banco",
+    "Remo con mancuerna en banco"
+  ],
+  "sentadilla-frontal": [
+    "Sentadilla frontal con barra",
+    "Sentadilla frontal con agarre de cargada con barra",
+    "Sentadilla frontal con barra sobre el pecho",
+    "Front squat",
+    "Barbell front squat"
+  ],
+  "bulgara": ["Sentadilla búlgara con mancuernas", "Zancada búlgara con mancuernas"],
+  "rumano": [
+    "Peso muerto rumano",
+    "Peso muerto rumano con barra",
+    "Romanian deadlift",
+    "Barbell Romanian deadlift"
+  ],
+  "zancadas": ["Zancadas con mancuernas", "Zancada con mancuernas", "Dumbbell lunges"],
+  "hip-thrust": ["Hip thrust con barra", "Empuje de cadera con barra", "Barbell hip thrust"],
+  "goblet": [
+    "Sentadilla goblet con kettlebell",
+    "Sentadilla de copa con pesa rusa",
+    "Sentadilla goblet con pesa rusa",
+    "Kettlebell goblet squat"
+  ],
+  "remo-menton": [
+    "Remo al mentón con mancuernas",
+    "Remo vertical con mancuernas",
+    "Dumbbell upright row"
+  ],
+  "banca-cerrado": [
+    "Press de banca con agarre cerrado con barra",
+    "Press banca con barra agarre cerrado",
+    "Press de banca con barra con agarre cerrado",
+    "Close grip barbell bench press"
+  ],
+  "banca-inclinada": [
+    "Press inclinado con barra",
+    "Press de banca inclinado con barra",
+    "Press banca inclinado con barra"
+  ],
+  "paseo-mancuernas": [
+    "Paseo del granjero con mancuernas",
+    "Caminata del granjero con mancuernas",
+    "Farmer walk con mancuernas"
+  ],
+  "dominadas-supinas": [
+    "Dominadas supinas",
+    "Dominada supina",
+    "Dominadas con agarre supino",
+    "Chin up",
+    "Dominadas con agarre inverso"
+  ],
+  "dead-bug": ["Dead bug", "Bicho muerto"],
+  "plancha": [
+    "Plancha",
+    "Plancha frontal",
+    "Plancha abdominal",
+    "Plancha sobre antebrazos",
+    "Plancha de antebrazos",
+    "Plank"
+  ],
+  "plancha-lateral": ["Plancha lateral", "Plancha lateral estática", "Side plank"],
+  "martillo": [
+    "Curl martillo",
+    "Curl martillo con mancuernas",
+    "Curl de bíceps martillo con mancuernas",
+    "Hammer curl"
+  ],
+  "paseo-granjero": [
+    "Paseo del granjero con kettlebells",
+    "Paseo del granjero con pesas rusas",
+    "Farmer carry",
+    "Farmer walk con kettlebells"
+  ],
+  "bicicleta": ["Bicicleta estática", "Bici estática"],
+  "cinta": ["Correr en cinta", "Carrera en cinta"],
+  "banda": [
+    "Aperturas con banda elástica",
+    "Band pull apart",
+    "Apertura con banda",
+    "Apertura con banda elástica",
+    "Pull apart con banda"
+  ],
+  "boxeo": ["Boxeo", "Boxeo con saco", "Boxeo en saco", "Golpes al saco", "Boxing"],
+  "contractora": [
+    "Aperturas en máquina contractora",
+    "Aperturas de pecho en máquina",
+    "Pec deck",
+    "Aperturas en máquina"
+  ],
+  "svend": ["Press Svend", "Svend press"],
+  "aperturas-mancuernas": [
+    "Aperturas con mancuernas",
+    "Aperturas en banco plano con mancuernas",
+    "Aperturas con mancuernas en banco plano",
+    "Dumbbell fly"
+  ],
+  "ergometro": ["Remo en ergómetro", "Remo indoor", "Rowing ergometer"],
+  "ondas": [
+    "Ondas con cuerda",
+    "Ondas con cuerdas",
+    "Cuerdas de batalla",
+    "Battle ropes",
+    "Ondas alternas con cuerda de batalla"
+  ],
+  "hombros-maquina": ["Press de hombros sentado en máquina", "Press de hombros en máquina sentado"],
+  "arnold": ["Press Arnold con mancuernas", "Press de Arnold con mancuernas"],
+  "menton-barra": [
+    "Remo al mentón con barra",
+    "Remo al mentón con barra recta",
+    "Remo vertical con barra"
+  ],
+  "hombros-mancuernas": [
+    "Press de hombros con mancuernas",
+    "Press de hombros de pie con mancuernas",
+    "Press militar de pie con mancuernas",
+    "Standing dumbbell press"
+  ],
+  "frontal-mancuerna": ["Elevación frontal con mancuerna"],
+  "frontal-disco": ["Elevación frontal con disco", "Elevaciones frontales con disco"],
+  "hombros-kettlebell": ["Press de hombros con kettlebell", "Press de hombros con pesa rusa"],
+  "lateral-polea": ["Elevación lateral cruzada en polea"],
+  "lateral-maquina": ["Elevación lateral en máquina", "Elevaciones laterales en máquina"],
+  "militar-multipower": ["Press militar sentado en multipower"],
+  "posterior-maquina": [
+    "Pájaros en máquina contractora",
+    "Aperturas inversas en máquina contractora"
+  ],
+  "posterior-polea": ["Pájaros en polea"],
+  "patada-polea": [
+    "Patada de glúteo en polea",
+    "Patada de glúteos en polea",
+    "Patada de glúteo en polea baja",
+    "Extensión de cadera en polea baja"
+  ],
+  "abduccion": [
+    "Abducción de cadera en máquina",
+    "Abducción de caderas en máquina",
+    "Abductores en máquina"
+  ],
+  "swing": [
+    "Swing con kettlebell",
+    "Kettlebell swing",
+    "Balanceo con pesa rusa",
+    "Swing con pesa rusa"
+  ],
+  "bisagra": ["Bisagra de cadera con mancuernas"],
+  "curl-tumbado": [
+    "Curl femoral tumbado en máquina",
+    "Curl femoral tumbado",
+    "Curl de piernas tumbado en máquina",
+    "Curl de piernas tumbado",
+    "Lying leg curl"
+  ],
+  "curl-sentado": [
+    "Curl femoral sentado en máquina",
+    "Curl femoral sentado",
+    "Curl de piernas sentado en máquina",
+    "Seated leg curl"
+  ],
+  "rigidas-multipower": [
+    "Peso muerto con piernas rígidas en máquina",
+    "Peso muerto de piernas rígidas en multipower",
+    "Peso muerto con piernas rígidas en multipower"
+  ],
+  "bulgara-barra": ["Sentadilla búlgara con barra", "Zancada búlgara con barra"],
+  "marcha-barra": ["Marcha con barra"],
+  "zancada-atras": [
+    "Zancadas atrás con barra",
+    "Zancada atrás con barra",
+    "Zancada inversa con barra",
+    "Zancadas inversas con barra"
+  ],
+  "goblet-mancuerna": [
+    "Sentadilla goblet con mancuerna",
+    "Sentadilla de copa con mancuerna",
+    "Dumbbell goblet squat"
+  ],
+  "salto-mancuernas": ["Sentadilla con salto y mancuernas"],
+  "hack": [
+    "Sentadilla hack en máquina",
+    "Sentadilla hack",
+    "Sentadilla hack en máquina inclinada",
+    "Hack squat"
+  ],
+  "marcha-kettlebell": ["Marcha con kettlebell", "Marcha con pesa rusa"],
+  "levantamiento": ["Levantamiento de kettlebell"],
+  "extension-cuadriceps": [
+    "Extensión de cuádriceps en máquina",
+    "Extensiones de cuádriceps en máquina",
+    "Extensión de piernas en máquina",
+    "Extensiones de piernas en máquina",
+    "Leg extension"
+  ],
+  "prensa": [
+    "Prensa de piernas",
+    "Prensa de piernas a 45 grados",
+    "Prensa inclinada de piernas",
+    "Prensa de piernas inclinada",
+    "Leg press"
+  ],
+  "cajon": [
+    "Subidas al cajón con peso",
+    "Subidas al cajón con mancuernas",
+    "Subida al cajón con mancuernas",
+    "Step up con mancuernas"
+  ],
+  "aire": ["Sprint en bicicleta de aire", "Bicicleta de aire", "Air bike"],
+  "eliptica": ["Elíptica en intervalos", "Elíptica", "Bicicleta elíptica"],
+  "escaladora-pasos": ["Escaladora (variante)"],
+  "escaladora": ["Escaladora"],
+  "andar-cinta": ["Caminar en cinta", "Caminata en cinta", "Andar en cinta", "Marcha en cinta"]
+}

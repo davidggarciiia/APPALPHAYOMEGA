@@ -1,5 +1,6 @@
 import type { ReactNode } from "react"
-import { StyleSheet, Text, View } from "react-native"
+import { StyleSheet, Text, View, useWindowDimensions } from "react-native"
+import { MiniaturaEjercicio } from "../catalogo-ejercicios/miniatura-ejercicio"
 import type { Registro, ResultadoEntrenamiento, ValoresEjecutados } from "@alpha-omega/shared"
 import type {
   EjercicioConDistancia,
@@ -27,7 +28,7 @@ export function valoresLegibles(serie: SerieConDistancia | ValoresEjecutados): s
 }
 
 /** La tabla conserva la unidad y el rango prescrito, con la carga delante. */
-function valoresDeFila(
+export function valoresDeFila(
   serie: SerieConDistancia | ValoresEjecutados | Registro["series"][number],
 ): string {
   let cantidad: string
@@ -77,12 +78,22 @@ export function PrescripcionVisible({
   registro?: Registro
   /** La revisión usa las mismas filas, con la prescripción delante y acciones por ejercicio. */
   revision?: {
+    destacada?: { ejercicio: string; serie: string }
     cabecera?: (ejercicio: EjercicioConDistancia) => ReactNode
     pie?: (ejercicio: EjercicioConDistancia) => ReactNode
   }
 }): React.JSX.Element {
   const estilos = useEstilos()
   const receta = resultado?.prescripcion ?? prescripcion
+  const { width, fontScale } = useWindowDimensions()
+  const compacta = width < 360
+  const ejercicios = ejerciciosOrdenados(receta)
+  const destacada = revision?.destacada
+  const elegida = destacada && ejercicios.find((e) => e.id === destacada.ejercicio)
+  // Reordenar por referencia conserva los borradores de comentarios y el orden del resto.
+  const visibles = elegida
+    ? [elegida, ...ejercicios.filter((e) => e.id !== elegida.id)]
+    : ejercicios
   const reales = new Map(resultado?.series.map((serie) => [serie.serieId, serie]))
   const comprometidas = new Map(
     !resultado ? registro?.series.map((serie) => [serie.serieId, serie]) : undefined,
@@ -90,9 +101,10 @@ export function PrescripcionVisible({
   const notas = resultado ? resultado.notas : registro?.notas
   return (
     <View style={estilos.contenedor}>
-      {ejerciciosOrdenados(receta).map((e) => (
+      {visibles.map((e) => (
         <View key={e.id} style={estilos.ejercicio}>
           <View style={estilos.cabecera}>
+            {width >= 360 && fontScale <= 1.3 && <MiniaturaEjercicio nombre={e.nombre} compacta />}
             <View style={estilos.textos}>
               <Text
                 style={[estilos.nombre, revision && estilos.nombreRevision]}
@@ -106,9 +118,16 @@ export function PrescripcionVisible({
           </View>
           {e.indicaciones && <Text style={estilos.indicaciones}>{e.indicaciones}</Text>}
           <View style={estilos.lista}>
-            <View style={estilos.columnas} accessible={false}>
-              <Text style={[estilos.micro, estilos.numero, revision && estilos.numeroRevision]}>
-                {revision ? "SERIE" : "Nº"}
+            <View style={[estilos.columnas, compacta && estilos.estrecha]} accessible={false}>
+              <Text
+                style={[
+                  estilos.micro,
+                  estilos.numero,
+                  revision && estilos.numeroRevision,
+                  compacta && estilos.numeroEstrecho,
+                ]}
+              >
+                {revision && !compacta ? "SERIE" : "Nº"}
               </Text>
               {revision && <Text style={[estilos.micro, estilos.objetivo]}>PRESCRITO</Text>}
               <Text style={[estilos.micro, estilos.hecho]}>HECHO</Text>
@@ -116,6 +135,7 @@ export function PrescripcionVisible({
               <Text style={[estilos.micro, estilos.rir]}>RIR</Text>
             </View>
             {e.series.map((s, n) => {
+              const esMarca = destacada?.serie === s.id && elegida?.id === e.id
               const recibida = reales.get(s.id)
               const comprometida = comprometidas.get(s.id)
               const real = recibida ?? comprometida
@@ -139,7 +159,7 @@ export function PrescripcionVisible({
                   ? String(e.rir.min)
                   : `${e.rir.min}–${e.rir.max}`
                 : null
-              const etiquetaRir = `RIR ${rir ?? "sin registrar"}${rango ? `, objetivo ${rango}` : ""}`
+              const etiquetaRir = `RIR ${rir === 5 ? "5 o más" : (rir ?? "sin registrar")}${rango ? `, objetivo ${rango}` : ""}`
               const cantidad = valores ? cantidadDe(valores) : null
               const minimo = cantidadDe(s)
               const bajo =
@@ -157,11 +177,13 @@ export function PrescripcionVisible({
                   key={s.id}
                   accessible
                   accessibilityRole="text"
-                  accessibilityLabel={`Serie ${n + 1}. Hecho: ${hecho}. Objetivo: ${objetivo}. ${etiquetaRir}${revision && valores ? (bajo ? ". Por debajo del objetivo" : cumple ? ". Cumple el objetivo" : "") : ""}`}
+                  accessibilityLabel={`Serie ${n + 1}. Hecho: ${hecho}. Objetivo: ${objetivo}. ${etiquetaRir}${esMarca ? ". Mejor serie de la sesión" : ""}${revision && valores ? (bajo ? ". Por debajo del objetivo" : cumple ? ". Cumple el objetivo" : "") : ""}`}
                   style={[
                     estilos.renglon,
+                    compacta && estilos.estrecha,
                     (revision ? cumple : real?.hecha) && estilos.filaHecha,
                     revision && bajo && estilos.filaBaja,
+                    esMarca && estilos.seleccionada,
                     omitida && estilos.omitida,
                   ]}
                 >
@@ -170,15 +192,23 @@ export function PrescripcionVisible({
                       estilos.indicaciones,
                       estilos.numero,
                       revision && estilos.numeroRevision,
+                      compacta && estilos.numeroEstrecho,
                     ]}
                   >
                     {n + 1}
+                    {esMarca ? " ★" : ""}
                   </Text>
                   {revision && (
                     <Text style={[estilos.indicaciones, estilos.objetivo]}>{objetivo}</Text>
                   )}
                   <View style={estilos.hecho}>
-                    <Text style={[estilos.valor, !real?.hecha && estilos.indicaciones]}>
+                    <Text
+                      style={[
+                        estilos.valor,
+                        compacta && estilos.valorEstrecho,
+                        !real?.hecha && estilos.indicaciones,
+                      ]}
+                    >
                       {hecho}
                     </Text>
                     {revision && delta !== null && (
@@ -244,12 +274,16 @@ const useEstilos = crearEstilos(({ tipo, tema }) =>
     },
     numero: { width: 22 },
     numeroRevision: { width: 44 },
+    numeroEstrecho: { width: 28 },
+    estrecha: { gap: 4 },
+    valorEstrecho: { fontSize: 14 },
     hecho: { flex: 1, minWidth: 0 },
     objetivo: { flex: 1, minWidth: 0 },
     rir: { width: 32, textAlign: "center" },
     valor: { ...tipo.cuerpo, ...tipo.cifras, color: tema.texto, fontFamily: tema.fuenteBoton },
     filaHecha: { backgroundColor: tema.exitoFila },
     filaBaja: { backgroundColor: tema.acentoSuave },
+    seleccionada: { borderWidth: 1, borderColor: tema.acento, padding: espacio[8] - 1 },
     delta: { ...tipo.secundario, ...tipo.cifras, color: tema.acento, fontSize: 12 },
     omitida: { opacity: 0.5 },
     aviso: { color: tema.aviso },

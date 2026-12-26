@@ -7,9 +7,11 @@ import {
   Switch,
   Text,
   TextInput,
+  useWindowDimensions,
   View,
 } from "react-native"
 
+import { MiniaturaEjercicio } from "../../catalogo-ejercicios/miniatura-ejercicio"
 import { ChipsRir } from "../../componentes/chips-rir"
 import { Icono } from "../../componentes/iconos"
 import { Enlace } from "../../entrenamiento/sesion/controles"
@@ -62,16 +64,6 @@ export function pautaDeFila(
     : e.dosis || objetivoConUnidad(e)
 }
 
-/** «Reps», «Seg», «Metros» o, si la tabla mezcla unidades, «Reps / Metros». */
-function columnaDeObjetivo(ejercicios: EjercicioDelConstructor[]): string {
-  const unidades = new Set(ejercicios.map((e) => e.tipo))
-  if (unidades.size === 0) return UNIDADES_DE_FILA.repeticiones.columna
-  return (["repeticiones", "tiempo", "distancia"] as const)
-    .filter((unidad) => unidades.has(unidad))
-    .map((unidad) => UNIDADES_DE_FILA[unidad].columna)
-    .join(" / ")
-}
-
 /** Celda de texto compacta de la tabla. */
 export function Celda({
   valor,
@@ -107,7 +99,66 @@ export function Celda({
   )
 }
 
-/** «Parte principal»: cinco celdas que abren el ajuste sin desplegar teclado. */
+function AccionesDeFila({
+  e,
+  n,
+  total,
+  mover,
+  quitar,
+  directa,
+}: {
+  e: EjercicioDelConstructor
+  n: number
+  total: number
+  mover: (id: string, desplazamiento: number) => void
+  quitar: (id: string) => void
+  directa: boolean
+}) {
+  const { tema } = useTema()
+  const s = useEstilos()
+  return (
+    <View style={[s.acciones, !directa && s.accionesAbiertas]}>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={`Subir ${e.nombre}`}
+        disabled={n === 0}
+        onPress={() => mover(e.id, -1)}
+        style={directa ? s.accion : s.accionMovil}
+      >
+        <View style={s.girarArriba}>
+          <Icono nombre="adelante" color={n === 0 ? tema.borde : tema.textoTenue} tamano={16} />
+        </View>
+        {!directa && <Text style={s.tenue}>Subir</Text>}
+      </Pressable>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={`Bajar ${e.nombre}`}
+        disabled={n === total - 1}
+        onPress={() => mover(e.id, 1)}
+        style={directa ? s.accion : s.accionMovil}
+      >
+        <View style={s.girarAbajo}>
+          <Icono
+            nombre="adelante"
+            color={n === total - 1 ? tema.borde : tema.textoTenue}
+            tamano={16}
+          />
+        </View>
+        {!directa && <Text style={s.tenue}>Bajar</Text>}
+      </Pressable>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={`Quitar ${e.nombre}`}
+        onPress={() => quitar(e.id)}
+        style={s.quitar}
+      >
+        <Text style={s.tenue}>Quitar</Text>
+      </Pressable>
+    </View>
+  )
+}
+
+/** Cinco celdas táctiles por ejercicio. Cada fila mantiene visibles sus unidades. */
 export function TablaPrincipal({
   ejercicios,
   elegido,
@@ -115,6 +166,7 @@ export function TablaPrincipal({
   ajustar,
   quitar,
   mover,
+  ancha,
 }: {
   ejercicios: EjercicioDelConstructor[]
   elegido: string | null
@@ -125,12 +177,17 @@ export function TablaPrincipal({
   mover: (id: string, desplazamiento: number) => void
   ancha: boolean
 }): React.JSX.Element {
-  const { tema } = useTema()
   const s = useEstilos()
+  const [opciones, mostrar] = useState<string | null>(null)
+  const { width, fontScale } = useWindowDimensions()
+  const grande = fontScale > 1.25 || width < 310
+  const directa = ancha && !grande
   return (
     <View style={s.tabla}>
       {ejercicios.map((e, n) => {
         const activo = e.id === elegido
+        const editarOrden = opciones === e.id
+        const rotulos = ["Series", UNIDADES_DE_FILA[e.tipo].columna, "RIR", "Desc.", "Kg"]
         const celdas: [CampoPrescripcion, string, string][] = [
           ["series", `Series de ${e.nombre}`, e.series],
           ["objetivo", `${UNIDADES_DE_FILA[e.tipo].nombre} de ${e.nombre}`, e.objetivo],
@@ -159,95 +216,86 @@ export function TablaPrincipal({
                 onPress={() => elegir(e.id)}
                 style={s.nombrePulsable}
               >
-                <Text style={s.nombre}>{e.nombre}</Text>
-                {e.mezclaUnidades && <Text style={s.aviso}>Mezcla unidades: revisar</Text>}
-                {e.seriesDistintas && <Text style={s.aviso}>Series distintas: revisar</Text>}
-                {/* Las repeticiones son lo habitual; otra unidad se dice en la fila. */}
-                {!e.mezclaUnidades && e.tipo !== "repeticiones" && (
-                  <Text style={s.tenue}>En {UNIDADES_DE_FILA[e.tipo].nombre.toLowerCase()}</Text>
-                )}
-                {e.compuesto && <Text style={s.tenue}>Compuesto</Text>}
+                <MiniaturaEjercicio nombre={e.nombre} grupo={e.grupoPrincipal} compacta />
+                <View style={s.flex}>
+                  <Text style={s.nombre}>{e.nombre}</Text>
+                  {e.mezclaUnidades && <Text style={s.aviso}>Mezcla unidades: revisar</Text>}
+                  {e.seriesDistintas && <Text style={s.aviso}>Series distintas: revisar</Text>}
+                  {/* Las repeticiones son lo habitual; otra unidad se dice en la fila. */}
+                  {!e.mezclaUnidades && e.tipo !== "repeticiones" && (
+                    <Text style={s.tenue}>En {UNIDADES_DE_FILA[e.tipo].nombre.toLowerCase()}</Text>
+                  )}
+                  {e.compuesto && <Text style={s.tenue}>Compuesto</Text>}
+                </View>
               </Pressable>
-              <View style={s.acciones}>
+              {directa ? (
+                <AccionesDeFila
+                  e={e}
+                  n={n}
+                  total={ejercicios.length}
+                  mover={mover}
+                  quitar={quitar}
+                  directa
+                />
+              ) : (
                 <Pressable
                   accessibilityRole="button"
-                  accessibilityLabel={`Subir ${e.nombre}`}
-                  disabled={n === 0}
-                  onPress={() => mover(e.id, -1)}
+                  accessibilityLabel={`Ordenar o quitar ${e.nombre}, posición ${n + 1}`}
+                  accessibilityState={{ expanded: editarOrden }}
+                  aria-expanded={editarOrden}
+                  onPress={() => mostrar(editarOrden ? null : e.id)}
                   style={s.accion}
                 >
-                  <View style={s.girarArriba}>
-                    <Icono
-                      nombre="adelante"
-                      color={n === 0 ? tema.borde : tema.textoTenue}
-                      tamano={16}
-                    />
-                  </View>
+                  <Text style={s.masAcciones}>···</Text>
                 </Pressable>
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityLabel={`Bajar ${e.nombre}`}
-                  disabled={n === ejercicios.length - 1}
-                  onPress={() => mover(e.id, 1)}
-                  style={s.accion}
-                >
-                  <View style={s.girarAbajo}>
-                    <Icono
-                      nombre="adelante"
-                      color={n === ejercicios.length - 1 ? tema.borde : tema.textoTenue}
-                      tamano={16}
-                    />
-                  </View>
-                </Pressable>
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityLabel={`Quitar ${e.nombre}`}
-                  onPress={() => quitar(e.id)}
-                  style={s.quitar}
-                >
-                  <Text style={s.tenue}>Quitar</Text>
-                </Pressable>
-              </View>
+              )}
             </View>
-            {n === 0 && (
-              <View style={[s.fila, s.cabecera]} accessible={false}>
-                {["Series", columnaDeObjetivo(ejercicios), "RIR", "Desc.", "Kg"].map((texto) => (
-                  <Text key={texto} style={[s.etiqueta, s.columna]}>
-                    {texto}
-                  </Text>
-                ))}
-              </View>
+            {!directa && editarOrden && (
+              <AccionesDeFila
+                e={e}
+                n={n}
+                total={ejercicios.length}
+                mover={mover}
+                quitar={(id) => {
+                  mostrar(null)
+                  quitar(id)
+                }}
+                directa={false}
+              />
             )}
             <View style={s.celdasEstrechas}>
-              {celdas.map(([campo, etiqueta, valor]) => (
-                <Pressable
-                  key={campo}
-                  accessibilityRole="button"
-                  accessibilityLabel={
-                    Platform.OS === "web" && valor ? `${etiqueta} · ${valor}` : etiqueta
-                  }
-                  accessibilityValue={{ text: valor || "Sin fijar" }}
-                  accessibilityState={{ disabled: campo === "carga" && e.tipoCarga === "sinCarga" }}
-                  disabled={campo === "carga" && e.tipoCarga === "sinCarga"}
-                  onPress={() => ajustar(e.id, campo)}
-                  style={[
-                    s.celdaPulsable,
-                    campo === "carga" && e.calibrar && e.tipoCarga !== "sinCarga" && s.calibrar,
-                  ]}
-                >
-                  <Text
-                    numberOfLines={2}
+              {celdas.map(([campo, etiqueta, valor], i) => (
+                <View key={campo} style={[s.datoTabla, grande && s.datoGrande]}>
+                  <Text style={s.etiqueta}>{rotulos[i]}</Text>
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel={
+                      Platform.OS === "web" && valor ? `${etiqueta} · ${valor}` : etiqueta
+                    }
+                    accessibilityValue={{ text: valor || "Sin fijar" }}
+                    accessibilityState={{
+                      disabled: campo === "carga" && e.tipoCarga === "sinCarga",
+                    }}
+                    disabled={campo === "carga" && e.tipoCarga === "sinCarga"}
+                    onPress={() => ajustar(e.id, campo)}
                     style={[
-                      s.valorCelda,
-                      campo === "carga" &&
-                        e.calibrar &&
-                        e.tipoCarga !== "sinCarga" &&
-                        s.textoCalibrar,
+                      s.celdaPulsable,
+                      campo === "carga" && e.calibrar && e.tipoCarga !== "sinCarga" && s.calibrar,
                     ]}
                   >
-                    {valor || "—"}
-                  </Text>
-                </Pressable>
+                    <Text
+                      style={[
+                        s.valorCelda,
+                        campo === "carga" &&
+                          e.calibrar &&
+                          e.tipoCarga !== "sinCarga" &&
+                          s.textoCalibrar,
+                      ]}
+                    >
+                      {valor || "—"}
+                    </Text>
+                  </Pressable>
+                </View>
               ))}
             </View>
           </View>
@@ -592,9 +640,10 @@ export function PanelEjercicio({
 const useEstilos = crearEstilos(({ tema }) =>
   StyleSheet.create({
     flex: { flex: 1 },
-    tabla: { gap: 2 },
+    tabla: { gap: 9 },
     fila: { flexDirection: "row", alignItems: "center", gap: 8 },
-    cabecera: { width: "100%", gap: 6 },
+    datoTabla: { flex: 1, minWidth: 44, gap: 5 },
+    datoGrande: { flexGrow: 1, flexBasis: "29%", minWidth: 86 },
     lineaNombre: { flexDirection: "row", alignItems: "center", width: "100%", gap: 8 },
     etiqueta: {
       color: tema.textoTenue,
@@ -602,23 +651,31 @@ const useEstilos = crearEstilos(({ tema }) =>
       fontSize: 11,
       textAlign: "center",
     },
-    columna: { flex: 1, minWidth: 0 },
+    masAcciones: { color: tema.acento, fontSize: 23, fontFamily: tema.fuenteBoton },
     renglon: {
       flexDirection: "row",
       flexWrap: "wrap",
       alignItems: "center",
       gap: 8,
-      padding: 12,
-      borderRadius: 14,
+      paddingVertical: 9,
+      paddingHorizontal: 4,
+      borderRadius: 12,
     },
     renglonActivo: { backgroundColor: tema.superficieAlta },
     nombre: { color: tema.texto, fontFamily: tema.fuenteBoton, fontSize: 17 },
-    nombrePulsable: { minHeight: alto.tactil, flex: 1, minWidth: 0, justifyContent: "center" },
+    nombrePulsable: {
+      minHeight: alto.tactil,
+      flex: 1,
+      minWidth: 0,
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 10,
+    },
     tenue: { color: tema.textoTenue, fontFamily: tema.fuenteTexto, fontSize: 13 },
     celdas: { flexDirection: "row", gap: 8 },
-    celdasEstrechas: { flexDirection: "row", gap: 6, width: "100%" },
+    celdasEstrechas: { flexDirection: "row", flexWrap: "wrap", gap: 6, width: "100%" },
     celdaPulsable: {
-      flex: 1,
+      flexGrow: 1,
       minWidth: 0,
       minHeight: alto.celda,
       paddingHorizontal: 2,
@@ -657,6 +714,22 @@ const useEstilos = crearEstilos(({ tema }) =>
     textoCalibrar: { color: tema.aviso, fontFamily: tema.fuenteBoton, fontSize: 13 },
     aviso: { color: tema.aviso, fontFamily: tema.fuenteSemi, fontSize: 13, lineHeight: 18 },
     acciones: { flexDirection: "row", alignItems: "center", gap: 4 },
+    accionesAbiertas: {
+      flexWrap: "wrap",
+      width: "100%",
+      justifyContent: "space-around",
+      backgroundColor: tema.superficie,
+      borderRadius: 12,
+    },
+    accionMovil: {
+      minHeight: alto.tactil,
+      minWidth: alto.tactil,
+      flexDirection: "row",
+      gap: 4,
+      alignItems: "center",
+      justifyContent: "center",
+      paddingHorizontal: 6,
+    },
     accion: {
       width: alto.tactil,
       height: alto.tactil,

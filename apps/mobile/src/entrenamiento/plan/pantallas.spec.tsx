@@ -305,6 +305,7 @@ describe("RutinaDeLaSemana", () => {
     expect(screen.getByText("Core")).toBeTruthy()
     expect(screen.getByText("2 vueltas")).toBeTruthy()
     expect(screen.getByText("4×6")).toBeTruthy()
+    expect(screen.getByText("67,5 kg")).toBeTruthy()
     expect(screen.getByText("RIR 3 · 2–3 min")).toBeTruthy()
     expect(screen.getByRole("button", { name: "lunes: Tirón, hecha" })).toBeOnTheScreen()
 
@@ -337,9 +338,10 @@ describe("RutinaDeLaSemana", () => {
 describe("Guia", () => {
   it("despliega un tema al tocarlo", async () => {
     await render(<Guia />)
-    expect(screen.queryByText(/doble progresión: primero sumas/)).toBeNull()
+    expect(screen.queryByText(/doble progresión, primero sumas/)).toBeNull()
     await fireEvent.press(screen.getByRole("button", { name: "Cómo subir las cargas" }))
-    expect(screen.getByText(/doble progresión: primero sumas/)).toBeTruthy()
+    expect(screen.getByText(/doble progresión, primero sumas/)).toBeTruthy()
+    expect(screen.getByText(/Si aparece «Próxima sesión»/)).toBeOnTheScreen()
   })
 
   it("explica cada unidad con el mismo formato que la sesión (D01)", async () => {
@@ -412,7 +414,7 @@ describe("Rutina: nota, alternativas y acción de la sesión", () => {
     expect(screen.getAllByText(/^Alternativas:/)).toHaveLength(1)
     expect(
       screen.getByRole("button", {
-        name: "Press banca con barra, 6. Pausa de un segundo en el pecho. Alternativas: Press con mancuernas, Máquina de press. Ver técnica",
+        name: "Press banca con barra, 6, 60 kg. Pausa de un segundo en el pecho. Alternativas: Press con mancuernas, Máquina de press. Ver técnica",
       }),
     ).toBeOnTheScreen()
     expect(screen.getByRole("button", { name: "Fondos, 10. Ver técnica" })).toBeOnTheScreen()
@@ -515,6 +517,9 @@ describe("Guía del flujo actual de la sesión", () => {
   })
 
   it("cuenta cómo se marca, deshace y omite una serie, el descanso, la técnica y terminar", () => {
+    expect(textos).toMatch(/Registrar serie/)
+    expect(textos).toMatch(/Más opciones/)
+    expect(textos).toMatch(/Omitir serie/)
     expect(textos).toMatch(/casilla de la derecha/)
     expect(textos).toMatch(/Deshacer/)
     expect(textos).toMatch(/mantén pulsada la casilla/)
@@ -523,6 +528,21 @@ describe("Guía del flujo actual de la sesión", () => {
     expect(textos).toMatch(/Ver técnica/)
     expect(textos).toMatch(/triángulo de aviso/)
     expect(textos).toMatch(/«Terminar»/)
+  })
+
+  it("practica los seis valores de RIR sin registrar una sesión", async () => {
+    await render(<Guia />)
+    expect(screen.getAllByRole("radio")).toHaveLength(6)
+    expect(screen.getByText(/RIR 2 · Te quedaban dos repeticiones/)).toBeOnTheScreen()
+    for (const [valor, lectura] of [
+      ["4", /RIR 4 · Te quedaban cuatro repeticiones/],
+      ["0", /RIR 0 · No te quedaba otra/],
+      ["5 o más", /RIR 5\+ · Te quedaban cinco o más/],
+    ] as const) {
+      await fireEvent.press(screen.getByRole("radio", { name: "RIR " + valor }))
+      expect(screen.getByText(lectura)).toBeOnTheScreen()
+      expect(screen.getByRole("radio", { name: "RIR " + valor, checked: true })).toBeOnTheScreen()
+    }
   })
 
   it("despliega los temas nuevos al tocarlos", async () => {

@@ -9,7 +9,11 @@ import { useTema } from "../../src/tema"
 
 export default function DetalleEntrenamiento(): React.JSX.Element {
   const { tema } = useTema()
-  const { id, nombre } = useLocalSearchParams<{ id: string; nombre?: string }>()
+  const { id, nombre, marca } = useLocalSearchParams<{
+    id: string
+    nombre?: string
+    marca?: string
+  }>()
   const { estado } = useSesion()
   const api = useEntrenamiento()
   const router = useRouter()
@@ -21,6 +25,7 @@ export default function DetalleEntrenamiento(): React.JSX.Element {
   if ("usuario" in estado && estado.usuario.rol === "cliente")
     return (
       <RegistroCliente
+        vistaInicial="guiada"
         cuenta={estado.usuario.id}
         id={id}
         api={api}
@@ -33,6 +38,7 @@ export default function DetalleEntrenamiento(): React.JSX.Element {
       <DetalleEntrenador
         id={id}
         api={api}
+        marca={typeof marca === "string" ? marca : undefined}
         nombreCliente={typeof nombre === "string" ? nombre : undefined}
         salir={volver}
       />

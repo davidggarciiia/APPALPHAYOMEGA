@@ -182,7 +182,7 @@ export function AgendaSemanal({
                         : `${enviada ? "Ver resumen de" : enCurso ? "Continuar" : "Empezar"} ${sesion.nombre}, ${fechaLegible(fecha)}, ${enviada ? "enviado" : enCurso ? "en curso" : "pendiente"}`
                     }
                     onPress={() => abrirSesion(sesion.agenda.id)}
-                    style={[s.renglon, enviada && s.enviada]}
+                    style={s.renglon}
                   >
                     <View style={[s.fecha, fecha === hoy && s.fechaHoy]}>
                       <Text style={[s.secundario, fecha === hoy && s.acento]}>
@@ -193,7 +193,7 @@ export function AgendaSemanal({
                       </Text>
                     </View>
                     <View style={s.informacion}>
-                      <Text style={s.nombre}>{sesion.nombre}</Text>
+                      <Text style={[s.nombre, enviada && s.enviada]}>{sesion.nombre}</Text>
                       <Text style={s.secundario}>
                         {enviada ? "Enviado" : enCurso ? "En curso" : "Pendiente"}
                       </Text>
@@ -281,7 +281,7 @@ const useEstilos = crearEstilos(({ tema }) =>
     fechaHoy: { backgroundColor: tema.acentoSuave },
     numeroFecha: { fontFamily: tema.fuentePortada, fontSize: 22, color: tema.texto },
     acento: { color: tema.acento },
-    enviada: { opacity: 0.6 },
+    enviada: { color: tema.textoSecundario },
     vacio: { color: tema.textoTenue, fontFamily: tema.fuenteTexto, fontSize: 15 },
   }),
 )

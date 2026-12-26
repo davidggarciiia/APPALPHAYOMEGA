@@ -1,5 +1,5 @@
 import { useMemo, useRef, useState, type ReactNode } from "react"
-import { PanResponder, Platform, StyleSheet, Text, View } from "react-native"
+import { PanResponder, Platform, StyleSheet, Text, View, useWindowDimensions } from "react-native"
 import Animated, {
   cancelAnimation,
   useAnimatedStyle,
@@ -17,7 +17,8 @@ const PASOS = [
   [50, "Mitad"],
   [0, "Segunda"],
 ] as const
-const ANCHO_MINIMO = 292
+// Dos columnas de 128 puntos y la separación. Con texto ampliado se vuelve a una columna.
+const ANCHO_MINIMO = 268
 
 /** El recorte mueve solo la ventana visible. Las imágenes conservan su escala, su enlace y su montaje. */
 export function ParDeFotos({
@@ -34,6 +35,7 @@ export function ParDeFotos({
   const { tema } = useTema()
   const s = useEstilos()
   const reducido = useMovimientoReducido()
+  const { fontScale = 1 } = useWindowDimensions()
   const [ancho, setAncho] = useState(0)
   const [porcentaje, setPorcentaje] = useState(50)
   const posicion = useSharedValue(50)
@@ -66,7 +68,7 @@ export function ParDeFotos({
       onPanResponderTerminate: soltar,
     })
   }, [ancho, posicion])
-  const lado = ancho >= ANCHO_MINIMO && !!segunda
+  const lado = ancho >= ANCHO_MINIMO * Math.max(1, fontScale) && !!segunda
   return (
     <View style={s.grupo}>
       {superponer && (

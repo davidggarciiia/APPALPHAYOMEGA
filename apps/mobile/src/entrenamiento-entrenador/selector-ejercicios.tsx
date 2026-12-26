@@ -8,13 +8,18 @@ import {
   Text,
   View,
 } from "react-native"
-import type { Ejercicio } from "@alpha-omega/shared"
-import type { ApiDeCatalogo } from "../catalogo-ejercicios/api"
+import {
+  paginaDelCatalogo,
+  type ApiDeCatalogo,
+  type EntradaCatalogo,
+} from "../catalogo-ejercicios/api"
 import { FiltroDeGrupo, type FiltroMuscular } from "../catalogo-ejercicios/filtro-de-grupo"
+import { useFilaTecnica } from "../catalogo-ejercicios/tecnica-en-lista"
 import { MapaMuscular } from "../catalogo-ejercicios/mapa-muscular"
 import { ETIQUETA_DE_GRUPO } from "../catalogo-ejercicios/grupos"
 import { AvisoDeError, BotonSecundario, Campo } from "../componentes/formulario"
 import { Pulsable } from "../componentes/pulsable"
+import { normalizar } from "../lib/busqueda"
 import { crearEstilos, radio, useTema } from "../tema"
 import { FilaSelector } from "./selector-ejercicios-fila"
 import { OrdenAnadidos, type EdicionSeleccion } from "./selector-ejercicios-orden"
@@ -22,7 +27,7 @@ import { OrdenAnadidos, type EdicionSeleccion } from "./selector-ejercicios-orde
 /** Cuántos ejercicios se piden de una vez: el catálogo tiene más de mil. */
 const POR_PAGINA = 30
 
-type Lista = { clave: string; ejercicios: Ejercicio[]; total: number }
+type Lista = { clave: string; ejercicios: EntradaCatalogo[]; total: number }
 
 const claveDe = (buscar: string, grupo: FiltroMuscular): string => JSON.stringify([buscar, grupo])
 
@@ -42,7 +47,7 @@ export function SelectorEjercicios({
   prescritos,
 }: {
   api: ApiDeCatalogo
-  elegir: (ejercicio: Ejercicio) => void
+  elegir: (ejercicio: EntradaCatalogo) => void
   alTerminar?: () => void
   /** En el constructor la lista se desplaza independientemente de las acciones. */
   edicion?: EdicionSeleccion
@@ -52,11 +57,17 @@ export function SelectorEjercicios({
   const s = useEstilos()
   const { tema } = useTema()
   const [altura, setAltura] = useState(0)
-  const [abierta, abrir] = useState<string | null>(null)
+  const { abierta, alternar, cerrarTecnica, alMedir, listaTecnica } = useFilaTecnica()
   const [revisar, verOrden] = useState(false)
   const [iniciales] = useState(() => new Set(edicion?.ejercicios.map((e) => e.id)))
   const [buscar, setBuscar] = useState("")
-  const [filtro, setFiltro] = useState<FiltroMuscular>(null)
+  const [origen, setFiltro] = useState<FiltroMuscular | "frecuentes">(null)
+  const [disponible, setDisponible] = useState(true)
+  const frecuentes = origen === "frecuentes"
+  const filtro = frecuentes ? null : origen
+  // La lista personal ya está acotada. Escribir en ella no genera más solicitudes.
+  const consulta = frecuentes ? "" : buscar
+  const clave = frecuentes ? "frecuentes" : claveDe(consulta, filtro)
   const grupo = filtro?.grupoPrincipal ?? filtro?.grupo ?? null
   const [lista, setLista] = useState<Lista | null>(null)
   const [cargando, setCargando] = useState(true)
@@ -67,62 +78,95 @@ export function SelectorEjercicios({
   const [anadidos, setAnadidos] = useState<Record<string, number>>({})
   const [accion, setAccion] = useState("")
   const peticion = useRef(0)
-  const claveActual = useRef(claveDe(buscar, filtro))
-  claveActual.current = claveDe(buscar, filtro)
+  const pendiente = useRef<AbortController | null>(null)
+  const claveActual = useRef(clave)
+  claveActual.current = clave
 
   useEffect(() => {
     let vigente = true
     peticion.current++
-    abrir(null)
+    cerrarTecnica()
     setCargandoMas(false)
-    const clave = claveDe(buscar, filtro)
     setCargando(true)
     setError(false)
     setErrorMas(false)
-    const temporizador = setTimeout(() => {
-      void api
-        .buscar({
-          buscar,
-          ...filtro,
-          estado: "publicado",
-          limite: POR_PAGINA,
-          desplazamiento: 0,
-        })
-        .then((datos) => {
-          if (!vigente) return
-          setLista({ clave, ejercicios: datos.ejercicios, total: datos.total })
-          setCargandoMas(false)
-        })
-        .catch(() => {
-          if (vigente) setError(true)
-        })
-        .finally(() => {
-          if (vigente) setCargando(false)
-        })
-    }, 250)
+    const control = new AbortController()
+    const temporizador = setTimeout(
+      () => {
+        const peticionInicial =
+          frecuentes && api.frecuentes
+            ? api.frecuentes(control.signal)
+            : paginaDelCatalogo(
+                api,
+                {
+                  buscar: consulta,
+                  ...filtro,
+                  estado: "publicado",
+                  limite: POR_PAGINA,
+                  desplazamiento: 0,
+                },
+                control.signal,
+              )
+        void peticionInicial
+          .then((datos) => {
+            if (!vigente) return
+            if (!datos) {
+              setDisponible(false)
+              setFiltro(null)
+              return
+            }
+            setLista({ clave, ejercicios: datos.ejercicios, total: datos.total })
+            setCargandoMas(false)
+          })
+          .catch(() => {
+            if (vigente) setError(true)
+          })
+          .finally(() => {
+            if (vigente) setCargando(false)
+          })
+      },
+      frecuentes ? 0 : 250,
+    )
     return () => {
       vigente = false
+      control.abort()
+      pendiente.current?.abort()
+      pendiente.current = null
       clearTimeout(temporizador)
     }
-  }, [api, buscar, filtro, intento])
+  }, [api, consulta, filtro, frecuentes, clave, intento, cerrarTecnica])
 
   const cargarMas = (): void => {
-    if (lista === null || cargandoMas || cargando) return
+    if (
+      frecuentes ||
+      pendiente.current ||
+      lista === null ||
+      cargandoMas ||
+      cargando ||
+      lista.clave !== claveActual.current ||
+      lista.ejercicios.length >= lista.total
+    )
+      return
+    const control = new AbortController()
+    pendiente.current = control
     const { clave } = lista
     const pagina = peticion.current
     setCargandoMas(true)
     setErrorMas(false)
-    void api
-      .buscar({
+    void paginaDelCatalogo(
+      api,
+      {
         buscar,
         ...filtro,
         estado: "publicado",
         limite: POR_PAGINA,
         desplazamiento: lista.ejercicios.length,
-      })
+      },
+      control.signal,
+    )
       .then((datos) => {
         // Tampoco se mezcla si se vuelve a escribir la búsqueda anterior.
-        if (pagina !== peticion.current) return
+        if (pagina !== peticion.current || control.signal.aborted) return
         setLista((actual) => {
           if (actual === null || actual.clave !== clave) return actual
           const vistos = new Set(actual.ejercicios.map((e) => e.id))
@@ -136,9 +180,12 @@ export function SelectorEjercicios({
         })
       })
       .catch(() => {
-        if (pagina === peticion.current && claveActual.current === clave) setErrorMas(true)
+        if (!control.signal.aborted && pagina === peticion.current && claveActual.current === clave)
+          setErrorMas(true)
       })
       .finally(() => {
+        if (control.signal.aborted) return
+        if (pendiente.current === control) pendiente.current = null
         if (pagina === peticion.current && claveActual.current === clave) setCargandoMas(false)
       })
   }
@@ -154,21 +201,23 @@ export function SelectorEjercicios({
   const completa = (edicion?.ejercicios.length ?? 0) >= 40
   const corta = altura > 0 && altura < 400
   const ordenando = !!edicion && revisar && total > 0
-  const anadir = (e: Ejercicio): void => {
-    if (completa) return
+  const anadir = (e: EntradaCatalogo): void => {
+    if (completa || lista?.clave !== claveActual.current) return
     elegir(e)
     if (!reales) setAnadidos((a) => ({ ...a, [e.id]: (a[e.id] ?? 0) + 1 }))
     setAccion(`«${e.nombre}» añadido.`)
   }
-  const fila = (e: Ejercicio): React.JSX.Element => (
+  const fila = (e: EntradaCatalogo, indice: number): React.JSX.Element => (
     <FilaSelector
       key={e.id}
       ejercicio={e}
+      leer={api.leer}
       veces={cantidades[e.id] ?? 0}
       existente={existentes.has(e.id)}
-      completa={completa}
+      completa={completa || lista?.clave !== claveActual.current}
       abierta={abierta === e.id}
-      alternar={() => abrir((actual) => (actual === e.id ? null : e.id))}
+      alternar={() => alternar(e.id, indice)}
+      alMedir={alMedir}
       anadir={() => anadir(e)}
     />
   )
@@ -179,6 +228,18 @@ export function SelectorEjercicios({
     </>
   ) : cargando ? (
     <Text style={s.tenue}>Buscando ejercicios…</Text>
+  ) : frecuentes ? (
+    <>
+      <Text style={s.tenue}>
+        {lista?.ejercicios.length
+          ? "Ninguno de tus frecuentes coincide con la búsqueda."
+          : "Aquí aparecerán los ejercicios que más uses al crear planes o guardar rutinas."}
+      </Text>
+      <BotonSecundario
+        texto={buscar.trim() ? "Buscar en todo el catálogo" : "Ver todos los ejercicios"}
+        onPress={() => setFiltro(null)}
+      />
+    </>
   ) : (
     <Text style={s.tenue}>
       {grupo === null
@@ -187,7 +248,11 @@ export function SelectorEjercicios({
     </Text>
   )
   const mas =
-    lista && !error && lista.ejercicios.length < lista.total ? (
+    !frecuentes &&
+    lista &&
+    lista.clave === claveActual.current &&
+    !error &&
+    lista.ejercicios.length < lista.total ? (
       <View style={s.pie}>
         <Text style={s.tenue}>{`Mostrando ${lista.ejercicios.length} de ${lista.total}.`}</Text>
         {errorMas && <AvisoDeError mensaje="No se pudieron cargar más ejercicios." />}
@@ -217,6 +282,11 @@ export function SelectorEjercicios({
       <FiltroDeGrupo
         filtro={filtro}
         cambiar={setFiltro}
+        frecuentes={
+          api.frecuentes && disponible
+            ? { activo: frecuentes, mostrar: () => setFiltro("frecuentes") }
+            : undefined
+        }
         {...(mapa && { abrirMapa: () => mapa.mostrar(true) })}
       />
       {completa && (
@@ -231,7 +301,17 @@ export function SelectorEjercicios({
       )}
     </>
   )
-  const filas = error ? [] : (lista?.ejercicios ?? [])
+  const candidatas =
+    error || (frecuentes && lista?.clave !== clave) ? [] : (lista?.ejercicios ?? [])
+  const terminos = frecuentes ? normalizar(buscar).split(/\s+/).filter(Boolean) : []
+  const filas = terminos.length
+    ? candidatas.filter((ejercicio) => {
+        const texto = normalizar(
+          ejercicio.nombre + " " + ETIQUETA_DE_GRUPO[ejercicio.grupoPrincipal],
+        )
+        return terminos.every((termino) => texto.includes(termino))
+      })
+    : candidatas
   return (
     <View
       style={edicion ? s.contenedor : undefined}
@@ -258,13 +338,16 @@ export function SelectorEjercicios({
                 etiqueta="Buscar ejercicio para añadir"
                 value={buscar}
                 maxLength={120}
-                onChangeText={(texto) => setBuscar(texto.slice(0, 120))}
+                onChangeText={(texto) => {
+                  if (frecuentes) cerrarTecnica()
+                  setBuscar(texto.slice(0, 120))
+                }}
                 autoCapitalize="none"
                 autoCorrect={false}
                 returnKeyType="search"
                 soloPlaceholder
                 style={{ marginTop: 0 }}
-                placeholder="Buscar ejercicio o material"
+                placeholder={frecuentes ? "Buscar en frecuentes" : "Buscar ejercicio o material"}
               />
             </View>
             {cargando && lista && (
@@ -275,7 +358,8 @@ export function SelectorEjercicios({
                 style={s.limpiar}
                 onPress={() => {
                   setBuscar("")
-                  setFiltro(null)
+                  if (frecuentes) cerrarTecnica()
+                  else setFiltro(null)
                 }}
               >
                 <Text style={s.enlace}>Limpiar</Text>
@@ -285,12 +369,17 @@ export function SelectorEjercicios({
           {!corta && filtros}
           {edicion ? (
             <FlatList
+              {...listaTecnica}
               style={s.contenedor}
-              key={lista?.clave ?? "inicial"}
+              key={frecuentes ? "frecuentes-" + buscar : (lista?.clave ?? "inicial")}
               data={filas}
               keyExtractor={(e) => e.id}
-              renderItem={({ item }) => fila(item)}
+              renderItem={({ item, index }) => fila(item, index)}
               initialNumToRender={10}
+              maxToRenderPerBatch={10}
+              windowSize={7}
+              onEndReached={errorMas ? undefined : cargarMas}
+              onEndReachedThreshold={0.45}
               keyboardShouldPersistTaps="handled"
               keyboardDismissMode="on-drag"
               ListHeaderComponent={corta ? filtros : undefined}

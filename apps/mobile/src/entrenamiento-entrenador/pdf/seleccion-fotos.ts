@@ -1,49 +1,58 @@
+import {
+  fotoDeEjercicio,
+  fotosDeActividad,
+  type FotoActividad,
+} from "../../entrenamiento/sesion/foto-de-ejercicio"
+
 const temas = {
   Gimnasio: ["portada"],
   Bomberos: ["bomberos-1", "bomberos-2"],
   Policía: ["policia-1", "policia-2"],
 } as const
 
-// Cada nombre se compara por separado. Una variante distinta de material o
-// postura no se ilustra con el movimiento de otro ejercicio.
-const movimientos = {
+// Algunas rutinas antiguas usan descripciones genéricas de la actividad. Se
+// conservan solo para las aperturas del PDF. El registro exige el nombre exacto.
+const nombresAnteriores = {
   banca: /^press (?:de )?banca(?: plano)?(?: con barra)?$/,
-  remo: /^remo (?:sentado )?(?:en )?polea(?: baja)?$/,
-  boxing: /^(?:k[ -]?1|boxeo|kick ?boxing)(?: |$)/,
-  tread:
+  "remo-polea": /^remo (?:sentado )?(?:en )?polea(?: baja)?$/,
+  boxeo: /^(?:k[ -]?1|boxeo|kick ?boxing)(?: |$)/,
+  "andar-cinta":
     /^(?:(?:caminar|caminata|marcha|andar) (?:en )?)?cinta(?: de correr)?(?: inclinada| con inclinacion| en pendiente)?$/,
-  "sesion-1": /^press (?:de banca )?inclinado con mancuernas$/,
-  "sesion-2":
+  "press-inclinado-mancuernas": /^press (?:de banca )?inclinado con mancuernas$/,
+  "jalon-pecho":
     /^jalon al pecho(?: (?:en polea|con agarre (?:ancho|prono)|con barra|de anchura media))*$/,
-  "sesion-3": /^sentadilla bulgara(?: con mancuernas)?$/,
-  "sesion-4":
+  bulgara: /^sentadilla bulgara(?: con mancuernas)?$/,
+  "remo-mancuerna":
     /^remo (?:inclinado )?(?:unilateral |a un brazo )?con mancuerna(?: (?:a un brazo|en banco))?$/,
-  "sesion-5": /^(?:farmer(?:'s)? (?:walk|carry)|paseo del granjero)(?: con kettlebells)?$/,
-  bike: /^(?:bicicleta|bici) estatica$/,
-  band: /^(?:band pull[ -]?apart|pull[ -]?apart(?: con (?:goma|banda))?|apertura con banda)$/,
-  plank: /^plancha(?: frontal)?(?: (?:de|sobre|en) antebrazos)?(?: estatica)?$/,
-  side: /^(?:plancha lateral(?: estatica)?|side plank)$/,
-  curl: /^curl martillo(?: con mancuernas)?$/,
-  deadlift: /^(?:peso muerto rumano(?: con barra)?|romanian deadlift)$/,
-  triceps: /^extension de triceps(?: en polea(?: alta)?)? con cuerda$/,
-  bug: /^(?:dead[ -]?bug|bicho muerto)$/,
-}
+  "paseo-granjero": /^(?:farmer(?:'s)? (?:walk|carry)|paseo del granjero)(?: con kettlebells)?$/,
+  bicicleta: /^(?:bicicleta|bici) estatica$/,
+  banda: /^(?:band pull[ -]?apart|pull[ -]?apart(?: con (?:goma|banda))?|apertura con banda)$/,
+  plancha: /^plancha(?: frontal)?(?: (?:de|sobre|en) antebrazos)?(?: estatica)?$/,
+  "plancha-lateral": /^(?:plancha lateral(?: estatica)?|side plank)$/,
+  martillo: /^curl martillo(?: con mancuernas)?$/,
+  rumano: /^(?:peso muerto rumano(?: con barra)?|romanian deadlift)$/,
+  "triceps-cuerda": /^extension de triceps(?: en polea(?: alta)?)? con cuerda$/,
+  "dead-bug": /^(?:dead[ -]?bug|bicho muerto)$/,
+} as const satisfies Partial<Record<FotoActividad, RegExp>>
 
-const movimientosDisponibles = Object.keys(movimientos) as (keyof typeof movimientos)[]
+const anteriores = Object.keys(nombresAnteriores) as (keyof typeof nombresAnteriores)[]
+const movimientosDisponibles = Array.from(new Set([...anteriores, ...fotosDeActividad]))
 
 export type Tematica = keyof typeof temas
-export type Foto = (typeof temas)[Tematica][number] | keyof typeof movimientos
+export type Foto = (typeof temas)[Tematica][number] | FotoActividad
 export type Ilustracion = Foto | "marca"
 export type Zona = { dia?: number; ejercicios?: string[] }
 
 export function fotoDeActividad(nombre: string): Foto | undefined {
+  const foto = fotoDeEjercicio(nombre)
+  if (foto) return foto
   const clave = nombre
     .normalize("NFD")
     .replace(/[\u0300-\u036f]/g, "")
     .trim()
     .toLowerCase()
     .replace(/\s+/g, " ")
-  return movimientosDisponibles.find((id) => movimientos[id].test(clave))
+  return anteriores.find((id) => nombresAnteriores[id].test(clave))
 }
 
 export function portadaDe(tematica: Tematica): Foto {

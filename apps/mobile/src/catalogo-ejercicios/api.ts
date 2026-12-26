@@ -3,16 +3,20 @@ import type {
   CrearEjercicio,
   EditarEjercicio,
   Ejercicio,
+  FilaDeCatalogo,
+  IndiceEjercicios,
   ListadoEjercicios,
   ListadoMedios,
 } from "@alpha-omega/shared"
 import {
   BuscarEjerciciosSchema,
   EjercicioSchema,
+  IndiceEjerciciosSchema,
+  LoteDeFichasSchema,
   ListadoEjerciciosSchema,
   ListadoMediosSchema,
 } from "@alpha-omega/shared"
-import { ErrorDePeticion } from "../lib/http"
+import { ErrorDelServidor, ErrorDePeticion } from "../lib/http"
 import type { PeticionAutenticada } from "../lib/peticion-autenticada"
 
 /** Filtros como los escribe la pantalla. Lo que falte lo rellena el contrato. */
@@ -36,7 +40,10 @@ export class ErrorDeNombreDuplicado extends Error {}
  */
 export type ApiDeCatalogo = {
   buscar: (filtros: FiltrosDeCatalogo) => Promise<ListadoEjercicios>
-  leer: (id: string) => Promise<Ejercicio>
+  indice?: (filtros: FiltrosDeCatalogo, signal?: AbortSignal) => Promise<IndiceEjercicios>
+  frecuentes?: (signal: AbortSignal) => Promise<IndiceEjercicios | null>
+  lote?: (ids: string[], signal?: AbortSignal) => Promise<Ejercicio[] | null>
+  leer: (id: string, signal?: AbortSignal) => Promise<Ejercicio>
   crear: (datos: CrearEjercicio) => Promise<Ejercicio>
   editar: (id: string, datos: EditarEjercicio) => Promise<Ejercicio>
   /** Retirar y reponer devuelven la ficha ya cambiada. Repetirlos no es un error. */
@@ -48,7 +55,28 @@ export type ApiDeCatalogo = {
   asignarFigura: (id: string, medioId: string | null) => Promise<Ejercicio>
 }
 
+export type EntradaCatalogo = Ejercicio | FilaDeCatalogo
+
+/** Las instalaciones anteriores y los catálogos locales entregan la ficha entera. */
+export function paginaDelCatalogo(
+  api: ApiDeCatalogo,
+  filtros: FiltrosDeCatalogo,
+  signal: AbortSignal,
+): Promise<IndiceEjercicios> {
+  return api.indice ? api.indice(filtros, signal) : api.buscar(filtros)
+}
+
+function consultaDe(filtros: FiltrosDeCatalogo): string {
+  const consulta = new URLSearchParams()
+  for (const [clave, valor] of Object.entries(BuscarEjerciciosSchema.parse(filtros))) {
+    if (valor !== undefined) consulta.set(clave, String(valor))
+  }
+  return consulta.toString()
+}
+
 export function crearApiDeCatalogo(pedir: PeticionAutenticada): ApiDeCatalogo {
+  // La compatibilidad solo vale para esta instancia y se decide tras un 404 de ruta.
+  let indiceDisponible = true
   async function escribir(
     ruta: string,
     method: string,
@@ -68,14 +96,56 @@ export function crearApiDeCatalogo(pedir: PeticionAutenticada): ApiDeCatalogo {
   }
 
   return {
-    buscar: (filtros) => {
-      const consulta = new URLSearchParams()
-      for (const [clave, valor] of Object.entries(BuscarEjerciciosSchema.parse(filtros))) {
-        if (valor !== undefined) consulta.set(clave, String(valor))
+    buscar: (filtros) => pedir(`/ejercicios?${consultaDe(filtros)}`, ListadoEjerciciosSchema),
+    indice: async (filtros, signal) => {
+      const consulta = consultaDe(filtros)
+      if (indiceDisponible) {
+        try {
+          return await pedir(`/ejercicios/indice/pagina?${consulta}`, IndiceEjerciciosSchema, {
+            signal,
+          })
+        } catch (error) {
+          if (signal?.aborted || !(error instanceof ErrorDelServidor) || error.codigo !== 404)
+            throw error
+          indiceDisponible = false
+        }
       }
-      return pedir(`/ejercicios?${consulta.toString()}`, ListadoEjerciciosSchema)
+      return pedir(`/ejercicios?${consulta}`, ListadoEjerciciosSchema, { signal })
     },
-    leer: (id) => pedir(`/ejercicios/${encodeURIComponent(id)}`, EjercicioSchema),
+    frecuentes: async (signal) => {
+      if (!indiceDisponible) return null
+      try {
+        return await pedir("/ejercicios/indice/frecuentes", IndiceEjerciciosSchema, { signal })
+      } catch (error) {
+        if (!signal.aborted && error instanceof ErrorDelServidor && error.codigo === 404)
+          return null
+        throw error
+      }
+    },
+    lote: async (ids, signal) => {
+      const lista = ids.join(",")
+      LoteDeFichasSchema.parse({ ids: lista })
+      try {
+        const { ejercicios } = await pedir(
+          `/ejercicios/fichas/lote?ids=${encodeURIComponent(lista)}`,
+          ListadoEjerciciosSchema,
+          signal ? { signal } : undefined,
+        )
+        if (ejercicios.length !== ids.length || ejercicios.some((e, i) => e.id !== ids[i]))
+          throw new Error("Las fichas no corresponden a esta rutina.")
+        return ejercicios
+      } catch (error) {
+        if (!signal?.aborted && error instanceof ErrorDelServidor && error.codigo === 404)
+          return null
+        throw error
+      }
+    },
+    leer: (id, signal) =>
+      pedir(
+        `/ejercicios/${encodeURIComponent(id)}`,
+        EjercicioSchema,
+        signal ? { signal } : undefined,
+      ),
     crear: (datos) => escribir("/ejercicios", "POST", datos),
     editar: (id, datos) => escribir(`/ejercicios/${encodeURIComponent(id)}`, "PATCH", datos),
     retirar: (id) => escribir(`/ejercicios/${encodeURIComponent(id)}/retirar`, "POST"),

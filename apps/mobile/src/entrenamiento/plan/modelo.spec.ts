@@ -2,6 +2,7 @@ import { describe, expect, it } from "@jest/globals"
 import { EjercicioPrescritoSchema, type EjercicioPrescrito } from "@alpha-omega/shared"
 
 import {
+  cargaDeEjercicio,
   detalleDeEjercicio,
   dosisDeEjercicio,
   faseActual,
@@ -39,6 +40,15 @@ function ejercicio(extra: Partial<EjercicioPrescrito>): EjercicioPrescrito {
 }
 
 describe("dosis y detalle de un ejercicio", () => {
+  it("muestra kilos uniformes o el intervalo completo sin inventar pesos", () => {
+    const conCarga = (pesos: (number | null)[]) =>
+      ejercicio({ series: pesos.map((peso, n) => reps(n, 6, undefined, peso)) })
+    expect(cargaDeEjercicio(conCarga([60, 60]))).toBe("60 kg")
+    expect(cargaDeEjercicio(conCarga([47.5, 42.5, 45]))).toBe("42,5–47,5 kg")
+    expect(cargaDeEjercicio(conCarga([60, null]))).toBeNull()
+    expect(cargaDeEjercicio(conCarga([null]))).toBeNull()
+  })
+
   it("series iguales: «4×6»; con rango: «3×8–10»", () => {
     expect(dosisDeEjercicio(ejercicio({ series: [1, 2, 3, 4].map((n) => reps(n, 6)) }))).toBe("4×6")
     expect(dosisDeEjercicio(ejercicio({ series: [1, 2, 3].map((n) => reps(n, 8, 10)) }))).toBe(

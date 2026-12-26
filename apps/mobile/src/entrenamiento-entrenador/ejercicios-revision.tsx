@@ -1,10 +1,9 @@
-import { useEffect, useRef, useState } from "react"
+import { useEffect, useMemo, useRef, useState } from "react"
 import { Pressable, StyleSheet, Text, View } from "react-native"
 import {
   ETIQUETA_DE_ZONA,
-  estadoDeProgresion,
+  type ComparacionEjercicio,
   type ComentarioSesion,
-  type ListadoResultados,
   type Molestia,
   type ResultadoEntrenamiento,
 } from "@alpha-omega/shared"
@@ -16,11 +15,12 @@ import { espacio, crearEstilos } from "../tema"
 import { ErrorDePermiso, ErrorDeSesion } from "../lib/http"
 import { ComentariosRevision } from "./comentarios-revision"
 import { DialogoResponder, textoDeMolestia } from "./ficha/atencion"
-import { historialDelEjercicio } from "./ficha/progresion-modelo"
-import { EstadoProgresion } from "./ficha/lista-progresion"
+import { localizarMarca } from "./marca-revision"
+import { CompararSeries, leerComparacion } from "./comparacion-revision"
 
 export function EjerciciosRevision({
   resultado,
+  marca,
   clienteId,
   nombreCliente,
   api,
@@ -28,6 +28,7 @@ export function EjerciciosRevision({
   sinAcceso,
 }: {
   resultado: ResultadoEntrenamiento
+  marca?: string
   clienteId: string
   nombreCliente: string
   api: ApiEntrenamiento
@@ -37,7 +38,7 @@ export function EjerciciosRevision({
   const s = useEstilos()
   const [comentarios, setComentarios] = useState<ComentarioSesion[]>([])
   const [molestias, setMolestias] = useState<Molestia[]>([])
-  const [historial, setHistorial] = useState<ListadoResultados["resultados"]>([])
+  const [comparaciones, setComparaciones] = useState<ComparacionEjercicio[]>([])
   const [abiertos, setAbiertos] = useState<ReadonlySet<string>>(new Set())
   const [error, setError] = useState("")
   const [intento, setIntento] = useState(0)
@@ -52,11 +53,18 @@ export function EjerciciosRevision({
   }, [])
   useEffect(() => {
     let vigente = true
+    const lectura = new AbortController()
     const version = versionMolestias.current
     void Promise.allSettled([
       api.comentarios(resultado.sesionId),
       api.molestias(clienteId),
-      api.resultados(clienteId, 60),
+      leerComparacion(
+        api,
+        clienteId,
+        resultado.sesionId,
+        resultado.revisionPrescripcion,
+        lectura.signal,
+      ),
     ]).then(([c, m, h]) => {
       if (!vigente) return
       const revocado = [c, m, h].find(
@@ -67,7 +75,7 @@ export function EjerciciosRevision({
       if (revocado?.status === "rejected") {
         setComentarios([])
         setMolestias([])
-        setHistorial([])
+        setComparaciones([])
         setRespondiendo(null)
         sinAcceso(revocado.reason)
         return
@@ -84,7 +92,7 @@ export function EjerciciosRevision({
         setMolestias(
           m.value.molestias.filter((molestia) => molestia.sesionId === resultado.sesionId),
         )
-      if (h.status === "fulfilled") setHistorial(h.value.resultados)
+      if (h.status === "fulfilled") setComparaciones(h.value)
       setError(
         c.status === "rejected" || m.status === "rejected" || h.status === "rejected"
           ? "No se pudieron cargar los comentarios, las molestias o la progresión."
@@ -93,8 +101,9 @@ export function EjerciciosRevision({
     })
     return () => {
       vigente = false
+      lectura.abort()
     }
-  }, [api, resultado.sesionId, clienteId, intento, sinAcceso])
+  }, [api, resultado.sesionId, resultado.revisionPrescripcion, clienteId, intento, sinAcceso])
   const responder = async (molestia: Molestia, texto: string): Promise<void> => {
     try {
       const atendida = await api.atenderMolestia(molestia.id, texto)
@@ -107,18 +116,21 @@ export function EjerciciosRevision({
       throw causa
     }
   }
-  const resultadosActuales = historial.map((r) =>
-    r.resultado.sesionId === resultado.sesionId ? { ...r, resultado } : r,
-  )
-  const estados = new Map(
-    resultado.prescripcion.ejercicios
-      .filter((e) => (e.seccion ?? "principal") === "principal")
-      .map((e) => {
-        const sesiones = historialDelEjercicio(resultadosActuales, e.ejercicioId)
-        const actual = sesiones.findIndex((s) => s.sesionId === resultado.sesionId)
-        return [e.id, actual < 0 ? null : estadoDeProgresion(sesiones.slice(actual))] as const
-      }),
-  )
+  const [restaurada, restaurar] = useState<string | null>(null)
+  const destacada = useMemo(() => localizarMarca(resultado, marca), [resultado, marca])
+  const prioritaria = destacada && restaurada !== marca ? destacada : null
+  const porEjercicio = useMemo(() => {
+    const porSerie = new Map(comparaciones.map((fila) => [fila.serieId, fila]))
+    const indice = new Map<string, ComparacionEjercicio>()
+    for (const ejercicio of resultado.prescripcion.ejercicios) {
+      if ((ejercicio.seccion ?? "principal") !== "principal") continue
+      for (const serie of ejercicio.series) {
+        const dato = porSerie.get(serie.id)
+        if (dato?.ejercicioId === ejercicio.ejercicioId) indice.set(ejercicio.id, dato)
+      }
+    }
+    return indice
+  }, [comparaciones, resultado.prescripcion])
   const publicado = (nuevo: ComentarioSesion): void =>
     setComentarios((lista) => [...lista.filter((c) => c.id !== nuevo.id), nuevo])
   const comentariosDe = (ejercicioId?: string, nombre = nombreCliente): React.JSX.Element => (
@@ -171,10 +183,27 @@ export function EjerciciosRevision({
           />
         </View>
       )}
+      {prioritaria && (
+        <View style={s.origen}>
+          <Text style={s.posicion}>
+            Mejor serie · Ejercicio {prioritaria.numero}/{prioritaria.total}
+          </Text>
+          <Pressable
+            onPress={() => restaurar(marca ?? null)}
+            accessibilityRole="button"
+            style={s.comentar}
+          >
+            <Text style={s.orden}>
+              {prioritaria.numero > 1 ? "Orden original" : "Ver sin destacar"}
+            </Text>
+          </Pressable>
+        </View>
+      )}
       <PrescripcionVisible
         prescripcion={resultado.prescripcion}
         resultado={resultado}
         revision={{
+          destacada: prioritaria ?? undefined,
           cabecera: (e) => (
             <Pressable
               accessibilityRole="button"
@@ -187,9 +216,10 @@ export function EjerciciosRevision({
             </Pressable>
           ),
           pie: (e) => {
+            const comparacion = porEjercicio.get(e.id)
             return (
               <View style={s.pie}>
-                <EstadoProgresion estado={estados.get(e.id) ?? null} />
+                {comparacion && <CompararSeries nombre={e.nombre} datos={comparacion} />}
                 {molestias.filter((m) => m.ejercicioPrescritoId === e.id).map(avisoMolestia)}
                 {comentariosDe(e.id, e.nombre)}
               </View>
@@ -210,7 +240,19 @@ export function EjerciciosRevision({
 
 const useEstilos = crearEstilos(({ tipo, tema }) =>
   StyleSheet.create({
-    contenido: { gap: espacio[24] },
+    contenido: { gap: espacio[16] },
+    origen: {
+      flexDirection: "row",
+      alignItems: "center",
+      justifyContent: "space-between",
+      gap: 6,
+      flexWrap: "wrap",
+      paddingHorizontal: 12,
+      borderRadius: 12,
+      backgroundColor: tema.acentoSuave,
+    },
+    posicion: { fontFamily: tema.fuenteSemi, fontSize: 13, color: tema.texto, paddingVertical: 8 },
+    orden: { fontFamily: tema.fuenteBoton, fontSize: 13, color: tema.acento },
     comentar: { minWidth: 68, minHeight: 44, justifyContent: "center", alignItems: "flex-end" },
     enlace: { ...tipo.secundario, color: tema.textoSecundario },
     pie: { gap: espacio[8] },

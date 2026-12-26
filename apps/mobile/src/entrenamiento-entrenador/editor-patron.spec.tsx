@@ -7,6 +7,11 @@ import {
 import { EditorPatron } from "./editor-patron"
 import { nuevaSesion } from "./editor-modelo"
 
+jest.mock("react-native-safe-area-context", () => ({
+  ...jest.requireActual("react-native-safe-area-context"),
+  useSafeAreaInsets: () => ({ top: 0, right: 0, bottom: 18, left: 0 }),
+}))
+
 jest.mock("expo-crypto", () => ({
   randomUUID: jest.requireActual<typeof import("node:crypto")>("node:crypto").randomUUID,
 }))
@@ -20,18 +25,38 @@ function Rutina(): React.JSX.Element {
   return <EditorPatron sesiones={sesiones} cambiar={cambiar} catalogo={catalogo} />
 }
 
-it("las marcas del selector siguen la sesión y desaparecen al quitar una prescripción", async () => {
+async function pulsar(name: string | RegExp): Promise<void> {
+  await fireEvent.press(await screen.findByRole("button", { name }))
+}
+
+it("la plantilla se abre sin pedir el catálogo y conserva el origen de cada selección", async () => {
+  const buscar = jest.spyOn(catalogo, "buscar")
   await render(<Rutina />)
-  await fireEvent.press(await screen.findByRole("button", { name: "Añadir Remo" }))
+  expect(buscar).not.toHaveBeenCalled()
+  expect(screen.queryByLabelText("Buscar ejercicio para añadir")).toBeNull()
+  await pulsar("Añadir ejercicios")
+  await pulsar("Añadir Remo")
   expect(screen.getByText("✓ Añadido")).toBeOnTheScreen()
-  await fireEvent.press(screen.getByRole("button", { name: "Añadir otra sesión" }))
+  await pulsar("Hecho")
+  await pulsar("Añadir otra sesión")
+  await pulsar("Añadir ejercicios")
   await screen.findByRole("button", { name: "Añadir Remo" })
-  expect(screen.queryByText("✓ Añadido")).toBeNull()
-  await fireEvent.press(screen.getByRole("button", { name: "Sesión 1" }))
+  expect(screen.queryByText("Ya en la sesión")).toBeNull()
+  await pulsar("Cerrar")
+  await pulsar("Sesión 1")
+  await pulsar("Añadir ejercicios")
+  expect(await screen.findByText("Ya en la sesión")).toBeOnTheScreen()
+  await pulsar("Cerrar")
+  await pulsar(/^Editar 1\. Remo/)
+  await pulsar("Quitar Remo")
+  expect(await screen.findByText("Remo · retirado")).toBeOnTheScreen()
+  await pulsar("Añadir ejercicios")
   await screen.findByRole("button", { name: "Añadir Remo" })
-  expect(screen.getByText("✓ Añadido")).toBeOnTheScreen()
-  await fireEvent.press(screen.getByRole("button", { name: "Quitar Remo" }))
-  expect(screen.queryByText("✓ Añadido")).toBeNull()
+  expect(screen.queryByText("Ya en la sesión")).toBeNull()
+  await pulsar("Cerrar")
+  await pulsar("Deshacer retirada de Remo")
+  expect(await screen.findByRole("button", { name: /^Editar 1\. Remo/ })).toBeOnTheScreen()
+  buscar.mockRestore()
 })
 
 it("el día se anuncia como elegido, con una única selección y sin depender del color", async () => {
@@ -46,12 +71,16 @@ it("el día se anuncia como elegido, con una única selección y sin depender de
 it("duplica una sesión a un día libre y recupera una retirada sin perder los demás cambios", async () => {
   await render(<Rutina />)
   await fireEvent.changeText(screen.getByLabelText("Nombre de sesión"), "Tirón")
-  await fireEvent.press(await screen.findByRole("button", { name: "Añadir Remo" }))
-  await fireEvent.press(screen.getByRole("button", { name: "Duplicar sesión" }))
+  await pulsar("Añadir ejercicios")
+  await pulsar("Añadir Remo")
+  await pulsar("Hecho")
+  await pulsar("Duplicar sesión")
   expect(screen.getByLabelText("Nombre de sesión")).toHaveDisplayValue("Tirón (copia)")
   expect(screen.getByRole("button", { name: "Mar" })).toBeSelected()
+  await pulsar(/^Editar 1\. Remo/)
   expect(screen.getByRole("button", { name: "Quitar Remo" })).toBeEnabled()
-  await fireEvent.press(screen.getByRole("button", { name: "Quitar esta sesión del plan" }))
+  await pulsar("Cerrar")
+  await pulsar("Quitar esta sesión del plan")
   await fireEvent.changeText(screen.getByLabelText("Nombre de sesión"), "Tirón adaptado")
   await fireEvent.press(screen.getByRole("button", { name: "Deshacer retirada de sesión" }))
   expect(screen.getByLabelText("Nombre de sesión")).toHaveDisplayValue("Tirón (copia)")
@@ -66,4 +95,26 @@ it("proponer otro día evita apilar todas las sesiones en lunes", async () => {
   expect(screen.getByRole("button", { name: "Lun" })).toBeSelected()
   await fireEvent.press(screen.getByRole("button", { name: "Añadir otra sesión" }))
   expect(screen.getByRole("button", { name: "Mar" })).toBeSelected()
+})
+
+it("ordena dos apariciones de la misma ficha sin intercambiar sus objetivos", async () => {
+  await render(<Rutina />)
+  await pulsar("Añadir ejercicios")
+  await pulsar("Añadir Remo")
+  await pulsar("Añadir Remo")
+  await pulsar("Hecho")
+  for (const [numero, valor] of [
+    [1, "8"],
+    [2, "12"],
+  ] as const) {
+    await pulsar(new RegExp("^Editar " + numero + "\\. Remo"))
+    await fireEvent.changeText(screen.getByLabelText("Repeticiones — Remo, serie 1"), valor)
+    await pulsar("Listo")
+  }
+  await pulsar("Reordenar")
+  expect(screen.getByRole("button", { name: "Subir Remo, posición 1" })).toBeDisabled()
+  await pulsar("Subir Remo, posición 2")
+  await pulsar("Terminar orden")
+  expect(screen.getByRole("button", { name: /^Editar 1\. Remo, 1 × 12 rep/ })).toBeOnTheScreen()
+  expect(screen.getByRole("button", { name: /^Editar 2\. Remo, 1 × 8 rep/ })).toBeOnTheScreen()
 })

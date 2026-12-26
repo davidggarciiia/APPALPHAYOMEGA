@@ -7,6 +7,7 @@ import { nuevaSesion, convertirSesion } from "./editor-modelo"
 import { cargarRutina, fichasDelPatron } from "./cargar-rutina"
 import { BotonExportarRutina } from "./pdf/boton"
 import { EditorPatron } from "./editor-patron"
+import { revisarSesiones } from "./resumen-prescripcion"
 import { AvisoDeError, BotonPrincipal, BotonSecundario, Campo } from "../componentes/formulario"
 import { Esqueleto, GrupoEsqueletos } from "../componentes/esqueleto"
 import { useTema } from "../tema"
@@ -35,6 +36,12 @@ export function EditorRutina({
     }
   }, [])
   const [sesiones, setSesiones] = useState(() => [nuevaSesion()])
+  const [avisar, mostrarFaltas] = useState(false)
+  const falta = avisar
+    ? nombre.trim()
+      ? revisarSesiones(sesiones)
+      : "Escribe el nombre de la rutina."
+    : null
   const version = JSON.stringify({ nombre, sesiones })
   const versionGuardada = useRef(version)
   const { permitir, proteccion } = useSalidaProtegida(version !== versionGuardada.current)
@@ -78,9 +85,12 @@ export function EditorRutina({
     })
   const guardar = async (): Promise<void> => {
     if (enCurso.current) return
+    setError("")
+    mostrarFaltas(true)
+    if (!nombre.trim() || revisarSesiones(sesiones)) return
+    mostrarFaltas(false)
     enCurso.current = true
     setOcupado(true)
-    setError("")
     try {
       const datos = datosDeRutina()
       if (id === "nueva") await api.crear(datos)
@@ -109,7 +119,7 @@ export function EditorRutina({
         {id === "nueva" ? "Nueva rutina" : "Editar rutina"}
       </Text>
       <Text style={{ fontFamily: tema.fuenteTexto, color: tema.textoTenue }}>
-        Las rutinas son plantillas. Guardar aquí no cambia los entrenamientos ya asignados.
+        Esta plantilla se puede reutilizar. Los planes asignados se mantienen.
       </Text>
       {cargando ? (
         // Si la carga falló, el aviso de abajo ofrece recargar: no se finge que sigue cargando.
@@ -131,13 +141,17 @@ export function EditorRutina({
         <Text style={{ fontFamily: tema.fuenteTexto, color: tema.texto }}>Guardando rutina…</Text>
       ) : (
         <>
-          <Campo
-            etiqueta="Nombre de la rutina"
-            value={nombre}
-            onChangeText={setNombre}
-            maxLength={120}
-          />
+          <View>
+            <Campo
+              etiqueta="Nombre de la rutina"
+              placeholder="Ej. Fuerza · Dos días"
+              value={nombre}
+              onChangeText={setNombre}
+              maxLength={120}
+            />
+          </View>
           <EditorPatron sesiones={sesiones} cambiar={setSesiones} catalogo={catalogo} />
+          {falta && <AvisoDeError mensaje={falta} />}
           <BotonPrincipal texto="Guardar rutina" onPress={() => void guardar()} />
           <BotonExportarRutina
             preparar={async () => {

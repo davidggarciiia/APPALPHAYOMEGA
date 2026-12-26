@@ -127,3 +127,22 @@ it("cancela al salir y no restaura la cartera anterior si termina después", asy
   await act(() => completar(fotos))
   expect(screen.queryByText("Ana Ruiz")).toBeNull()
 })
+
+it("incluye en Por revisar las fotos aportadas sin solicitud y conserva las dos cuentas", async () => {
+  pedir.mockResolvedValueOnce({
+    clientes: [
+      { ...cliente, directas: 1 },
+      { ...fotos.clientes[2], directas: 2 },
+      fotos.clientes[1],
+    ],
+  })
+  await render(vista())
+  await screen.findByText("Ana Ruiz")
+  await fireEvent.press(screen.getByRole("button", { name: /Por revisar/ }))
+  expect(screen.getByText("1 foto del cliente")).toBeOnTheScreen()
+  expect(
+    screen.getByText("2 fotos del cliente · 2 vistas por revisar · Falta 1 vista"),
+  ).toBeOnTheScreen()
+  expect(screen.queryByText("Julián Martín")).toBeNull()
+  expect(pedir).toHaveBeenCalledTimes(1)
+})

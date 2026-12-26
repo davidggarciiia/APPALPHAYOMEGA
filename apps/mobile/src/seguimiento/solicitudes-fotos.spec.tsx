@@ -10,7 +10,7 @@ import type {
 
 import { NavigationContext } from "expo-router/react-navigation"
 
-import { ErrorDePeticion, ErrorDePermiso, ErrorDeRed } from "../lib/http"
+import { ErrorDePeticion, ErrorDePermiso, ErrorDeRed, ErrorDelServidor } from "../lib/http"
 import type { ApiMedios } from "./medios-api"
 import { liberarFoto, obtenerFoto } from "./preparar-foto"
 import { SolicitudesFotos } from "./solicitudes-fotos"
@@ -1210,4 +1210,137 @@ it("permite consultar el encuadre antes de elegir una foto sin activar la cámar
   expect(screen.getByRole("image", { name: /Ejemplo de encuadre/ })).toBeOnTheScreen()
   expect(obtenerFoto).not.toHaveBeenCalled()
   expect(falsa.solicitarSubida).not.toHaveBeenCalled()
+})
+
+it("la ficha compacta indica la pose que falta sin duplicar la lista", async () => {
+  const falsa = api([solicitud({ estado: "recibida", medios: [medio] })])
+  await render(
+    <SolicitudesFotos
+      modo="entrenador"
+      clienteId={CLIENTE}
+      api={falsa}
+      nuevoId={nuevoId}
+      titulo="Solicitudes"
+      compacta
+    />,
+  )
+  await screen.findByText("Recibida, sin revisar")
+  expect(screen.queryByText("Frente · Espalda")).toBeNull()
+  expect(screen.getByText("Falta espalda")).toBeOnTheScreen()
+  expect(screen.getByRole("button", { name: "Pedir fotos al cliente" })).toBeEnabled()
+  expect(falsa.revisarSolicitud).not.toHaveBeenCalled()
+})
+
+function prepararDirectas(clienteId = CLIENTE) {
+  const espalda = { ...medio, id: nuevoId(), vista: "espalda" as const }
+  let fotos = [medio, espalda]
+  const acceso = jest.fn(async (id: string) => ({
+    medioId: id,
+    lectura: {
+      metodo: "GET" as const,
+      cabeceras: {},
+      caducaEn: "2099-01-01T00:00:00.000Z",
+      url: "https://imagen.test/sintetica",
+    },
+  }))
+  const revisarDirecta = jest.fn(async (_cliente: string, medioId: string) => {
+    fotos = fotos.filter((f) => f.id !== medioId)
+    return { medioId }
+  })
+  const solicitudes = jest.fn(async () => ({
+    solicitudes: [],
+    directas: { clienteId, fotos, hayMas: false },
+  }))
+  return { falsa: { ...api(), solicitudes, acceso, revisarDirecta }, espalda }
+}
+
+it("solo revisa la foto directa elegida, después de verla y de confirmar expresamente", async () => {
+  const { falsa, espalda } = prepararDirectas()
+  await render(
+    <SolicitudesFotos
+      compacta
+      clienteId={CLIENTE}
+      api={falsa}
+      modo="entrenador"
+      nuevoId={nuevoId}
+    />,
+  )
+  const ver = await screen.findByRole("button", {
+    name: /Fotos del cliente.*2 fotos nuevas.*Revisar/,
+  })
+  expect(falsa.solicitudes).toHaveBeenCalledWith(CLIENTE, true)
+  expect(falsa.acceso).not.toHaveBeenCalled()
+  await fireEvent.press(ver)
+  const marcar = () => screen.getByRole("button", { name: "Marcar revisada" })
+  expect(marcar()).toBeDisabled()
+  await fireEvent(await screen.findByLabelText("Frente · 25 sep 2026"), "load", { nativeEvent: {} })
+  expect(marcar()).toBeEnabled()
+  await fireEvent.press(screen.getByRole("button", { name: "Siguiente, Espalda" }))
+  expect(marcar()).toBeDisabled()
+  await fireEvent(await screen.findByLabelText("Espalda · 25 sep 2026"), "load", {
+    nativeEvent: {},
+  })
+  expect(marcar()).toBeEnabled()
+  expect(falsa.revisarDirecta).not.toHaveBeenCalled()
+  await fireEvent.press(marcar())
+  await screen.findByRole("button", { name: /Fotos del cliente.*1 foto nueva.*Revisar/ })
+  expect(falsa.revisarDirecta).toHaveBeenCalledWith(CLIENTE, espalda.id)
+  expect(falsa.revisarDirecta).toHaveBeenCalledTimes(1)
+  expect(falsa.acceso).toHaveBeenCalledTimes(2)
+  expect(falsa.revisarSolicitud).not.toHaveBeenCalled()
+  expect(screen.queryByRole("button", { name: "Ocultar foto" })).toBeNull()
+})
+
+it("no muestra las fotos directas de otra ficha ni solicita la cola desde el perfil del cliente", async () => {
+  const { falsa } = prepararDirectas(nuevoId())
+  const { unmount } = await render(
+    <SolicitudesFotos
+      compacta
+      clienteId={CLIENTE}
+      api={falsa}
+      modo="entrenador"
+      nuevoId={nuevoId}
+    />,
+  )
+  await screen.findByText("Aún no has pedido fotos.")
+  expect(screen.queryByText("Fotos del cliente")).toBeNull()
+  await unmount()
+  const personal = prepararDirectas().falsa
+  await render(
+    <SolicitudesFotos
+      compacta
+      clienteId={CLIENTE}
+      api={personal}
+      modo="cliente"
+      nuevoId={nuevoId}
+    />,
+  )
+  await screen.findByText("No tienes fotos pendientes de enviar.")
+  expect(personal.solicitudes).toHaveBeenCalledWith(CLIENTE)
+  expect(screen.queryByText("Fotos del cliente")).toBeNull()
+})
+
+it("si se retira la foto durante la revisión, actualiza la lista sin confirmar un éxito", async () => {
+  const { falsa } = prepararDirectas()
+  falsa.revisarDirecta.mockRejectedValueOnce(new ErrorDelServidor(404))
+  await render(
+    <SolicitudesFotos
+      compacta
+      clienteId={CLIENTE}
+      api={falsa}
+      modo="entrenador"
+      nuevoId={nuevoId}
+    />,
+  )
+  await fireEvent.press(await screen.findByRole("button", { name: /Revisar$/ }))
+  await fireEvent(await screen.findByLabelText("Frente · 25 sep 2026"), "load", { nativeEvent: {} })
+  falsa.solicitudes.mockResolvedValueOnce({
+    solicitudes: [],
+    directas: { clienteId: CLIENTE, fotos: [], hayMas: false },
+  })
+  await fireEvent.press(screen.getByRole("button", { name: "Marcar revisada" }))
+  expect(await screen.findByText("Esta foto ya no está disponible.")).toBeOnTheScreen()
+  expect(screen.queryByText(/Foto revisada\./)).toBeNull()
+  expect(screen.queryByText("Fotos del cliente")).toBeNull()
+  expect(falsa.solicitudes).toHaveBeenCalledTimes(2)
 })

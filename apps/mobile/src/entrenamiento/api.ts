@@ -12,6 +12,10 @@ import {
   SesionProgramadaSchema,
   ListadoCambiosSchema,
   CambiarPrescripcionSchema,
+  ApoyoRegistroSchema,
+  ComparacionRevisionSchema,
+  type ComparacionRevision,
+  type ApoyoRegistro,
   ListadoAnterioresSchema,
   ListadoMolestiasSchema,
   MolestiaSchema,
@@ -69,6 +73,8 @@ export type ApiEntrenamiento = {
   ajustar: (id: string, datos: CambiarPrescripcion) => Promise<SesionEntrenador>
   /** La mejor serie de la última vez de cada ejercicio de la sesión. */
   anteriores: (id: string) => Promise<ListadoAnteriores>
+  comparacion?: (id: string, signal?: AbortSignal) => Promise<ComparacionRevision>
+  apoyo?: (id: string, signal?: AbortSignal) => Promise<ApoyoRegistro>
   avisarMolestia: (id: string, datos: RegistrarMolestia) => Promise<Molestia>
   molestias: (
     clienteId: string,
@@ -104,7 +110,10 @@ export function crearApiEntrenamiento(pedir: PeticionAutenticada): ApiEntrenamie
     leerCliente: (id: string) =>
       pedir(`/entrenamiento/sesiones/${encodeURIComponent(id)}`, SesionClienteSchema),
     leerEntrenador: (id: string) =>
-      pedir(`/entrenamiento/sesiones/${encodeURIComponent(id)}`, SesionEntrenadorSchema),
+      pedir(
+        `/entrenamiento/sesiones/${encodeURIComponent(id)}?identificar=1`,
+        SesionEntrenadorSchema,
+      ),
     guardar: (id, datos) =>
       pedir(`/entrenamiento/sesiones/${encodeURIComponent(id)}/borrador`, BorradorSchema, {
         method: "PUT",
@@ -137,6 +146,16 @@ export function crearApiEntrenamiento(pedir: PeticionAutenticada): ApiEntrenamie
         SesionEntrenadorSchema,
         { method: "PATCH", body: JSON.stringify(CambiarPrescripcionSchema.parse(datos)) },
       ),
+    comparacion: (id, signal) =>
+      pedir(
+        `/entrenamiento/sesiones/${encodeURIComponent(id)}/comparacion`,
+        ComparacionRevisionSchema,
+        { signal },
+      ),
+    apoyo: (id, signal) =>
+      pedir(`/entrenamiento/sesiones/${encodeURIComponent(id)}/apoyo`, ApoyoRegistroSchema, {
+        signal,
+      }),
     anteriores: (id) =>
       pedir(
         `/entrenamiento/sesiones/${encodeURIComponent(id)}/anteriores`,

@@ -8,7 +8,7 @@ Al abrir Inicio, el entrenador necesita localizar un cliente, detectar una moles
 
 - El panel semanal conserva su intervalo, el resumen de sesiones, los filtros y la búsqueda. El acceso a las fotos va junto a la agenda. Consultar el entrenamiento no descarga fotos ni enlaces.
 - La bandeja se abre bajo demanda. Primero se ven los envíos por revisar, después las vistas con plazo vencido y el resto de la cartera. Cada persona aparece una vez. Los filtros y la búsqueda operan sobre la lista ya cargada.
-- La ficha de fotos distingue solicitudes y comparación. Abrir la ficha no revela imágenes. Revisar requiere una acción explícita. Si faltan vistas se explica qué quedará fuera antes de cerrar.
+- La ficha da prioridad a **Hacer fotos** durante la visita. También permite pedirlas, revisar envíos y comparar fechas. Abrir la ficha no revela imágenes. Revisar requiere una acción explícita. Si faltan vistas se explica qué quedará fuera antes de cerrar.
 - Se mantienen los temas negro y marfil, oro de lectura y de relleno diferenciados, tipografías de la app, controles de 44 puntos y alternativas al arrastre. Los estados de vacío, error y acceso denegado se muestran sin inventar actividad. Se comprueba a partir de 320 px.
 - La fotografía editorial es ficticia y se distribuye separada de las imágenes privadas. Se conservan el emblema y la identidad existentes. No se toca el lanzamiento ni el trabajo 3D.
 
@@ -18,19 +18,47 @@ La separación de galería y registro en [wger](https://github.com/wger-project/
 
 ## Flujo de revisión
 
-1. En **Inicio**, el número de sesiones y los motivos de atención siguen visibles. **Marcas** despliega a una persona en la lista compacta. El botón global sigue permitiendo verlas todas. Una serie abre el entrenamiento que la originó. **Ver todos** lleva directamente al progreso.
+1. En **Inicio**, el número de sesiones y los motivos de atención siguen visibles. **Marcas** despliega a una persona en la lista compacta. El botón global sigue permitiendo verlas todas. Una marca abre el entrenamiento con el ejercicio correspondiente delante y señala la mejor serie. **Orden original** recupera la secuencia completa sin perder un comentario en curso. **Ver todos** lleva directamente al progreso.
 2. En **Fotos**, los contadores se refieren a personas. Un envío parcial puede aparecer tanto en **Por revisar** como en **En espera**. La lista muestra cada persona solo una vez, con las vistas disponibles, las que faltan y el plazo más próximo que aún aplica. El buscador admite palabras en cualquier orden y sin tildes.
-3. En **Fotos de progreso**, abrir la ficha consulta el perfil y las solicitudes. Solo se piden enlaces temporales al pulsar **Ver foto** o **Comparar fotos**. **Anterior** y **Siguiente** recorren la solicitud por vista, saltándose las retiradas. Se conserva el acceso a la visita para incorporar fotos si hay una valoración abierta.
+3. En **Fotos de progreso**, abrir la ficha consulta el perfil y las solicitudes. Solo se piden enlaces temporales al pulsar **Revisar**, **Ver foto** o **Comparar fotos**. **Anterior** y **Siguiente** recorren la solicitud por vista, saltándose las retiradas. Se conserva el acceso a la visita para incorporar fotos si hay una valoración abierta.
 4. Si faltan vistas al revisar, aparece una segunda confirmación. El historial está plegado y conserva las 50 últimas revisiones por fecha de creación de la solicitud. Una solicitud abierta sigue visible aunque sea anterior a ese límite.
 5. Se puede repetir la selección de vistas o pedir las cuatro. Los atajos de plazo usan fechas de calendario. Una foto de galería admite indicar cuándo se tomó. La vista previa se puede descartar antes del envío. Al volver del segundo plano hay que revelar las fotos otra vez.
 6. La comparación solo mezcla fechas dentro de la misma vista. Se puede comparar el inicio y la última toma, las dos últimas fechas distintas o elegirlas manualmente. El deslizador conserva las alternativas por pulsación, las flechas y las teclas Inicio y Fin.
 
+## Dos formas de hacer una foto
+
+- Durante la sesión, el profesional abre **Fotos** y elige una persona. **Hacer fotos** abre la toma directa sin tener que preparar una solicitud ni abrir una valoración.
+- Desde **Progreso**, la persona puede pulsar **Añadir fotos** cuando quiera. Si le han pedido unas vistas concretas, puede responder desde la solicitud. Una toma suelta no completa una petición por accidente.
+- Ambos recorridos admiten cámara y galería. La persona que hace la foto elige una vista, comprueba la previsualización, puede repetirla y confirma expresamente **Guardar y compartir**. La aplicación propone la siguiente vista que falta. Las fotos ya enviadas quedan guardadas si se sale antes de terminar las cuatro.
+- La ficha explica quién podrá ver la imagen. Una toma directa confirmada aparece para la persona y para el entrenador con acceso. En la comparación figura quién la aportó. Una foto profesional de una valoración conserva su publicación independiente. El cliente solo puede retirar las fotos que aportó personalmente.
+- Si el cliente aporta una foto por iniciativa propia, la bandeja lo incluye en **Por revisar**. La ficha agrupa las fotos nuevas por separado de las solicitudes. Abrir la imagen y cerrar el visor la deja pendiente. **Marcar revisada** solo se habilita cuando se ha mostrado la foto elegida. La revisión afecta solo a esa foto, que se conserva en **Comparar fotos**. Las tomas directas hechas por el profesional no generan trabajo de revisión.
+- Las pruebas usan personas inventadas. Las fotos de muestra de la galería de entrega no forman parte del catálogo de clientes ni se distribuyen en la aplicación.
+
 ## Contrato y compatibilidad
 
-- El único recurso nuevo es `GET /seguimiento/bandeja-fotos`. Requiere el rol de entrenador. La respuesta incluye el identificador, nombre, apellidos, número de vistas recibidas en solicitudes abiertas, número de vistas pendientes, plazo aplicable y fecha de la última foto disponible de cada cliente activo. No contiene rutas de almacenamiento, enlaces temporales, texto de solicitudes o contactos. La respuesta indica `private, no-store`.
+- `GET /seguimiento/bandeja-fotos` requiere el rol de entrenador. La respuesta incluye el identificador, nombre, apellidos, número de vistas recibidas en solicitudes abiertas, número de vistas pendientes, número de fotos directas del cliente por revisar si hay alguna, plazo aplicable y fecha de la última foto disponible de cada cliente activo. No contiene rutas de almacenamiento, enlaces temporales, texto de solicitudes o contactos. La respuesta indica `private, no-store`.
 - El contrato se valida en el servidor y en la aplicación con `BandejaFotosSchema`. Si la API todavía no dispone del recurso, la app enlaza con la cartera y mantiene las vías anteriores de consulta.
-- Las pantallas anteriores conservan sus rutas. El cliente conserva el control del envío y la autorización por imagen. Reintentar una operación conserva su identificador.
-- Se mantienen las dependencias, las migraciones, la configuración de publicación y los modelos 3D del punto de partida. Es una rama de desarrollo offline, sin remoto y sin credenciales de despliegue. La fotografía incluida en la aplicación pesa menos de 12 KB.
+- Las rutas de solicitud y valoración anteriores siguen disponibles. En la petición de subida se admite además `destino: { tipo: "progreso" }`. El servidor deduce la autoría de la sesión, valida el destinatario activo, verifica el alcance de acceso y comprueba el destino al reintentar la operación. Una subida pendiente no aparece en la comparación.
+- La migración `20261226190000_fotos_progreso_directas` agrega el indicador `progresoDirecto` a `medios_fotos`, con valor falso para los datos anteriores. Ajusta dos restricciones. La aplicación de esta migración precede a la API de fotos directas. La reversión en `apps/api/prisma/rollback/fotos_progreso_directas.sql` se detiene si quedan tomas directas. Se probó en una copia de tabla temporal, con y sin tomas directas.
+- La segunda migración, `20261226204000_revision_foto_directa`, añade `revisadaDirectaEn`, una restricción de coherencia y un índice parcial de las fotos pendientes. Ambas migraciones deben estar presentes para usar esta versión del servidor. Si hiciera falta revertirlas, se comienza por `apps/api/prisma/rollback/revision_foto_directa.sql`. La reversión se bloquea si existen revisiones. Se comprobó en una tabla temporal con 17 fotos y con dos revisiones simuladas.
+- La ficha del entrenador usa `GET /seguimiento/clientes/:clienteId/solicitudes-fotos?directas=1`. Devuelve como máximo 20 fotos pendientes, las más antiguas primero, y señala si quedan más. Solo entrega identificador, vista, etiqueta y fecha de cada foto. La consulta habitual sin el parámetro conserva su respuesta. La API rechaza la cola de revisión para cuentas de cliente.
+- `POST /seguimiento/clientes/:clienteId/solicitudes-fotos/directas/:medioId/revision` exige rol de entrenador, cliente activo y foto directa del cliente confirmada y disponible. Dos confirmaciones simultáneas conservan una sola fecha. Una retirada, una foto propia del profesional o una foto de otra ficha no se puede revisar por esta vía.
+- Las dependencias y la configuración de publicación se conservan. Es una rama de desarrollo sin remoto y sin credenciales de despliegue. La selección en color suma 3 094 605 bytes en 89 imágenes principales y 317 266 bytes en 85 miniaturas. Las cuatro fotos editoriales no necesitan una segunda versión en las listas. Los originales destinados a campañas se conservan fuera del paquete móvil.
+- [Registro de pesos y esfuerzo](registro-de-pesos.md) explica el recorrido de la persona y el acceso a referencias. [Catálogo y preparación de sesiones](catalogo-y-preparacion.md) explica la carga de fichas y la prueba del plan como cliente.
+
+## Identidad de la sesión
+
+La app del entrenador pide `GET /entrenamiento/sesiones/:id?identificar=1`. La respuesta añade únicamente `nombreCliente` a la sesión pública. El servidor obtiene nombre y apellidos de la persona de la agenda. Para esta lectura no selecciona el resultado ni el borrador. El resultado enviado mantiene su propia autorización. No hay una petición adicional de perfil desde el móvil.
+
+La cabecera y el campo de comentario usan el nombre recibido de la API. Se comprobó el acceso a la misma sesión sin nombre en el enlace y con un nombre anterior. La lectura sin parámetro conserva el contrato anterior. Si el servidor aún no devuelve el nombre, se conserva la referencia de la pantalla de origen cuando la hay.
+
+## Comparación al revisar una marca
+
+La sesión enviada muestra **Anterior** junto al ejercicio cuando existe una referencia. Al desplegarla se ven las marcas de hasta tres sesiones, con kilos, repeticiones y esfuerzo si se registró. El RIR final del ejercicio se diferencia del RIR de la mejor serie. Una sesión sin resultado comparable corta la tendencia. Las series de calentamiento quedan fuera.
+
+`GET /entrenamiento/sesiones/:id/comparacion` trabaja con la sesión enviada y hasta 59 anteriores del mismo cliente que comparten movimientos. El orden se basa en el día de agenda, la hora de envío y el identificador de sesión. Al revisar una fecha pasada no se incorporan sesiones futuras. Solo el entrenador puede consultar esta ruta. Si una versión anterior de la API responde 404, la pantalla calcula la comparación con los resultados anteriores ya disponibles en esa versión.
+
+Con datos locales ficticios, la lectura del historial completo para esta vista traía 12 resultados y ocupaba 38 333 bytes de JSON sin comprimir. La comparación de los tres movimientos de la sesión ocupó 1076 bytes, un 97,2 % menos en este caso. Se verificó la misma presentación forzando la respuesta 404 en el entorno de pruebas.
 
 ## Lectura del resumen semanal
 
@@ -44,9 +72,9 @@ Las pruebas incluyen modificación de una sesión histórica, vaciado por inacti
 
 Comparación con el commit `7346355f` en la misma máquina, Node 24.19 y PostgreSQL 17.12. Se midió la ejecución del servicio, no la red ni el dibujo de la pantalla. Se crearon 15 clientes ficticios, tres sesiones semanales por persona, cinco ejercicios y tres series por ejercicio. Las dos versiones leyeron los mismos datos, alternando el orden en cada ronda. Se comparó el JSON completo en todas las parejas. No hubo discrepancias.
 
-| Sesiones | Base sin reutilización | Versión nueva en frío | Base en rondas repetidas | Versión nueva en rondas repetidas |
-| --- | ---: | ---: | ---: | ---: |
-| 360 en 8 semanas | 206,2 ms | 174,9 ms | 121,0 ms | 14,9 ms |
-| 2340 en 52 semanas | 835,2 ms | 778,2 ms | 943,5 ms | 57,2 ms |
+| Sesiones           | Base sin reutilización | Versión nueva en frío | Base en rondas repetidas | Versión nueva en rondas repetidas |
+| ------------------ | ---------------------: | --------------------: | -----------------------: | --------------------------------: |
+| 360 en 8 semanas   |               206,2 ms |              174,9 ms |                 121,0 ms |                           14,9 ms |
+| 2340 en 52 semanas |               835,2 ms |              778,2 ms |                 943,5 ms |                           57,2 ms |
 
 Cada celda es la mediana de siete rondas medidas después de dos de calentamiento. En frío se vació la memoria del servicio antes de cada lectura. No se vació la caché del sistema operativo ni la de PostgreSQL. El beneficio se concentra en los refrescos repetidos con historial estable. La primera consulta depende del volumen de historial y de la carga del equipo. No es una predicción de latencia en producción.

@@ -107,11 +107,20 @@ export function TarjetaCliente({
     .filter(Boolean)
     .join(". ")
 
+  const abrirMolestias = () =>
+    abrir({ pathname: "/entrenador/cliente/[id]/molestias", params: { id } })
   const soloPlan = sinPlan && !fila.conMolestias && !descenso && !hayMarcas
   const crearPlan = () => abrir({ pathname: "/entrenador/cliente/[id]/plan", params: { id } })
   return (
-    <View style={[s.tarjeta, atencion && s.atencion, soloPlan && s.soloPlan]}>
-      <View style={[s.contenido, soloPlan && s.fichaPlan]}>
+    <View
+      style={[
+        s.tarjeta,
+        !compacta && atencion && s.atencion,
+        compacta && s.compacta,
+        soloPlan && s.soloPlan,
+      ]}
+    >
+      <View style={[s.contenido, compacta && s.contenidoCompacto, soloPlan && s.fichaPlan]}>
         <View style={s.fila}>
           <Pulsable
             style={s.accesoFicha}
@@ -162,7 +171,7 @@ export function TarjetaCliente({
             </Pulsable>
           )}
         </View>
-        {cliente.sesionesPrevistas > 0 && (
+        {!compacta && cliente.sesionesPrevistas > 0 && (
           <View
             style={s.pista}
             accessible
@@ -177,11 +186,29 @@ export function TarjetaCliente({
             <Avance actual={cliente.sesionesEnviadas} total={cliente.sesionesPrevistas} />
           </View>
         )}
-        {molestias.map((molestia, indice) => (
-          <Text key={cliente.molestiasAbiertas[indice]!.id} style={s.avisoTexto}>
-            {molestia}
-          </Text>
-        ))}
+        {compacta && molestias.length > 0 ? (
+          <Pulsable
+            style={s.enlaceAviso}
+            onPress={abrirMolestias}
+            accessibilityLabel={Platform.OS === "web" ? undefined : `Ver molestias de ${nombre}`}
+            accessibilityHint={molestias.join(". ")}
+          >
+            <View style={s.textos}>
+              {molestias.map((molestia, indice) => (
+                <Text key={cliente.molestiasAbiertas[indice]!.id} style={s.avisoTexto}>
+                  {molestia}
+                </Text>
+              ))}
+            </View>
+            <Icono nombre="adelante" color={tema.aviso} tamano={16} />
+          </Pulsable>
+        ) : (
+          molestias.map((molestia, indice) => (
+            <Text key={cliente.molestiasAbiertas[indice]!.id} style={s.avisoTexto}>
+              {molestia}
+            </Text>
+          ))
+        )}
         {compacta && descenso && <Text style={s.avisoTexto}>Descenso en {descenso.nombre}</Text>}
         {ejercicios.map((ejercicio) => {
           const serie = ejercicio.mejorSerie
@@ -232,7 +259,10 @@ export function TarjetaCliente({
                       .join(". ")
               }
               onPress={() =>
-                abrir({ pathname: "/entrenamiento/[id]", params: { id: serie.sesionId, nombre } })
+                abrir({
+                  pathname: "/entrenamiento/[id]",
+                  params: { id: serie.sesionId, nombre, marca: ejercicio.ejercicioId },
+                })
               }
             >
               {texto}
@@ -253,15 +283,17 @@ export function TarjetaCliente({
           <Text style={s.planTexto}>Crear plan</Text>
         </Pulsable>
       ) : (
-        (fila.conMolestias || sinPlan || descenso || verSemana || (hayMarcas && !compacta)) && (
+        ((!compacta && fila.conMolestias) ||
+          sinPlan ||
+          descenso ||
+          verSemana ||
+          (hayMarcas && !compacta)) && (
           <View style={s.acciones}>
-            {fila.conMolestias && (
+            {!compacta && fila.conMolestias && (
               <BotonEnlace
                 texto="Ver molestias"
                 etiquetaAccesible={`Ver molestias de ${nombre}`}
-                onPress={() =>
-                  abrir({ pathname: "/entrenador/cliente/[id]/molestias", params: { id } })
-                }
+                onPress={abrirMolestias}
               />
             )}
             {sinPlan && (
@@ -332,6 +364,15 @@ const useEstilos = crearEstilos(({ tema, tipo }) =>
       borderColor: tema.avisoBorde,
       paddingHorizontal: 12,
     },
+    compacta: { borderBottomWidth: 1, borderColor: tema.borde, borderRadius: 0 },
+    contenidoCompacto: { gap: 2, paddingVertical: 9 },
+    enlaceAviso: {
+      minHeight: 44,
+      marginLeft: 56,
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 8,
+    },
     soloPlan: {
       flexDirection: "row",
       alignItems: "center",
@@ -341,7 +382,7 @@ const useEstilos = crearEstilos(({ tema, tipo }) =>
       borderBottomWidth: 1,
       borderColor: tema.borde,
       paddingHorizontal: 0,
-      paddingBottom: espacio[8],
+      paddingBottom: 0,
       backgroundColor: "transparent",
       borderRadius: 0,
     },

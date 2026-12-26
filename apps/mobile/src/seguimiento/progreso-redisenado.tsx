@@ -46,6 +46,7 @@ import { DetalleSeriePublicada } from "./evolucion-valoraciones"
 import { ComparadorFotos, ImagenPrivada } from "./comparador-fotos"
 import { nombreDePose } from "./poses"
 import { CabeceraFotos, usePrivacidadFotos } from "./privacidad-fotos"
+import { TomaDeProgreso } from "./toma-de-progreso"
 import { FotosProgreso } from "./fotos-progreso"
 import { FilaComparativa, TarjetaPeso, type Comparativa } from "./tarjetas-progreso"
 import { SolicitudesFotos } from "./solicitudes-fotos"
@@ -173,6 +174,7 @@ function ProgresoPorCuenta({
   const [datos, setDatos] = useState<Datos | null>(null)
   const [proxima, setProxima] = useState<ProximaRevision | null>(null)
   const [evolucion, setEvolucion] = useState<Evolucion | null>(null)
+  const [capturando, capturar] = useState(false)
   const [fotos, setFotos] = useState<MedioFoto[]>([])
   const privacidad = usePrivacidadFotos(fotos.some((f) => f.estado === "disponible"))
   const [solicitudes, setSolicitudes] = useState<SolicitudFotos[]>([])
@@ -829,8 +831,21 @@ function ProgresoPorCuenta({
     return () => clearTimeout(plazo)
   }, [confirmacion])
 
+  const primeraFoto = !!medios && !fotos.some((f) => f.estado !== "pendiente")
+  const botonDeFoto = (
+    <BotonSecundario
+      texto="Añadir fotos"
+      etiquetaAccesible="Añadir fotos de progreso"
+      sinMargen
+      onPress={() => capturar(true)}
+    />
+  )
   const hayCabecera =
-    Boolean(objetivo) || pautaProxima !== null || pendientes.length > 0 || solicitudesMontadas
+    primeraFoto ||
+    Boolean(objetivo) ||
+    pautaProxima !== null ||
+    pendientes.length > 0 ||
+    solicitudesMontadas
   return (
     <View style={s.pantalla}>
       {error !== "" && (
@@ -909,9 +924,11 @@ function ProgresoPorCuenta({
                   <Pressable
                     accessibilityRole="button"
                     accessibilityLabel={
-                      textoPendientes
-                        ? `Fotos pendientes: ${textoPendientes.replace(" · ", ", ")}`
-                        : "Fotos pendientes"
+                      Platform.OS === "web"
+                        ? undefined
+                        : textoPendientes
+                          ? `Fotos pendientes: ${textoPendientes.replace(" · ", ", ")}`
+                          : "Fotos pendientes"
                     }
                     onPress={() => {
                       setSolicitudesMontadas(true)
@@ -922,6 +939,7 @@ function ProgresoPorCuenta({
                     {textoPendientes !== "" && <Text style={s.texto}>{textoPendientes}</Text>}
                   </Pressable>
                 )}
+                {primeraFoto && botonDeFoto}
               </View>
             ) : undefined
           }
@@ -989,18 +1007,24 @@ function ProgresoPorCuenta({
             item.fotosCompactas && medios ? (
               <View style={s.espacioIntro}>
                 <CabeceraFotos titulo="Tus fotos" {...privacidad} />
-                {privacidad.ocultas ? null : fotos.some((foto) => foto.estado === "disponible") ? (
+                {privacidad.ocultas ? (
+                  botonDeFoto
+                ) : fotos.some((foto) => foto.estado === "disponible") ? (
                   <FotosProgreso
                     fotos={fotos}
                     acceso={medios.acceso}
+                    anadir={() => capturar(true)}
                     abrirGaleria={() => setAbierto({ especial: { titulo: "Fotos", fotos: true } })}
                   />
                 ) : (
-                  <BotonSecundario
-                    texto="Ver galería"
-                    etiquetaAccesible="Ver galería de fotos"
-                    onPress={() => setAbierto({ especial: { titulo: "Fotos", fotos: true } })}
-                  />
+                  <>
+                    {botonDeFoto}
+                    <BotonSecundario
+                      texto="Ver galería"
+                      etiquetaAccesible="Ver galería de fotos"
+                      onPress={() => setAbierto({ especial: { titulo: "Fotos", fotos: true } })}
+                    />
+                  </>
                 )}
               </View>
             ) : item.pesoDestacado && item.comparativa ? (
@@ -1196,6 +1220,17 @@ function ProgresoPorCuenta({
             </Dialogo>
           </SafeAreaView>
         </Modal>
+      )}
+      {capturando && medios && (
+        <TomaDeProgreso
+          clienteId={clienteId}
+          api={medios}
+          alGuardar={(foto) =>
+            setFotos((antes) => [...antes.filter((f) => f.id !== foto.id), foto])
+          }
+          releer={recargar}
+          cerrar={() => capturar(false)}
+        />
       )}
       {solicitudesMontadas && medios && (
         <Modal

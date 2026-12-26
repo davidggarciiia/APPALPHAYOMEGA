@@ -4,7 +4,7 @@ import type { Href } from "expo-router"
 import type { BandejaFotos } from "@alpha-omega/shared"
 import portada from "../../assets/fotos-progreso.webp"
 import { Aviso } from "../componentes/aviso"
-import { BotonEnlace, BotonSecundario } from "../componentes/botones"
+import { BotonSecundario } from "../componentes/botones"
 import { Esqueleto, GrupoEsqueletos } from "../componentes/esqueleto"
 import { FotoPortada } from "../componentes/foto-portada"
 import { Campo } from "../componentes/formulario"
@@ -15,6 +15,7 @@ import type { PeticionAutenticada } from "../lib/peticion-autenticada"
 import { plazoDeFotos, fechaDeFoto } from "../seguimiento/estado-fotos"
 import { crearEstilos, espacio, marca, oscuro, radio, useTema } from "../tema"
 import { nombreCliente, normalizar } from "./actividad-semanal"
+import { Actualizar } from "./actualizar"
 import { useBandejaFotos } from "./use-bandeja-fotos"
 
 type Cliente = BandejaFotos["clientes"][number]
@@ -22,14 +23,21 @@ const FILTROS = { todos: "Todos", recibidas: "Por revisar", pendientes: "En espe
 type Filtro = keyof typeof FILTROS
 const TRAMO = 20
 
+const tieneRecibidas = (c: Cliente): boolean => c.recibidas > 0 || !!c.directas
+
 function paraRevisar(c: Cliente, hoy: string): number {
-  if (c.recibidas > 0) return 0
+  if (tieneRecibidas(c)) return 0
   if (c.fechaLimite && c.fechaLimite < hoy) return 1
   return c.pendientes ? 2 : 3
 }
 
 function detalle(c: Cliente): string {
   const lineas = [
+    c.directas
+      ? c.directas === 1
+        ? "1 foto del cliente"
+        : c.directas + " fotos del cliente"
+      : null,
     c.recibidas
       ? c.recibidas === 1
         ? "1 vista por revisar"
@@ -38,7 +46,7 @@ function detalle(c: Cliente): string {
     c.pendientes ? (c.pendientes === 1 ? "Falta 1 vista" : `Faltan ${c.pendientes} vistas`) : null,
   ].filter(Boolean)
   if (lineas.length) return lineas.join(" · ")
-  return c.ultimaToma ? `Última foto · ${fechaDeFoto(c.ultimaToma)}` : "Pedir las primeras fotos"
+  return c.ultimaToma ? `Última foto · ${fechaDeFoto(c.ultimaToma)}` : "Sin fotos todavía"
 }
 
 export function BandejaFotosEntrenador({
@@ -66,7 +74,7 @@ export function BandejaFotosEntrenador({
     )
     return {
       todos,
-      recibidas: todos.filter((c) => c.recibidas > 0),
+      recibidas: todos.filter(tieneRecibidas),
       pendientes: todos.filter((c) => c.pendientes > 0),
     }
   }, [clientes, hoy])
@@ -82,24 +90,21 @@ export function BandejaFotosEntrenador({
     <View style={s.contenido}>
       <View style={s.portada}>
         <FotoPortada fuente={portada} />
-        <Pulsable onPress={volver} style={s.volver} accessibilityLabel="Volver al inicio">
-          <Icono nombre="atras" color={marca.marfil} tamano={18} />
-          <Text style={s.atras}>Inicio</Text>
-        </Pulsable>
+        <View style={s.barra}>
+          <Pulsable onPress={volver} style={s.volver} accessibilityLabel="Volver al inicio">
+            <Icono nombre="atras" color={marca.marfil} tamano={18} />
+            <Text style={s.atras}>Inicio</Text>
+          </Pulsable>
+          <Actualizar
+            etiqueta="Actualizar fotos"
+            ocupado={cargando}
+            actualizar={actualizar}
+            sobreFoto
+          />
+        </View>
         <Text style={s.titulo} accessibilityRole="header" aria-level={1}>
           Fotos de{"\n"}progreso
         </Text>
-      </View>
-      <View style={s.barra}>
-        <Text style={s.seccion} accessibilityRole="header" aria-level={2}>
-          Clientes
-        </Text>
-        <BotonEnlace
-          texto={cargando ? "Actualizando…" : "Actualizar"}
-          etiquetaAccesible="Actualizar fotos"
-          deshabilitado={cargando}
-          onPress={actualizar}
-        />
       </View>
       {falta && (
         <View style={s.contenido}>
@@ -203,16 +208,16 @@ export function BandejaFotosEntrenador({
                       })
                     }
                   >
-                    <View style={[s.icono, !!c.recibidas && s.porRevisar]}>
+                    <View style={[s.icono, tieneRecibidas(c) && s.porRevisar]}>
                       <Icono
                         nombre="fotos"
                         tamano={21}
-                        color={c.recibidas ? tema.acento : tema.textoTenue}
+                        color={tieneRecibidas(c) ? tema.acento : tema.textoTenue}
                       />
                     </View>
                     <View style={s.titulares}>
                       <Text style={s.nombre}>{nombre}</Text>
-                      <Text style={[s.detalle, !!c.recibidas && s.marcado]}>{estado}</Text>
+                      <Text style={[s.detalle, tieneRecibidas(c) && s.marcado]}>{estado}</Text>
                       {c.fechaLimite && (
                         <Text style={[s.detalle, c.fechaLimite <= hoy && s.aviso]}>{plazo}</Text>
                       )}
@@ -244,8 +249,9 @@ const useEstilos = crearEstilos(({ tipo, tema }) =>
       marginHorizontal: -20,
       marginTop: -8,
       paddingHorizontal: 20,
-      paddingVertical: 16,
-      minHeight: 170,
+      paddingTop: 8,
+      paddingBottom: 16,
+      minHeight: 158,
       gap: 12,
       justifyContent: "space-between",
       alignItems: "flex-start",
@@ -260,8 +266,8 @@ const useEstilos = crearEstilos(({ tipo, tema }) =>
       letterSpacing: -0.4,
       color: marca.marfil,
     },
-    seccion: { ...tipo.seccion, color: tema.texto },
     barra: {
+      alignSelf: "stretch",
       flexDirection: "row",
       alignItems: "center",
       justifyContent: "space-between",

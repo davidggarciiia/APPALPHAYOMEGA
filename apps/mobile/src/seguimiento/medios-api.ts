@@ -6,6 +6,8 @@ import {
   ListadoSolicitudesFotosSchema,
   MedioFotoSchema,
   RevisarSolicitudFotosSchema,
+  RevisionFotoDirectaSchema,
+  type RevisionFotoDirecta,
   SolicitarSubidaSchema,
   SolicitudFotosSchema,
   VincularFotoSchema,
@@ -33,7 +35,8 @@ export type ApiMedios = {
   /** Todas las fotos del cliente que puede ver quien pregunta, sin las pendientes. */
   fotosDeCliente: (clienteId: string) => Promise<ListadoFotos>
   vincularFoto: (clienteId: string, valoracionId: string, medioId: string) => Promise<MedioFoto>
-  solicitudes: (clienteId: string) => Promise<ListadoSolicitudesFotos>
+  solicitudes: (clienteId: string, conDirectas?: boolean) => Promise<ListadoSolicitudesFotos>
+  revisarDirecta?: (clienteId: string, medioId: string) => Promise<RevisionFotoDirecta>
   pedirFotos: (clienteId: string, datos: CrearSolicitudFotos) => Promise<SolicitudFotos>
   revisarSolicitud: (
     clienteId: string,
@@ -67,8 +70,20 @@ export function crearApiMedios(pedir: PeticionAutenticada): ApiMedios {
         MedioFotoSchema,
         { method: "POST", body: JSON.stringify(VincularFotoSchema.parse({ medioId })) },
       ),
-    solicitudes: (clienteId) =>
-      pedir(`${cliente(clienteId)}/solicitudes-fotos`, ListadoSolicitudesFotosSchema),
+    solicitudes: (clienteId, conDirectas = false) =>
+      pedir(
+        cliente(clienteId) + "/solicitudes-fotos" + (conDirectas ? "?directas=1" : ""),
+        ListadoSolicitudesFotosSchema,
+      ),
+    revisarDirecta: (clienteId, medioId) =>
+      pedir(
+        cliente(clienteId) +
+          "/solicitudes-fotos/directas/" +
+          encodeURIComponent(medioId) +
+          "/revision",
+        RevisionFotoDirectaSchema,
+        { method: "POST" },
+      ),
     pedirFotos: (clienteId, datos) =>
       pedir(`${cliente(clienteId)}/solicitudes-fotos`, SolicitudFotosSchema, {
         method: "POST",

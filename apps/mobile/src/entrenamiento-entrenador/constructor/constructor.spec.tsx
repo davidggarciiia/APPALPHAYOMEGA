@@ -159,14 +159,16 @@ async function abrirDatosDia(): Promise<void> {
   await screen.findByLabelText("Minutos de calentamiento")
 }
 
-it("mantiene 44 px en cada día y permite recorrer la semana en pantallas estrechas", async () => {
+it("mantiene 44 px por día y muestra los siete sin desplazamiento lateral", async () => {
   await prepararConstructor()
   await abrirDatosDia()
 
   expect(screen.getAllByRole("radio")).toHaveLength(7)
   for (const dia of screen.getAllByRole("radio"))
-    expect(dia).toHaveStyle({ width: 44, minHeight: 44 })
-  expect(screen.getByTestId("selector-dia-semana")).toHaveProp("horizontal", true)
+    expect(dia).toHaveStyle({ minWidth: 44, minHeight: 44 })
+  expect(screen.getByTestId("selector-dia-semana")).not.toHaveProp("horizontal", true)
+  await fireEvent.press(screen.getByRole("radio", { name: "domingo" }))
+  expect(screen.getByRole("radio", { name: "domingo", checked: true })).toBeOnTheScreen()
 })
 
 it.each([false, true])(
@@ -662,9 +664,7 @@ it("el lunes de inicio se elige de una lista de lunes con fecha legible", async 
     screen.getByRole("button", { name: `Lunes de inicio: ${fechaLarga(elegido)}` }),
   ).toBeOnTheScreen()
   await cerrarDatos()
-  expect(
-    screen.getByText(`Cliente · empieza el ${fechaCorta(elegido)} · 6 semanas`),
-  ).toBeOnTheScreen()
+  expect(screen.getByText(`Empieza el ${fechaCorta(elegido)} · 6 semanas`)).toBeOnTheScreen()
   await fireEvent.press(screen.getByRole("button", { name: "Ver como cliente" }))
   expect(screen.getByText("Así lo verá Cliente")).toBeOnTheScreen()
 })
@@ -683,13 +683,13 @@ it("un borrador con una fecha que no es lunes pide elegir un lunes antes de prev
   })
   await prepararConstructor(almacen)
   await fireEvent.press(await screen.findByRole("button", { name: "Recuperar mi plan" }))
-  expect(screen.getByText("Cliente · fecha de inicio pendiente · 6 semanas")).toBeOnTheScreen()
+  expect(screen.getByText("Fecha de inicio pendiente · 6 semanas")).toBeOnTheScreen()
   await abrirDatos()
   expect(screen.getByRole("button", { name: "Lunes de inicio: elige un lunes" })).toBeOnTheScreen()
   await fireEvent.press(screen.getByRole("button", { name: "Lunes de inicio: elige un lunes" }))
   await fireEvent.press(screen.getByRole("radio", { name: fechaLarga(proximosLunes()[0]!) }))
   await cerrarDatos()
-  expect(screen.queryByText(/fecha de inicio pendiente/)).toBeNull()
+  expect(screen.queryByText(/fecha de inicio pendiente/i)).toBeNull()
 })
 
 it("bloquea una publicación nueva si no puede recuperar la operación pendiente", async () => {
@@ -1036,6 +1036,7 @@ it("exporta en móvil las cuatro partes con sus dosis, duraciones y vueltas sin 
   await fireEvent.press(screen.getByRole("button", { name: "Añadir ejercicio" }))
   await fireEvent.press(await screen.findByRole("button", { name: "Añadir Fuerza" }))
   await fireEvent.press(await screen.findByRole("button", { name: "Hecho" }))
+  await fireEvent.press(screen.getByRole("button", { name: "Otras partes de la sesión" }))
   await fireEvent.press(screen.getByRole("button", { name: "Añadir calentamiento" }))
   await fireEvent.press(await screen.findByRole("button", { name: "Añadir Movilidad" }))
   await fireEvent.press(await screen.findByRole("button", { name: "Hecho" }))
@@ -1081,10 +1082,13 @@ it("no exporta días incompletos y permite corregir y reintentar", async () => {
   const { asignar } = await prepararConstructor()
   const pulsar = async () =>
     fireEvent.press(await screen.findByRole("button", { name: "Exportar rutina" }))
+  expect(screen.queryByRole("button", { name: "Exportar rutina" })).toBeNull()
+  await completarDia()
+  await fireEvent.changeText(screen.getByLabelText("Nombre del día"), "")
   await pulsar()
   expect(await screen.findByRole("alert")).toHaveTextContent(/Pon nombre a cada día/)
   expect(exportarRutina).not.toHaveBeenCalled()
-  await completarDia()
+  await fireEvent.changeText(screen.getByLabelText("Nombre del día"), "Fuerza")
   jest.mocked(exportarRutina).mockRejectedValueOnce(new Error("sin espacio"))
   await pulsar()
   expect(await screen.findByRole("alert")).toHaveTextContent(/No se pudo exportar/)
@@ -1152,7 +1156,8 @@ describe("unidad de cada fila (D01)", () => {
 
   it("la tabla principal nombra la unidad de cada fila y conserva la carga en metros", async () => {
     await tabla([banca(), granjero()])
-    expect(screen.getByText("Reps / Metros")).toBeOnTheScreen()
+    expect(screen.getByText("Reps")).toBeOnTheScreen()
+    expect(screen.getByText("Metros")).toBeOnTheScreen()
     expect(screen.getByText("En metros")).toBeOnTheScreen()
     const metros = screen.getByLabelText("Metros de Paseo del granjero")
     expect(metros).toHaveTextContent("20")
@@ -1473,8 +1478,8 @@ describe("elegir una plantilla (T-02)", () => {
     editar: jest.fn(),
   })
   const elegirPlantilla = async (): Promise<void> => {
-    await abrirDatos()
-    await fireEvent.press(screen.getByRole("button", { name: "Partir de una plantilla" }))
+    await fireEvent.press(await screen.findByRole("button", { name: "Usar plantilla" }))
+    expect(screen.queryByLabelText("Número de semanas")).toBeNull()
     await fireEvent.press(await screen.findByRole("button", { name: "Elegir Plantilla pierna" }))
     await esperarCierreHoja()
   }
@@ -1651,6 +1656,7 @@ describe("deshacer una retirada (T-04)", () => {
 
   it("restaura solo el ejercicio en su posición y conserva las ediciones posteriores", async () => {
     await prepararRetiradas()
+    await fireEvent.press(screen.getByRole("button", { name: /^Ordenar o quitar Segundo,/ }))
     await fireEvent.press(screen.getByRole("button", { name: "Quitar Segundo" }))
     expect(screen.queryByLabelText("Series de Segundo")).toBeNull()
     await cambiarSeries("Tercero", "5")
@@ -1692,6 +1698,7 @@ describe("deshacer una retirada (T-04)", () => {
 
   it("otra retirada sustituye la barra anterior aunque sea de otro tipo", async () => {
     await prepararRetiradas()
+    await fireEvent.press(screen.getByRole("button", { name: /^Ordenar o quitar Segundo,/ }))
     await fireEvent.press(screen.getByRole("button", { name: "Quitar Segundo" }))
     await abrirDatos()
     await fireEvent.press(screen.getByRole("button", { name: "Quitar Nadar" }))
@@ -1705,6 +1712,7 @@ describe("deshacer una retirada (T-04)", () => {
     const almacen = await prepararRetiradas()
     jest.useFakeTimers()
     try {
+      await fireEvent.press(screen.getByRole("button", { name: /^Ordenar o quitar Segundo,/ }))
       await fireEvent.press(screen.getByRole("button", { name: "Quitar Segundo" }))
       await act(async () => {
         jest.advanceTimersByTime(4999)
@@ -1803,6 +1811,7 @@ describe("deshacer una retirada (T-04)", () => {
     async (quitar) => {
       await prepararRetiradas()
       if (quitar !== "Quitar Segundo") await abrirDatos()
+      else await fireEvent.press(screen.getByRole("button", { name: /^Ordenar o quitar Segundo,/ }))
       await fireEvent.press(screen.getByRole("button", { name: quitar }))
       const deshacer = screen.getByRole("button", { name: "Deshacer" }).props.onClick as () => void
       await act(() => {
@@ -1917,4 +1926,33 @@ describe("acciones y mensajes junto al botón (T-06)", () => {
         expect(acciones.getByRole("alert")).toHaveTextContent("No se pudo guardar esta plantilla.")
     },
   )
+})
+
+it("prueba técnica, kilos y RIR en memoria, vuelve al mismo día y no cambia la pauta", async () => {
+  const { asignar } = await prepararConstructor()
+  await completarDia()
+  const pulsar = async (nombre: string | RegExp) =>
+    fireEvent.press(await screen.findByRole("button", { name: nombre }))
+  await pulsar("Ver como cliente")
+  await pulsar(/^Press banca, .*Ver técnica/)
+  expect(await screen.findByText("Baja controlando y sube sin bloquear.")).toBeOnTheScreen()
+  await pulsar("Cerrar")
+  await pulsar("Probar registro Fuerza")
+  expect(await screen.findByText("Prueba de registro")).toBeOnTheScreen()
+  await pulsar(/^Subir peso /)
+  await fireEvent.press(screen.getByRole("radio", { name: "RIR 3" }))
+  await pulsar(/^Registrar serie 1 .*RIR 3/)
+  expect(await screen.findByRole("button", { name: /^Registrar serie 2/ })).toBeEnabled()
+  expect(screen.queryByText("Terminar y enviar")).toBeNull()
+  await pulsar("Volver a la vista del cliente")
+  await pulsar("Probar registro Fuerza")
+  expect(screen.getByRole("radio", { name: "RIR 3" })).not.toBeChecked()
+  expect(screen.getByRole("button", { name: /^Registrar serie 1/ })).toBeEnabled()
+  await pulsar("Volver a la vista del cliente")
+  await pulsar("Cerrar la vista del cliente")
+  expect(screen.getByRole("button", { name: "RIR de Press banca" })).toHaveTextContent("2")
+  expect(
+    screen.getByRole("button", { name: /Carga inicial de Press banca: calibrar/ }),
+  ).toBeOnTheScreen()
+  expect(asignar).not.toHaveBeenCalled()
 })

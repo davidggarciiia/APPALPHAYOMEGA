@@ -215,6 +215,22 @@ it.each([
   },
 )
 
+it.each([undefined, "Nombre anterior"])(
+  "identifica a la persona desde la sesión aunque el enlace diga %s",
+  async (nombreCliente) => {
+    const api = crearApi({
+      leerEntrenador: async () => ({ ...sesion, nombreCliente: "Vega Soto" }),
+      resultado: async () => resultadoBase,
+    })
+    await render(
+      <DetalleEntrenador id={sesion.agenda.id} api={api} nombreCliente={nombreCliente} />,
+    )
+    expect(await screen.findByText("Vega Soto")).toBeOnTheScreen()
+    expect(await screen.findByLabelText("Comentario para Vega Soto")).toBeOnTheScreen()
+    expect(screen.queryByText("Nombre anterior")).toBeNull()
+  },
+)
+
 it("envía comentarios con efectos de StrictMode sin ofrecer revisión", async () => {
   const revisar = jest.fn(async () => ({ ...sesion, revisadaEn: sesion.enviadoEn }))
   const api = crearApi({
@@ -712,13 +728,23 @@ describe("sondeo del detalle (T-18)", () => {
     const resultado = jest.fn(async () => resultadoBase)
     const api = crearApi({ leerEntrenador, resultado })
     await render(<DetalleEntrenador id={sesion.agenda.id} api={api} />)
-    expect(screen.getByText("Aún no ha terminado el entrenamiento")).toBeTruthy()
+    expect(screen.getByText(/Pendiente de envío/)).toBeOnTheScreen()
+    expect(screen.getByText("Sesión prevista")).toBeOnTheScreen()
+    expect(screen.getByText("1 serie")).toBeOnTheScreen()
+    await fireEvent.press(
+      screen.getByRole("button", { name: /Plancha, 30 s.*Ver series previstas/ }),
+    )
+    expect(screen.getByRole("text", { name: "Serie 1 prevista, 30 s" })).toBeOnTheScreen()
+    expect(screen.getByRole("button", { name: "Ver técnica" })).toBeOnTheScreen()
+    expect(screen.queryByText("HECHO")).toBeNull()
     expect(resultado).not.toHaveBeenCalled()
 
     await act(async () => jest.advanceTimersByTime(5_000))
 
     expect(leerEntrenador).toHaveBeenCalledTimes(2)
     expect(resultado).toHaveBeenCalledTimes(1)
+    expect(screen.queryByText("Sesión prevista")).toBeNull()
+    expect(screen.queryByRole("text", { name: "Serie 1 prevista, 30 s" })).toBeNull()
     expect(screen.getByRole("text", { name: /Serie 1.*30 s/ })).toBeOnTheScreen()
     expect(screen.queryByText(/Sin revisar|Revisada|Marcar como revisad/)).toBeNull()
   })

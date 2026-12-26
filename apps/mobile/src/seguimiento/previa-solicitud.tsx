@@ -11,6 +11,7 @@ import { usePrivacidadFotos } from "./privacidad-fotos"
 export function PreviaSolicitud({
   foto,
   nombre,
+  compartir,
   galeria,
   ocupado,
   enviar,
@@ -19,6 +20,7 @@ export function PreviaSolicitud({
 }: {
   foto: FotoPreparada
   nombre: string
+  compartir?: string
   galeria: boolean
   ocupado: boolean
   enviar: (fecha: string) => void
@@ -70,9 +72,14 @@ export function PreviaSolicitud({
               </Text>
             </>
           )}
+          {compartir && <Text style={s.tenue}>{compartir}</Text>}
           <BotonPrincipal
-            texto="Usar esta"
-            etiquetaAccesible={`Usar esta foto de ${nombre} y enviarla`}
+            texto={compartir ? "Guardar y compartir" : "Usar esta"}
+            etiquetaAccesible={
+              compartir
+                ? `Guardar y compartir foto de ${nombre}`
+                : `Usar esta foto de ${nombre} y enviarla`
+            }
             ocupado={ocupado}
             onPress={confirmar}
             sinMargen
@@ -87,7 +94,7 @@ export function PreviaSolicitud({
         </>
       )}
       <BotonEnlace
-        texto="Descartar foto"
+        texto="Descartar vista previa"
         etiquetaAccesible={`Descartar vista previa de ${nombre}`}
         deshabilitado={ocupado}
         onPress={descartar}

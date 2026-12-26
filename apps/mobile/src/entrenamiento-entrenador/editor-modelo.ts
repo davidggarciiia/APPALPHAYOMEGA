@@ -1,5 +1,10 @@
 import { randomUUID } from "expo-crypto"
-import { SesionEnRutinaSchema, type SeriePrescrita, type SesionEnRutina } from "@alpha-omega/shared"
+import {
+  SesionEnRutinaSchema,
+  type GrupoMuscular,
+  type SeriePrescrita,
+  type SesionEnRutina,
+} from "@alpha-omega/shared"
 
 export type SerieConDistancia = SeriePrescrita
 export type TipoMedicion = SerieConDistancia["tipoMedicion"]
@@ -15,6 +20,7 @@ export type SerieEditable = {
 }
 export type EjercicioEditable = Omit<EjercicioConDistancia, "series" | "indicaciones"> & {
   nombre: string
+  grupoPrincipal?: GrupoMuscular
   indicaciones: string
   modoRir?: "desactivado" | "alFinalizarEjercicio" | "cadaSerie"
   tipoCarga?: "conCargaExterna" | "sinCarga"
@@ -60,7 +66,7 @@ export function desdeSerie(serie: SerieConDistancia): SerieEditable {
   return {
     id: serie.id,
     tipoMedicion: serie.tipoMedicion,
-    peso: serie.pesoKg?.toString() ?? "",
+    peso: serie.pesoKg?.toString().replace(".", ",") ?? "",
     objetivo: String(cantidadPrescrita(serie)),
     ...(serie.tipoMedicion === "repeticiones" &&
       serie.repeticionesMax !== undefined && { repeticionesMax: serie.repeticionesMax }),
@@ -97,12 +103,14 @@ export function convertirSerie(
 export function desdeSesion(
   sesion: SesionConDistancia,
   nombres: Record<string, string>,
+  fichas?: Record<string, { grupoPrincipal: GrupoMuscular }>,
 ): SesionEditable {
   return {
     ...sesion,
     ejercicios: sesion.ejercicios.map((e) => ({
       ...e,
       nombre: nombres[e.ejercicioId] ?? "Ejercicio",
+      ...(fichas?.[e.ejercicioId] && { grupoPrincipal: fichas[e.ejercicioId]!.grupoPrincipal }),
       indicaciones: e.indicaciones ?? "",
       series: e.series.map(desdeSerie),
     })),
@@ -110,7 +118,7 @@ export function desdeSesion(
 }
 export function agregarEjercicio(
   sesion: SesionEditable,
-  ejercicio: { id: string; nombre: string },
+  ejercicio: { id: string; nombre: string; grupoPrincipal?: GrupoMuscular },
 ): SesionEditable {
   return {
     ...sesion,
@@ -120,8 +128,9 @@ export function agregarEjercicio(
         id: randomUUID(),
         ejercicioId: ejercicio.id,
         nombre: ejercicio.nombre,
+        ...(ejercicio.grupoPrincipal && { grupoPrincipal: ejercicio.grupoPrincipal }),
         indicaciones: "",
-        modoRir: "desactivado",
+        modoRir: "cadaSerie",
         tipoCarga: "conCargaExterna",
         calibrar: false,
         series: [nuevaSerie()],
@@ -147,9 +156,17 @@ export function convertirSesion(sesion: SesionEditable): SesionEnRutina {
   return SesionEnRutinaSchema.parse({
     ...datosSesion,
     ejercicios: ejercicios.map((ejercicio) => {
-      const { nombre: _nombre, indicaciones, series, subidaKg, ...prescripcion } = ejercicio
-      // El nombre mostrado pertenece al catálogo, no al documento de la rutina.
+      const {
+        nombre: _nombre,
+        grupoPrincipal: _grupo,
+        indicaciones,
+        series,
+        subidaKg,
+        ...prescripcion
+      } = ejercicio
+      // El nombre y la zona se muestran en local. La rutina mantiene solo la referencia a la ficha.
       void _nombre
+      void _grupo
       return {
         ...prescripcion,
         ...(ejercicio.tipoCarga !== "sinCarga" && subidaKg !== undefined && { subidaKg }),

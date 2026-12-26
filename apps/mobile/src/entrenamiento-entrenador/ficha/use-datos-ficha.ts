@@ -55,7 +55,7 @@ type ControlFicha = {
   reintentar: () => void
 }
 
-type DestinoFicha = "sesiones" | "molestias" | "valoraciones" | "progreso" | "fotos"
+type DestinoFicha = "sesiones" | "molestias" | "valoraciones" | "progreso" | "fotos" | "seguimiento"
 
 export function useDatosFicha(
   { clienteId, leerFicha, api, seguimiento, valoraciones, nutricion }: FuentesFicha,
@@ -227,7 +227,9 @@ export function useDatosFicha(
       void cargar()
       const reloj = setInterval(
         () => void cargar(),
-        destino === "valoraciones" || destino === "fotos" ? 60000 : 10000,
+        destino === "valoraciones" || destino === "fotos" || destino === "seguimiento"
+          ? 60000
+          : 10000,
       )
       return () => {
         vigente = false

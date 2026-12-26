@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react"
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react"
 import { useFocusEffect } from "expo-router"
 import { ScrollView, StyleSheet, Text, View } from "react-native"
 import type {
@@ -15,7 +15,7 @@ import { Chips, Enlace } from "../entrenamiento/sesion/controles"
 import { faltaDe, type Falta } from "../lib/errores"
 import { crearEstilos } from "../tema"
 import { ComparadorFotos } from "./comparador-fotos"
-import { usePrivacidadFotos } from "./privacidad-fotos"
+import { CabeceraFotos, usePrivacidadFotos } from "./privacidad-fotos"
 import { Grafica } from "./grafica"
 import { ExploradorSerie } from "./explorador-serie"
 import type { ApiMedios } from "./medios-api"
@@ -456,7 +456,11 @@ export function FotosEvolucion({
   fotos,
   alRetirar,
   desdeResumen = false,
+  titulo,
+  children,
 }: {
+  titulo?: string
+  children?: ReactNode
   clienteId: string
   fotos: FotosDeEvolucion
   alRetirar?: (foto: MedioFoto) => void
@@ -506,7 +510,26 @@ export function FotosEvolucion({
 
   return (
     <View style={s.grupo}>
-      <BotonSecundario texto={abiertas ? "Ocultar fotos" : "Comparar fotos"} onPress={alternar} />
+      {titulo ? (
+        <CabeceraFotos
+          titulo={titulo}
+          mostrar="Comparar fotos"
+          ocultas={!abiertas}
+          alternar={alternar}
+        />
+      ) : (
+        <BotonSecundario texto={abiertas ? "Ocultar fotos" : "Comparar fotos"} onPress={alternar} />
+      )}
+      {/* Al comparar mantenemos el formulario sin perder una petición que se esté preparando. */}
+      {children && (
+        <View
+          style={abiertas ? s.oculto : s.grupo}
+          aria-hidden={abiertas}
+          importantForAccessibility={abiertas ? "no-hide-descendants" : "auto"}
+        >
+          {children}
+        </View>
+      )}
       {abiertas &&
         (falta ? (
           <View style={s.grupo}>
@@ -530,6 +553,7 @@ export function FotosEvolucion({
             api={api}
             puedeBorrar={puedeBorrar}
             desdeResumen={desdeResumen}
+            compacto={!!titulo}
             alConfirmarBorrado={alRetirar}
           />
         ))}
@@ -539,6 +563,7 @@ export function FotosEvolucion({
 
 const useEstilos = crearEstilos(({ tema }) =>
   StyleSheet.create({
+    oculto: { display: "none" },
     contenido: { gap: 28 },
     grupo: { gap: 14 },
     serie: { backgroundColor: tema.superficie, borderRadius: 20, padding: 18, gap: 8 },

@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, it, jest } from "@jest/globals"
 import { AppState, Dimensions, Keyboard, type KeyboardEvent } from "react-native"
+import { SafeAreaInsetsContext } from "react-native-safe-area-context"
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react-native"
 import type {
   Borrador,
@@ -1931,5 +1932,281 @@ describe("RegistroCliente · sesión y envío en un toque", () => {
     expect(await screen.findByText("ENVIADO")).toBeTruthy()
     expect(screen.getByText(/^Empuje · Lunes, 14 /)).toBeOnTheScreen()
     expect(screen.queryByRole("image", { name: "Alpha & Omega" })).toBeNull()
+  })
+
+  describe("Registro guiado", () => {
+    const segunda = "30000000-0000-4000-8000-000000000022"
+    const tercera = "30000000-0000-4000-8000-000000000033"
+    const original = sesion.prescripcion.ejercicios[0]!
+    function crearPauta(): SesionCliente {
+      return {
+        ...sesion,
+        borrador: null,
+        prescripcion: {
+          ...sesion.prescripcion,
+          ejercicios: [
+            {
+              ...original,
+              tipoCarga: "conCargaExterna",
+              subidaKg: 1.25,
+              descanso: "90 s",
+              series: [
+                original.series[0]!,
+                { id: segunda, tipoMedicion: "repeticiones", pesoKg: 37.5, repeticiones: 10 },
+              ],
+            },
+            {
+              ...original,
+              nombre: "Sentadilla",
+              id: "40000000-0000-4000-8000-000000000022",
+              ejercicioId: "50000000-0000-4000-8000-000000000022",
+              series: [{ id: tercera, tipoMedicion: "repeticiones", pesoKg: 65, repeticiones: 6 }],
+            },
+          ],
+        },
+      }
+    }
+
+    const boton = (name: string | RegExp) => screen.findByRole("button", { name })
+    const pulsar = async (nombre: string | RegExp) => fireEvent.press(await boton(nombre))
+    async function abrir(pauta = crearPauta()) {
+      const { api, comoApi } = crearApi()
+      api.leerCliente.mockResolvedValue(pauta)
+      api.anteriores.mockResolvedValue({
+        anteriores: [
+          {
+            ejercicioId: original.ejercicioId,
+            fecha: "2026-09-10T00:00:00.000Z",
+            valores: { tipoMedicion: "repeticiones", pesoKg: 60, repeticiones: 7 },
+            series: [
+              {
+                numero: 1,
+                valores: { tipoMedicion: "repeticiones", pesoKg: 42.5, repeticiones: 9, rir: 2 },
+              },
+            ],
+          },
+        ],
+      })
+      await render(
+        <SafeAreaInsetsContext.Provider value={{ top: 0, right: 0, bottom: 22, left: 0 }}>
+          <RegistroCliente cuenta={CUENTA} id={ID} api={comoApi} vistaInicial="guiada" />
+        </SafeAreaInsetsContext.Provider>,
+      )
+      await boton(/Ejercicio 1 \/ 2/)
+      return api
+    }
+
+    it("conserva la serie, los kilos y el RIR al girar y al ampliar la letra", async () => {
+      const cambiarPantalla = (width: number, height: number, fontScale = 1) =>
+        act(() => Dimensions.set({ window: { ...ventanaOriginal, width, height, fontScale } }))
+      await cambiarPantalla(390, 844)
+      await abrir()
+      await pulsar(/^Subir peso 1,25/)
+      await pulsar(/^Subir repeticiones/)
+      await fireEvent.press(screen.getByRole("radio", { name: "RIR 2" }))
+      for (const [ancho, alto, escala] of [
+        [812, 375, 1],
+        [812, 375, 1.6],
+        [1024, 768, 1],
+        [390, 844, 1],
+      ] as const) {
+        await cambiarPantalla(ancho, alto, escala)
+        expect(await boton(/Registrar serie 1 .*41,25 kg × 9.*RIR 2/)).toBeEnabled()
+        expect(screen.getByRole("radio", { name: "RIR 2" })).toBeChecked()
+      }
+      await pulsar(/^Registrar serie 1/)
+      expect(await boton(/^Registrar serie 2/)).toBeEnabled()
+      expect(screen.getByRole("radio", { name: "RIR 2" })).not.toBeChecked()
+    })
+
+    it("confirma solo la serie visible, inicia descanso y conserva la selección del ejercicio", async () => {
+      const api = await abrir()
+      expect(screen.queryByRole("checkbox")).toBeNull()
+      await pulsar(/^Subir peso 1,25/)
+      await pulsar(/^Bajar repeticiones/)
+      await pulsar("Registrar serie 1 — Press banca, 41,25 kg × 7")
+      expect(await boton("Registrar serie 2 — Press banca, 37,5 kg × 10")).toBeEnabled()
+      await waitFor(() => expect(copiaGuardada().descansoSerieId).toBe(SERIE))
+      expect(copiaGuardada().edicion.series[0]).toMatchObject({
+        hecha: true,
+        peso: "41,25",
+        valor: "7",
+      })
+      expect(copiaGuardada().edicion.series[1].hecha).toBe(false)
+      await pulsar("Repetir serie 1 de hoy · 41,25 kg × 7")
+      await waitFor(() =>
+        expect(copiaGuardada().edicion.series[1]).toMatchObject({
+          hecha: false,
+          peso: "41,25",
+          valor: "7",
+        }),
+      )
+      await pulsar(/^Serie 1, registrada/)
+      await pulsar(/^Subir peso 1,25/)
+      await waitFor(() => expect(copiaGuardada().edicion.series[0].peso).toBe("42,5"))
+      expect(copiaGuardada().edicion.series[1].peso).toBe("41,25")
+      expect(api.enviar).not.toHaveBeenCalled()
+    })
+
+    it("toca la cifra una vez, admite punto y coma decimal y no conserva un teclado obsoleto", async () => {
+      await abrir()
+      await pulsar(/^Peso \(kg\) 40/)
+      await fireEvent.changeText(screen.getByLabelText("Valor manual KG"), "52.5")
+      await pulsar("Listo")
+      await pulsar(/^Subir peso/)
+      await pulsar(/^Peso \(kg\) 53,75/)
+      expect(screen.getByLabelText("Valor manual KG")).toHaveProp("value", "53,75")
+      await fireEvent.changeText(screen.getByLabelText("Valor manual KG"), "51,25")
+      await pulsar("Listo")
+      await pulsar("Registrar serie 1 — Press banca, 51,25 kg × 8")
+      await waitFor(() => expect(copiaGuardada().edicion.series[0].peso).toBe("51,25"))
+    })
+
+    it("permite recorrer el selector y volver a una cifra incompleta sin asignarla a otra serie", async () => {
+      const api = await abrir()
+      await pulsar(/^Peso \(kg\)/)
+      await fireEvent.changeText(screen.getByLabelText("Valor manual KG"), "56,,")
+      expect(await boton("Listo")).toBeDisabled()
+      await pulsar(/^Ejercicio 1 \/ 2/)
+      await pulsar(/^2\. Sentadilla/)
+      expect(await boton("Terminar")).toBeDisabled()
+      expect(await boton("Registrar serie 1 — Sentadilla, 65 kg × 6")).toBeEnabled()
+      await pulsar("Corregir Press banca · serie 1")
+      expect(await screen.findByLabelText("Valor manual KG")).toHaveProp("value", "56,,")
+      await pulsar("Descartar entrada incompleta")
+      expect(await boton("Terminar")).toBeEnabled()
+      expect(await boton("Registrar serie 1 — Press banca, 40 kg × 8")).toBeEnabled()
+      expect(api.enviar).not.toHaveBeenCalled()
+    })
+
+    it("restaura el valor previo al descartar una cifra a medias y pide corregir antes de registrar", async () => {
+      const api = await abrir()
+      await pulsar(/^Subir peso/)
+      await pulsar(/^Peso \(kg\) 41,25/)
+      const teclado = screen.getByLabelText("Valor manual KG")
+      await fireEvent.changeText(teclado, "5")
+      await fireEvent.changeText(teclado, "56,,")
+      await pulsar(/^Serie 2, pendiente/)
+      expect(await boton(/^Registrar serie 2/)).toBeEnabled()
+      await pulsar(/^Serie 1, pendiente/)
+      expect(screen.queryByRole("button", { name: /^Registrar serie 1/ })).toBeNull()
+      await pulsar("Corregir serie 1")
+      expect(screen.getByLabelText("Valor manual KG")).toHaveProp("value", "56,,")
+      await pulsar("Descartar entrada incompleta")
+      expect(await boton("Registrar serie 1 — Press banca, 41,25 kg × 8")).toBeEnabled()
+      await waitFor(() =>
+        expect(copiaGuardada().edicion.series[0]).toMatchObject({ peso: "41,25", hecha: false }),
+      )
+      expect(api.enviar).not.toHaveBeenCalled()
+    })
+
+    it("permite copiar la serie equivalente anterior sin heredar su RIR ni la mejor marca", async () => {
+      const api = await abrir()
+      expect(screen.queryByText("Última vez")).toBeNull()
+      await pulsar("Objetivo e historial")
+      await pulsar("Repetir 42,5 kg × 9 de última vez en la serie 1")
+      await waitFor(() =>
+        expect(copiaGuardada().edicion.series[0]).toMatchObject({
+          hecha: false,
+          peso: "42,5",
+          valor: "9",
+        }),
+      )
+      expect(copiaGuardada().edicion.series[0].rir).toBeUndefined()
+      expect(copiaGuardada().edicion.series[1].peso).toBe("")
+      expect(api.enviar).not.toHaveBeenCalled()
+    })
+
+    it("recorre tabla, guía y notas conservando las cifras y permite deshacer una omisión", async () => {
+      const api = await abrir()
+      await pulsar(/^Subir peso/)
+      await pulsar("Más opciones")
+      await anotarNota("Comentario de la sesión")
+      await pulsar("Ver tabla del bloque")
+      expect(await boton("Peso — Press banca, serie 1: 41,25")).toBeEnabled()
+      await pulsar("Enfocar Press banca")
+      await pulsar("Más opciones")
+      await pulsar("Omitir serie 1")
+      await waitFor(() => expect(copiaGuardada().edicion.series[0].omitida).toBe(true))
+      await pulsar("Deshacer")
+      await waitFor(() => expect(copiaGuardada().edicion.series[0].omitida).toBeUndefined())
+      expect(copiaGuardada().edicion.notas).toBe("Comentario de la sesión")
+      expect(api.enviar).not.toHaveBeenCalled()
+    })
+
+    it("anota RIR por serie sin heredarlo al repetir y se puede corregir hasta el cero", async () => {
+      const api = await abrir()
+      await pulsar("RIR, qué significa")
+      expect(screen.getByText(/Si hiciste 8/)).toBeTruthy()
+      await pulsar("Cerrar")
+      const marcar = (n: string) => fireEvent.press(screen.getByRole("radio", { name: n }))
+      await marcar("RIR 5 o más")
+      expect(await boton(/Registrar serie 1 .*RIR 5\+/)).toBeEnabled()
+      await pulsar("Quitar RIR")
+      expect(screen.getByRole("radio", { name: "RIR 5 o más" })).not.toBeChecked()
+      await marcar("RIR 2")
+      await pulsar(/^Registrar serie 1/)
+      expect(screen.getByRole("radio", { name: "RIR 2" })).not.toBeChecked()
+      await pulsar(/^Repetir serie 1 de hoy/)
+      expect(screen.getByRole("radio", { name: "RIR 2" })).not.toBeChecked()
+      await marcar("RIR 0")
+      await pulsar(/^Registrar serie 2/)
+      await pulsar(/^Serie 1, registrada/)
+      expect(screen.getByRole("radio", { name: "RIR 2" })).toBeChecked()
+      await marcar("RIR 1")
+      await waitFor(() =>
+        expect(copiaGuardada().edicion.series[0]).toMatchObject({ rir: 1, hecha: true }),
+      )
+      expect(copiaGuardada().edicion.series[1]).toMatchObject({ rir: 0, hecha: true })
+      await pulsar("Más opciones")
+      await pulsar("Ver tabla del bloque")
+      expect(screen.getAllByText("RIR").length).toBeGreaterThan(0)
+      expect(api.enviar).not.toHaveBeenCalled()
+    })
+
+    it("respeta no preguntar y el intervalo de RIR sin rellenar la respuesta", async () => {
+      const pauta = crearPauta()
+      pauta.prescripcion.ejercicios[0]!.modoRir = "desactivado"
+      pauta.prescripcion.ejercicios[1]!.rir = { min: 2, max: 3 }
+      await abrir(pauta)
+      expect(screen.queryByRole("radio")).toBeNull()
+      await pulsar(/^Ejercicio 1/)
+      await pulsar(/^2\. Sentadilla/)
+      expect(screen.getByRole("radio", { name: "RIR 2, objetivo" })).not.toBeChecked()
+      expect(screen.getByRole("radio", { name: "RIR 3, objetivo" })).not.toBeChecked()
+      await pulsar(/^Registrar serie 1/)
+      await waitFor(() => expect(copiaGuardada().edicion.series[2].hecha).toBe(true))
+      expect(copiaGuardada().edicion.series[2].rir).toBeUndefined()
+    })
+
+    it("respeta el RIR final y solo cambia de ejercicio cuando se confirma el nombre", async () => {
+      const pauta = crearPauta()
+      pauta.prescripcion.ejercicios[0]!.series = [original.series[0]!]
+      pauta.prescripcion.ejercicios[0]!.modoRir = "alFinalizarEjercicio"
+      const api = await abrir(pauta)
+      await pulsar(/^Registrar serie 1/)
+      await fireEvent.press(await screen.findByRole("radio", { name: "RIR 3" }))
+      await waitFor(() => expect(copiaGuardada().edicion.series[0].rir).toBe(3))
+      expect(await boton("Siguiente · Sentadilla")).toBeEnabled()
+      expect(await boton(/^Ejercicio 1 \/ 2/)).toBeOnTheScreen()
+      expect(api.enviar).not.toHaveBeenCalled()
+    })
+
+    it("guía las unidades sin carga, conserva la pauta y no convierte segundos en metros", async () => {
+      const pauta = crearPauta()
+      const primero = pauta.prescripcion.ejercicios[0]!
+      primero.nombre = "Movilidad"
+      primero.tipoCarga = "sinCarga"
+      primero.series = [
+        { id: SERIE, tipoMedicion: "tiempo", pesoKg: null, segundos: 30 },
+        { id: segunda, tipoMedicion: "distancia", pesoKg: null, metros: 15 },
+      ]
+      await abrir(pauta)
+      expect(screen.queryByRole("button", { name: /^Peso/ })).toBeNull()
+      await pulsar(/^Subir tiempo 5 seg/)
+      await pulsar("Registrar serie 1 — Movilidad, 35 s")
+      expect(await boton("Registrar serie 2 — Movilidad, 15 m")).toBeEnabled()
+      expect(screen.queryByText(/^Repetir serie/)).toBeNull()
+    })
   })
 })

@@ -1,7 +1,7 @@
 import { Platform, StyleSheet, Text, useWindowDimensions, View } from "react-native"
 import type { ResumenSesion } from "@alpha-omega/shared"
 
-import fuerza from "../../assets/fuerza.webp"
+import fuerza from "../../assets/color/preparacion.jpg"
 import potencia from "../../assets/potencia.webp"
 import { FotoPortada } from "../componentes/foto-portada"
 import { useAccionHoy } from "../componentes/accion-hoy"

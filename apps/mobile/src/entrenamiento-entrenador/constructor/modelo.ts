@@ -1,5 +1,6 @@
 import {
   SesionEnRutinaSchema,
+  type GrupoMuscular,
   type SeccionDeSesion,
   type SesionEnRutina,
 } from "@alpha-omega/shared"
@@ -14,6 +15,8 @@ export type EjercicioDelConstructor = {
   id: string
   ejercicioId: string
   nombre: string
+  /** Solo para la miniatura local. Se omite al publicar la prescripción. */
+  grupoPrincipal?: GrupoMuscular
   seccion: SeccionDeSesion
   tipo: TipoMedicion
   series: string
@@ -88,7 +91,7 @@ function objetivoDeFila(serie: SerieConDistancia): string {
 }
 
 export function nuevoEjercicio(
-  ejercicio: { id: string; nombre: string },
+  ejercicio: { id: string; nombre: string; grupoPrincipal?: GrupoMuscular },
   seccion: SeccionDeSesion,
   nuevoId: () => string,
 ): EjercicioDelConstructor {
@@ -97,12 +100,13 @@ export function nuevoEjercicio(
     id: nuevoId(),
     ejercicioId: ejercicio.id,
     nombre: ejercicio.nombre,
+    ...(ejercicio.grupoPrincipal && { grupoPrincipal: ejercicio.grupoPrincipal }),
     seccion,
     tipo: "repeticiones",
     series: principal ? "3" : "1",
     objetivo: principal ? "8–10" : "10",
     rir: principal ? "2" : "",
-    modoRir: "desactivado",
+    modoRir: principal ? "cadaSerie" : "desactivado",
     tipoCarga: seccion === "calentamiento" || seccion === "final" ? "sinCarga" : "conCargaExterna",
     descanso: principal ? "90 s" : "",
     carga: "",
@@ -164,6 +168,7 @@ export function duplicarDia(
 export function desdeSesionEnRutina(
   sesion: SesionConDistancia,
   nombres: Record<string, string>,
+  fichas?: Record<string, { grupoPrincipal: GrupoMuscular }>,
 ): DiaDelConstructor {
   return {
     id: sesion.id,
@@ -188,6 +193,7 @@ export function desdeSesionEnRutina(
         id: e.id,
         ejercicioId: e.ejercicioId,
         nombre: nombres[e.ejercicioId] ?? "Ejercicio",
+        grupoPrincipal: fichas?.[e.ejercicioId]?.grupoPrincipal,
         seccion: e.seccion ?? "principal",
         tipo: primera?.tipoMedicion ?? "repeticiones",
         series: String(e.series.length),

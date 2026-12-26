@@ -10,6 +10,7 @@ import { Esqueleto, GrupoEsqueletos } from "../../componentes/esqueleto"
 import {
   AvisoDeError,
   BotonEnlace,
+  BotonPrincipal,
   BotonSecundario,
   PantallaDeFormulario,
 } from "../../componentes/formulario"
@@ -21,6 +22,7 @@ import { useNutricion } from "../../nutricion/api"
 import { ValoracionesProfesional } from "../../seguimiento/editor-valoracion"
 import { Pestanas } from "../../componentes/piezas"
 import { EvolucionValoraciones, FotosEvolucion } from "../../seguimiento/evolucion-valoraciones"
+import { TomaDeProgreso } from "../../seguimiento/toma-de-progreso"
 import { SolicitudesFotos } from "../../seguimiento/solicitudes-fotos"
 import { ProgresoCliente } from "../../seguimiento/progreso"
 import { useSeguimiento } from "../../seguimiento/use-seguimiento"
@@ -34,6 +36,7 @@ import { SesionesDelCliente } from "./sesiones"
 import { useDatosFicha, type FuentesFicha } from "./use-datos-ficha"
 
 type Destino = "sesiones" | "progreso" | "valoraciones" | "molestias" | "fotos"
+type VistaProgreso = "ejercicios" | "visitas" | "registro"
 const TITULOS = {
   sesiones: "Sesiones",
   fotos: "Fotos de progreso",
@@ -101,10 +104,14 @@ function ContenidoDestino(
   const { tema } = useTema()
   const s = useEstilos()
   const { destino, clienteId, api, seguimiento, valoraciones, medios, inicial } = props
-  const { datos, error, copia, responder, reintentar } = useDatosFicha(props, destino)
-  const [vista, cambiarVista] = useState<"visitas" | "registro">(
-    props.abrirVisitas ? "visitas" : "registro",
+  const [vista, cambiarVista] = useState<VistaProgreso>(
+    props.abrirVisitas ? "visitas" : "ejercicios",
   )
+  const { datos, error, copia, responder, reintentar } = useDatosFicha(
+    props,
+    destino === "progreso" && vista !== "ejercicios" ? "seguimiento" : destino,
+  )
+  const [haciendoFotos, hacerFotos] = useState(false)
   const [actualizacion, actualizarSolicitudes] = useState(0)
   const [editando, setEditando] = useState(false)
   const [respondiendo, setRespondiendo] = useState<Molestia | null>(null)
@@ -120,16 +127,16 @@ function ContenidoDestino(
     [router, nombre],
   )
   const cabecera = (
-    <View style={s.contenido}>
+    <View style={destino === "fotos" ? s.grupo : s.contenido}>
       {proteccion}
       <View style={s.barra}>
         <BotonAtras
           etiqueta={destino === "fotos" ? "Volver" : "Volver a la ficha"}
           onPress={() => proteger(volver)}
         />
-        <Text style={[s.tenue, s.nombre]}>{nombre}</Text>
+        <Text style={[s.tenue, s.nombre, destino === "fotos" && s.persona]}>{nombre}</Text>
       </View>
-      {(destino !== "valoraciones" || !datos) && (
+      {((destino !== "valoraciones" && destino !== "fotos") || !datos) && (
         <Text style={s.titulo} accessibilityRole="header">
           {TITULOS[destino]}
         </Text>
@@ -158,7 +165,7 @@ function ContenidoDestino(
       />
     )
   return (
-    <View style={s.contenido}>
+    <View style={destino === "fotos" ? s.grupo : s.contenido}>
       {cabecera}
       {!datos ? (
         error === "" && (
@@ -170,18 +177,28 @@ function ContenidoDestino(
       ) : (
         <View style={s.contenido}>
           {destino === "fotos" && (
-            <>
-              <FotosEvolucion
-                desdeResumen
-                clienteId={clienteId}
-                fotos={{ api: medios, puedeBorrar: () => true }}
-                alRetirar={() => actualizarSolicitudes((n) => n + 1)}
-              />
+            <FotosEvolucion
+              desdeResumen
+              titulo={TITULOS.fotos}
+              clienteId={clienteId}
+              fotos={{ api: medios, puedeBorrar: () => true }}
+              alRetirar={() => actualizarSolicitudes((n) => n + 1)}
+            >
+              <BotonPrincipal texto="Hacer fotos" sinMargen onPress={() => hacerFotos(true)} />
+              {haciendoFotos && (
+                <TomaDeProgreso
+                  clienteId={clienteId}
+                  persona={nombre}
+                  api={medios}
+                  cerrar={() => hacerFotos(false)}
+                />
+              )}
               <SolicitudesFotos
                 clienteId={clienteId}
                 api={medios}
                 modo="entrenador"
                 titulo="Solicitudes"
+                compacta
                 nuevoId={randomUUID}
                 actualizacion={actualizacion}
               />
@@ -194,10 +211,11 @@ function ContenidoDestino(
                   })
                 }
               />
-            </>
+            </FotosEvolucion>
           )}
           {destino === "progreso" && (
-            <Pestanas<"visitas" | "registro">
+            <Pestanas<VistaProgreso>
+              compactas
               variante="pil"
               activa={vista}
               cambiar={(elegida) => {
@@ -208,8 +226,9 @@ function ContenidoDestino(
                   })
               }}
               opciones={[
+                { valor: "ejercicios", texto: "Ejercicios" },
                 { valor: "registro", texto: "Seguimiento" },
-                { valor: "visitas", texto: "Visitas y fotos" },
+                { valor: "visitas", texto: "Visitas y fotos", textoCorto: "Visitas" },
               ]}
             />
           )}
@@ -221,8 +240,9 @@ function ContenidoDestino(
               fotos={{ api: medios, puedeBorrar: () => true }}
             />
           )}
-          {destino === "progreso" && vista === "registro" && (
+          {destino === "progreso" && vista !== "visitas" && (
             <ProgresoCliente
+              apartado={vista}
               alEditar={setEditando}
               clienteId={clienteId}
               seguimiento={seguimiento}
@@ -338,6 +358,7 @@ const useEstilos = crearEstilos(({ tipo, tema }) =>
     texto: { ...tipo.cuerpo, color: tema.texto },
     tenue: tipo.secundario,
     nombre: { flex: 1 },
+    persona: { fontFamily: tema.fuenteSemi, fontSize: 17, color: tema.texto },
     tarjeta: {
       backgroundColor: tema.superficie,
       borderRadius: radio.tarjeta,

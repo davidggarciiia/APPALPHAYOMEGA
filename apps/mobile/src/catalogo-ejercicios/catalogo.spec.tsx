@@ -340,3 +340,58 @@ it("el texto introductorio escrito por el entrenador se conserva si aporta otras
   expect(screen.getByText(PRESS.instrucciones)).toBeOnTheScreen()
   expect(screen.getByText("Adopta la posición inicial.")).toBeOnTheScreen()
 })
+
+describe("Técnica bajo demanda", () => {
+  function ligeras() {
+    const ejercicios = [PRESS, SENTADILLA].map(
+      ({ id, nombre, grupoPrincipal, gruposSecundarios, estado }) => ({
+        id,
+        nombre,
+        grupoPrincipal,
+        gruposSecundarios,
+        estado,
+      }),
+    )
+    return { ejercicios, total: 2 }
+  }
+  it("consulta solo una ficha al abrirla y descarta la respuesta si se elige otra", async () => {
+    let terminar!: (dato: typeof PRESS) => void
+    const anterior = new Promise<typeof PRESS>((resolve) => {
+      terminar = resolve
+    })
+    const leer = jest
+      .fn<ApiDeCatalogo["leer"]>()
+      .mockReturnValueOnce(anterior)
+      .mockResolvedValueOnce({ ...SENTADILLA, instrucciones: "Segunda ficha de prueba." })
+    await pintar({ ...catalogoEnMemoria(), indice: async () => ligeras(), leer })
+    const press = await screen.findByLabelText("Técnica de Press de banca")
+    expect(leer).not.toHaveBeenCalled()
+    await fireEvent.press(press)
+    expect(leer).toHaveBeenCalledWith(PRESS.id, expect.anything())
+    expect(screen.getByText("Cargando técnica…")).toBeOnTheScreen()
+    await fireEvent.press(screen.getByLabelText("Técnica de Sentadilla"))
+    expect(leer.mock.calls[0]![1]?.aborted).toBe(true)
+    await act(async () => {
+      terminar(PRESS)
+      await anterior
+    })
+    expect(await screen.findByText("Segunda ficha de prueba.")).toBeOnTheScreen()
+    expect(screen.queryByText(PRESS.instrucciones!)).toBeNull()
+    await fireEvent.press(screen.getByLabelText("Cerrar técnica de Sentadilla"))
+    expect(leer.mock.calls[1]![1]?.aborted).toBe(true)
+  })
+  it("deja reintentar tras un fallo de red y no admite una ficha con otro id", async () => {
+    const leer = jest
+      .fn<ApiDeCatalogo["leer"]>()
+      .mockRejectedValueOnce(new ErrorDeRed("Sin red"))
+      .mockResolvedValueOnce(SENTADILLA)
+      .mockResolvedValueOnce(PRESS)
+    await pintar({ ...catalogoEnMemoria(), indice: async () => ligeras(), leer })
+    await fireEvent.press(await screen.findByLabelText("Técnica de Press de banca"))
+    await fireEvent.press(await screen.findByText("Reintentar técnica"))
+    expect(screen.queryByText(SENTADILLA.instrucciones!)).toBeNull()
+    await fireEvent.press(await screen.findByText("Reintentar técnica"))
+    expect(await screen.findByText(PRESS.instrucciones!)).toBeOnTheScreen()
+    expect(leer).toHaveBeenCalledTimes(3)
+  })
+})

@@ -1,4 +1,4 @@
-import { Pressable, StyleSheet, Text, View } from "react-native"
+import { Pressable, StyleSheet, Text, View, useWindowDimensions } from "react-native"
 
 import { radio, crearEstilos } from "../tema"
 
@@ -6,6 +6,8 @@ export type ChipsRirProps = {
   valor: number | null
   cambiar: (valor: number) => void
   objetivo?: number | null
+  objetivoMaximo?: number
+  registro?: boolean
   etiqueta?: string
   deshabilitado?: boolean
 }
@@ -15,15 +17,24 @@ export function ChipsRir({
   valor,
   cambiar,
   objetivo,
+  objetivoMaximo,
+  registro = false,
   etiqueta = "Repeticiones en reserva",
   deshabilitado = false,
 }: ChipsRirProps): React.JSX.Element {
   const s = useEstilos()
+  const { width, fontScale } = useWindowDimensions()
+  const estrecho = registro && width < 360
+  const grande = registro && fontScale > 1.4
   return (
-    <View style={s.opciones} accessibilityRole="radiogroup" accessibilityLabel={etiqueta}>
+    <View
+      style={[s.opciones, estrecho && s.juntas]}
+      accessibilityRole="radiogroup"
+      accessibilityLabel={etiqueta}
+    >
       {[0, 1, 2, 3, 4, 5].map((rir) => {
         const elegido = valor === rir
-        const meta = objetivo === rir
+        const meta = objetivo != null && rir >= objetivo && rir <= (objetivoMaximo ?? objetivo)
         const bajo = objetivo !== null && objetivo !== undefined && rir < objetivo
         return (
           <Pressable
@@ -36,13 +47,24 @@ export function ChipsRir({
             onPress={() => cambiar(rir)}
             style={[
               s.chip,
+              registro && s.lectura,
+              estrecho && s.estrecho,
+              grande && s.grande,
               elegido && s.elegido,
               meta && s.objetivo,
-              bajo && s.bajo,
+              bajo && !registro && s.bajo,
+              registro && elegido && s.marcado,
               deshabilitado && s.deshabilitado,
             ]}
           >
-            <Text style={[s.texto, elegido && s.textoElegido, bajo && s.textoBajo]}>
+            <Text
+              style={[
+                s.texto,
+                elegido && s.textoElegido,
+                bajo && !registro && s.textoBajo,
+                registro && elegido && s.textoMarcado,
+              ]}
+            >
               {rir === 5 ? "5+" : rir}
             </Text>
           </Pressable>
@@ -55,6 +77,12 @@ export function ChipsRir({
 const useEstilos = crearEstilos(({ tema }) =>
   StyleSheet.create({
     opciones: { flexDirection: "row", flexWrap: "wrap", gap: 6 },
+    juntas: { gap: 2 },
+    lectura: { flexBasis: 0, borderColor: tema.borde },
+    estrecho: { minWidth: 44, minHeight: 44 },
+    grande: { flexBasis: "30%" },
+    marcado: { backgroundColor: tema.acento, borderColor: tema.acento, borderStyle: "solid" },
+    textoMarcado: { color: tema.sobreAcento, fontFamily: tema.fuenteBoton },
     chip: {
       minWidth: 46,
       minHeight: 48,

@@ -16,13 +16,14 @@ export type FiltroMuscular =
 
 /**
  * Los once grupos musculares y «Todos» en una fila que se desliza. Lo comparten la
- * pantalla Ejercicios y el selector del constructor: con 1.387 ejercicios, buscar
+ * pantalla Ejercicios y el selector del constructor. Con más de mil ejercicios, buscar
  * por nombre no basta.
  */
 export function FiltroDeGrupo({
   filtro,
   cambiar,
   abrirMapa,
+  frecuentes,
   margenHorizontal = 0,
 }: {
   filtro: FiltroMuscular
@@ -30,6 +31,7 @@ export function FiltroDeGrupo({
   /** Reutiliza la hoja del constructor en lugar de abrir un segundo modal. */
   abrirMapa?: () => void
   /** Aire a los lados de la fila, para pantallas que no lo ponen ya en su contenedor. */
+  frecuentes?: { activo: boolean; mostrar: () => void }
   margenHorizontal?: number
 }): React.JSX.Element {
   const estilos = useEstilos()
@@ -76,11 +78,19 @@ export function FiltroDeGrupo({
           <Ficha
             texto="Todos"
             nombre="Quitar el filtro de grupo"
-            puesto={grupo === null}
+            puesto={grupo === null && !frecuentes?.activo}
             onPress={() => {
               cambiar(null)
             }}
           />
+          {frecuentes && (
+            <Ficha
+              texto="Frecuentes"
+              nombre="Frecuentes en mis planes y rutinas"
+              puesto={frecuentes.activo}
+              onPress={frecuentes.mostrar}
+            />
+          )}
           {GRUPOS_MUSCULARES.map((opcion) => (
             <Ficha
               key={opcion}

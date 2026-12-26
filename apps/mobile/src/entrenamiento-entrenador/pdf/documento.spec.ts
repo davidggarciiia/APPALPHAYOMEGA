@@ -3,6 +3,7 @@ import { resolve } from "node:path"
 import { PDFDocument } from "pdf-lib"
 import type { EjercicioEnRutina } from "@alpha-omega/shared"
 import { generarPdf } from "./documento"
+import { camposDeRegistro } from "./registro"
 import { comoHacerlo, distribuir } from "./guia"
 import { elegirFoto, fotoDeActividad } from "./seleccion-fotos"
 import { filaDeEjercicio, type RutinaPdf } from "./modelo"
@@ -24,6 +25,20 @@ const ejercicio: EjercicioEnRutina = {
 }
 const nombres = { catalogo: "Ejercicio con <peso> & control" }
 
+it("en papel conserva las unidades y reserva un solo campo para el RIR final", () => {
+  expect(camposDeRegistro({ ...ejercicio, modoRir: "alFinalizarEjercicio" })).toEqual([
+    { unidad: "rep", rir: null },
+    { unidad: "s", rir: null },
+    { unidad: "m", rir: "final" },
+  ])
+  expect(camposDeRegistro(ejercicio).map((s) => s.rir)).toEqual(["serie", "serie", "serie"])
+  expect(camposDeRegistro({ ...ejercicio, modoRir: "desactivado" }).map((s) => s.rir)).toEqual([
+    null,
+    null,
+    null,
+  ])
+})
+
 it("distribuye las fichas para evitar páginas huérfanas y admite instrucciones muy largas", () => {
   expect(distribuir([130, 130, 130, 130], 420).map((t) => t.cantidad)).toEqual([2, 2])
   expect(distribuir([120, 800, 150], 420).map((t) => t.cantidad)).toEqual([1, 1, 1])
@@ -31,21 +46,28 @@ it("distribuye las fichas para evitar páginas huérfanas y admite instrucciones
 
 it("alterna las aperturas por día aunque haya varias páginas de técnica", () => {
   expect(elegirFoto("Bomberos", ["bomberos-1"], { dia: 1 })).toBe("bomberos-2")
-  expect(elegirFoto("Bomberos", ["banca", "curl"], { dia: 2 })).toBe("bomberos-1")
+  expect(elegirFoto("Bomberos", ["banca", "martillo"], { dia: 2 })).toBe("bomberos-1")
   expect(elegirFoto("Policía", ["policia-1"], { dia: 3 })).toBe("policia-2")
-  expect(elegirFoto("Policía", ["policia-2"], { ejercicios: ["Bicicleta estática"] })).toBe("bike")
+  expect(elegirFoto("Policía", ["policia-2"], { ejercicios: ["Bicicleta estática"] })).toBe(
+    "bicicleta",
+  )
   expect(
     elegirFoto("Bomberos", ["banca"], { ejercicios: ["Press de banca", "Plancha de antebrazos"] }),
-  ).toBe("plank")
+  ).toBe("plancha")
 })
 
 it.each([
   ["Press de banca con barra", "banca"],
-  ["Remo sentado en polea baja", "remo"],
-  ["K-1", "boxing"],
-  ["Caminar en cinta inclinada", "tread"],
-  ["Band pull apart", "band"],
-  ["Plancha lateral estática", "side"],
+  ["Sentadilla con barra", "sentadilla"],
+  ["Press militar", "press-militar"],
+  ["Press de banca con agarre cerrado con barra", "banca-cerrado"],
+  ["Remo al mentón con mancuernas", "remo-menton"],
+  ["Remo sentado en polea baja", "remo-polea"],
+  ["K-1", "boxeo"],
+  ["Caminar en cinta inclinada", "andar-cinta"],
+  ["Correr en cinta", "cinta"],
+  ["Band pull apart", "banda"],
+  ["Plancha lateral estática", "plancha-lateral"],
 ])("reconoce el movimiento de %s", (nombre, id) => {
   expect(fotoDeActividad(nombre!)).toBe(id)
 })
@@ -55,8 +77,8 @@ it.each([
   "Curl femoral",
   "Bicicleta en el aire",
   "Remo al mentón",
-  "Sentadilla con barra",
-  "Press militar",
+  "Sentadilla con barra en multipower",
+  "Press militar sentado en máquina",
   "Remo en máquina",
 ])("no confunde %s con otro movimiento", (nombre) => {
   expect(fotoDeActividad(nombre)).toBeUndefined()

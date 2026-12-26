@@ -1,5 +1,5 @@
 import { useState } from "react"
-import { Image, StyleSheet, Text, View } from "react-native"
+import { Image, Platform, StyleSheet, Text, View } from "react-native"
 import { Pulsable } from "../../componentes/pulsable"
 import { Icono } from "../../componentes/iconos"
 import { crearEstilos, useTema } from "../../tema"
@@ -61,13 +61,19 @@ export function BotonExportarRutina({
       <View style={s.acciones}>
         <Pulsable
           style={s.tema}
-          accessibilityLabel={`Fotos del PDF, ${tematica}${nombre ? ", " + nombre : ""}`}
+          accessibilityLabel={
+            Platform.OS === "web"
+              ? undefined
+              : `Fotos del PDF, ${tematica}${nombre ? ", " + nombre : ""}`
+          }
+          accessibilityHint={nombre ? "Elegir fotos de " + nombre : undefined}
           accessibilityState={{ expanded: abierto }}
+          aria-expanded={abierto}
           disabled={ocupado}
           onPress={() => mostrar(!abierto)}
         >
           <View>
-            <Text style={s.etiqueta}>FOTOS DEL PDF</Text>
+            <Text style={s.etiqueta}>FOTOS DEL PDF{Platform.OS === "web" ? " " : null}</Text>
             <Text style={s.opcion}>{tematica}</Text>
           </View>
           <View style={{ transform: [{ rotate: abierto ? "-90deg" : "90deg" }] }}>
@@ -95,6 +101,7 @@ export function BotonExportarRutina({
               accessibilityLabel={opcion}
               accessibilityRole="radio"
               accessibilityState={{ checked: tematica === opcion }}
+              aria-checked={tematica === opcion}
               onPress={() => {
                 elegir(opcion)
                 mostrar(false)

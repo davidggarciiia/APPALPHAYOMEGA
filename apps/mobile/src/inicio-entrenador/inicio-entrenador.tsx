@@ -1,7 +1,7 @@
 import { useCallback, useMemo, useState } from "react"
 import { useFocusEffect, type Href } from "expo-router"
-import { ActivityIndicator, StyleSheet, Text, TextInput, View } from "react-native"
-import Svg, { Path } from "react-native-svg"
+import { StyleSheet, Text, TextInput, View } from "react-native"
+import Svg, { Circle, Path } from "react-native-svg"
 
 import { Aviso } from "../componentes/aviso"
 import { BotonEnlace, BotonPrincipal } from "../componentes/botones"
@@ -14,6 +14,7 @@ import { faltaDe, type Falta } from "../lib/errores"
 import type { PeticionAutenticada } from "../lib/peticion-autenticada"
 import { alto, espacio, radio, crearEstilos, useTema } from "../tema"
 import { ACTIVACIONES_POR_PAGINA, cargarTrabajo, type TrabajoEntrenador } from "./cargar-trabajo"
+import { Actualizar } from "./actualizar"
 import { CabeceraEntrenador } from "./cabecera-entrenador"
 import { TarjetaCliente } from "./tarjeta-cliente"
 import { Activaciones } from "./activaciones"
@@ -24,7 +25,7 @@ import { useResumenSemanal } from "./use-resumen-semanal"
 /** Con una cartera pequeña caben las marcas completas y no hace falta buscador. */
 const CLIENTES_PARA_BUSCAR = 6
 /**
- * Tarjetas que se pintan de una vez. Cada una mide 176 px o más, y esta pantalla
+ * Tarjetas que se pintan de una vez. Las de marcas ocupan varias filas. La pantalla
  * vive dentro del desplazamiento de la pantalla de Inicio, donde una lista
  * virtualizada no podría descartar nada: se pinta por tramos y se avisa de cuántos
  * quedan, igual que la cartera.
@@ -81,6 +82,7 @@ export function InicioEntrenador({
   const [intento, setIntento] = useState(0)
   const [busqueda, setBusqueda] = useState("")
   const [grupo, setGrupo] = useState<GrupoActividad>("todos")
+  const [verFiltros, alternarFiltros] = useState(false)
   const [compactar, setCompactar] = useState<boolean | null>(null)
   const [desplegada, desplegar] = useState<string | null>(null)
   const [tramos, setTramos] = useState(1)
@@ -126,6 +128,7 @@ export function InicioEntrenador({
     grupos.plan.length === clientes.length &&
     !grupos.molestias.length
   const motivos = MOTIVOS.filter(({ clave }) => grupos[clave].length || grupo === clave)
+  const motivoActivo = motivos.find((m) => m.clave === grupo)
   const mostrarTrabajo = resumen.error?.reintentable !== false
   const elegirGrupo = (nuevo: GrupoActividad): void => {
     setGrupo(nuevo)
@@ -141,6 +144,16 @@ export function InicioEntrenador({
     setBusqueda("")
     setTramos(1)
   }
+  const alternarMarcas = clientes.length > 1 && (
+    <BotonEnlace
+      texto={compacta ? "Mostrar marcas" : "Vista compacta"}
+      onPress={() => {
+        desplegar(null)
+        setCompactar(!compacta)
+        alternarFiltros(false)
+      }}
+    />
+  )
   return (
     <View style={s.contenido}>
       <CabeceraEntrenador
@@ -173,33 +186,14 @@ export function InicioEntrenador({
           />
         </Pulsable>
         <View style={s.divisor} />
-        <Pulsable
-          style={s.flecha}
-          accessibilityLabel="Actualizar el resumen semanal"
-          accessibilityState={{ busy: resumen.actualizando }}
-          disabled={resumen.actualizando}
-          onPress={() => {
+        <Actualizar
+          etiqueta="Actualizar el resumen semanal"
+          ocupado={resumen.actualizando}
+          actualizar={() => {
             resumen.refrescar()
             setIntento((n) => n + 1)
           }}
-        >
-          {resumen.actualizando ? (
-            <ActivityIndicator size="small" color={tema.acento} />
-          ) : (
-            <View aria-hidden>
-              <Svg width={21} height={21} viewBox="0 0 24 24">
-                <Path
-                  d="M20 5v6h-6M20 11a8 8 0 1 0-1.6 6"
-                  fill="none"
-                  stroke={tema.texto}
-                  strokeWidth={2}
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                />
-              </Svg>
-            </View>
-          )}
-        </Pulsable>
+        />
       </View>
       {semana !== actual && (
         <BotonEnlace texto="Volver a esta semana" onPress={() => cambiarSemana(actual)} />
@@ -319,33 +313,82 @@ export function InicioEntrenador({
                         etiquetaAccesible="Dar de alta a un cliente"
                         onPress={() => abrir("/cliente/nuevo")}
                       />
+                    ) : hayBuscador ? (
+                      <Pulsable
+                        accessibilityLabel="Filtros de clientes"
+                        accessibilityState={{ expanded: verFiltros }}
+                        style={[s.abrirFiltros, (verFiltros || !!motivoActivo) && s.filtroPuesto]}
+                        onPress={() => alternarFiltros(!verFiltros)}
+                      >
+                        <View aria-hidden>
+                          <Svg width={19} height={19} viewBox="0 0 24 24">
+                            <Path
+                              d="M3 7h8m6 0h4M3 17h3m6 0h9"
+                              fill="none"
+                              stroke={tema.textoSecundario}
+                              strokeWidth={2}
+                              strokeLinecap="round"
+                            />
+                            <Circle
+                              cx="14"
+                              cy="7"
+                              r="3"
+                              fill="none"
+                              stroke={tema.textoSecundario}
+                              strokeWidth={2}
+                            />
+                            <Circle
+                              cx="9"
+                              cy="17"
+                              r="3"
+                              fill="none"
+                              stroke={tema.textoSecundario}
+                              strokeWidth={2}
+                            />
+                          </Svg>
+                        </View>
+                        <Text style={s.textoAbrir}>Filtros</Text>
+                      </Pulsable>
                     ) : (
-                      clientes.length > 1 && (
-                        <BotonEnlace
-                          texto={compacta ? "Mostrar marcas" : "Vista compacta"}
-                          onPress={() => {
-                            desplegar(null)
-                            setCompactar(!compacta)
-                          }}
-                        />
-                      )
+                      alternarMarcas
                     )}
                   </View>
-                  {(varios || motivos.length > 1 || grupo !== "todos") && motivos.length > 0 && (
-                    <View style={s.filtros}>
-                      {motivos.map(({ clave, etiqueta }) => (
-                        <Pulsable
-                          key={clave}
-                          style={[s.filtro, grupo === clave && s.filtroPuesto]}
-                          accessibilityState={{ selected: grupo === clave }}
-                          onPress={() => elegirGrupo(grupo === clave ? "todos" : clave)}
-                        >
-                          <Text style={[s.textoFiltro, grupo === clave && s.textoPuesto]}>
-                            {`${etiqueta} · ${grupos[clave].length}`}
-                          </Text>
-                        </Pulsable>
-                      ))}
+                  {((hayBuscador && verFiltros) ||
+                    (!hayBuscador &&
+                      motivos.length > 0 &&
+                      (motivos.length > 1 || grupo !== "todos"))) && (
+                    <View style={s.opciones}>
+                      <View style={s.filtros}>
+                        {motivos.map(({ clave, etiqueta }) => (
+                          <Pulsable
+                            key={clave}
+                            style={[s.filtro, grupo === clave && s.filtroPuesto]}
+                            accessibilityState={{ selected: grupo === clave }}
+                            onPress={() => {
+                              elegirGrupo(grupo === clave ? "todos" : clave)
+                              alternarFiltros(false)
+                            }}
+                          >
+                            <Text style={[s.textoFiltro, grupo === clave && s.textoPuesto]}>
+                              {`${etiqueta} · ${grupos[clave].length}`}
+                            </Text>
+                          </Pulsable>
+                        ))}
+                      </View>
+                      {hayBuscador && alternarMarcas}
                     </View>
+                  )}
+                  {hayBuscador && !verFiltros && motivoActivo && (
+                    <Pulsable
+                      style={s.filtroActivo}
+                      accessibilityLabel={"Quitar filtro " + motivoActivo.etiqueta}
+                      onPress={() => elegirGrupo("todos")}
+                    >
+                      <Text style={s.textoPuesto}>{motivoActivo.etiqueta}</Text>
+                      <Text style={s.textoPuesto} aria-hidden>
+                        ×
+                      </Text>
+                    </Pulsable>
                   )}
                   {grupo === "pendientes" && coincidentes.length > 0 && (
                     <Text style={s.tenue} accessibilityLiveRegion="polite">
@@ -416,9 +459,7 @@ const useEstilos = crearEstilos(({ tipo, tema }) =>
       justifyContent: "space-between",
       flexWrap: "wrap",
       columnGap: espacio[8],
-      borderTopWidth: 1,
-      borderTopColor: tema.borde,
-      paddingTop: espacio[8],
+      paddingTop: espacio[4],
     },
     actividad: { ...tipo.seccion, color: tema.texto, flexShrink: 1 },
     vacio: { gap: espacio[16], paddingVertical: espacio[12] },
@@ -433,7 +474,7 @@ const useEstilos = crearEstilos(({ tipo, tema }) =>
       gap: espacio[8],
       backgroundColor: tema.superficie,
       borderWidth: 1,
-      borderColor: tema.bordeFuerte,
+      borderColor: tema.borde,
       borderRadius: radio.campo,
       paddingHorizontal: espacio[12],
     },
@@ -442,8 +483,30 @@ const useEstilos = crearEstilos(({ tipo, tema }) =>
       minWidth: 0,
       ...tipo.cuerpo,
       color: tema.texto,
-      minHeight: alto.campo,
-      paddingVertical: espacio[12],
+      minHeight: 46,
+      paddingVertical: espacio[8],
+    },
+    abrirFiltros: {
+      minHeight: 48,
+      gap: 6,
+      borderRadius: radio.campo,
+      paddingHorizontal: 10,
+      flexDirection: "row",
+      alignItems: "center",
+      justifyContent: "center",
+    },
+    textoAbrir: { ...tipo.secundario, color: tema.textoSecundario, fontFamily: tema.fuenteSemi },
+    opciones: { gap: 4, alignItems: "flex-start" },
+    filtroActivo: {
+      alignSelf: "flex-start",
+      alignItems: "center",
+      justifyContent: "center",
+      minHeight: 44,
+      paddingHorizontal: 12,
+      borderRadius: radio.campo,
+      backgroundColor: tema.acentoSuave,
+      flexDirection: "row",
+      gap: 12,
     },
     filtros: { flexDirection: "row", flexWrap: "wrap", gap: espacio[4] },
     filtro: {
@@ -461,7 +524,7 @@ const useEstilos = crearEstilos(({ tipo, tema }) =>
       fontFamily: tema.fuenteSemi,
       color: tema.textoTenue,
     },
-    textoPuesto: { color: tema.acento },
+    textoPuesto: { color: tema.acento, fontFamily: tema.fuenteSemi },
     titulo: { ...tipo.titulo, color: tema.texto },
     tenue: { ...tipo.secundario, color: tema.textoTenue },
     semana: {

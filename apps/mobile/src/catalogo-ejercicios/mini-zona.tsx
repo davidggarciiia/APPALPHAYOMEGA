@@ -23,13 +23,15 @@ const ZONA: Record<GrupoMuscular, string> = {
 
 export const MiniZona = memo(function MiniZona({
   grupo,
+  alto = 57,
 }: {
   grupo: GrupoMuscular
+  alto?: number
 }): React.JSX.Element {
   const { tema } = useTema()
   return (
     <View aria-hidden>
-      <Svg width={29} height={57} viewBox="0 0 44 92">
+      <Svg width={Math.round(alto * 0.51)} height={alto} viewBox="0 0 44 92">
         <Path d={CUERPO} fill={tema.textoTenue} opacity={0.45} />
         <Path d={ZONA[grupo]} fill={tema.acento} stroke={tema.acento} strokeWidth={0.75} />
       </Svg>

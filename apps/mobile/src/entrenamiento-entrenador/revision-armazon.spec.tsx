@@ -65,7 +65,8 @@ it("reserva una sola vez los insets del móvil entre armazón y revisión", asyn
       <DetalleEntrenador id="sesion" api={api} nombreCliente="David" />
     </Armazon>,
   )
-  await screen.findByText("Aún no ha terminado el entrenamiento")
+  await screen.findByText(/Pendiente de envío/)
+  expect(screen.getByText("Sesión prevista")).toBeOnTheScreen()
   const { StyleSheet } = jest.requireActual<typeof import("react-native")>("react-native")
   const zonas = screen.getAllByTestId("zona-segura")
   const total = (lado: "paddingTop" | "paddingBottom"): number =>

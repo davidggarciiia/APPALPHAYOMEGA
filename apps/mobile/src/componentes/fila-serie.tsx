@@ -21,6 +21,11 @@ import { radio, crearEstilos, useTema } from "../tema"
 import { vibrar } from "./botones"
 import { CURVA, useDestello, useMovimientoReducido } from "./movimiento"
 
+/** Deja al menos 52 pt a cada campo, con RIR, incluso en un teléfono de 360 pt. */
+export function anchoAnterior(ancho: number): number {
+  return Math.min(76, Math.max(60, ancho - 300))
+}
+
 export type CeldaSerie = "peso" | "cantidad" | "rir"
 export type FilaSerieProps = {
   numero: number
@@ -249,8 +254,13 @@ export function FilaSerie({
           {numero}
         </Text>
         {width >= 360 && fontScale <= 1.3 && (
-          <Text accessibilityLabel={`Anterior: ${anterior.replace("\n", ", ")}`} style={s.anterior}>
-            {anterior}
+          <Text
+            accessibilityLabel={`Anterior: ${anterior.replace("\n", ", ")}`}
+            style={[s.anterior, { width: anchoAnterior(width) }]}
+          >
+            {anterior.split("\n", 1)[0]!.length * 8 * fontScale > anchoAnterior(width)
+              ? anterior.replace("×", "\n× ")
+              : anterior}
           </Text>
         )}
         {tipoCarga !== "sinCarga" && celda("peso", "Peso", peso, pesoSugerido)}
@@ -353,7 +363,6 @@ const useEstilos = crearEstilos(({ tema }) =>
     },
     numeroActual: { color: tema.acento },
     anterior: {
-      width: 52,
       color: tema.textoTenue,
       fontFamily: tema.fuenteTexto,
       fontSize: 13,

@@ -1,11 +1,27 @@
-import { Modal, Pressable, ScrollView, StyleSheet, Text, View } from "react-native"
+import {
+  Modal,
+  Platform,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
+  useWindowDimensions,
+} from "react-native"
 import { SafeAreaView } from "react-native-safe-area-context"
 import type { ReactNode } from "react"
 import type { EjercicioPrescrito, Prescripcion, ResumenSesion } from "@alpha-omega/shared"
 
+import { MiniaturaEjercicio } from "../../catalogo-ejercicios/miniatura-ejercicio"
 import { crearEstilos } from "../../tema"
 import { porSecciones } from "../sesion/modelo"
-import { NOMBRES_DE_DIA, detalleDeEjercicio, dosisDeEjercicio, minutosDeFinal } from "./modelo"
+import {
+  NOMBRES_DE_DIA,
+  cargaDeEjercicio,
+  detalleDeEjercicio,
+  dosisDeEjercicio,
+  minutosDeFinal,
+} from "./modelo"
 import { Fila, Titulo } from "./piezas"
 
 export type DiaDelPlan = { resumen: ResumenSesion; prescripcion: Prescripcion | null }
@@ -75,9 +91,7 @@ export function RutinaDeLaSemana({
                     onPress={() => elegir(d.resumen.agenda.id)}
                     style={[s.dia, activo && s.diaActivo]}
                   >
-                    <Text numberOfLines={1} style={[s.textoDia, activo && s.textoDiaActivo]}>
-                      {d.resumen.nombre}
-                    </Text>
+                    <Text style={[s.textoDia, activo && s.textoDiaActivo]}>{d.resumen.nombre}</Text>
                     {d.resumen.enviadoEn !== null && <View style={s.hecho} />}
                   </Pressable>
                   {activo && (
@@ -123,12 +137,16 @@ function DetalleSesion({
 }): React.JSX.Element {
   const s = useEstilos()
   const { resumen, prescripcion } = dia
-  const accion = resumen.enviadoEn !== null ? "Ver resumen" : empezada ? "Continuar" : "Empezar"
+  const accion = vistaPrevia
+    ? "Probar registro"
+    : resumen.enviadoEn !== null
+      ? "Ver resumen"
+      : empezada
+        ? "Continuar"
+        : "Empezar"
   const numero = diaDeLaSemana(resumen.agenda.fechaActual)
-  const partes = prescripcion?.partes
-  const minutos = (clave: (typeof PARTES)[number]["clave"]): string | undefined => partes?.[clave]
   const contenido = (
-    <View style={s.contenidoDetalle}>
+    <View style={[s.contenidoDetalle, vistaPrevia && s.previa]}>
       {!vistaPrevia && (
         <Pressable
           accessibilityRole="button"
@@ -139,16 +157,57 @@ function DetalleSesion({
           <Text style={s.textoDia}>Cerrar</Text>
         </Pressable>
       )}
-      <View style={s.cabecera}>
-        <Text style={s.nombreDia}>
-          {NOMBRES_DE_DIA[numero - 1]}
-          {resumen.agenda.fechaActual === hoy ? " · hoy" : ""}
-          {resumen.enviadoEn !== null ? " · hecha" : ""}
-        </Text>
-        <Text style={s.nombre} accessibilityRole="header">
-          {resumen.nombre}
-        </Text>
-      </View>
+      {!vistaPrevia && (
+        <View style={s.cabecera}>
+          <Text style={s.nombreDia}>
+            {NOMBRES_DE_DIA[numero - 1]}
+            {resumen.agenda.fechaActual === hoy ? " · hoy" : ""}
+            {resumen.enviadoEn !== null ? " · hecha" : ""}
+          </Text>
+          <Text style={s.nombre} accessibilityRole="header">
+            {resumen.nombre}
+          </Text>
+        </View>
+      )}
+      <PautaDelDia prescripcion={prescripcion} elegir={verTecnica} accion="Ver técnica" />
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={`${accion} ${resumen.nombre}`}
+        onPress={() => abrir(resumen.agenda.id)}
+        style={({ pressed }) => [s.abrir, vistaPrevia && s.probar, pressed && s.pulsado]}
+      >
+        <Text style={[s.textoAbrir, vistaPrevia && s.carga]}>{accion}</Text>
+      </Pressable>
+    </View>
+  )
+  if (vistaPrevia) return contenido
+  return (
+    <Modal visible animationType="none" onRequestClose={cerrar}>
+      <SafeAreaView style={s.pantallaDetalle}>
+        <ScrollView>{contenido}</ScrollView>
+      </SafeAreaView>
+      {contenidoTecnica}
+    </Modal>
+  )
+}
+
+/** El cliente, el entrenador y la prueba del plan leen las mismas pautas. */
+export function PautaDelDia({
+  prescripcion,
+  elegir,
+  accion,
+}: {
+  prescripcion: Prescripcion | null
+  elegir: (ejercicio: EjercicioPrescrito) => void
+  accion: string
+}): React.JSX.Element {
+  const s = useEstilos()
+  const { width, fontScale } = useWindowDimensions()
+  const conImagen = width >= 360 && fontScale <= 1.35
+  const partes = prescripcion?.partes
+  const minutos = (clave: (typeof PARTES)[number]["clave"]): string | undefined => partes?.[clave]
+  return (
+    <>
       {partes && PARTES.some((p) => minutos(p.clave)) && (
         <View style={s.partes}>
           {PARTES.filter((p) => minutos(p.clave)).map((p) => (
@@ -207,6 +266,7 @@ function DetalleSesion({
               <View>
                 {grupo.ejercicios.map((ejercicio, n) => {
                   const detalle = detalleDeEjercicio(ejercicio)
+                  const carga = cargaDeEjercicio(ejercicio)
                   const alternativas = ejercicio.alternativas ?? []
                   const textoAlternativas =
                     alternativas.length > 0 ? `Alternativas: ${alternativas.join(", ")}` : null
@@ -214,10 +274,16 @@ function DetalleSesion({
                     <Pressable
                       key={ejercicio.id}
                       accessibilityRole="button"
-                      accessibilityLabel={`${ejercicio.nombre}, ${dosisDeEjercicio(ejercicio)}${detalle ? `, ${detalle}` : ""}${ejercicio.nota ? `. ${ejercicio.nota}` : ""}${textoAlternativas ? `. ${textoAlternativas}` : ""}. Ver técnica`}
-                      onPress={() => verTecnica(ejercicio)}
+                      accessibilityLabel={
+                        Platform.OS === "web"
+                          ? undefined
+                          : `${ejercicio.nombre}, ${dosisDeEjercicio(ejercicio)}${detalle ? `, ${detalle}` : ""}${carga ? `, ${carga}` : ""}${ejercicio.nota ? `. ${ejercicio.nota}` : ""}${textoAlternativas ? `. ${textoAlternativas}` : ""}. ${accion}`
+                      }
+                      accessibilityHint={accion}
+                      onPress={() => elegir(ejercicio)}
                     >
                       <Fila primera={n === 0}>
+                        {conImagen && <MiniaturaEjercicio nombre={ejercicio.nombre} compacta />}
                         <Text style={s.numero}>{n + 1}</Text>
                         <View style={s.textosEjercicio}>
                           <Text style={s.ejercicio}>{ejercicio.nombre}</Text>
@@ -228,6 +294,7 @@ function DetalleSesion({
                         </View>
                         <View style={s.dosis}>
                           <Text style={s.textoDosis}>{dosisDeEjercicio(ejercicio)}</Text>
+                          {carga && <Text style={s.carga}>{carga}</Text>}
                           {detalle && <Text style={s.detalle}>{detalle}</Text>}
                         </View>
                       </Fila>
@@ -239,24 +306,7 @@ function DetalleSesion({
           )
         })
       )}
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel={`${accion} ${resumen.nombre}`}
-        onPress={() => abrir(resumen.agenda.id)}
-        style={({ pressed }) => [s.abrir, pressed && s.pulsado]}
-      >
-        <Text style={s.textoAbrir}>{accion}</Text>
-      </Pressable>
-    </View>
-  )
-  if (vistaPrevia) return contenido
-  return (
-    <Modal visible animationType="none" onRequestClose={cerrar}>
-      <SafeAreaView style={s.pantallaDetalle}>
-        <ScrollView>{contenido}</ScrollView>
-      </SafeAreaView>
-      {contenidoTecnica}
-    </Modal>
+    </>
   )
 }
 
@@ -265,13 +315,16 @@ const useEstilos = crearEstilos(({ tema, tipo }) =>
     contenido: { gap: 24 },
     pantallaDetalle: { flex: 1, backgroundColor: tema.fondo },
     contenidoDetalle: { gap: 24, padding: 20 },
+    previa: { paddingHorizontal: 0, paddingVertical: 12, gap: 16 },
+    probar: { backgroundColor: tema.acentoSuave, borderColor: tema.acentoSuave },
+    carga: { color: tema.acento, fontFamily: tema.fuenteBoton, fontSize: 14 },
     cerrarDetalle: { minHeight: 44, justifyContent: "center", alignSelf: "flex-start" },
     vacio: { color: tema.textoTenue, fontFamily: tema.fuenteTexto, fontSize: 15, lineHeight: 22 },
     dias: { gap: 20 },
     grupoDia: { gap: 4 },
     tituloDia: { ...tipo.titulo, color: tema.texto },
     dia: {
-      height: 52,
+      minHeight: 52,
       flexDirection: "row",
       alignItems: "center",
       justifyContent: "space-between",

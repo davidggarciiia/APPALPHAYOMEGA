@@ -11,6 +11,7 @@ import { fechaLegible, lunesDeSemana, sumarDias } from "../entrenamiento/fechas"
 import { ErrorDePeticion, ErrorDelServidor, ErrorDePermiso } from "../lib/http"
 import { useTema } from "../tema"
 import { convertirSesion, nuevaSesion, desdeSesion, unidadCorta } from "./editor-modelo"
+import { revisarSesiones } from "./resumen-prescripcion"
 import { EditorPatron } from "./editor-patron"
 import type { ApiRutinas } from "./api-rutinas"
 import { ListadoDeRutinas } from "./listado-rutinas"
@@ -108,6 +109,11 @@ export function EditorPlan({
   }
 
   async function revisar(): Promise<void> {
+    const falta = revisarSesiones(sesiones)
+    if (falta) {
+      setError(falta)
+      return
+    }
     setOcupado(true)
     try {
       const patron = { sesiones: sesiones.map(convertirSesion) }

@@ -130,6 +130,41 @@ it("acepta coma decimal y tiempo sin peso, conservando lo escrito al desmarcar",
     hecha: false,
   })
 })
+it("un RIR final nunca queda duplicado al recuperar una serie omitida", () => {
+  const pauta: Prescripcion = {
+    ...prescripcion,
+    ejercicios: [{ ...prescripcion.ejercicios[0]!, modoRir: "alFinalizarEjercicio" }],
+  }
+  const edicion = desdePrescripcion(pauta)
+  const [a, b] = edicion.series
+  Object.assign(a!, { hecha: true, peso: "22,5", valor: "8", rir: 0 })
+  b!.omitida = true
+  const esfuerzos = () => registroParaEnviar(pauta, edicion).series.map((s) => s.rir)
+  expect(esfuerzos()).toEqual([0, undefined])
+  delete b!.omitida
+  expect(esfuerzos()).toEqual([undefined, undefined])
+  Object.assign(b!, { hecha: true, valor: "30" })
+  expect(esfuerzos()).toEqual([undefined, undefined])
+  b!.rir = 5
+  expect(esfuerzos()).toEqual([undefined, 5])
+  expect(a!.rir).toBe(0)
+})
+
+it("el RIR desactivado o de una serie omitida no se comparte como esfuerzo realizado", () => {
+  const edicion = desdePrescripcion(prescripcion)
+  Object.assign(edicion.series[0]!, { omitida: true, rir: 3 })
+  Object.assign(edicion.series[1]!, { hecha: true, valor: "30", rir: 1 })
+  const pauta: Prescripcion = {
+    ...prescripcion,
+    ejercicios: [{ ...prescripcion.ejercicios[0]!, modoRir: "desactivado" }],
+  }
+  expect(registroParaEnviar(pauta, edicion).series.map((s) => s.rir)).toEqual([
+    undefined,
+    undefined,
+  ])
+  expect(registroParaEnviar(prescripcion, edicion).series.map((s) => s.rir)).toEqual([undefined, 1])
+})
+
 it("conserva la omisión y el tiempo activo sin convertir pendientes en omitidas", () => {
   const edicion = desdePrescripcion(prescripcion)
   edicion.series[0]!.omitida = true

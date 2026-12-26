@@ -39,7 +39,7 @@ function muchos(cantidad: number) {
 beforeEach(() => jest.useFakeTimers())
 afterEach(() => jest.useRealTimers())
 
-it("conserva los ejercicios durante el debounce y la petición de una nueva búsqueda", async () => {
+it("conserva las filas sin poder añadir un ejercicio de la búsqueda anterior durante el cambio", async () => {
   const pendiente = peticionPendiente()
   const api = catalogoEnMemoria([REMO, PRESS])
   const buscar = jest.spyOn(api, "buscar")
@@ -62,10 +62,14 @@ it("conserva los ejercicios durante el debounce y la petición de una nueva bús
     limite: 30,
     desplazamiento: 0,
   })
-  await fireEvent.press(screen.getByRole("button", { name: "Añadir Remo" }))
-  expect(elegir).toHaveBeenCalledWith(REMO)
+  const anterior = screen.getByRole("button", { name: "Añadir Remo" })
+  expect(anterior).toBeDisabled()
+  await fireEvent.press(anterior)
+  expect(elegir).not.toHaveBeenCalled()
 
   await act(async () => pendiente.resolver({ ejercicios: [PRESS], total: 1 }))
+  await fireEvent.press(screen.getByRole("button", { name: "Añadir Press" }))
+  expect(elegir).toHaveBeenCalledWith(PRESS)
   expect(screen.getByRole("button", { name: "Añadir Press" })).toBeOnTheScreen()
   expect(screen.queryByRole("button", { name: "Añadir Remo" })).toBeNull()
 })
@@ -336,4 +340,74 @@ it("la revisión de la sesión impide añadir un ejercicio por encima del límit
   expect(screen.getByRole("button", { name: "Añadir Remo" })).toBeDisabled()
   await fireEvent.press(screen.getByRole("button", { name: "Añadir Remo" }))
   expect(elegir).not.toHaveBeenCalled()
+})
+
+const frecuentes = () => screen.getByRole("button", { name: "Frecuentes en mis planes y rutinas" })
+
+it("pide los frecuentes solo al pulsar y deja buscar, añadir y salir sin recargar la lista personal", async () => {
+  const api = {
+    ...catalogoEnMemoria([REMO, PRESS]),
+    frecuentes: jest.fn(async () => ({ ejercicios: [REMO], total: 1 })),
+  }
+  const elegir = jest.fn()
+  const buscar = jest.spyOn(api, "buscar")
+  await render(<SelectorEjercicios api={api} elegir={elegir} />)
+  await avanzar(250)
+  expect(api.frecuentes).not.toHaveBeenCalled()
+  await fireEvent.press(frecuentes())
+  await avanzar(1)
+  expect(screen.queryByText("Press")).toBeNull()
+  expect(frecuentes().props.accessibilityState.selected).toBe(true)
+  const entrada = screen.getByLabelText("Buscar ejercicio para añadir")
+  await fireEvent.changeText(entrada, "espalda rémo")
+  await fireEvent.press(screen.getByRole("button", { name: "Añadir Remo" }))
+  expect(elegir).toHaveBeenCalledWith(REMO)
+  await fireEvent.changeText(entrada, "press")
+  await avanzar(500)
+  expect(api.frecuentes).toHaveBeenCalledTimes(1)
+  expect(buscar).toHaveBeenCalledTimes(1)
+  await fireEvent.press(screen.getByText("Buscar en todo el catálogo"))
+  await avanzar(250)
+  expect(buscar).toHaveBeenLastCalledWith(expect.objectContaining({ buscar: "press" }))
+  expect(screen.getByText("Press")).toBeOnTheScreen()
+  expect(frecuentes().props.accessibilityState.selected).toBe(false)
+})
+
+it("descarta la consulta personal al elegir otro grupo y evita mezclar resultados", async () => {
+  const pendiente = peticionPendiente()
+  const api = {
+    ...catalogoEnMemoria([REMO, PRESS]),
+    frecuentes: jest.fn((_signal: AbortSignal) => pendiente.promesa),
+  }
+  await render(<SelectorEjercicios api={api} elegir={jest.fn()} />)
+  await avanzar(250)
+  await fireEvent.press(frecuentes())
+  await avanzar(1)
+  await fireEvent.press(screen.getByRole("button", { name: "Filtrar por Pecho" }))
+  expect(api.frecuentes.mock.calls[0]![0].aborted).toBe(true)
+  await avanzar(250)
+  await act(async () => pendiente.resolver({ ejercicios: [REMO], total: 1 }))
+  expect(screen.getByText("Press")).toBeOnTheScreen()
+  expect(screen.queryByText("Remo")).toBeNull()
+})
+
+it("explica el primer uso y conserva Todos si el servidor aún no ofrece frecuentes", async () => {
+  const api = {
+    ...catalogoEnMemoria([REMO]),
+    frecuentes: jest
+      .fn(async (): Promise<ListadoEjercicios | null> => null)
+      .mockResolvedValueOnce({ ejercicios: [], total: 0 }),
+  }
+  await render(<SelectorEjercicios api={api} elegir={jest.fn()} />)
+  await avanzar(250)
+  await fireEvent.press(frecuentes())
+  await avanzar(1)
+  expect(screen.getByText(/Aquí aparecerán los ejercicios/)).toBeOnTheScreen()
+  await fireEvent.press(screen.getByText("Ver todos los ejercicios"))
+  await avanzar(250)
+  await fireEvent.press(frecuentes())
+  await avanzar(1)
+  await avanzar(250)
+  expect(screen.queryByText("Frecuentes")).toBeNull()
+  expect(screen.getByText("Remo")).toBeOnTheScreen()
 })

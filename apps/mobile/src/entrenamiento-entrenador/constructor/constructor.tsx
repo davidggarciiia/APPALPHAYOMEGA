@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState } from "react"
 import { usePreventRemove } from "expo-router/react-navigation"
 import {
-  Modal,
   KeyboardAvoidingView,
   Platform,
   Pressable,
@@ -15,8 +14,6 @@ import {
 import { z } from "zod"
 import Svg, { Defs, LinearGradient, Rect, Stop } from "react-native-svg"
 import {
-  aplicarAjustesDeFase,
-  faseDeSemana,
   AsignarPlanSchema,
   FechaAgendaSchema,
   type AsignarPlan,
@@ -24,7 +21,6 @@ import {
   type DeporteDelPlan,
   type Ejercicio,
   type FaseDeBloque,
-  type Prescripcion,
   type RutinaGuardada,
   type SeccionDeSesion,
 } from "@alpha-omega/shared"
@@ -41,14 +37,14 @@ import type { AlmacenLocal } from "../../entrenamiento/almacen-local"
 import { almacenDispositivo } from "../../entrenamiento/almacen-dispositivo"
 import type { ApiEntrenamiento } from "../../entrenamiento/api"
 import { lunesDeSemana, sumarDias } from "../../entrenamiento/fechas"
-import { fechaCorta, INICIALES_DE_DIA, NOMBRES_DE_DIA } from "../../entrenamiento/plan/modelo"
-import { textoDeAjustes } from "../../entrenamiento/plan/ajustes-fase"
+import { fechaCorta, NOMBRES_DE_DIA } from "../../entrenamiento/plan/modelo"
 import { Pestanas, Titulo } from "../../entrenamiento/plan/piezas"
-import { RutinaDeLaSemana, type DiaDelPlan } from "../../entrenamiento/plan/rutina"
+import { VistaClientePlan } from "./vista-cliente"
 import { BotonAtras, Dialogo, Enlace } from "../../entrenamiento/sesion/controles"
 import { VerTecnica } from "../../entrenamiento/ver-tecnica"
 import { AvisoDeshacer } from "../../componentes/aviso-deshacer"
 import { Esqueleto, GrupoEsqueletos } from "../../componentes/esqueleto"
+import { Icono } from "../../componentes/iconos"
 import { Hoja } from "../../componentes/hoja"
 import { ErrorDePeticion, ErrorDePermiso, ErrorDelServidor } from "../../lib/http"
 import { conRecursoLocalExclusivo } from "../../lib/candado-local"
@@ -62,7 +58,6 @@ import {
   desdeSesionEnRutina,
   duplicarDia,
   duplicarEjercicio,
-  faltaEnDia,
   nuevoDia,
   nuevoEjercicio,
   resumenDeSeccion,
@@ -133,52 +128,6 @@ function nombresDeEjercicios(dias: DiaDelConstructor[]): Record<string, string> 
   return Object.fromEntries(dias.flatMap((d) => d.ejercicios.map((e) => [e.ejercicioId, e.nombre])))
 }
 
-/** El plan como lo verá el cliente en «Tu plan», para «Ver como cliente». */
-function vistaDelCliente(
-  dias: DiaDelConstructor[],
-  semanaInicial: string,
-  clienteId: string,
-  nuevoId: () => string,
-  fase?: FaseDeBloque,
-): DiaDelPlan[] {
-  return [...dias]
-    .sort((a, b) => a.diaSemana - b.diaSemana)
-    .flatMap((dia): DiaDelPlan[] => {
-      if (faltaEnDia(dia)) return []
-      const sesion = aSesionEnRutina(dia, nuevoId)
-      const nombres = new Map(dia.ejercicios.map((e) => [e.id, e.nombre]))
-      const fecha = sumarDias(semanaInicial, dia.diaSemana - 1)
-      const prescripcion: Prescripcion = {
-        nombre: sesion.nombre,
-        ...(sesion.duracion && { duracion: sesion.duracion }),
-        ...(sesion.nota && { nota: sesion.nota }),
-        ...(sesion.partes && { partes: sesion.partes }),
-        ...(sesion.circuito && { circuito: sesion.circuito }),
-        ejercicios: sesion.ejercicios.map((e) => ({
-          ...e,
-          nombre: nombres.get(e.id) ?? "Ejercicio",
-        })),
-      }
-      return [
-        {
-          resumen: {
-            agenda: {
-              id: dia.id,
-              clienteId,
-              fechaOriginal: fecha,
-              fechaActual: fecha,
-              estado: "abierta",
-              revision: 0,
-            },
-            nombre: sesion.nombre,
-            enviadoEn: null,
-          },
-          prescripcion: aplicarAjustesDeFase(prescripcion, fase?.ajustes),
-        },
-      ]
-    })
-}
-
 /**
  * Constructor de planes del diseño: bloque y fases, días, otros deportes, cada
  * parte de la sesión con su tabla, el panel del ejercicio, «Ver como cliente»,
@@ -209,7 +158,8 @@ export function ConstructorPlan({
 }): React.JSX.Element {
   const { tema } = useTema()
   const s = useEstilos()
-  const { width } = useWindowDimensions()
+  const { width, fontScale } = useWindowDimensions()
+  const semanaEstrecha = width < 372 || fontScale > 1.25
   const ancho = width >= 1000
   const acceso = useAccesoAFiguras()
   const fichas = useRef<Record<string, Ejercicio>>({})
@@ -230,6 +180,10 @@ export function ConstructorPlan({
   const [mapaAbierto, mostrarMapa] = useState(false)
   const [aperturaSelector, cambiarAperturaSelector] = useState(0)
   const [plantillas, setPlantillas] = useState(false)
+  const [cargandoPlantilla, mostrarCarga] = useState<string | null>(null)
+  const [otrasPartes, verPartes] = useState(false)
+  const operacionPlantilla = useRef<AbortController | null>(null)
+  useEffect(() => () => operacionPlantilla.current?.abort(), [])
   /** Plantilla elegida sobre un plan ya empezado: se pregunta antes de sustituirlo. */
   const [sustituyendoPor, setSustituyendoPor] = useState<RutinaGuardada | null>(null)
   /** «Quitar día» con ejercicios: elimina todo lo del día, así que se pregunta antes. */
@@ -239,8 +193,6 @@ export function ConstructorPlan({
   const retiradaInicio = useRef(0)
   const retiradaDeshecha = useRef<Retirada | null>(null)
   const [comoCliente, setComoCliente] = useState(false)
-  const [semanaVista, setSemanaVista] = useState("1")
-  const [diaVista, setDiaVista] = useState<string | null>(null)
   const [confirmando, setConfirmando] = useState<AsignarPlan | null>(null)
   const [tecnica, setTecnica] = useState<EjercicioDelConstructor | null>(null)
   const [error, setError] = useState("")
@@ -629,8 +581,6 @@ export function ConstructorPlan({
     setLugarDelMensaje("cabecera")
     try {
       construir(nuevoId())
-      setSemanaVista("1")
-      setDiaVista(null)
       setComoCliente(true)
       setError("")
     } catch {
@@ -711,32 +661,57 @@ export function ConstructorPlan({
     }
   })
 
+  const cerrarPlantillas = (): void => {
+    operacionPlantilla.current?.abort()
+    operacionPlantilla.current = null
+    mostrarCarga(null)
+    setPlantillas(false)
+  }
+
   const elegirPlantilla = async (rutina: RutinaGuardada): Promise<void> => {
+    if (operacionPlantilla.current) return
+    const operacion = new AbortController()
+    operacionPlantilla.current = operacion
     setLugarDelMensaje("cabecera")
-    setOcupado(true)
+    setPlantillas(true)
+    mostrarCarga(rutina.nombre)
     setError("")
+    setAviso("")
     try {
       const {
         nombres,
         retirados,
         fichas: guardadas,
-      } = await fichasDelPatron(rutina.patron, catalogo)
+      } = await fichasDelPatron(rutina.patron, catalogo, {}, operacion.signal)
+      if (operacion.signal.aborted) return
       fichas.current = guardadas
-      const cargados = rutina.patron.sesiones.map((s) => desdeSesionEnRutina(s, nombres))
+      const cargados = rutina.patron.sesiones.map((s) => desdeSesionEnRutina(s, nombres, guardadas))
       setDias(cargados)
       setRetirada(null)
+      setElegido(null)
       setActivo(cargados[0]?.id ?? "")
       setNombre(rutina.nombre)
-      setPlantillas(false)
-      setDatosBloque(false)
       if (retirados.length > 0)
         setError(`Sustituye los ejercicios retirados antes de publicar: ${retirados.join(", ")}`)
     } catch {
-      setError("No se pudo cargar la rutina. Reintenta con conexión.")
+      if (!operacion.signal.aborted)
+        setError("No se pudo cargar la rutina. Reintenta con conexión.")
     } finally {
-      setOcupado(false)
+      if (operacionPlantilla.current === operacion && !operacion.signal.aborted) {
+        operacionPlantilla.current = null
+        mostrarCarga(null)
+        setPlantillas(false)
+      }
     }
   }
+
+  const abrirBiblioteca = (seccion: SeccionDeSesion) => {
+    setAjustando(null)
+    mostrarMapa(false)
+    cambiarAperturaSelector((n) => n + 1)
+    setAnadiendo(seccion)
+  }
+  const conEjercicios = dias.some((d) => d.ejercicios.length > 0)
 
   const libres = [1, 2, 3, 4, 5, 6, 7].filter((n) => !dias.some((d) => d.diaSemana === n))
   const seccionesVisibles = SECCIONES.filter(
@@ -831,10 +806,11 @@ export function ConstructorPlan({
     )
   }
 
+  const BotonPublicar = conEjercicios ? BotonPrincipal : BotonSecundario
   const inicio = FechaAgendaSchema.safeParse(semanaInicial).success
     ? `empieza el ${fechaCorta(semanaInicial)}`
     : "fecha de inicio pendiente"
-  const datosVisibles = `${nombreCliente} · ${inicio} · ${semanas || "?"} semanas`
+  const datosVisibles = `${nombreCliente} · ${inicio} · ${semanas || "?"} ${semanas === "1" ? "semana" : "semanas"}`
   return (
     <KeyboardAvoidingView
       style={s.raiz}
@@ -849,7 +825,25 @@ export function ConstructorPlan({
       >
         <View style={s.barraSuperior}>
           <BotonAtras etiqueta="Volver a la ficha" onPress={pedirSalida} />
-          {!sinCambios && <Text style={s.sinPublicar}>Sin publicar</Text>}
+          <View style={s.persona}>
+            <Text style={s.cliente} numberOfLines={2}>
+              {nombreCliente}
+            </Text>
+            {!sinCambios && <Text style={s.sinPublicar}>Sin publicar</Text>}
+          </View>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Usar plantilla"
+            disabled={!ajusteValido || guardandoPlantilla}
+            onPress={() => {
+              setAjustando(null)
+              setPlantillas(true)
+            }}
+            style={[s.plantillas, (!ajusteValido || guardandoPlantilla) && s.apagado]}
+          >
+            <Icono nombre="ejercicios" color={tema.acento} tamano={19} />
+            <Text style={s.textoEnlace}>Usar plantilla</Text>
+          </Pressable>
         </View>
         <View style={s.cabecera}>
           <View style={s.textos}>
@@ -857,7 +851,7 @@ export function ConstructorPlan({
               accessibilityLabel="Nombre del bloque"
               value={nombre}
               onChangeText={setNombre}
-              placeholder="NOMBRE DEL BLOQUE"
+              placeholder="Nombre del bloque"
               placeholderTextColor={tema.marcador}
               maxLength={120}
               style={s.titulo}
@@ -876,7 +870,12 @@ export function ConstructorPlan({
               }}
               style={s.metadatos}
             >
-              <Text style={s.tenue}>{datosVisibles}</Text>
+              <Icono nombre="plan" color={tema.textoTenue} tamano={18} />
+              <Text style={[s.tenue, s.flex]}>
+                {inicio.charAt(0).toUpperCase() + inicio.slice(1)} · {semanas || "?"}{" "}
+                {semanas === "1" ? "semana" : "semanas"}
+              </Text>
+              <Icono nombre="adelante" color={tema.acento} tamano={18} />
             </Pressable>
           </View>
         </View>
@@ -892,6 +891,29 @@ export function ConstructorPlan({
             <BotonSecundario texto="Empezar de cero" onPress={descartarBorrador} />
           </View>
         )}
+
+        <Hoja visible={plantillas} alCerrar={cerrarPlantillas} titulo="Usar plantilla">
+          {cargandoPlantilla !== null ? (
+            <View style={s.carga}>
+              <Text style={s.cliente} accessibilityLiveRegion="polite">
+                Cargando {cargandoPlantilla}…
+              </Text>
+              <Esqueleto alto={72} />
+              <BotonSecundario texto="Cancelar carga" onPress={cerrarPlantillas} sinMargen />
+            </View>
+          ) : (
+            <ListadoDeRutinas
+              api={rutinas}
+              elegir={(r) => {
+                if (sinCambios) void elegirPlantilla(r)
+                else {
+                  setPlantillas(false)
+                  setSustituyendoPor(r)
+                }
+              }}
+            />
+          )}
+        </Hoja>
 
         <Hoja
           visible={datosBloque}
@@ -915,22 +937,7 @@ export function ConstructorPlan({
                   style={[s.campo, s.corto]}
                 />
               </View>
-              <Enlace
-                texto={plantillas ? "Cerrar plantillas" : "Partir de una plantilla"}
-                onPress={() => setPlantillas(!plantillas)}
-              />
             </View>
-            {plantillas && (
-              <ListadoDeRutinas
-                api={rutinas}
-                elegir={(r) => {
-                  setDatosBloque(false)
-                  if (sinCambios) void elegirPlantilla(r)
-                  else setSustituyendoPor(r)
-                }}
-              />
-            )}
-
             <EditorDeBloque
               bloque={bloque}
               semanas={Number(semanas) || 1}
@@ -947,12 +954,20 @@ export function ConstructorPlan({
         <View style={s.diasFila}>
           <View style={s.flex}>
             <Pestanas
+              variante="pil"
+              compactas
               opciones={[...dias]
                 .sort((a, b) => a.diaSemana - b.diaSemana)
-                .map((d) => ({
-                  valor: d.id,
-                  texto: `${NOMBRES_DE_DIA[d.diaSemana - 1]!.slice(0, 3).replace(/^./, (c) => c.toUpperCase())} · ${d.nombre || "Sin nombre"}`,
-                }))}
+                .map((d) => {
+                  const diaCorto = NOMBRES_DE_DIA[d.diaSemana - 1]!.slice(0, 3).replace(/^./, (c) =>
+                    c.toUpperCase(),
+                  )
+                  return {
+                    valor: d.id,
+                    texto: `${diaCorto} · ${d.nombre || "Sin nombre"}`,
+                    textoCorto: diaCorto,
+                  }
+                })}
               activa={dia.id}
               cambiar={(id) => {
                 setActivo(id)
@@ -983,7 +998,7 @@ export function ConstructorPlan({
             accessibilityLabel="Nombre del día"
             value={dia.nombre}
             onChangeText={(v) => cambiarDia({ nombre: v })}
-            placeholder="Empuje"
+            placeholder="Nombre del día"
             placeholderTextColor={tema.marcador}
             maxLength={120}
             style={[s.campo, s.nombreDia]}
@@ -1001,76 +1016,84 @@ export function ConstructorPlan({
           </Pressable>
         </View>
         <Hoja visible={datosDia} alCerrar={() => setDatosDia(false)} titulo="Datos del día">
-          <View style={s.datosHoja}>
-            <ScrollView
-              testID="selector-dia-semana"
-              horizontal
-              keyboardShouldPersistTaps="handled"
-              showsHorizontalScrollIndicator={false}
-              contentContainerStyle={s.semana}
-              accessibilityRole="radiogroup"
-              accessibilityLabel="Día de la semana"
-            >
-              {INICIALES_DE_DIA.map((inicial, i) => {
-                const n = i + 1
-                const ocupadoPorOtro = dias.some((d) => d.diaSemana === n && d.id !== dia.id)
-                const elegidoDia = dia.diaSemana === n
-                return (
-                  <Pressable
-                    key={inicial}
-                    accessibilityRole="radio"
-                    aria-checked={elegidoDia}
-                    accessibilityState={{ checked: elegidoDia, disabled: ocupadoPorOtro }}
-                    accessibilityLabel={NOMBRES_DE_DIA[i]}
-                    disabled={ocupadoPorOtro}
-                    onPress={() => cambiarDia({ diaSemana: n })}
-                    style={[s.diaSemana, elegidoDia && s.diaElegido, ocupadoPorOtro && s.apagado]}
-                  >
-                    <Text style={[s.textoDia, elegidoDia && s.textoDiaElegido]}>{inicial}</Text>
-                  </Pressable>
-                )
-              })}
-            </ScrollView>
-            {(["calentamiento", "fuerza", "cardio", "calma"] as const).map((parte) => (
-              <View key={parte} style={s.dato}>
-                <Text style={s.tenue}>
-                  {parte === "calentamiento"
-                    ? "Calentar"
-                    : parte[0]!.toUpperCase() + parte.slice(1)}{" "}
-                  (min)
-                </Text>
-                <TextInput
-                  accessibilityLabel={`Minutos de ${parte}`}
-                  value={dia.partes[parte]}
-                  onChangeText={(v) => cambiarDia({ partes: { ...dia.partes, [parte]: v } })}
-                  placeholder="8–10"
-                  placeholderTextColor={tema.marcador}
-                  maxLength={20}
-                  style={[s.campo, s.corto]}
-                />
+          <View style={s.ajustesDia}>
+            <View style={s.grupoDatos}>
+              <Text style={s.etiquetaDatos}>Día de la semana</Text>
+              <View
+                testID="selector-dia-semana"
+                style={[s.semana, semanaEstrecha && s.semanaEstrecha]}
+                accessibilityRole="radiogroup"
+                accessibilityLabel="Día de la semana"
+              >
+                {NOMBRES_DE_DIA.map((nombre, i) => {
+                  const n = i + 1
+                  const ocupadoPorOtro = dias.some((d) => d.diaSemana === n && d.id !== dia.id)
+                  const elegidoDia = dia.diaSemana === n
+                  return (
+                    <Pressable
+                      key={nombre}
+                      accessibilityRole="radio"
+                      aria-checked={elegidoDia}
+                      accessibilityState={{ checked: elegidoDia, disabled: ocupadoPorOtro }}
+                      accessibilityLabel={nombre}
+                      disabled={ocupadoPorOtro}
+                      onPress={() => cambiarDia({ diaSemana: n })}
+                      style={[
+                        s.diaSemana,
+                        semanaEstrecha && s.diaAncho,
+                        elegidoDia && s.diaElegido,
+                        ocupadoPorOtro && s.apagado,
+                      ]}
+                    >
+                      <Text style={[s.textoDia, elegidoDia && s.textoDiaElegido]}>
+                        {nombre.slice(0, 3)}
+                      </Text>
+                    </Pressable>
+                  )
+                })}
               </View>
-            ))}
-            <TextInput
-              accessibilityLabel="Nota del día para el cliente"
-              value={dia.nota}
-              onChangeText={(v) => cambiarDia({ nota: v })}
-              placeholder="Nota para el cliente"
-              placeholderTextColor={tema.marcador}
-              maxLength={300}
-              multiline
-              style={s.campo}
-            />
+            </View>
+            <View style={s.grupoDatos}>
+              <Text style={s.etiquetaDatos}>Minutos por bloque</Text>
+              <View style={s.datos}>
+                {(["calentamiento", "fuerza", "cardio", "calma"] as const).map((parte) => (
+                  <View key={parte} style={[s.dato, s.minutos]}>
+                    <Text style={s.tenue}>
+                      {parte === "calentamiento"
+                        ? "Calentar"
+                        : parte[0]!.toUpperCase() + parte.slice(1)}
+                    </Text>
+                    <TextInput
+                      accessibilityLabel={`Minutos de ${parte}`}
+                      value={dia.partes[parte]}
+                      onChangeText={(v) => cambiarDia({ partes: { ...dia.partes, [parte]: v } })}
+                      placeholder="—"
+                      placeholderTextColor={tema.marcador}
+                      maxLength={20}
+                      style={s.campo}
+                    />
+                  </View>
+                ))}
+              </View>
+            </View>
+            <View style={s.grupoDatos}>
+              <Text style={s.etiquetaDatos}>Nota para el cliente</Text>
+              <TextInput
+                accessibilityLabel="Nota del día para el cliente"
+                value={dia.nota}
+                onChangeText={(v) => cambiarDia({ nota: v })}
+                placeholder="Opcional"
+                placeholderTextColor={tema.marcador}
+                maxLength={300}
+                multiline
+                style={[s.campo, s.notaDelDia]}
+              />
+            </View>
             <BotonSecundario texto="Listo" onPress={() => setDatosDia(false)} sinMargen />
           </View>
         </Hoja>
-        <View testID="acciones-del-dia">
+        {(dias.length > 1 || dia.ejercicios.length > 0) && (
           <View style={s.accionesDia}>
-            <BotonEnlace
-              texto={guardandoPlantilla ? "Guardando plantilla…" : "Guardar como plantilla"}
-              ocupado={guardandoPlantilla}
-              deshabilitado={!ajusteValido}
-              onPress={guardarPlantilla}
-            />
             {libres.length > 0 && <Enlace texto="Duplicar día" onPress={duplicarDelDia} />}
             {dias.length > 1 && (
               <Enlace
@@ -1079,8 +1102,7 @@ export function ConstructorPlan({
               />
             )}
           </View>
-          {lugarDelMensaje === "plantilla" && mensaje}
-        </View>
+        )}
 
         <View style={s.cuerpo}>
           <View style={s.flex}>
@@ -1166,55 +1188,72 @@ export function ConstructorPlan({
                       quitar={quitar}
                     />
                   )}
-                  <Enlace
-                    texto="+ Ejercicio"
-                    etiqueta="Añadir ejercicio"
-                    onPress={() => {
-                      setAjustando(null)
-                      mostrarMapa(false)
-                      cambiarAperturaSelector((n) => n + 1)
-                      setAnadiendo(seccion)
-                    }}
-                  />
+                  <Pressable
+                    style={s.agregar}
+                    accessibilityRole="button"
+                    accessibilityLabel="Añadir ejercicio"
+                    onPress={() => abrirBiblioteca(seccion)}
+                  >
+                    <Text style={s.textoEnlace}>+ Añadir ejercicio</Text>
+                  </Pressable>
                 </View>
               )
             })}
             {faltan.length > 0 && (
-              <View style={s.datos}>
-                {faltan.map(({ seccion, titulo }) => (
-                  <Enlace
-                    key={seccion}
-                    texto={`Añadir ${titulo.toLowerCase()}`}
-                    onPress={() => {
-                      setAjustando(null)
-                      mostrarMapa(false)
-                      cambiarAperturaSelector((n) => n + 1)
-                      setAnadiendo(seccion)
-                    }}
-                  />
-                ))}
+              <View>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityState={{ expanded: otrasPartes }}
+                  aria-expanded={otrasPartes}
+                  onPress={() => verPartes(!otrasPartes)}
+                  style={s.filaOtras}
+                >
+                  <Text style={[s.cliente, s.flex]}>Otras partes de la sesión</Text>
+                  <View style={{ transform: [{ rotate: otrasPartes ? "-90deg" : "90deg" }] }}>
+                    <Icono nombre="adelante" color={tema.acento} tamano={18} />
+                  </View>
+                </Pressable>
+                {otrasPartes &&
+                  faltan.map(({ seccion, titulo }) => (
+                    <Enlace
+                      key={seccion}
+                      texto={`Añadir ${titulo.toLowerCase()}`}
+                      onPress={() => abrirBiblioteca(seccion)}
+                    />
+                  ))}
               </View>
             )}
           </View>
         </View>
-        <BotonExportarRutina
-          deshabilitado={!ajusteValido}
-          preparar={async () => {
-            const { nombre, patron, semanas, semanaInicial, bloque } = construir(nuevoId())
-            // En una recuperación sin cobertura siguen disponibles las dosis y nombres locales.
-            const tecnicas = await fichasDelPatron(patron, catalogo, fichas.current).then(
-              (r) => r.fichas,
-              () => fichas.current,
-            )
-            return {
-              nombre,
-              patron,
-              nombres: nombresDeEjercicios(dias),
-              fichas: tecnicas,
-              plan: { cliente: nombreCliente, semanas, semanaInicial, bloque },
-            }
-          }}
-        />
+        {conEjercicios && (
+          <View testID="acciones-del-dia" style={s.compartir}>
+            <BotonEnlace
+              texto={guardandoPlantilla ? "Guardando plantilla…" : "Guardar como plantilla"}
+              ocupado={guardandoPlantilla}
+              deshabilitado={!ajusteValido}
+              onPress={guardarPlantilla}
+            />
+            {lugarDelMensaje === "plantilla" && mensaje}
+            <BotonExportarRutina
+              deshabilitado={!ajusteValido}
+              preparar={async () => {
+                const { nombre, patron, semanas, semanaInicial, bloque } = construir(nuevoId())
+                // En una recuperación sin cobertura siguen disponibles las dosis y nombres locales.
+                const tecnicas = await fichasDelPatron(patron, catalogo, fichas.current).then(
+                  (r) => r.fichas,
+                  () => fichas.current,
+                )
+                return {
+                  nombre,
+                  patron,
+                  nombres: nombresDeEjercicios(dias),
+                  fichas: tecnicas,
+                  plan: { cliente: nombreCliente, semanas, semanaInicial, bloque },
+                }
+              }}
+            />
+          </View>
+        )}
       </ScrollView>
       <View testID="pie-del-plan" style={s.pie}>
         <Svg pointerEvents="none" style={s.degradadoPie} width="100%" height={20}>
@@ -1241,7 +1280,7 @@ export function ConstructorPlan({
             />
           </View>
           <View style={s.boton}>
-            <BotonPrincipal
+            <BotonPublicar
               texto="Publicar"
               onPress={() => preparar("pie")}
               deshabilitado={guardandoPlantilla || !ajusteValido}
@@ -1295,7 +1334,7 @@ export function ConstructorPlan({
               }}
               // Varios seguidos sin cerrar la hoja: cada uno se suma al estado actual.
               elegir={(e) => {
-                fichas.current[e.id] = e
+                if ("instrucciones" in e) fichas.current[e.id] = e
                 const nuevo = nuevoEjercicio(e, anadiendo, nuevoId)
                 const diaId = dia.id
                 setDias((todos) =>
@@ -1312,71 +1351,20 @@ export function ConstructorPlan({
         )}
       </Hoja>
 
-      <Modal
-        testID="vista-cliente"
-        visible={comoCliente}
-        animationType="none"
-        onRequestClose={() => setComoCliente(false)}
-      >
-        <ScrollView style={s.modal} contentContainerStyle={s.contenidoModal}>
-          <BotonAtras
-            etiqueta="Cerrar la vista del cliente"
-            onPress={() => setComoCliente(false)}
-          />
-          <Text style={s.tituloModal}>Así lo verá {nombreCliente}</Text>
-          {comoCliente && (
-            <Pestanas
-              opciones={Array.from({ length: Number(semanas) }, (_, i) => ({
-                valor: String(i + 1),
-                texto: `Semana ${i + 1}`,
-              }))}
-              activa={semanaVista}
-              cambiar={(valor) => {
-                setSemanaVista(valor)
-                setDiaVista(null)
-              }}
-            />
-          )}
-          {comoCliente &&
-            (() => {
-              const fase = faseDeSemana(bloque.fases, Number(semanaVista))
-              const ajustes = textoDeAjustes(fase?.ajustes)
-              const vista = vistaDelCliente(
-                dias,
-                sumarDias(semanaInicial, (Number(semanaVista) - 1) * 7),
-                clienteId,
-                nuevoId,
-                fase,
-              )
-              return vista.length === 0 ? (
-                <Text style={s.tenue}>Completa al menos un día para verlo como el cliente.</Text>
-              ) : (
-                <>
-                  {fase && (
-                    <Text style={s.tenue}>
-                      {fase.nombre}
-                      {fase.detalle ? ` · ${fase.detalle}` : ""}
-                    </Text>
-                  )}
-                  {ajustes && (
-                    <Text testID="ajustes-semana-previa" style={s.tenue}>
-                      {ajustes}
-                    </Text>
-                  )}
-                  <RutinaDeLaSemana
-                    dias={vista}
-                    elegido={diaVista}
-                    elegir={setDiaVista}
-                    vistaPrevia
-                    hoy=""
-                    verTecnica={() => undefined}
-                    abrir={() => undefined}
-                  />
-                </>
-              )
-            })()}
-        </ScrollView>
-      </Modal>
+      {comoCliente && (
+        <VistaClientePlan
+          nombreCliente={nombreCliente}
+          clienteId={clienteId}
+          dias={dias}
+          semanaInicial={semanaInicial}
+          semanas={Number(semanas)}
+          bloque={bloque}
+          nuevoId={nuevoId}
+          leer={catalogo.leer}
+          fichas={fichas.current}
+          cerrar={() => setComoCliente(false)}
+        />
+      )}
 
       <Dialogo
         visible={confirmando !== null}
@@ -1455,27 +1443,51 @@ const useEstilos = crearEstilos(({ tema }) =>
     raiz: { flex: 1 },
     flex: { flex: 1 },
     contenido: {
-      gap: 20,
-      padding: 20,
+      gap: 12,
+      padding: 16,
       paddingTop: 8,
       width: "100%",
       maxWidth: 1000,
       alignSelf: "center",
     },
     conAjuste: { paddingBottom: 230 },
-    barraSuperior: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
-    sinPublicar: { color: tema.aviso, fontFamily: tema.fuenteTexto, fontSize: 13 },
-    cabecera: { gap: 8 },
-    textos: { gap: 4 },
-    metadatos: { minHeight: 44, justifyContent: "center" },
+    barraSuperior: { flexDirection: "row", alignItems: "center", gap: 10 },
+    persona: { flex: 1, minWidth: 0 },
+    cliente: { color: tema.texto, fontFamily: tema.fuenteBoton, fontSize: 15 },
+    sinPublicar: { color: tema.textoTenue, fontFamily: tema.fuenteTexto, fontSize: 12 },
+    plantillas: {
+      minHeight: 44,
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 6,
+      maxWidth: "50%",
+      paddingHorizontal: 9,
+      borderRadius: 12,
+      backgroundColor: tema.acentoSuave,
+    },
+    textoEnlace: { color: tema.acento, fontFamily: tema.fuenteBoton, fontSize: 14, flexShrink: 1 },
+    agregar: {
+      minHeight: 49,
+      justifyContent: "center",
+      alignItems: "center",
+      borderRadius: 13,
+      backgroundColor: tema.acentoSuave,
+      borderWidth: 1,
+      borderColor: tema.borde,
+    },
+    filaOtras: { flexDirection: "row", alignItems: "center", gap: 12, minHeight: 52 },
+    compartir: { gap: 8, paddingTop: 4, borderTopWidth: 1, borderTopColor: tema.borde },
+    cabecera: { gap: 4 },
+    textos: { gap: 0 },
+    metadatos: { minHeight: 44, flexDirection: "row", gap: 8, alignItems: "center" },
     datosHoja: { gap: 24 },
     biblioteca: { flex: 1, minHeight: 0 },
     carga: { gap: 16 },
     titulo: {
       color: tema.texto,
-      fontFamily: tema.fuenteTitulo,
+      fontFamily: tema.fuentePortada,
       fontSize: 28,
-      lineHeight: 34,
+      lineHeight: 36,
       minHeight: 44,
       textTransform: "uppercase",
       paddingVertical: 2,
@@ -1511,9 +1523,18 @@ const useEstilos = crearEstilos(({ tema }) =>
     nombreDia: { flex: 1, minWidth: 0, fontFamily: tema.fuenteBoton },
     editarDia: { width: 44, minHeight: 44, justifyContent: "center", alignItems: "center" },
     textoEditar: { color: tema.acento, fontFamily: tema.fuenteBoton, fontSize: 24 },
+    ajustesDia: { gap: 20 },
+    grupoDatos: { gap: 10 },
+    etiquetaDatos: { color: tema.texto, fontFamily: tema.fuenteBoton, fontSize: 15 },
+    minutos: { flexBasis: "45%", flexGrow: 1, minWidth: 96 },
+    notaDelDia: { paddingVertical: 12, textAlignVertical: "top" },
     semana: { flexDirection: "row", gap: 4 },
+    semanaEstrecha: { flexWrap: "wrap", gap: 8 },
+    diaAncho: { flexBasis: "22%", minWidth: 44 },
     diaSemana: {
-      width: 44,
+      flexGrow: 1,
+      flexBasis: 44,
+      minWidth: 44,
       minHeight: 44,
       borderRadius: 10,
       borderWidth: 1,
@@ -1523,9 +1544,14 @@ const useEstilos = crearEstilos(({ tema }) =>
     },
     diaElegido: { borderColor: tema.acento, backgroundColor: tema.acentoSuave },
     apagado: { opacity: 0.35 },
-    textoDia: { color: tema.texto, fontFamily: tema.fuenteBoton, fontSize: 14 },
+    textoDia: {
+      textTransform: "capitalize",
+      color: tema.texto,
+      fontFamily: tema.fuenteBoton,
+      fontSize: 14,
+    },
     textoDiaElegido: { color: tema.acento },
-    accionesDia: { flexDirection: "row", flexWrap: "wrap", gap: 16 },
+    accionesDia: { flexDirection: "row", flexWrap: "wrap", gap: 20, justifyContent: "flex-end" },
     pie: {
       gap: 12,
       padding: 20,
@@ -1540,14 +1566,6 @@ const useEstilos = crearEstilos(({ tema }) =>
       lineHeight: 24,
       textTransform: "uppercase",
     },
-    seccion: { gap: 12, marginBottom: 24 },
-    modal: { flex: 1, backgroundColor: tema.fondo },
-    contenidoModal: { padding: 20, gap: 20, maxWidth: 720, width: "100%", alignSelf: "center" },
-    tituloModal: {
-      color: tema.texto,
-      fontFamily: tema.fuenteTitulo,
-      fontSize: 28,
-      textTransform: "uppercase",
-    },
+    seccion: { gap: 10, marginTop: 8 },
   }),
 )

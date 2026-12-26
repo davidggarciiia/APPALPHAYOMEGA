@@ -33,6 +33,7 @@ export function CabeceraSesion({
   deshabilitado = false,
   demoraProgreso = 0,
   mostrarProgreso = true,
+  simple = false,
   etiquetaVolver = "Salir de la sesión",
 }: {
   nombre?: string
@@ -49,12 +50,61 @@ export function CabeceraSesion({
   deshabilitado?: boolean
   demoraProgreso?: number
   mostrarProgreso?: boolean
+  simple?: boolean
   etiquetaVolver?: string
 }): React.JSX.Element {
   const s = useEstilos()
   const { tema } = useTema()
   const minutos = segundos === null ? 0 : Math.floor(segundos / 60)
   const resto = (segundos ?? 0) % 60
+  if (simple)
+    return (
+      <View style={s.barra}>
+        <View style={[s.lado, s.izquierda]}>
+          {salir && (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={etiquetaVolver}
+              style={s.pausa}
+              onPress={salir}
+            >
+              <Icono nombre="atras" color={tema.texto} tamano={23} />
+            </Pressable>
+          )}
+        </View>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={
+            (enPausa ? "Reanudar entrenamiento" : "Pausar entrenamiento") +
+            ", " +
+            reloj(segundos ?? 0)
+          }
+          disabled={bloquearPausa || !alternarPausa}
+          accessibilityState={{ disabled: bloquearPausa || !alternarPausa }}
+          onPress={alternarPausa}
+          style={s.relojSimple}
+        >
+          <Icono nombre={enPausa ? "reproducir" : "pausa"} color={tema.acento} tamano={18} />
+          <Text style={s.tiempoSimple} accessibilityRole="timer" numberOfLines={1}>
+            {reloj(segundos ?? 0)}
+          </Text>
+        </Pressable>
+        <View style={[s.lado, s.derecha]}>
+          {terminar && (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Terminar"
+              onPress={terminar}
+              accessibilityState={{ disabled: ocupado || deshabilitado, busy: ocupado }}
+              disabled={ocupado || deshabilitado}
+              style={[s.terminar, (ocupado || deshabilitado) && s.inactiva]}
+            >
+              <Text style={s.terminarSimple}>Terminar</Text>
+            </Pressable>
+          )}
+        </View>
+      </View>
+    )
   return (
     <View style={s.cabecera}>
       <View style={s.barra}>
@@ -315,6 +365,22 @@ export function ListaMarcable({
 const useEstilos = crearEstilos(({ tipo, tema }) =>
   StyleSheet.create({
     cabecera: { gap: espacio[8] },
+    relojSimple: {
+      minHeight: 44,
+      flexDirection: "row",
+      alignItems: "center",
+      justifyContent: "center",
+      gap: 6,
+      flexShrink: 1,
+    },
+    tiempoSimple: {
+      ...tipo.cifras,
+      color: tema.texto,
+      fontFamily: tema.fuenteBoton,
+      fontSize: 17,
+      flexShrink: 1,
+    },
+    terminarSimple: { color: tema.textoSecundario, fontFamily: tema.fuenteSemi, fontSize: 14 },
     barra: { minHeight: alto.barraSuperior, flexDirection: "row", alignItems: "center" },
     lado: { flex: 1, minWidth: 88 },
     derecha: { alignItems: "flex-end" },

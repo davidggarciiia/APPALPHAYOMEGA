@@ -88,3 +88,8 @@ it("si falla la carga no finge que sigue cargando: avisa y ofrece recargar sin d
   expect(await screen.findByLabelText("Nombre de la rutina")).toHaveDisplayValue("Pierna")
   expect(screen.queryByRole("alert")).toBeNull()
 })
+
+jest.mock("react-native-safe-area-context", () => ({
+  ...jest.requireActual("react-native-safe-area-context"),
+  useSafeAreaInsets: () => ({ top: 0, right: 0, bottom: 18, left: 0 }),
+}))

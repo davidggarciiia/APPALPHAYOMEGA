@@ -1,7 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from "react"
 import { useFocusEffect } from "expo-router"
 import { AppState, Image, Linking, Platform, Pressable, StyleSheet, Text, View } from "react-native"
-import type { CrearSolicitudFotos, MedioFoto, SolicitudFotos, VistaFoto } from "@alpha-omega/shared"
+import type {
+  CrearSolicitudFotos,
+  ListadoSolicitudesFotos,
+  MedioFoto,
+  SolicitudFotos,
+  VistaFoto,
+} from "@alpha-omega/shared"
 
 import {
   AvisoDeError,
@@ -14,13 +20,18 @@ import { useSalidaProtegida } from "../componentes/salida-protegida"
 import { fechaLegible, hoyAgenda } from "../entrenamiento/fechas"
 import { Fila, Tarjeta, Titulo } from "../entrenamiento/plan/piezas"
 import { faltaDe } from "../lib/errores"
-import { ErrorDePeticion, ErrorDePermiso } from "../lib/http"
+import { ErrorDePeticion, ErrorDePermiso, ErrorDelServidor } from "../lib/http"
 import { crearEstilos } from "../tema"
 import { vistasPendientes } from "@alpha-omega/shared"
 import { VISTAS } from "./poses"
 import { PedirFotos } from "./pedir-fotos"
 import { PreviaSolicitud } from "./previa-solicitud"
-import { FotoRecibida, ordenarFotos, RevisionSolicitud } from "./revision-solicitud"
+import {
+  AvisoFotosDirectas,
+  FotoRecibida,
+  ordenarFotos,
+  RevisionSolicitud,
+} from "./revision-solicitud"
 import { plazoDeFotos } from "./estado-fotos"
 import type { ApiMedios } from "./medios-api"
 import { obtenerFoto, type FotoPreparada, type OrigenFoto } from "./preparar-foto"
@@ -86,10 +97,12 @@ export function SolicitudesFotos({
   valoracionAbiertaId = null,
   registrarCierre,
   actualizacion = 0,
+  compacta = false,
   titulo,
 }: {
   clienteId: string
   actualizacion?: number
+  compacta?: boolean
   titulo?: string
   api: Pick<
     ApiMedios,
@@ -100,7 +113,7 @@ export function SolicitudesFotos({
     | "solicitarSubida"
     | "confirmar"
   > &
-    Partial<Pick<ApiMedios, "acceso">>
+    Partial<Pick<ApiMedios, "acceso" | "revisarDirecta">>
   modo: "cliente" | "entrenador"
   nuevoId: () => string
   /** Visita con borrador abierto a la que se pueden incorporar fotos recibidas. */
@@ -109,8 +122,15 @@ export function SolicitudesFotos({
 }): React.JSX.Element {
   const s = useEstilos()
   const [solicitudes, setSolicitudes] = useState<SolicitudFotos[] | null>(null)
+  const [directas, setDirectas] = useState<ListadoSolicitudesFotos["directas"]>()
   const [abierta, mostrar] = useState<string | null>(null)
+  const [mensajeRevision, setMensajeRevision] = useState("")
   const [historial, verHistorial] = useState(false)
+  useEffect(() => {
+    if (!mensajeRevision) return
+    const plazo = setTimeout(() => setMensajeRevision(""), 6000)
+    return () => clearTimeout(plazo)
+  }, [mensajeRevision])
   const [falloLectura, falloAlLeer] = useState(false)
   const [sinPermiso, denegar] = useState(false)
   const [pidiendo, setPidiendo] = useState(false)
@@ -228,14 +248,18 @@ export function SolicitudesFotos({
   useFocusEffect(
     useCallback(() => {
       let vigente = true
-      api
-        .solicitudes(clienteId)
-        .then(({ solicitudes: lista }) => {
+      const incluirDirectas = modo === "entrenador" && compacta && api.revisarDirecta && api.acceso
+      const consulta = incluirDirectas
+        ? api.solicitudes(clienteId, true)
+        : api.solicitudes(clienteId)
+      consulta
+        .then(({ solicitudes: lista, directas: recibidas }) => {
           if (!vigente) return
           falloAlLeer(false)
           denegar(false)
           listaServidor.current = lista
           setSolicitudes(lista)
+          setDirectas(incluirDirectas && recibidas?.clienteId === clienteId ? recibidas : undefined)
           const motivo = soltarSiNoSeReintenta(lista) ?? soltarPreviaSiNoSirve(lista)
           // Una foto que sigue esperando reintento conserva su explicación.
           setError(motivo ?? (fotoPendienteRef.current?.fase === "fallo" ? NO_SE_ENVIO : ""))
@@ -249,6 +273,7 @@ export function SolicitudesFotos({
             denegar(true)
             listaServidor.current = null
             setSolicitudes(null)
+            setDirectas(undefined)
           }
           setError(falta.texto)
         })
@@ -256,7 +281,7 @@ export function SolicitudesFotos({
         vigente = false
         mostrar(null)
       }
-    }, [api, clienteId, intento, actualizacion]),
+    }, [api, clienteId, intento, actualizacion, compacta, modo]),
   )
 
   const actuando = useRef(false)
@@ -279,6 +304,7 @@ export function SolicitudesFotos({
         mostrar(null)
         denegar(true)
         setSolicitudes(null)
+        setDirectas(undefined)
         listaServidor.current = null
         setPidiendo(false)
       }
@@ -287,6 +313,30 @@ export function SolicitudesFotos({
       actuando.current = false
       setOcupado(false)
     }
+  }
+
+  const revisarFoto = (id: string): void => {
+    const revisar = api.revisarDirecta
+    if (!revisar || ocupado || actuando.current) return
+    mostrar(null)
+    void accion(
+      "directa:" + id,
+      async () => {
+        try {
+          const recibo = await revisar(clienteId, id)
+          if (recibo.medioId !== id) throw new Error("La confirmación no corresponde a esta foto.")
+          setMensajeRevision("Foto revisada. Sigue en «Comparar fotos».")
+        } catch (fallo) {
+          // Si el cliente retiró la foto, refrescar la bandeja sin seguir ofreciéndola.
+          if (!(fallo instanceof ErrorDelServidor && fallo.codigo === 404)) throw fallo
+          setMensajeRevision("Esta foto ya no está disponible.")
+        }
+        setDirectas((d) =>
+          d?.clienteId === clienteId ? { ...d, fotos: d.fotos.filter((f) => f.id !== id) } : d,
+        )
+      },
+      "No se pudo marcar la foto. Ábrela para volver a intentarlo.",
+    )
   }
 
   /** Solo la confirmación del servidor da la foto por recibida. */
@@ -469,13 +519,52 @@ export function SolicitudesFotos({
     abierta &&
     visibles.find((s) => s.medios.some((m) => m.id === abierta && m.estado === "disponible"))
   const hoy = hoyAgenda()
+  const resumen = modo === "entrenador" && compacta
+  const enviadas = resumen && !sinPermiso && directas?.clienteId === clienteId ? directas.fotos : []
+  const primera = enviadas[0]
 
   return (
     <View style={s.grupo}>
       {proteccion}
-      <Titulo>
-        {titulo ?? (modo === "cliente" ? "Fotos que te pide tu entrenador" : "Fotos del cliente")}
-      </Titulo>
+      {resumen && !pidiendo && !sinPermiso && mensajeRevision !== "" && (
+        <Text style={s.texto} accessibilityLiveRegion="polite">
+          {mensajeRevision}
+        </Text>
+      )}
+      {primera && !pidiendo && api.acceso && api.revisarDirecta && (
+        <AvisoFotosDirectas
+          cantidad={enviadas.length}
+          hayMas={!!directas?.hayMas}
+          ocupado={ocupado}
+          abrir={() => {
+            setMensajeRevision("")
+            mostrar(primera.id)
+          }}
+        />
+      )}
+      {resumen ? (
+        !pidiendo && (
+          <View style={s.encabezado}>
+            <Text style={s.subtitulo} accessibilityRole="header">
+              {titulo ?? "Solicitudes"}
+            </Text>
+            {!sinPermiso && (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Pedir fotos al cliente"
+                style={s.pedir}
+                onPress={() => setPidiendo(true)}
+              >
+                <Text style={s.enlace}>Pedir fotos al cliente</Text>
+              </Pressable>
+            )}
+          </View>
+        )
+      ) : (
+        <Titulo>
+          {titulo ?? (modo === "cliente" ? "Fotos que te pide tu entrenador" : "Fotos del cliente")}
+        </Titulo>
+      )}
       {error !== "" && <AvisoDeError mensaje={error} />}
       {falloLectura && (
         <BotonSecundario texto="Reintentar solicitudes" onPress={() => setIntento((n) => n + 1)} />
@@ -522,11 +611,13 @@ export function SolicitudesFotos({
             }
           />
         ) : (
-          <BotonPrincipal
-            sinMargen
-            texto="Pedir fotos al cliente"
-            onPress={() => setPidiendo(true)}
-          />
+          !resumen && (
+            <BotonPrincipal
+              sinMargen
+              texto="Pedir fotos al cliente"
+              onPress={() => setPidiendo(true)}
+            />
+          )
         ))}
       {ofrecerAjustes && error !== "" && (
         <BotonSecundario
@@ -553,10 +644,14 @@ export function SolicitudesFotos({
           <Tarjeta key={solicitud.id}>
             <Fila primera>
               <View style={s.textos}>
-                <Text style={s.fuerte}>
-                  {solicitud.vistas.map((v) => NOMBRE_DE_VISTA[v]).join(" · ")}
-                </Text>
-                <Text style={s.estado}>
+                {(!resumen || solicitud.estado === "revisada") && (
+                  <Text style={s.fuerte}>
+                    {solicitud.vistas.map((v) => NOMBRE_DE_VISTA[v]).join(" · ")}
+                  </Text>
+                )}
+                <Text
+                  style={resumen && solicitud.estado !== "revisada" ? s.tituloEstado : s.estado}
+                >
                   {modo === "cliente" && solicitud.estado === "recibida"
                     ? estadoCliente(solicitud)
                     : NOMBRE_DE_ESTADO[solicitud.estado]}
@@ -569,7 +664,9 @@ export function SolicitudesFotos({
                     ? ` · ${plazoDeFotos(solicitud.fechaLimite, hoy)}`
                     : ""}
                 </Text>
-                {solicitud.mensaje && <Text style={s.texto}>{solicitud.mensaje}</Text>}
+                {solicitud.mensaje && (
+                  <Text style={resumen ? s.indicacion : s.texto}>{solicitud.mensaje}</Text>
+                )}
               </View>
             </Fila>
             {modo === "cliente" && (
@@ -695,6 +792,17 @@ export function SolicitudesFotos({
           onPress={() => verHistorial(!historial)}
         />
       )}
+      {abierta && enviadas.some((f) => f.id === abierta) && api.acceso && api.revisarDirecta && (
+        <FotoRecibida
+          id={abierta}
+          fotos={enviadas}
+          acceso={api.acceso}
+          ver={mostrar}
+          cerrar={() => mostrar(null)}
+          ocupado={ocupado}
+          revisar={revisarFoto}
+        />
+      )}
       {revelada && api.acceso && (
         <FotoRecibida
           id={abierta}
@@ -767,6 +875,24 @@ const TEXTOS_FOTO = {
 const useEstilos = crearEstilos(({ tema }) =>
   StyleSheet.create({
     grupo: { gap: 12 },
+    encabezado: {
+      flexDirection: "row",
+      flexWrap: "wrap",
+      justifyContent: "space-between",
+      alignItems: "center",
+      columnGap: 10,
+      minHeight: 44,
+    },
+    pedir: { minHeight: 44, justifyContent: "center", paddingHorizontal: 4 },
+    subtitulo: { fontFamily: tema.fuenteSemi, fontSize: 15, color: tema.textoSecundario },
+    tituloEstado: { fontFamily: tema.fuenteBoton, fontSize: 18, color: tema.texto },
+    indicacion: {
+      color: tema.textoSecundario,
+      fontFamily: tema.fuenteTexto,
+      fontSize: 14,
+      lineHeight: 20,
+      marginTop: 6,
+    },
     textos: { flex: 1, gap: 4 },
     texto: { color: tema.texto, fontFamily: tema.fuenteTexto, fontSize: 15 },
     fuerte: { color: tema.texto, fontFamily: tema.fuenteBoton, fontSize: 15 },

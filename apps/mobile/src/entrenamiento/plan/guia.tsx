@@ -1,18 +1,20 @@
 import { useState } from "react"
 import { Pressable, StyleSheet, Text, View } from "react-native"
 
+import { ChipsRir } from "../../componentes/chips-rir"
 import { Icono } from "../../componentes/iconos"
 import { crearEstilos, useTema } from "../../tema"
 import type { SerieConDistancia } from "../registro-modelo"
 import { objetivoDeSerie } from "../sesion/modelo"
 import { Fila, Tarjeta, Titulo } from "./piezas"
 
-const RIR = [
-  { valor: "5 o más", texto: "Fácil: sube la próxima vez", destacado: false },
-  { valor: "3", texto: "Principales", destacado: true },
-  { valor: "2", texto: "Accesorios", destacado: true },
-  { valor: "1", texto: "Duro: no subas", destacado: true },
-  { valor: "0", texto: "Fallo: evítalo", destacado: true },
+const RESERVA = [
+  "No te quedaba otra repetición.",
+  "Te quedaba una repetición.",
+  "Te quedaban dos repeticiones.",
+  "Te quedaban tres repeticiones.",
+  "Te quedaban cuatro repeticiones.",
+  "Te quedaban cinco o más repeticiones.",
 ]
 
 const SEMAFORO = [
@@ -54,7 +56,12 @@ export const TEMAS_DE_LA_GUIA = [
   {
     titulo: "Cómo registrar la sesión",
     texto:
-      "La sesión va por bloques (calentamiento, parte principal, circuito y final) y pasas de uno a otro con «Siguiente». En cada serie, toca la casilla de la derecha para marcarla como hecha: queda con lo que tocaba. Si has hecho otra cosa, toca los kilos o las repeticiones y cámbialos. Si te equivocas, «Deshacer» aparece unos segundos; tocar otra vez la casilla también la desmarca. Para saltarte una serie, mantén pulsada la casilla.",
+      "Toca el nombre para elegir el ejercicio. Ajusta los kilos y las repeticiones con − y + o toca la cifra para escribirla. Marca el RIR si lo sabes. Pulsa «Registrar serie» y, al acabar el ejercicio, «Siguiente». Si te equivocas, pulsa «Deshacer». Para saltarte una serie, entra en «Más opciones» y toca «Omitir serie».",
+  },
+  {
+    titulo: "Si prefieres la tabla",
+    texto:
+      "En «Más opciones» elige «Ver tabla del bloque». Toca los kilos o las repeticiones para cambiarlos y la casilla de la derecha para marcar la serie. Vuelve a tocarla para desmarcarla. Para omitir una serie, mantén pulsada la casilla.",
   },
   {
     titulo: "Descanso entre series",
@@ -62,9 +69,9 @@ export const TEMAS_DE_LA_GUIA = [
       "Al marcar una serie arranca el descanso. Con −15 y +15 lo acortas o lo alargas, y con «Saltar» lo quitas.",
   },
   {
-    titulo: "RIR: cuántas te dejas",
+    titulo: "RIR objetivo y RIR registrado",
     texto:
-      "El RIR son las repeticiones que te habrían quedado al terminar la serie. Según lo que haya configurado tu entrenador, te lo pide en cada serie o al acabar el ejercicio, y nunca es obligatorio: si no lo sabes, déjalo sin anotar. La tabla de arriba te dice qué valor buscar.",
+      "El objetivo es lo que te propone tu entrenador. Marca las repeticiones que crees que aún podías hacer con la misma técnica, aunque sean distintas del objetivo. Puedes dejarlo en blanco. Según el ejercicio, verás el selector en cada serie, al final o en ninguna.",
   },
   {
     titulo: "Cómo se ajusta tu sesión",
@@ -78,7 +85,7 @@ export const TEMAS_DE_LA_GUIA = [
   {
     titulo: "Cómo subir las cargas",
     texto:
-      "Trabajas con doble progresión: primero sumas repeticiones con la misma carga hasta completar el máximo del rango en todas las series con el RIR indicado. Entonces sube la carga lo mínimo posible y vuelve al principio del rango. Cuando toca subir, el ejercicio lo avisa con «Sube carga la próxima vez» y los kilos de más.",
+      "En la doble progresión, primero sumas repeticiones con el mismo peso. Cuando completas el rango previsto, consulta «Objetivo e historial». Si aparece «Próxima sesión», verás el aumento de carga para el siguiente entrenamiento. Al repetir kilos y repeticiones, marca el RIR que has sentido esta vez.",
   },
   {
     titulo: "Técnica y respiración",
@@ -88,12 +95,12 @@ export const TEMAS_DE_LA_GUIA = [
   {
     titulo: "Qué contar a tu entrenador",
     texto:
-      "Cualquier molestia, aunque sea leve o se pase: usa el triángulo de aviso que hay junto al ejercicio. Para lo demás está «Añadir nota»: si has dormido mal, estás enfermo o has tenido un día muy cargado, si cambias un ejercicio porque la máquina está ocupada, y lo que te quite tiempo o energía, como trabajo, viajes u otros deportes.",
+      "Si notas una molestia, abre «Más opciones» y pulsa «Tengo una molestia». En la tabla encontrarás el triángulo de aviso junto al ejercicio. Para explicar un cambio de máquina o cómo te has sentido, usa «Añadir nota».",
   },
   {
     titulo: "Terminar la sesión",
     texto:
-      "En el último bloque, «Terminar» envía la sesión a tu entrenador. Si quedan series sin hacer, te pregunta antes de enviar. Puedes salir y volver cuando quieras: lo que llevas queda guardado en el móvil y la sesión se reabre donde la dejaste.",
+      "Pulsa «Terminar y enviar» después de la última serie o «Terminar» en la parte superior. Si quedan series pendientes, la app te pregunta antes de enviar. Para continuar más tarde, sal sin enviar. El borrador queda en este dispositivo.",
   },
   {
     titulo: "Semana de calibración",
@@ -111,18 +118,23 @@ export const TEMAS_DE_LA_GUIA = [
 export function Guia(): React.JSX.Element {
   const { tema } = useTema()
   const s = useEstilos()
+  const [reserva, setReserva] = useState(2)
   const [abierto, setAbierto] = useState<string | null>(null)
   return (
     <View style={s.contenido}>
       <View style={s.grupo}>
-        <Titulo>Cuántas te dejas (RIR)</Titulo>
+        <Titulo>Repeticiones en reserva</Titulo>
         <Tarjeta>
-          {RIR.map((fila, n) => (
-            <Fila key={fila.valor} primera={n === 0}>
-              <Text style={[s.valor, fila.destacado && s.valorDorado]}>{fila.valor}</Text>
-              <Text style={s.texto}>{fila.texto}</Text>
-            </Fila>
-          ))}
+          <View style={s.practica}>
+            <Text style={s.fuerte}>
+              Has hecho 8 repeticiones. ¿Cuántas más podías hacer con la misma técnica?
+            </Text>
+            <ChipsRir valor={reserva} cambiar={setReserva} registro etiqueta="Practica el RIR" />
+            <Text style={s.ejemplo} accessibilityLiveRegion="polite">
+              RIR {reserva === 5 ? "5+" : reserva} · {RESERVA[reserva]}
+            </Text>
+            <Text style={s.tenue}>Prueba los números. Este ejemplo no se guarda.</Text>
+          </View>
         </Tarjeta>
       </View>
       <View style={s.grupo}>
@@ -171,9 +183,8 @@ const useEstilos = crearEstilos(({ tema }) =>
   StyleSheet.create({
     contenido: { gap: 28 },
     grupo: { gap: 14 },
-    valor: { width: 64, color: tema.texto, fontFamily: tema.fuenteBoton, fontSize: 15 },
-    valorDorado: { color: tema.acento },
-    texto: { flex: 1, color: tema.textoSecundario, fontFamily: tema.fuenteTexto, fontSize: 15 },
+    practica: { gap: 12, paddingVertical: 16 },
+    ejemplo: { color: tema.acento, fontFamily: tema.fuenteBoton, fontSize: 15 },
     punto: { width: 8, height: 8, borderRadius: 2, marginTop: 7 },
     textos: { flex: 1, gap: 2 },
     fuerte: { color: tema.texto, fontFamily: tema.fuenteBoton, fontSize: 15 },

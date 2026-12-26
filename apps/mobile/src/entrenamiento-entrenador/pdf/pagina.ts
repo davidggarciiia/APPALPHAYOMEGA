@@ -108,14 +108,26 @@ export class Pagina {
     }
     // En los gestos horizontales, deja visible el movimiento de lado a lado.
     const centrada = [
-      "band",
-      "plank",
-      "deadlift",
-      "bug",
-      "side",
+      "banda",
+      "plancha",
+      "rumano",
+      "dead-bug",
+      "plancha-lateral",
       "banca",
-      "remo",
-      "tread",
+      "remo-polea",
+      "cinta",
+      "banca-cerrado",
+      "banca-inclinada",
+      "hip-thrust",
+      "remo-barra",
+      "aperturas-mancuernas",
+      "curl-tumbado",
+      "posterior-polea",
+      "posterior-maquina",
+      "ergometro",
+      "patada-polea",
+      "extension-cuadriceps",
+      "prensa",
     ].includes(id)
     const ancho = centrada ? 284 : Math.max(344, (alto * foto.width) / foto.height)
     const x = ANCHO - ancho

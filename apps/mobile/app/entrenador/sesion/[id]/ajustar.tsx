@@ -11,12 +11,11 @@ import {
 } from "../../../../src/componentes/formulario"
 import { EditorSesion } from "../../../../src/entrenamiento-entrenador/editor-sesion"
 import {
-  agregarEjercicio,
   convertirSesion,
   desdeSesion,
   type SesionEditable,
 } from "../../../../src/entrenamiento-entrenador/editor-modelo"
-import { SelectorEjercicios } from "../../../../src/entrenamiento-entrenador/selector-ejercicios"
+import { revisarSesiones } from "../../../../src/entrenamiento-entrenador/resumen-prescripcion"
 import { useEntrenamiento } from "../../../../src/entrenamiento/use-entrenamiento"
 import { useCatalogo } from "../../../../src/catalogo-ejercicios/use-catalogo"
 import { ErrorDelServidor } from "../../../../src/lib/http"
@@ -75,6 +74,11 @@ export default function AjustarSesion(): React.JSX.Element {
   }, [api, id, intento])
   const guardar = async (): Promise<void> => {
     if (!edicion || !original || ocupado) return
+    const falta = revisarSesiones([edicion])
+    if (falta) {
+      setError(falta)
+      return
+    }
     setOcupado(true)
     setError("")
     try {
@@ -93,7 +97,7 @@ export default function AjustarSesion(): React.JSX.Element {
       if (vigente.current)
         setError(
           e instanceof ErrorDelServidor && e.codigo === 409
-            ? "La sesión cambió o el cliente ya empezó. Recarga la versión actual; tus cambios no se han aplicado."
+            ? "La sesión cambió o el cliente ya empezó. Recarga la versión actual para revisar los cambios."
             : "No se pudo confirmar el ajuste. Revisa los objetivos y recarga antes de reintentar.",
         )
     } finally {
@@ -116,13 +120,13 @@ export default function AjustarSesion(): React.JSX.Element {
       ) : (
         edicion && (
           <>
-            <EditorSesion valor={edicion} cambiar={setEdicion} mostrarDia={false} />
-            {edicion.ejercicios.length < 40 && (
-              <SelectorEjercicios
-                api={catalogo}
-                elegir={(e) => setEdicion(agregarEjercicio(edicion, e))}
-              />
-            )}
+            <EditorSesion
+              key={edicion.id}
+              valor={edicion}
+              cambiar={setEdicion}
+              catalogo={catalogo}
+              mostrarDia={false}
+            />
             <BotonPrincipal
               texto="Guardar ajuste"
               ocupado={ocupado}

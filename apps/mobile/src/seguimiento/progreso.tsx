@@ -75,10 +75,73 @@ function diferencia(valor: number, unidad: string): string {
 export function ProgresoCliente(
   props: React.ComponentProps<typeof ProgresoPorPerfil>,
 ): React.JSX.Element {
+  if (props.modo === "entrenador" && props.apartado === "ejercicios" && props.abrirEjercicio) {
+    return (
+      <EjerciciosDelCliente
+        key={props.clienteId}
+        clienteId={props.clienteId}
+        seguimiento={props.seguimiento}
+        resultados={props.resultados ?? []}
+        abrir={props.abrirEjercicio}
+      />
+    )
+  }
   return <ProgresoPorPerfil key={props.clienteId + ":" + props.modo} {...props} />
 }
 
+/** Esta vista se abre desde Marcas. Solo necesita la serie de fuerza y los envíos de la ficha. */
+function EjerciciosDelCliente({
+  clienteId,
+  seguimiento,
+  resultados,
+  abrir,
+}: {
+  clienteId: string
+  seguimiento: Pick<ApiSeguimiento, "fuerza">
+  resultados: ListadoResultados["resultados"]
+  abrir: (id: string) => void
+}): React.JSX.Element {
+  const s = useEstilos()
+  const [lista, setLista] = useState<ProgresionFuerza["ejercicios"] | null>(null)
+  const [error, setError] = useState<ReturnType<typeof faltaDe> | null>(null)
+  const [intento, reintentar] = useState(0)
+  useFocusEffect(
+    useCallback(() => {
+      let vigente = true
+      setError(null)
+      seguimiento.fuerza(clienteId).then(
+        (datos) => {
+          if (vigente) setLista(datos.ejercicios)
+        },
+        (e: unknown) => {
+          if (!vigente) return
+          const fallo = faltaDe(e, "No se pudo cargar el progreso por ejercicio.")
+          if (!fallo.reintentable) setLista(null)
+          setError(fallo)
+        },
+      )
+      return () => {
+        vigente = false
+      }
+    }, [seguimiento, clienteId, intento]),
+  )
+  return (
+    <View style={s.grupo}>
+      {error && <AvisoDeError mensaje={error.texto} />}
+      {error?.reintentable && (
+        <BotonSecundario texto="Reintentar" onPress={() => reintentar((n) => n + 1)} />
+      )}
+      {lista ? (
+        <ListaProgresion ejercicios={lista} resultados={resultados} abrir={abrir} />
+      ) : (
+        !error && <CargaProgreso />
+      )}
+    </View>
+  )
+}
+
 function ProgresoPorPerfil({
+  apartado,
   clienteId,
   seguimiento,
   entrenamiento,
@@ -98,10 +161,12 @@ function ProgresoPorPerfil({
   medios?: ApiMedios
   modo?: "cliente" | "entrenador"
   resultados?: ListadoResultados["resultados"]
+  apartado?: "ejercicios" | "registro"
   alEditar?: (cambios: boolean) => void
   abrirEjercicio?: (ejercicioId: string) => void
 }): React.JSX.Element {
   const s = useEstilos()
+  const soloIndicadores = modo === "entrenador" && apartado === "registro" && !!abrirEjercicio
   const [pestana, setPestana] = useState<Pestana>()
   const [datos, setDatos] = useState<Datos | null>(null)
   const [error, setError] = useState("")
@@ -135,7 +200,7 @@ function ProgresoPorPerfil({
         vigilar(seguimiento.dias(clienteId, sumarDias(hoy, -55), hoy)),
         vigilar(seguimiento.medidas(clienteId)),
         vigilar(seguimiento.pruebas(clienteId)),
-        vigilar(seguimiento.fuerza(clienteId)),
+        soloIndicadores ? { ejercicios: [] } : vigilar(seguimiento.fuerza(clienteId)),
         vigilar(entrenamiento.plan(clienteId, lunes)),
         vigilar(entrenamiento.semana(clienteId, lunes)),
       ])
@@ -158,7 +223,7 @@ function ProgresoPorPerfil({
       return () => {
         vigente = false
       }
-    }, [seguimiento, entrenamiento, clienteId, hoy, lunes, intento]),
+    }, [seguimiento, entrenamiento, clienteId, hoy, lunes, intento, soloIndicadores]),
   )
 
   if (denegacion) return <AvisoDeError mensaje={denegacion} />
@@ -166,16 +231,21 @@ function ProgresoPorPerfil({
   const opciones =
     datos?.configuracion.indicadores
       .filter((valor) => !(modo === "entrenador" && abrirEjercicio && valor === "fuerza"))
-      .map((valor) => ({ valor, texto: NOMBRE[valor] })) ?? []
+      .map((valor) => ({
+        valor,
+        texto: NOMBRE[valor],
+        textoCorto: valor === "pruebas" ? "Pruebas" : undefined,
+      })) ?? []
   const activa = opciones.some((opcion) => opcion.valor === pestana) ? pestana : opciones[0]?.valor
 
   return (
     <View style={s.contenido}>
-      {modo === "entrenador" && datos && abrirEjercicio && (
+      {modo === "entrenador" && datos && abrirEjercicio && !soloIndicadores && (
         <ListaProgresion ejercicios={datos.fuerza} resultados={resultados} abrir={abrirEjercicio} />
       )}
       {modo === "entrenador" && datos && (
         <EditorConfiguracionSeguimiento
+          plegable={soloIndicadores}
           alEditar={alEditar}
           valor={datos.configuracion}
           guardar={async (configuracion) => {
@@ -196,7 +266,12 @@ function ProgresoPorPerfil({
         />
       )}
       {opciones.length > 0 && activa && (
-        <Pestanas opciones={opciones} activa={activa} cambiar={setPestana} />
+        <Pestanas
+          compactas={soloIndicadores}
+          opciones={opciones}
+          activa={activa}
+          cambiar={setPestana}
+        />
       )}
       {error !== "" && (
         <View style={s.grupo}>

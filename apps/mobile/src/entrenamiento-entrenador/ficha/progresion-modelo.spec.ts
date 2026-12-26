@@ -4,6 +4,7 @@ import { join } from "node:path"
 import {
   conRirDelHistorial,
   historialDelEjercicio,
+  indexarHistorial,
   semanasDeFuerza,
   type SesionDelEjercicio,
 } from "./progresion-modelo"
@@ -186,3 +187,51 @@ it.each(["calentamiento", "circuito", "final"] as const)(
     expect(historialDelEjercicio(resultados, "press")).toEqual([])
   },
 )
+
+it("separa dos bloques del mismo ejercicio, sus RIR y los movimientos ajenos en una pasada", () => {
+  const partes = [
+    { id: "pesada", ejercicioId: "press", rir: 1, pesoKg: 50 },
+    { id: "aproximacion", ejercicioId: "press", rir: 3, pesoKg: 10 },
+    { id: "remo", ejercicioId: "remo", rir: 1, pesoKg: 60 },
+    { id: "descarga", ejercicioId: "press", rir: 2, pesoKg: 25 },
+    { id: "sin-seguir", ejercicioId: "jalon", rir: 2, pesoKg: 30 },
+  ]
+  const resultados = [
+    {
+      agenda: { fechaActual: "2026-10-26" },
+      resultado: {
+        sesionId: "sesion",
+        enviadoEn: "2026-10-26T12:00:00Z",
+        prescripcion: {
+          ejercicios: partes.map(({ id, ejercicioId, rir, pesoKg }) => ({
+            id,
+            ejercicioId,
+            nombre: ejercicioId,
+            rir: { min: rir, max: rir },
+            seccion: id === "aproximacion" ? "calentamiento" : "principal",
+            series: [{ id, tipoMedicion: "repeticiones", pesoKg, repeticiones: 8 }],
+          })),
+        },
+        series: partes
+          .map(({ id, pesoKg, rir }) => ({
+            serieId: id,
+            hecha: true,
+            valores: { tipoMedicion: "repeticiones", pesoKg, repeticiones: 8, rir: rir - 1 },
+          }))
+          .reverse(),
+      },
+    },
+  ] as ListadoResultados["resultados"]
+  const indice = indexarHistorial(resultados, new Set(["press", "remo"]))
+  expect([...indice.keys()]).toEqual(["press", "remo"])
+  expect(indice.get("press")).toHaveLength(1)
+  expect(indice.get("press")![0]).toMatchObject({
+    partes: [
+      { ejercicio: { id: "pesada" }, series: [{ serieId: "pesada", rir: 0, pesoKg: 50 }] },
+      { ejercicio: { id: "descarga" }, series: [{ serieId: "descarga", rir: 1, pesoKg: 25 }] },
+    ],
+    rirPorSerie: { pesada: { min: 1, max: 1 }, descarga: { min: 2, max: 2 } },
+  })
+  expect(indice.get("remo")![0]!.series.map((s) => s.serieId)).toEqual(["remo"])
+  expect(indexarHistorial(resultados, new Set()).size).toBe(0)
+})

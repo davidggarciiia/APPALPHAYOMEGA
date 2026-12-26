@@ -4,10 +4,9 @@ import { randomUUID } from "expo-crypto"
 import type { ApiDeCatalogo } from "../catalogo-ejercicios/api"
 import { Pulsable } from "../componentes/pulsable"
 import { crearEstilos, radio } from "../tema"
-import { agregarEjercicio, nuevaSesion, type SesionEditable } from "./editor-modelo"
+import { nuevaSesion, type SesionEditable } from "./editor-modelo"
 import { copiarSesion, diaParaCopia, nombreDeCopia } from "./reutilizar-rutina"
 import { EditorSesion } from "./editor-sesion"
-import { SelectorEjercicios } from "./selector-ejercicios"
 
 export function EditorPatron({
   sesiones,
@@ -36,9 +35,11 @@ export function EditorPatron({
   }
   return (
     <View style={s.editor}>
-      <Text style={s.cuenta} accessibilityLiveRegion="polite">
-        Sesión {seleccion + 1} de {sesiones.length}
-      </Text>
+      {sesiones.length > 1 && (
+        <Text style={s.cuenta} accessibilityLiveRegion="polite">
+          Sesión {seleccion + 1} de {sesiones.length}
+        </Text>
+      )}
       {sesiones.length > 1 && (
         <ScrollView
           horizontal
@@ -65,6 +66,7 @@ export function EditorPatron({
         </ScrollView>
       )}
       <View style={s.acciones}>
+        {sesiones.length === 1 && <Text style={s.cuenta}>Sesión 1</Text>}
         {sesiones.length < 14 && (
           <>
             <Pulsable
@@ -116,22 +118,14 @@ export function EditorPatron({
           </Pulsable>
         </View>
       )}
-      <EditorSesion valor={sesion} cambiar={editar} />
-      {sesion.ejercicios.length < 40 && (
-        <SelectorEjercicios
-          key={sesion.id}
-          api={catalogo}
-          prescritos={sesion.ejercicios}
-          elegir={(e) => editar(agregarEjercicio(sesion, e))}
-        />
-      )}
+      <EditorSesion key={sesion.id} valor={sesion} cambiar={editar} catalogo={catalogo} />
     </View>
   )
 }
 
 const useEstilos = crearEstilos(({ tema, tipo }) =>
   StyleSheet.create({
-    editor: { gap: 10 },
+    editor: { gap: 4 },
     cuenta: { ...tipo.secundario },
     lista: { gap: 8 },
     opcion: {
@@ -149,7 +143,7 @@ const useEstilos = crearEstilos(({ tema, tipo }) =>
       flexDirection: "row",
       alignItems: "center",
       flexWrap: "wrap",
-      columnGap: 16,
+      columnGap: 10,
       justifyContent: "space-between",
     },
     accion: { justifyContent: "center" },

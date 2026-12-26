@@ -9,10 +9,25 @@ import {
   ejercicioDePrueba,
 } from "../catalogo-ejercicios/pruebas/catalogo-en-memoria"
 
+jest.mock("react-native-safe-area-context", () => ({
+  ...jest.requireActual("react-native-safe-area-context"),
+  useSafeAreaInsets: () => ({ top: 0, right: 0, bottom: 18, left: 0 }),
+}))
+
 jest.mock("expo-crypto", () => ({
   randomUUID: jest.requireActual<typeof import("node:crypto")>("node:crypto").randomUUID,
 }))
 jest.mock("../lib/direccion-api", () => ({ direccionDeLaApi: () => "http://localhost:3000" }))
+
+async function prepararRemo(repeticiones: string): Promise<void> {
+  await fireEvent.press(await screen.findByRole("button", { name: "Añadir ejercicios" }))
+  await fireEvent.press(await screen.findByRole("button", { name: "Añadir Remo" }))
+  await fireEvent.press(screen.getByRole("button", { name: "Hecho" }))
+  await fireEvent.press(await screen.findByRole("button", { name: /^Editar 1\. Remo/ }))
+  await fireEvent.changeText(screen.getByLabelText("Repeticiones — Remo, serie 1"), repeticiones)
+  await fireEvent.press(screen.getByRole("button", { name: "Listo" }))
+  await waitFor(() => expect(screen.queryByLabelText("Repeticiones — Remo, serie 1")).toBeNull())
+}
 
 it("revisa objetivos y conserva exactamente la operación tras un fallo de red", async () => {
   const api = crearApiEntrenamiento(crearPeticionAutenticada(() => "token"))
@@ -50,8 +65,7 @@ it("revisa objetivos y conserva exactamente la operación tras un fallo de red",
   const pantalla = await pintar()
   await screen.findByLabelText("Nombre de sesión")
   await fireEvent.changeText(screen.getByLabelText("Nombre de sesión"), "Fuerza")
-  await fireEvent.press(await screen.findByRole("button", { name: "Añadir Remo" }))
-  await fireEvent.changeText(screen.getByLabelText("Repeticiones — Remo, serie 1"), "10")
+  await prepararRemo("10")
   await fireEvent.press(screen.getByRole("button", { name: "Revisar asignación" }))
   expect(await screen.findByText("Serie 1: 10 rep")).toBeOnTheScreen()
   await fireEvent.press(screen.getByRole("button", { name: "Asignar entrenamiento" }))
@@ -106,13 +120,11 @@ it("revisa dos sesiones durante dos semanas y avisa de las sesiones existentes",
   await fireEvent.changeText(await screen.findByLabelText("Nombre de sesión"), "Fuerza")
   await fireEvent.changeText(screen.getByLabelText("Lunes de inicio (AAAA-MM-DD)"), "2026-09-14")
   await fireEvent.changeText(screen.getByLabelText("Número de semanas"), "2")
-  await fireEvent.press(await screen.findByRole("button", { name: "Añadir Remo" }))
-  await fireEvent.changeText(screen.getByLabelText("Repeticiones — Remo, serie 1"), "10")
+  await prepararRemo("10")
   await fireEvent.press(screen.getByRole("button", { name: "Añadir otra sesión" }))
   await fireEvent.changeText(screen.getByLabelText("Nombre de sesión"), "Resistencia")
   await fireEvent.press(screen.getByRole("button", { name: "Mié" }))
-  await fireEvent.press(await screen.findByRole("button", { name: "Añadir Remo" }))
-  await fireEvent.changeText(screen.getByLabelText("Repeticiones — Remo, serie 1"), "15")
+  await prepararRemo("15")
   await fireEvent.press(screen.getByRole("button", { name: "Revisar asignación" }))
   await screen.findByText(/Se añadirán 4 sesiones. Ya hay 4 sesiones/)
   expect(semana.mock.calls.map((c) => c[1])).toEqual(["2026-09-14", "2026-09-21"])

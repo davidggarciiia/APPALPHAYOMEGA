@@ -35,8 +35,10 @@ export function cargaSugeridaDeFase(
   ejercicio: EjercicioPrescrito,
   factorCarga?: number,
   anterior?: ValoresEjecutados,
+  tipo?: ValoresEjecutados["tipoMedicion"],
 ): number | null {
   if (
+    (tipo && anterior?.tipoMedicion !== tipo) ||
     factorCarga === undefined ||
     factorCarga === 1 ||
     ejercicio.tipoCarga === "sinCarga" ||

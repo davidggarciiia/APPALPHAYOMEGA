@@ -7,6 +7,7 @@ import {
 } from "@alpha-omega/shared"
 
 import { sumarDias } from "../fechas"
+import { decimal } from "../sesion/campos-serie"
 import { objetivoDeSerie, textoRir } from "../sesion/modelo"
 
 /** Lo que se hace, a la derecha de cada ejercicio: «4×6», «3×8–10», «1×8 por lado». */
@@ -17,6 +18,15 @@ export function dosisDeEjercicio(ejercicio: EjercicioPrescrito): string {
   return new Set(objetivos).size === 1
     ? `${objetivos.length}×${objetivos[0]}`
     : objetivos.join(" / ")
+}
+
+/** Solo resume pesos numéricos. Una serie sin carga pautada no equivale a cero. */
+export function cargaDeEjercicio(ejercicio: EjercicioPrescrito): string | null {
+  const kilos = ejercicio.series.map((serie) => serie.pesoKg).filter((valor) => valor != null)
+  if (kilos.length === 0 || kilos.length !== ejercicio.series.length) return null
+  const minimo = Math.min(...kilos)
+  const maximo = Math.max(...kilos)
+  return (minimo === maximo ? decimal(minimo) : decimal(minimo) + "–" + decimal(maximo)) + " kg"
 }
 
 /** Debajo de la dosis: «RIR 3 · 2–3 min». */

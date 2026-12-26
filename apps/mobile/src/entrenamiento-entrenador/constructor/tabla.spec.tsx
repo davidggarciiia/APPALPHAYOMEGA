@@ -137,7 +137,7 @@ describe("ejercicio que mezcla unidades en el constructor", () => {
   })
 })
 
-it("muestra cinco celdas táctiles sin teclado y una sola cabecera en móvil", async () => {
+it("mantiene el nombre de cada medida en cada ejercicio y agrupa las acciones móviles", async () => {
   const ejercicio = { ...sinMezcla(), calibrar: false, carga: "60" }
   const ajustar = jest.fn()
   const elegir = jest.fn()
@@ -167,12 +167,16 @@ it("muestra cinco celdas táctiles sin teclado y una sola cabecera en móvil", a
     expect(ajustar).toHaveBeenLastCalledWith(ejercicio.id, campo)
   }
   for (const titulo of ["Series", "Reps", "RIR", "Desc.", "Kg"])
-    expect(screen.getAllByText(titulo)).toHaveLength(1)
+    expect(screen.getAllByText(titulo)).toHaveLength(2)
   await fireEvent.press(screen.getByRole("button", { name: "Transporte: editar detalles" }))
   expect(elegir).toHaveBeenCalledWith(ejercicio.id)
+  expect(screen.queryByRole("button", { name: "Quitar Transporte" })).toBeNull()
+  const opciones = screen.getByRole("button", { name: "Ordenar o quitar Transporte, posición 1" })
+  expect(opciones).toHaveStyle({ width: 44, height: 44 })
+  await fireEvent.press(opciones)
   expect(screen.getByRole("button", { name: "Bajar Transporte" })).toHaveStyle({
-    width: 44,
-    height: 44,
+    minWidth: 44,
+    minHeight: 44,
   })
   expect(screen.getByRole("button", { name: "Quitar Transporte" })).toHaveStyle({ minHeight: 44 })
 })

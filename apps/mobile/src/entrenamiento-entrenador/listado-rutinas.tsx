@@ -1,10 +1,12 @@
 import { useCallback, useRef, useState } from "react"
 import { useFocusEffect } from "expo-router"
-import { StyleSheet, Text, View } from "react-native"
+import { Platform, Pressable, StyleSheet, Text, View } from "react-native"
 import type { ListadoRutinas, RutinaGuardada } from "@alpha-omega/shared"
 import { duplicarRutina, type ApiRutinas } from "./api-rutinas"
 import { AvisoDeError, BotonSecundario, Campo } from "../componentes/formulario"
 import { Esqueleto, GrupoEsqueletos } from "../componentes/esqueleto"
+import { Icono } from "../componentes/iconos"
+import { NOMBRES_DE_DIA } from "../entrenamiento/plan/modelo"
 import { crearEstilos, useTema } from "../tema"
 import type { ApiDeCatalogo } from "../catalogo-ejercicios/api"
 import { fichasDelPatron } from "./cargar-rutina"
@@ -24,7 +26,8 @@ export function ListadoDeRutinas({
   api: ApiRutinas
   elegir: (r: RutinaGuardada) => void
 } & (
-  { modo?: "elegir"; catalogo?: never } | { modo: "editar"; catalogo: Pick<ApiDeCatalogo, "leer"> }
+  | { modo?: "elegir"; catalogo?: never }
+  | { modo: "editar"; catalogo: Pick<ApiDeCatalogo, "leer" | "lote"> }
 )): React.JSX.Element {
   const { tema } = useTema()
   const s = useEstilos()
@@ -84,6 +87,7 @@ export function ListadoDeRutinas({
     <View style={{ gap: 10 }}>
       <Campo
         etiqueta="Buscar rutina"
+        placeholder="Nombre de la rutina"
         value={buscar}
         maxLength={120}
         onChangeText={(t) => {
@@ -97,24 +101,55 @@ export function ListadoDeRutinas({
         </Text>
       )}
       {errorCopia !== "" && <AvisoDeError mensaje={errorCopia} />}
-      {datos?.rutinas.map((r) => (
-        <View key={r.id} style={s.tarjeta}>
-          <Text style={{ color: tema.texto, fontFamily: tema.fuenteBoton, fontSize: 20 }}>
-            {r.nombre}
-          </Text>
-          <Text style={{ fontFamily: tema.fuenteTexto, color: tema.textoTenue }}>
-            {r.patron.sesiones.length === 1 ? "1 sesión" : r.patron.sesiones.length + " sesiones"}
-          </Text>
-          <View style={s.acciones}>
-            <View style={s.accion}>
-              <BotonSecundario
-                texto={modo === "editar" ? "Editar" : "Elegir " + r.nombre}
-                etiquetaAccesible={`${modo === "editar" ? "Editar" : "Elegir"} ${r.nombre}`}
-                onPress={() => elegir(r)}
-                compacto
-              />
-            </View>
-            {modo === "editar" && (
+      {datos?.rutinas.map((r) => {
+        const sesiones = r.patron.sesiones
+        const ejercicios = sesiones.reduce((suma, sesion) => suma + sesion.ejercicios.length, 0)
+        const cantidad = [
+          sesiones.length === 1 ? "1 sesión" : `${sesiones.length} sesiones`,
+          ejercicios === 1 ? "1 ejercicio" : `${ejercicios} ejercicios`,
+        ].join(" · ")
+        const dias = sesiones
+          .map(({ diaSemana }) => diaSemana)
+          .sort((a, b) => a - b)
+          .map((n) => NOMBRES_DE_DIA[n - 1]!.slice(0, 3))
+          .join(" · ")
+        const resumen = (
+          <View style={s.resumen}>
+            <Text style={s.dias}>{dias}</Text>
+            <Text style={s.nombre}>{r.nombre}</Text>
+            <Text style={s.datos}>{cantidad}</Text>
+          </View>
+        )
+        if (modo !== "editar") {
+          return (
+            <Pressable
+              key={r.id}
+              accessibilityRole="button"
+              accessibilityLabel={Platform.OS === "web" ? undefined : `Elegir ${r.nombre}`}
+              accessibilityHint="Cargar esta plantilla"
+              accessibilityValue={
+                Platform.OS === "web" ? undefined : { text: `${dias}, ${cantidad}` }
+              }
+              onPress={() => elegir(r)}
+              style={({ pressed }) => [s.tarjeta, s.elegir, pressed && s.presionada]}
+            >
+              {resumen}
+              <Icono nombre="adelante" color={tema.acento} tamano={20} />
+            </Pressable>
+          )
+        }
+        return (
+          <View key={r.id} style={s.tarjeta}>
+            {resumen}
+            <View style={s.acciones}>
+              <View style={s.accion}>
+                <BotonSecundario
+                  texto="Editar"
+                  etiquetaAccesible={`Editar ${r.nombre}`}
+                  onPress={() => elegir(r)}
+                  compacto
+                />
+              </View>
               <View style={s.accion}>
                 <BotonSecundario
                   texto="Duplicar"
@@ -125,9 +160,7 @@ export function ListadoDeRutinas({
                   compacto
                 />
               </View>
-            )}
-          </View>
-          {modo === "editar" && (
+            </View>
             <View style={{ marginTop: 10 }}>
               <BotonExportarRutina
                 nombre={r.nombre}
@@ -137,9 +170,9 @@ export function ListadoDeRutinas({
                 }}
               />
             </View>
-          )}
-        </View>
-      ))}
+          </View>
+        )
+      })}
       {datos?.total === 0 && (
         <Text style={{ fontFamily: tema.fuenteTexto, color: tema.textoTenue }}>
           Aún no hay rutinas que coincidan.
@@ -184,6 +217,18 @@ const useEstilos = crearEstilos(({ tema }) =>
       borderColor: tema.borde,
       borderRadius: 18,
     },
+    elegir: { flexDirection: "row", alignItems: "center", gap: 12, borderColor: tema.bordeFuerte },
+    presionada: { backgroundColor: tema.superficieAlta },
+    resumen: { flexShrink: 1, flexGrow: 1, minWidth: 0, gap: 5 },
+    dias: {
+      fontFamily: tema.fuenteSemi,
+      color: tema.acento,
+      fontSize: 12,
+      letterSpacing: 1,
+      textTransform: "uppercase",
+    },
+    nombre: { fontFamily: tema.fuenteBoton, fontSize: 18, color: tema.texto },
+    datos: { fontFamily: tema.fuenteTexto, fontSize: 14, color: tema.textoTenue },
     acciones: { flexDirection: "row", flexWrap: "wrap", columnGap: 12 },
     accion: { flexGrow: 1, flexBasis: 105 },
     aviso: { fontFamily: tema.fuenteSemi, color: tema.acento, fontSize: 14 },

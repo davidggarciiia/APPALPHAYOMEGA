@@ -16,10 +16,12 @@ export function FotosProgreso({
   fotos,
   acceso,
   abrirGaleria,
+  anadir,
 }: {
   fotos: MedioFoto[]
   acceso: ApiMedios["acceso"]
   abrirGaleria: () => void
+  anadir?: () => void
 }): React.JSX.Element | null {
   const s = useEstilos()
   const pareja = parejaInicial(agrupar(fotos))
@@ -60,19 +62,31 @@ export function FotosProgreso({
       {ultima && primera.fechaToma === ultima.fechaToma && (
         <Text style={s.aviso}>Las dos fotos son del mismo día.</Text>
       )}
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel="Ver galería de fotos"
-        accessibilityHint={
-          ultima
-            ? `${pose}: antes ${fecha(primera)}, ahora ${fecha(ultima)}.${primera.fechaToma === ultima.fechaToma ? " Las dos fotos son del mismo día." : ""}`
-            : `${pose}: una foto del ${fecha(primera)}; falta otra para comparar.`
-        }
-        onPress={abrirGaleria}
-        style={s.abrir}
-      >
-        <Text style={s.textoAbrir}>Ver galería</Text>
-      </Pressable>
+      <View style={s.acciones}>
+        {anadir && (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Añadir fotos de progreso"
+            onPress={anadir}
+            style={[s.abrir, s.anadir]}
+          >
+            <Text style={s.textoAnadir}>Añadir fotos</Text>
+          </Pressable>
+        )}
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Ver galería de fotos"
+          accessibilityHint={
+            ultima
+              ? `${pose}: antes ${fecha(primera)}, ahora ${fecha(ultima)}.${primera.fechaToma === ultima.fechaToma ? " Las dos fotos son del mismo día." : ""}`
+              : `${pose}: una foto del ${fecha(primera)}; falta otra para comparar.`
+          }
+          onPress={abrirGaleria}
+          style={s.abrir}
+        >
+          <Text style={s.textoAbrir}>Ver galería</Text>
+        </Pressable>
+      </View>
     </View>
   )
 }
@@ -94,7 +108,19 @@ const useEstilos = crearEstilos(({ tipo, tema }) =>
     ahora: { color: tema.acento },
     fecha: { ...tipo.secundario },
     aviso: { ...tipo.secundario },
+    acciones: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
+    anadir: { backgroundColor: tema.acentoSuave },
+    textoAnadir: {
+      ...tipo.secundario,
+      fontFamily: tema.fuenteBoton,
+      color: tema.acento,
+      textAlign: "center",
+    },
     abrir: {
+      flexGrow: 1,
+      flexBasis: 120,
+      paddingHorizontal: 8,
+      paddingVertical: 6,
       minHeight: 46,
       justifyContent: "center",
       alignItems: "center",

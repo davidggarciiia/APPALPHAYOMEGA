@@ -147,7 +147,7 @@ it("despliega solo una persona, abre su sesión y conserva una única lectura", 
   )
   expect(abrir).toHaveBeenLastCalledWith({
     pathname: "/entrenamiento/[id]",
-    params: { id: "s", nombre: "Ana López" },
+    params: { id: "s", nombre: "Ana López", marca: "press" },
   })
   const otra = screen.getByRole("button", { name: "Marcas de Berta López" })
   await fireEvent.press(otra)
@@ -407,9 +407,14 @@ describe("cartera numerosa", () => {
       ]),
     )
     await render(vista())
+    const filtros = await screen.findByRole("button", { name: "Filtros de clientes" })
+    expect(screen.queryByText("Sin plan · 1")).toBeNull()
+    await fireEvent.press(filtros)
     await fireEvent.press(await screen.findByText("Sin plan · 1"))
     expect(screen.getAllByRole("button", { name: /^Ver ficha de/ })).toHaveLength(1)
     expect(screen.getByText("Cliente 00")).toBeOnTheScreen()
+    expect(screen.getByRole("button", { name: "Quitar filtro Sin plan" })).toBeOnTheScreen()
+    await fireEvent.press(filtros)
     await fireEvent.press(screen.getByText("Sin envíos · 1"))
     expect(screen.getByText("Cliente 01")).toBeOnTheScreen()
     expect(screen.queryByText("Cliente 00")).toBeNull()

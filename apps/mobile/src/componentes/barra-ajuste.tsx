@@ -35,6 +35,8 @@ export type BarraAjusteProps = {
   alListo: () => void
   /** Impide confirmar la sesión mientras la entrada manual tiene texto sin aceptar. */
   alCambiarValidez?: (valida: boolean) => void
+  /** La vista guiada ya muestra los botones de ajuste. Al tocar el número se escribe. */
+  iniciarManual?: boolean
   /** Se usa al montar para recuperar una entrada manual aún sin confirmar. */
   borradorInicial?: BorradorManual | null
   /** Comunica el texto manual; null indica que se confirmó con «Listo». */
@@ -60,6 +62,22 @@ function decimal(valor: number): string {
   return String(valor).replace(".", ",")
 }
 
+export function pasoDeAjuste(
+  unidad: UnidadAjuste,
+  subidaKg?: number | null,
+  pasoExplicito?: number,
+): number {
+  return pasoExplicito !== undefined && Number.isFinite(pasoExplicito) && pasoExplicito > 0
+    ? pasoExplicito
+    : unidad === "kg"
+      ? subidaKg !== null && subidaKg !== undefined && Number.isFinite(subidaKg) && subidaKg > 0
+        ? subidaKg
+        : 2.5
+      : unidad === "seg"
+        ? 5
+        : 1
+}
+
 /** Ajuste controlado: el teclado solo aparece después de tocar la cifra grande. */
 export function BarraAjuste({
   unidad,
@@ -68,6 +86,7 @@ export function BarraAjuste({
   alVaciar,
   alListo,
   alCambiarValidez,
+  iniciarManual = false,
   borradorInicial,
   alCambiarBorrador,
   subidaKg,
@@ -87,9 +106,11 @@ export function BarraAjuste({
   const reducido = useMovimientoReducido()
   const { height: altoVentana, fontScale } = useWindowDimensions()
   const [tecladoY, setTecladoY] = useState<number | null>(null)
-  const [manual, setManual] = useState(borradorInicial != null)
+  const [manual, setManual] = useState(iniciarManual || borradorInicial != null)
   const [montada, setMontada] = useState(visible)
-  const [texto, setTexto] = useState(borradorInicial?.texto ?? "")
+  const [texto, setTexto] = useState(
+    borradorInicial?.texto ?? (iniciarManual && valor !== null ? decimal(valor) : ""),
+  )
   const primeraConfiguracion = useRef(true)
   const temporizador = useRef<ReturnType<typeof setTimeout> | null>(null)
   const repitio = useRef(false)
@@ -101,16 +122,7 @@ export function BarraAjuste({
   avisarValidez.current = alCambiarValidez
   const avisarBorrador = useRef(alCambiarBorrador)
   avisarBorrador.current = alCambiarBorrador
-  const paso =
-    pasoExplicito !== undefined && Number.isFinite(pasoExplicito) && pasoExplicito > 0
-      ? pasoExplicito
-      : unidad === "kg"
-        ? subidaKg !== null && subidaKg !== undefined && Number.isFinite(subidaKg) && subidaKg > 0
-          ? subidaKg
-          : 2.5
-        : unidad === "seg"
-          ? 5
-          : 1
+  const paso = pasoDeAjuste(unidad, subidaKg, pasoExplicito)
   const limiteInferior = Number.isFinite(minimo) ? Math.max(0, minimo) : 0
   const limiteSuperior = Number.isFinite(maximo)
     ? Math.max(limiteInferior, maximo)
@@ -135,10 +147,11 @@ export function BarraAjuste({
     presionActiva.current = false
   }
   useEffect(() => {
-    if (manual && valor !== actual.current)
+    // Una sugerencia que llega de la red nunca debe sustituir lo que se está escribiendo.
+    if (manual && !iniciarManual && valor !== actual.current)
       setTexto(valor !== null && Number.isFinite(valor) ? decimal(valor) : "")
     actual.current = valor
-  }, [valor, manual])
+  }, [valor, manual, iniciarManual])
   useEffect(() => {
     const mostrar = (evento: KeyboardEvent): void => setTecladoY(evento.endCoordinates.screenY)
     const ocultar = (): void => setTecladoY(null)
@@ -152,7 +165,7 @@ export function BarraAjuste({
   }, [])
   useEffect(() => {
     abandonar()
-    if (!primeraConfiguracion.current || !borradorInicial) setManual(false)
+    if (!iniciarManual && (!primeraConfiguracion.current || !borradorInicial)) setManual(false)
     primeraConfiguracion.current = false
     repitio.current = false
     if (!visible || deshabilitado) Keyboard.dismiss()
@@ -258,13 +271,15 @@ export function BarraAjuste({
     alCambiarValidez?.(!invalido)
   }, [alCambiarValidez, invalido])
   useEffect(() => () => avisarValidez.current?.(true), [])
-  const listo = (): void => {
-    if (deshabilitado || invalido) return
+  const cerrarEditor = (): void => {
     cancelar()
     Keyboard.dismiss()
     setManual(false)
     avisarBorrador.current?.(null)
     alListo()
+  }
+  const listo = (): void => {
+    if (!deshabilitado && !invalido) cerrarEditor()
   }
   if (!montada) return null
   const etiqueta = unidad.toUpperCase()
@@ -359,6 +374,9 @@ export function BarraAjuste({
                     selectionColor={tema.acento}
                     style={[s.numero, s.anchoCompleto]}
                     onSubmitEditing={listo}
+                    onKeyPress={(evento) => {
+                      if (iniciarManual && evento.nativeEvent.key === "Escape") cerrarEditor()
+                    }}
                   />
                 ) : (
                   <Pressable
@@ -395,9 +413,25 @@ export function BarraAjuste({
               {botonListo}
             </View>
             {invalido && (
-              <Text accessibilityRole="alert" style={s.error}>
-                Introduce un número válido.
-              </Text>
+              <View style={iniciarManual && s.correccion}>
+                <Text accessibilityRole="alert" style={s.error}>
+                  {iniciarManual
+                    ? texto === ""
+                      ? "Escribe el valor."
+                      : `Usa un valor entre ${decimal(limiteInferior)} y ${decimal(limiteSuperior)}.`
+                    : "Introduce un número válido."}
+                </Text>
+                {iniciarManual && (
+                  <Pressable
+                    style={s.listo}
+                    accessibilityRole="button"
+                    accessibilityLabel="Descartar entrada incompleta"
+                    onPress={cerrarEditor}
+                  >
+                    <Text style={s.textoListo}>Descartar</Text>
+                  </Pressable>
+                )}
+              </View>
             )}
           </>
         )}
@@ -470,6 +504,12 @@ const useEstilos = crearEstilos(({ tema }) =>
     },
     textoListo: { color: tema.acento, fontFamily: tema.fuenteSemi, fontSize: 13 },
     deshabilitado: { opacity: 0.45 },
-    error: { color: tema.aviso, fontFamily: tema.fuenteTexto, fontSize: 13 },
+    correccion: {
+      flexDirection: "row",
+      alignItems: "center",
+      justifyContent: "space-between",
+      gap: 4,
+    },
+    error: { color: tema.aviso, fontFamily: tema.fuenteTexto, fontSize: 13, flexShrink: 1 },
   }),
 )

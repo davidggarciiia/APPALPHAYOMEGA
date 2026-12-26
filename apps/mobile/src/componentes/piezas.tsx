@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from "react"
 import {
+  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -52,8 +53,10 @@ export function Pestanas<T extends string>({
   cambiar,
   bloquearCambio = false,
   variante = "subrayado",
+  compactas = false,
 }: {
-  opciones: ReadonlyArray<{ valor: T; texto: string }>
+  opciones: ReadonlyArray<{ valor: T; texto: string; textoCorto?: string }>
+  compactas?: boolean
   activa: T
   cambiar: (valor: T) => void
   bloquearCambio?: boolean
@@ -69,6 +72,11 @@ export function Pestanas<T extends string>({
   const colocado = useRef(false)
   const medida = medidas[activa]
   const pil = variante === "pil"
+  const abreviar =
+    compactas &&
+    ancho > 0 &&
+    (ancho < 332 || (opciones.length >= 5 && ancho / opciones.length < 88))
+  const estrechas = abreviar || (compactas && ancho > 0 && ancho < 374)
   const anchoBase = pil ? (medida?.width ?? 0) : 1
   useEffect(() => {
     cancelAnimation(x)
@@ -97,7 +105,11 @@ export function Pestanas<T extends string>({
       showsHorizontalScrollIndicator={false}
       onLayout={(evento) => fijarAncho(evento.nativeEvent.layout.width)}
       style={[s.pestanas, pil && s.segmentado]}
-      contentContainerStyle={[s.filaPestanas, pil && s.filaSegmentada]}
+      contentContainerStyle={[
+        s.filaPestanas,
+        pil && s.filaSegmentada,
+        !pil && estrechas && s.filaBreve,
+      ]}
       accessibilityRole="tablist"
     >
       <Animated.View
@@ -108,11 +120,16 @@ export function Pestanas<T extends string>({
       />
       {opciones.map((opcion) => {
         const elegida = opcion.valor === activa
+        const visible = abreviar && opcion.textoCorto ? opcion.textoCorto : opcion.texto
         return (
           <Pressable
             key={opcion.valor}
             accessibilityRole="tab"
-            accessibilityLabel={opcion.texto}
+            accessibilityLabel={
+              Platform.OS === "web" && !opcion.texto.includes(visible)
+                ? visible + " · " + opcion.texto
+                : opcion.texto
+            }
             accessibilityState={{ selected: elegida, disabled: bloquearCambio && !elegida }}
             disabled={bloquearCambio && !elegida}
             onPress={() => cambiar(opcion.valor)}
@@ -127,10 +144,13 @@ export function Pestanas<T extends string>({
             style={({ pressed }) => [
               s.pestana,
               pil && s.pestanaSegmentada,
+              pil && estrechas && s.segmentoBreve,
               (pressed || (bloquearCambio && !elegida)) && s.deshabilitado,
             ]}
           >
-            <Text style={[s.textoPestana, elegida && s.textoActivo]}>{opcion.texto}</Text>
+            <Text style={[s.textoPestana, estrechas && s.textoBreve, elegida && s.textoActivo]}>
+              {visible}
+            </Text>
           </Pressable>
         )
       })}
@@ -216,6 +236,9 @@ const useEstilos = crearEstilos(({ tema }) =>
       backgroundColor: tema.superficie,
     },
     filaSegmentada: { flexGrow: 1, gap: espacio[4] },
+    filaBreve: { flexGrow: 1, justifyContent: "space-between", gap: 6 },
+    segmentoBreve: { paddingHorizontal: 6 },
+    textoBreve: { fontSize: 14, textAlign: "center" },
     pestanaSegmentada: {
       flexGrow: 1,
       flexShrink: 0,

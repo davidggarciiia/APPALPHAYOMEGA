@@ -141,3 +141,64 @@ it("el indicador diario muestra su tendencia con los registros disponibles", asy
     screen.getByRole("image", { name: "Sueño por día. Último registro: 8 h 00." }),
   ).toBeTruthy()
 })
+
+it("consulta solo fuerza al abrir Ejercicios, busca sin tildes y conserva la identidad de una variante", async () => {
+  const seguimiento = api()
+  const abrir = jest.fn()
+  const configuracion = jest.spyOn(seguimiento, "configuracion")
+  const dias = jest.spyOn(seguimiento, "dias")
+  const medidas = jest.spyOn(seguimiento, "medidas")
+  const pruebas = jest.spyOn(seguimiento, "pruebas")
+  const fuerza = jest.spyOn(seguimiento, "fuerza").mockResolvedValue({
+    ejercicios: Array.from({ length: 18 }, (_, i) => ({
+      ejercicioId: "e" + i,
+      nombre: i === 17 ? "Jalón al pecho en polea" : "Ejercicio " + String(i + 1).padStart(2, "0"),
+      puntos: [{ fecha: "2026-10-26", pesoKg: 50, repeticiones: 8, estimado: 63 }],
+    })),
+  })
+  await render(
+    <ProgresoCliente
+      modo="entrenador"
+      apartado="ejercicios"
+      clienteId="cliente"
+      abrirEjercicio={abrir}
+      seguimiento={seguimiento}
+      entrenamiento={entrenamiento}
+    />,
+  )
+  await screen.findByText("Ejercicio 01")
+  expect(fuerza).toHaveBeenCalledTimes(1)
+  for (const consulta of [configuracion, dias, medidas, pruebas])
+    expect(consulta).not.toHaveBeenCalled()
+  expect(screen.queryByText("Jalón al pecho en polea")).toBeNull()
+  await fireEvent.press(screen.getByText(/Ver más ejercicios/))
+  expect(screen.getByText("Jalón al pecho en polea")).toBeOnTheScreen()
+  const busqueda = screen.getByLabelText("Buscar ejercicio")
+  await fireEvent.changeText(busqueda, "inexistente")
+  expect(screen.getByText("No hay ejercicios con ese nombre.")).toBeOnTheScreen()
+  await fireEvent.changeText(busqueda, "PECHO JALON")
+  expect(screen.queryByText("Ejercicio 01")).toBeNull()
+  await fireEvent.press(screen.getByText("Jalón al pecho en polea"))
+  expect(abrir).toHaveBeenCalledWith("e17")
+  expect(fuerza).toHaveBeenCalledTimes(1)
+})
+
+it("el seguimiento permite ver indicadores sin abrir el editor ni cargar de nuevo el historial de fuerza", async () => {
+  const seguimiento = api()
+  const fuerza = jest.spyOn(seguimiento, "fuerza")
+  await render(
+    <ProgresoCliente
+      modo="entrenador"
+      apartado="registro"
+      clienteId="cliente"
+      abrirEjercicio={jest.fn()}
+      seguimiento={seguimiento}
+      entrenamiento={entrenamiento}
+    />,
+  )
+  const ajustes = await screen.findByRole("button", { name: "Configurar seguimiento" })
+  expect(screen.queryByText("Guardar seguimiento")).toBeNull()
+  expect(fuerza).not.toHaveBeenCalled()
+  await fireEvent.press(ajustes)
+  expect(screen.getByText("Guardar seguimiento")).toBeOnTheScreen()
+})

@@ -1,7 +1,7 @@
 import { useId } from "react"
 import { StyleSheet, Text, useWindowDimensions, View } from "react-native"
 import Svg, { Defs, LinearGradient, Rect, Stop } from "react-native-svg"
-import entrenador from "../../assets/entrenador.webp"
+import entrenador from "../../assets/color/entrenador.jpg"
 import { FotoPortada } from "../componentes/foto-portada"
 import { Icono } from "../componentes/iconos"
 import { Pulsable } from "../componentes/pulsable"

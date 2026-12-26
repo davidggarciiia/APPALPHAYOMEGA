@@ -18,6 +18,8 @@ export type SesionDelEjercicio = {
   ejercicio: EjercicioPrescrito
   series: SerieRegistrada[]
   rirPorSerie: Record<string, EjercicioPrescrito["rir"]>
+  /** Distingue varias apariciones sin romper la estadística conjunta de la sesión. */
+  partes?: { ejercicio: EjercicioPrescrito; series: SerieRegistrada[] }[]
 }
 
 export function esEjercicioDeProgresion(
@@ -34,44 +36,64 @@ export function historialDelEjercicio(
   resultados: ListadoResultados["resultados"],
   ejercicioId: string,
 ): SesionDelEjercicio[] {
-  return resultados
-    .flatMap(({ agenda, resultado }) => {
-      const ejercicios = resultado.prescripcion.ejercicios.filter(
-        (e) => e.ejercicioId === ejercicioId && (e.seccion ?? "principal") === "principal",
-      )
-      if (!ejercicios[0]) return []
-      const hechas = new Map(resultado.series.map((s) => [s.serieId, s]))
-      return [
-        {
+  return indexarHistorial(resultados, new Set([ejercicioId])).get(ejercicioId) ?? []
+}
+
+/** Una sola visita por sesión y por serie, sea una ficha o la revisión de 40 ejercicios. */
+export function indexarHistorial(
+  resultados: ListadoResultados["resultados"],
+  incluir: ReadonlySet<string>,
+): Map<string, SesionDelEjercicio[]> {
+  const indice = new Map<string, SesionDelEjercicio[]>()
+  if (!incluir.size) return indice
+  const ordenadas = [...resultados].sort(
+    (a, b) =>
+      b.agenda.fechaActual.localeCompare(a.agenda.fechaActual) ||
+      b.resultado.enviadoEn.localeCompare(a.resultado.enviadoEn) ||
+      b.resultado.sesionId.localeCompare(a.resultado.sesionId),
+  )
+  for (const { agenda, resultado } of ordenadas) {
+    const ejercicios = resultado.prescripcion.ejercicios.filter(
+      (e) => incluir.has(e.ejercicioId) && (e.seccion ?? "principal") === "principal",
+    )
+    if (!ejercicios.length) continue
+    const hechas = new Map(resultado.series.map((s) => [s.serieId, s]))
+    const juntas = new Map<string, SesionDelEjercicio>()
+    for (const ejercicio of ejercicios) {
+      const id = ejercicio.ejercicioId
+      let sesion = juntas.get(id)
+      if (!sesion) {
+        sesion = {
           sesionId: resultado.sesionId,
           fecha: agenda.fechaActual,
           enviadoEn: resultado.enviadoEn,
-          ejercicio: ejercicios[0],
-          rirPorSerie: Object.fromEntries(
-            ejercicios.flatMap((e) => e.series.map((s) => [s.id, e.rir])),
-          ),
-          series: ejercicios.flatMap((e) =>
-            e.series.map((prescrita): SerieRegistrada => {
-              const serie = hechas.get(prescrita.id)
-              return serie?.hecha
-                ? { ...serie.valores, serieId: serie.serieId, hecha: true }
-                : {
-                    ...prescrita,
-                    serieId: prescrita.id,
-                    hecha: false,
-                    ...(serie?.omitida && { omitida: true }),
-                  }
-            }),
-          ),
-        },
-      ]
-    })
-    .sort(
-      (a, b) =>
-        b.fecha.localeCompare(a.fecha) ||
-        b.enviadoEn.localeCompare(a.enviadoEn) ||
-        b.sesionId.localeCompare(a.sesionId),
-    )
+          ejercicio,
+          rirPorSerie: {},
+          series: [],
+          partes: [],
+        }
+        juntas.set(id, sesion)
+        const lista = indice.get(id) ?? []
+        lista.push(sesion)
+        indice.set(id, lista)
+      }
+      const series = ejercicio.series.map((prescrita): SerieRegistrada => {
+        const serie = hechas.get(prescrita.id)
+        return serie?.hecha
+          ? { ...serie.valores, serieId: serie.serieId, hecha: true }
+          : {
+              ...prescrita,
+              serieId: prescrita.id,
+              hecha: false,
+              ...(serie?.omitida && { omitida: true }),
+            }
+      })
+      for (const serie of series) sesion.rirPorSerie[serie.serieId] = ejercicio.rir
+      sesion.series.push(...series)
+      sesion.partes!.push({ ejercicio, series })
+    }
+  }
+  return indice
 }
 
 export type SemanaDeFuerza = {

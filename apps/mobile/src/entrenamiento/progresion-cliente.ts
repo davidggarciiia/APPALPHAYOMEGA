@@ -1,4 +1,4 @@
-import { sugerenciaDeProgresion, type SesionCliente } from "@alpha-omega/shared"
+import { aceptaProgresion, incrementoDesdeResultado, type SesionCliente } from "@alpha-omega/shared"
 import type { ApiDeCatalogo } from "../catalogo-ejercicios/api"
 import type { ApiEntrenamiento } from "./api"
 
@@ -23,14 +23,7 @@ export async function cargarSugerenciasDeProgresion(
   const ejercicios = sesion.prescripcion.ejercicios
   const sugerencias = await Promise.all(
     ejercicios.map(async (ejercicio) => {
-      if (
-        (ejercicio.seccion ?? "principal") !== "principal" ||
-        ejercicio.tipoCarga === "sinCarga" ||
-        ejercicio.calibrar ||
-        ejercicio.series.some((serie) => serie.tipoMedicion !== "repeticiones") ||
-        ejercicios.filter((e) => e.ejercicioId === ejercicio.ejercicioId).length !== 1
-      )
-        return null
+      if (!aceptaProgresion(ejercicio, sesion.prescripcion)) return null
       const ultima = historial.find(({ resultado }) =>
         resultado.prescripcion.ejercicios.some((e) => e.ejercicioId === ejercicio.ejercicioId),
       )
@@ -38,10 +31,6 @@ export async function cargarSugerenciasDeProgresion(
         (e) => e.ejercicioId === ejercicio.ejercicioId,
       )
       if (!ultima || anteriores?.length !== 1) return null
-      const anterior = anteriores[0]!
-      const series = ultima.resultado.series.flatMap((serie) =>
-        serie.hecha ? [{ ...serie.valores, serieId: serie.serieId, hecha: true }] : [],
-      )
       const grupo =
         ejercicio.subidaKg === undefined
           ? await catalogo.leer(ejercicio.ejercicioId).then(
@@ -49,12 +38,8 @@ export async function cargarSugerenciasDeProgresion(
               () => undefined,
             )
           : undefined
-      const sugerencia = sugerenciaDeProgresion(
-        { ...anterior, subidaKg: ejercicio.subidaKg },
-        series,
-        grupo,
-      )
-      return sugerencia ? ([ejercicio.id, sugerencia.incrementoKg] as const) : null
+      const incremento = incrementoDesdeResultado(ejercicio, ultima.resultado, grupo)
+      return incremento === undefined ? null : ([ejercicio.id, incremento] as const)
     }),
   )
   return new Map(sugerencias.filter((entrada) => entrada !== null))

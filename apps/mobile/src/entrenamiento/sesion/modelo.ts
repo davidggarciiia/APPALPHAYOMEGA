@@ -1,4 +1,5 @@
 import type { EjercicioPrescrito, Prescripcion, SeccionDeSesion } from "@alpha-omega/shared"
+import { serieDeRirFinal } from "../registro-modelo"
 import type {
   EdicionRegistro,
   EjercicioConDistancia,
@@ -189,10 +190,8 @@ export function ejercicioParaRirFinal(
 ): string | null {
   const ejercicio = prescripcion.ejercicios.find((e) => e.series.some((s) => s.id === serieId))
   if (ejercicio?.modoRir !== "alFinalizarEjercicio") return null
-  const reales = ejercicio.series.map((s) => edicion.series.find((r) => r.serieId === s.id))
-  return reales.some((r) => r?.hecha) && reales.every((r) => r?.hecha || r?.omitida)
-    ? ejercicio.id
-    : null
+  const porId = new Map(edicion.series.map((s) => [s.serieId, s]))
+  return serieDeRirFinal(ejercicio, porId) ? ejercicio.id : null
 }
 
 export function estadoDeEjercicio(

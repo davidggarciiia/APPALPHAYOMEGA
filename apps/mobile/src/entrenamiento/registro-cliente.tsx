@@ -15,7 +15,7 @@ import {
   View,
 } from "react-native"
 import { ZodError } from "zod"
-import type { Anterior, EjercicioPrescrito, SesionCliente } from "@alpha-omega/shared"
+import type { EjercicioPrescrito, SesionCliente } from "@alpha-omega/shared"
 import type { ApiEntrenamiento } from "./api"
 import { almacenDispositivo } from "./almacen-dispositivo"
 import { ErrorDeCopiaLocal } from "./almacen-local"
@@ -67,7 +67,8 @@ import { BarraAjuste, type BorradorManual } from "../componentes/barra-ajuste"
 import { Esqueleto, GrupoEsqueletos } from "../componentes/esqueleto"
 import { useMovimientoReducido } from "../componentes/movimiento"
 import { cargaSugeridaDeFase, textoDeAjustes } from "./plan/ajustes-fase"
-import { cargarSugerenciasDeProgresion } from "./progresion-cliente"
+import { RegistroGuiado } from "./sesion/registro-guiado"
+import { leerApoyo, SIN_APOYO } from "./apoyo-registro"
 
 type Serie = EdicionRegistro["series"][number]
 type Fase = "sesion" | "molestia"
@@ -201,7 +202,7 @@ function DescansoVivo({
   )
 }
 
-type FocoDeSesion = FocoSerie & { ejercicioId: string }
+type FocoDeSesion = FocoSerie & { ejercicioId: string; original?: string }
 type BorradorDeSesion = BorradorManual & { foco: FocoDeSesion }
 
 export function RegistroCliente({
@@ -210,7 +211,9 @@ export function RegistroCliente({
   api,
   salir,
   listo,
+  vistaInicial = "tabla",
 }: {
+  vistaInicial?: "guiada" | "tabla"
   cuenta: string
   id: string
   api: ApiEntrenamiento
@@ -219,6 +222,7 @@ export function RegistroCliente({
   listo?: () => void
 }): React.JSX.Element {
   const e = useEstilos()
+  const conGuia = vistaInicial === "guiada"
   const { height } = useWindowDimensions()
   const [control, setControl] = useState<RegistroControl | null>(null)
   const [aislado, setAislado] = useState<string | null>(null)
@@ -243,8 +247,7 @@ export function RegistroCliente({
   const [dialogo, setDialogo] = useState<"terminar" | null>(null)
   const [salidaPendiente, setSalidaPendiente] = useState<(() => void) | null>(null)
   const [tecnica, setTecnica] = useState<EjercicioPrescrito | null>(null)
-  const [anteriores, setAnteriores] = useState<Map<string, Anterior>>(new Map())
-  const [sugerencias, setSugerencias] = useState<ReadonlyMap<string, number>>(new Map())
+  const [apoyo, setApoyo] = useState<{ clave: string; datos: typeof SIN_APOYO } | null>(null)
   const [recordPersonal, setRecordPersonal] = useState<RecordPersonal | null>(null)
   const recordsCelebrados = useRef(new Set<string>())
   useEffect(() => {
@@ -290,28 +293,27 @@ export function RegistroCliente({
   }, [])
   const catalogo = useCatalogo()
   const acceso = useAccesoAFiguras()
-  const fechaDeProgresion = control?.documento?.sesion.agenda.fechaActual
-  const revisionDeProgresion = control?.documento?.sesion.revisionPrescripcion
-
+  const disponible = control?.documento?.sesion
+  const claveDeApoyo =
+    disponible &&
+    disponible.agenda.id === id &&
+    disponible.agenda.clienteId === cuenta &&
+    !disponible.enviadoEn
+      ? [cuenta, id, disponible.agenda.fechaActual, disponible.revisionPrescripcion].join("/")
+      : null
+  const { anteriores, sugerencias, zonas } =
+    apoyo && apoyo.clave === claveDeApoyo ? apoyo.datos : SIN_APOYO
   useEffect(() => {
-    let vigente = true
-    setSugerencias(new Map())
     const sesion = control?.documento?.sesion
-    if (
-      sesion &&
-      sesion.agenda.id === id &&
-      sesion.agenda.clienteId === cuenta &&
-      !sesion.enviadoEn
-    )
-      void cargarSugerenciasDeProgresion(api, catalogo, sesion)
-        .then((nuevas) => {
-          if (vigente) setSugerencias(nuevas)
-        })
-        .catch(() => undefined)
-    return () => {
-      vigente = false
-    }
-  }, [api, catalogo, control, cuenta, id, fechaDeProgresion, revisionDeProgresion])
+    if (!claveDeApoyo || !sesion) return
+    const peticion = new AbortController()
+    void leerApoyo(api, catalogo, sesion, peticion.signal)
+      .then((datos) => {
+        if (!peticion.signal.aborted) setApoyo({ clave: claveDeApoyo, datos })
+      })
+      .catch(() => undefined)
+    return () => peticion.abort()
+  }, [api, catalogo, control, claveDeApoyo])
 
   useFocusEffect(
     useCallback(() => {
@@ -340,16 +342,18 @@ export function RegistroCliente({
           )
           sesionDeBloque = local.sesion
           setBloque(pendiente < 0 ? Math.max(0, grupos.length - 1) : pendiente)
-          const lista = grupos[pendiente]?.ejercicios
+          const lista = grupos[pendiente < 0 ? grupos.length - 1 : pendiente]?.ejercicios
           // No saltes un bloque pendiente al recuperar el ejercicio elegido.
           const elegido =
-            lista && lista.length > 1
+            lista && (lista.length > 1 || conGuia)
               ? lista.find(
                   (e) =>
                     e.id === local.ejercicioElegidoId && e.series.some((s) => !cerradas.has(s.id)),
                 )
               : undefined
-          setAislado(elegido?.id ?? null)
+          const primera =
+            lista?.find((e) => e.series.some((s) => !cerradas.has(s.id))) ?? lista?.[0]
+          setAislado(elegido?.id ?? (conGuia ? (primera?.id ?? null) : null))
         }
         if (recuperando && c.documento && sesionDeRecords !== c.documento.sesion) {
           // Recuperar cambia la sesión; editar conserva su identidad, incluso con disco lento.
@@ -423,22 +427,8 @@ export function RegistroCliente({
         clearInterval(temporizador)
         actividad.remove()
       }
-    }, [cuenta, id, api, intento]),
+    }, [cuenta, id, api, intento, conGuia]),
   )
-
-  // «Anterior» sirve como referencia. Sin red, la sesión sigue sin él.
-  useEffect(() => {
-    let vigente = true
-    api
-      .anteriores(id)
-      .then((listado) => {
-        if (vigente) setAnteriores(new Map(listado.anteriores.map((a) => [a.ejercicioId, a])))
-      })
-      .catch(() => undefined)
-    return () => {
-      vigente = false
-    }
-  }, [api, id, cuenta])
 
   const documento = control?.documento
   const envioEnCurso = Boolean(documento?.intencionEnvio || documento?.envioPendiente)
@@ -451,6 +441,11 @@ export function RegistroCliente({
     !documento.edicion.tramoActivoDesde
   // Con la sesión abierta, sin pausa ni envío, el móvil no debe apagar la pantalla.
   usePantallaEncendida(enfocada && !!documento && !documento.resultado && !envioEnCurso && !enPausa)
+  const seriesActuales = documento?.edicion.series
+  const porId = useMemo(
+    () => new Map(seriesActuales?.map((fila) => [fila.serieId, fila])),
+    [seriesActuales],
+  )
   const prescripcionActual = documento?.sesion.prescripcion
   const grupos = useMemo(
     () => (prescripcionActual ? porSecciones(prescripcionActual) : []),
@@ -559,7 +554,10 @@ export function RegistroCliente({
     )
 
   const { prescripcion } = documento.sesion
-  const incompleto = Object.values(borradoresManuales).find((borrador) => borrador.invalido)?.foco
+  const invalidos = Object.values(borradoresManuales)
+    .filter((b) => b.invalido)
+    .map((b) => b.foco)
+  const incompleto = invalidos[0]
   const hayBorradoresInvalidos = Boolean(incompleto)
   const pausaDeNavegacion = (
     <PausaDeNavegacion
@@ -624,6 +622,11 @@ export function RegistroCliente({
   }
   const serie = (serieId: string, cambio: Partial<Serie>): boolean => {
     setErrorSerie(null)
+    const pendiente = invalidos.find((p) => p.serieId === serieId)
+    if (pendiente && (cambio.hecha || cambio.omitida)) {
+      setFoco(pendiente)
+      return false
+    }
     const actual = control.documento!.edicion
     const anterior = actual.series.find((s) => s.serieId === serieId)
     const ejercicio = prescripcion.ejercicios.find((e) => e.series.some((s) => s.id === serieId))
@@ -638,7 +641,7 @@ export function RegistroCliente({
         const registro = registroParaEnviar(prescripcion, nueva)
         const registrada = registro.series.find((s) => s.serieId === serieId)
         if (!anterior?.hecha && !recordsCelebrados.current.has(serieId) && ejercicio && registrada)
-          mejora = mejoraPersonal(registrada, anteriores.get(ejercicio.ejercicioId)?.valores)
+          mejora = mejoraPersonal(registrada, anteriores.get(ejercicio.id)?.valores)
       } catch {
         const prescrita = ejercicio?.series.find((s) => s.id === serieId)
         const sinPeso =
@@ -888,6 +891,7 @@ export function RegistroCliente({
   const ejercicios = grupo?.ejercicios ?? []
   const indiceAislado = aislado === null ? -1 : ejercicios.findIndex((e) => e.id === aislado)
   const individual = ejercicios[indiceAislado]
+  const guiada = conGuia && !!individual
   // En la lista, la acción inferior lleva a la primera serie pendiente.
   // Se mantiene la navegación entre bloques y la salida de la cabecera.
   const enLista = !individual && ejercicios.length > 1 && grupos.length === 1
@@ -947,9 +951,10 @@ export function RegistroCliente({
             cargaSugeridaDeFase(
               ejercicioEnFoco,
               prescripcion.fase?.ajustes.factorCarga,
-              anteriores.get(ejercicioEnFoco.ejercicioId)?.valores,
+              anteriores.get(ejercicioEnFoco.id)?.valores,
+              ejercicioEnFoco.series.find((s) => s.id === foco.serieId)?.tipoMedicion,
             ),
-            anteriores.get(ejercicioEnFoco.ejercicioId),
+            anteriores.get(ejercicioEnFoco.id),
           ),
         )
       : null
@@ -982,21 +987,99 @@ export function RegistroCliente({
     })
     setFase("molestia")
   }
+  const cabeceraLista = (
+    <View
+      style={[
+        e.bloques,
+        (pausado ||
+          control.errorLocal ||
+          control.sinRed ||
+          control.sinConsentimiento ||
+          control.conflicto ||
+          documento.respaldo) &&
+          e.finBloque,
+      ]}
+    >
+      {enPausaVisible && (
+        <View style={e.pausa}>
+          <Text accessibilityLiveRegion="polite" style={e.textoPausa}>
+            Entrenamiento en pausa. Continúa para anotar tus series.
+          </Text>
+          <BotonPrincipal texto="Continuar entrenamiento" onPress={reanudar} sinMargen />
+        </View>
+      )}
+      <Text
+        testID="estado-guardado"
+        accessibilityLiveRegion={control.errorLocal ? "polite" : "none"}
+        style={e.estadoOculto}
+      >
+        {control.errorLocal
+          ? "Error de guardado"
+          : control.guardando > 0
+            ? "Guardando…"
+            : "Guardado"}
+      </Text>
+      {avisos}
+      {prescripcion.nota && (
+        <View
+          accessible
+          accessibilityLabel={`Nota del entrenador: ${prescripcion.nota}`}
+          style={e.notaEntrenador}
+        >
+          <Text style={e.etiquetaNota}>NOTA DEL ENTRENADOR</Text>
+          <Text style={e.textoNota}>{prescripcion.nota}</Text>
+        </View>
+      )}
+      {!individual && pendientes > 0 && !edicion.series.some((serie) => serie.omitida) && (
+        <Text style={e.pista}>Para omitir una serie, mantén pulsada su casilla.</Text>
+      )}
+      {prescripcion.fase && textoDeAjustes(prescripcion.fase.ajustes) && (
+        <Text style={e.nota}>
+          {prescripcion.fase.nombre} · {textoDeAjustes(prescripcion.fase.ajustes)}
+        </Text>
+      )}
+    </View>
+  )
+  const pieLista = (
+    <View style={e.bloques}>
+      <Enlace texto="Añadir nota" onPress={() => setNota(!nota)} />
+      {(nota || edicion.notas !== "") && (
+        <Campo
+          etiqueta="Nota para tu entrenador"
+          value={edicion.notas}
+          editable={!bloqueado}
+          onChangeText={(notas) => cambiar({ ...control.documento!.edicion, notas })}
+          multiline
+          maxLength={2000}
+        />
+      )}
+    </View>
+  )
+  const avisarSerie = (aviso: DeshacerSerie): void =>
+    setDeshacer({ ...aviso, id: ++avisoId.current, iniciadoEn: Date.now() })
+  const seleccionar = (ejercicio: EjercicioPrescrito): void => {
+    const destino = grupos.findIndex((g) => g.ejercicios.some((e) => e.id === ejercicio.id))
+    if (destino < 0) return
+    setBloque(destino)
+    setErrorSerie(null)
+    enfocarEjercicio(ejercicio)
+  }
   return (
-    <SafeAreaView edges={["bottom"]} style={e.pantalla}>
+    <SafeAreaView edges={["bottom"]} style={[e.pantalla, conGuia && e.centrada]}>
       {pausaDeNavegacion}
-      <View style={e.cabecera}>
+      <View style={guiada ? e.cabeceraSimple : e.cabecera}>
         <RelojDeSesion edicion={edicion}>
           {({ segundos }) => (
             <CabeceraSesion
+              simple={guiada}
               hechas={hechas}
               total={edicion.series.length}
               segundos={segundos}
               enPausa={pausado}
               alternarPausa={pausado ? reanudar : edicion.tramoActivoDesde ? pausar : undefined}
               bloquearPausa={bloqueadoPorEnvio || !ajusteValido || hayBorradoresInvalidos}
-              salir={individual ? () => enfocarEjercicio() : salir && salirGuardando}
-              etiquetaVolver={individual ? "Volver al bloque" : undefined}
+              salir={individual && !guiada ? () => enfocarEjercicio() : salir && salirGuardando}
+              etiquetaVolver={individual && !guiada ? "Volver al bloque" : undefined}
               terminar={terminar}
               ocupado={ocupado}
               deshabilitado={seriesBloqueadas || hayBorradoresInvalidos}
@@ -1005,7 +1088,7 @@ export function RegistroCliente({
             />
           )}
         </RelojDeSesion>
-        {grupo && (
+        {grupo && !guiada && (
           <View
             accessible
             accessibilityRole="header"
@@ -1035,7 +1118,7 @@ export function RegistroCliente({
               )
               if (indice < 0) return
               cambiarBloque(indice)
-              if (grupos[indice]!.ejercicios.length > 1) setAislado(porCorregir.id)
+              if (conGuia || grupos[indice]!.ejercicios.length > 1) setAislado(porCorregir.id)
               setError("")
               setFoco(incompleto)
             }}
@@ -1057,149 +1140,125 @@ export function RegistroCliente({
           />
         )}
       </View>
-      <FlatList
-        ref={lista}
-        testID="lista-sesion"
-        data={individual ? [individual] : ejercicios}
-        keyExtractor={(ejercicio) => ejercicio.id}
-        initialNumToRender={4}
-        maxToRenderPerBatch={3}
-        windowSize={5}
-        removeClippedSubviews={false}
-        contentContainerStyle={[e.contenido, e.lista]}
-        keyboardShouldPersistTaps="handled"
-        keyboardDismissMode="on-drag"
-        automaticallyAdjustKeyboardInsets
-        ListHeaderComponent={
-          <View
-            style={[
-              e.bloques,
-              (pausado ||
-                control.errorLocal ||
-                control.sinRed ||
-                control.sinConsentimiento ||
-                control.conflicto ||
-                documento.respaldo) &&
-                e.finBloque,
-            ]}
-          >
-            {enPausaVisible && (
-              <View style={e.pausa}>
-                <Text accessibilityLiveRegion="polite" style={e.textoPausa}>
-                  Entrenamiento en pausa. Continúa para anotar tus series.
-                </Text>
-                <BotonPrincipal texto="Continuar entrenamiento" onPress={reanudar} sinMargen />
-              </View>
-            )}
-            <Text
-              testID="estado-guardado"
-              accessibilityLiveRegion={control.errorLocal ? "polite" : "none"}
-              style={e.estadoOculto}
-            >
-              {control.errorLocal
-                ? "Error de guardado"
-                : control.guardando > 0
-                  ? "Guardando…"
-                  : "Guardado"}
-            </Text>
-            {avisos}
-            {prescripcion.nota && (
-              <View
-                accessible
-                accessibilityLabel={`Nota del entrenador: ${prescripcion.nota}`}
-                style={e.notaEntrenador}
-              >
-                <Text style={e.etiquetaNota}>NOTA DEL ENTRENADOR</Text>
-                <Text style={e.textoNota}>{prescripcion.nota}</Text>
-              </View>
-            )}
-            {!individual && pendientes > 0 && !edicion.series.some((serie) => serie.omitida) && (
-              <Text style={e.pista}>Para omitir una serie, mantén pulsada su casilla.</Text>
-            )}
-            {prescripcion.fase && textoDeAjustes(prescripcion.fase.ajustes) && (
-              <Text style={e.nota}>
-                {prescripcion.fase.nombre} · {textoDeAjustes(prescripcion.fase.ajustes)}
-              </Text>
-            )}
-          </View>
-        }
-        renderItem={({ item: ejercicio, index }) => {
-          const enCurso =
-            ejercicio.series.find((s) => {
-              const real = edicion.series.find((r) => r.serieId === s.id)
-              return !real?.hecha && !real?.omitida
-            })?.id ?? null
-          return (
-            <View key={ejercicio.id} testID="series-del-ejercicio" style={e.finBloque}>
-              {ejercicios.length > 1 && (
-                <View style={e.modo}>
-                  <Text style={e.indice}>
-                    EJERCICIO {(individual ? indiceAislado : index) + 1} / {ejercicios.length}
-                  </Text>
-                  <Pressable
-                    accessibilityRole="button"
-                    accessibilityLabel={
-                      individual ? "Ver todo el bloque" : "Enfocar " + ejercicio.nombre
-                    }
-                    onPress={() => enfocarEjercicio(individual ? undefined : ejercicio)}
-                    style={e.alternar}
-                  >
-                    <Text style={e.accionModo}>
-                      {individual ? "Ver todo el bloque" : "Enfocar"}
+      {guiada && individual ? (
+        <RegistroGuiado
+          key={individual.id}
+          ejercicio={individual}
+          grupos={grupos}
+          prescripcion={prescripcion}
+          series={edicion.series}
+          zonas={zonas}
+          anterior={anteriores.get(individual.id)}
+          incremento={sugerencias.get(individual.id)}
+          recordPersonal={recordPersonal}
+          bloqueado={seriesBloqueadas}
+          noTerminar={hayBorradoresInvalidos}
+          porCorregir={invalidos.filter((f) => f.ejercicioId === individual.id)}
+          foco={foco?.ejercicioId === individual.id ? foco : null}
+          seleccionar={seleccionar}
+          tabla={() => enfocarEjercicio()}
+          cambiar={serie}
+          enfocar={(nuevo) => {
+            interaccionBloques.current = true
+            if (!nuevo) return setFoco(null)
+            const real = edicion.series.find((r) => r.serieId === nuevo.serieId)
+            const previo = borradoresManuales[`${nuevo.serieId}-${nuevo.celda}`]?.foco
+            setFoco(
+              previo ?? {
+                ...nuevo,
+                ejercicioId: individual.id,
+                original: nuevo.celda === "peso" ? real?.peso : real?.valor,
+              },
+            )
+          }}
+          avisar={avisarSerie}
+          deshacer={!ajuste && avisoDeshacer}
+          terminar={terminar}
+          verTecnica={() => setTecnica(individual)}
+          verMolestia={() => abrirMolestia(individual)}
+          error={errorSerie?.ejercicioId === individual.id ? errorSerie.mensaje : undefined}
+          cabecera={cabeceraLista}
+          pie={pieLista}
+        />
+      ) : (
+        <FlatList
+          ref={lista}
+          testID="lista-sesion"
+          data={individual ? [individual] : ejercicios}
+          keyExtractor={(ejercicio) => ejercicio.id}
+          initialNumToRender={4}
+          maxToRenderPerBatch={3}
+          windowSize={5}
+          removeClippedSubviews={false}
+          contentContainerStyle={[e.contenido, e.lista]}
+          keyboardShouldPersistTaps="handled"
+          keyboardDismissMode="on-drag"
+          automaticallyAdjustKeyboardInsets
+          ListHeaderComponent={cabeceraLista}
+          renderItem={({ item: ejercicio, index }) => {
+            const enCurso =
+              ejercicio.series.find((s) => {
+                const real = edicion.series.find((r) => r.serieId === s.id)
+                return !real?.hecha && !real?.omitida
+              })?.id ?? null
+            return (
+              <View key={ejercicio.id} testID="series-del-ejercicio" style={e.finBloque}>
+                {(conGuia || ejercicios.length > 1) && (
+                  <View style={e.modo}>
+                    <Text style={e.indice}>
+                      EJERCICIO {(individual ? indiceAislado : index) + 1} / {ejercicios.length}
                     </Text>
-                  </Pressable>
-                </View>
-              )}
-              <TablaSeries
-                individual={!!individual}
-                ejercicio={ejercicio}
-                series={edicion.series}
-                bloqueado={bloqueadoPorEnvio || !ajusteValido}
-                pausado={enPausaVisible}
-                reanudar={reanudar}
-                cambiar={serie}
-                enCurso={enCurso}
-                anterior={anteriores.get(ejercicio.ejercicioId)}
-                incrementoSugerido={sugerencias.get(ejercicio.id)}
-                factorCarga={prescripcion.fase?.ajustes.factorCarga}
-                recordPersonal={recordPersonal}
-                recordsCelebrados={recordsCelebrados.current}
-                verTecnica={() => setTecnica(ejercicio)}
-                verMolestia={() => abrirMolestia(ejercicio)}
-                enfocada={foco?.ejercicioId === ejercicio.id ? foco : null}
-                enfocar={(serieId, celda) => {
-                  interaccionBloques.current = true
-                  setFoco({ ejercicioId: ejercicio.id, serieId, celda })
-                }}
-                avisarDeshacer={(aviso) =>
-                  setDeshacer({ ...aviso, id: ++avisoId.current, iniciadoEn: Date.now() })
-                }
-                error={errorSerie?.ejercicioId === ejercicio.id ? errorSerie.mensaje : undefined}
-                intentoError={errorSerie?.intento}
-              />
-            </View>
-          )
-        }}
-        ListFooterComponent={
-          <View style={e.bloques}>
-            <Enlace texto="Añadir nota" onPress={() => setNota(!nota)} />
-            {(nota || edicion.notas !== "") && (
-              <Campo
-                etiqueta="Nota para tu entrenador"
-                value={edicion.notas}
-                editable={!bloqueado}
-                onChangeText={(notas) => cambiar({ ...control.documento!.edicion, notas })}
-                multiline
-                maxLength={2000}
-              />
-            )}
-          </View>
-        }
-      />
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityLabel={
+                        individual ? "Ver todo el bloque" : "Enfocar " + ejercicio.nombre
+                      }
+                      onPress={() => enfocarEjercicio(individual ? undefined : ejercicio)}
+                      style={e.alternar}
+                    >
+                      <Text style={e.accionModo}>
+                        {individual ? "Ver todo el bloque" : "Enfocar"}
+                      </Text>
+                    </Pressable>
+                  </View>
+                )}
+                <TablaSeries
+                  individual={!!individual}
+                  ejercicio={ejercicio}
+                  series={edicion.series}
+                  indiceSeries={porId}
+                  bloqueado={bloqueadoPorEnvio || !ajusteValido}
+                  pausado={enPausaVisible}
+                  reanudar={reanudar}
+                  cambiar={serie}
+                  enCurso={enCurso}
+                  anterior={anteriores.get(ejercicio.id)}
+                  incrementoSugerido={sugerencias.get(ejercicio.id)}
+                  factorCarga={prescripcion.fase?.ajustes.factorCarga}
+                  recordPersonal={recordPersonal}
+                  recordsCelebrados={recordsCelebrados.current}
+                  verTecnica={() => setTecnica(ejercicio)}
+                  verMolestia={() => abrirMolestia(ejercicio)}
+                  enfocada={foco?.ejercicioId === ejercicio.id ? foco : null}
+                  enfocar={(serieId, celda) => {
+                    interaccionBloques.current = true
+                    setFoco({ ejercicioId: ejercicio.id, serieId, celda })
+                  }}
+                  avisarDeshacer={avisarSerie}
+                  error={errorSerie?.ejercicioId === ejercicio.id ? errorSerie.mensaje : undefined}
+                  intentoError={errorSerie?.intento}
+                />
+              </View>
+            )
+          }}
+          ListFooterComponent={pieLista}
+        />
+      )}
       {ajuste && foco && (
         <BarraAjuste
           key={`${foco.serieId}-${foco.celda}`}
           {...ajuste}
+          iniciarManual={guiada}
           integrada
           margenInferior={8}
           encabezado={
@@ -1215,6 +1274,14 @@ export function RegistroCliente({
           borradorInicial={borradoresManuales[`${foco.serieId}-${foco.celda}`]}
           alCambiarBorrador={(borrador) => {
             interaccionBloques.current = true
+            // Las entradas válidas ya se guardan al escribir. Evita recuperar un valor anterior tras usar ±.
+            if (guiada && borrador && !borrador.invalido) borrador = null
+            // No guardes un prefijo ("5" al intentar escribir "52,5") si el texto queda incompleto.
+            if (guiada && borrador?.invalido && foco.original !== undefined && realEnFoco) {
+              const campo = foco.celda === "peso" ? "peso" : "valor"
+              if (realEnFoco[campo] !== foco.original)
+                serie(foco.serieId, { [campo]: foco.original })
+            }
             const clave = `${foco.serieId}-${foco.celda}`
             setBorradoresManuales((anteriores) => {
               if (
@@ -1243,7 +1310,7 @@ export function RegistroCliente({
           }
         />
       )}
-      {(!ajuste || height >= 550) && (
+      {!guiada && (!ajuste || height >= 550) && (
         <View style={e.pie}>
           {individual && indiceAislado > 0 ? (
             <Enlace
@@ -1284,7 +1351,7 @@ export function RegistroCliente({
           </View>
         </View>
       )}
-      {avisoDeshacer && !ajuste && <View style={e.deshacer}>{avisoDeshacer}</View>}
+      {!guiada && avisoDeshacer && !ajuste && <View style={e.deshacer}>{avisoDeshacer}</View>}
       {tecnica && (
         <VerTecnica
           cuenta={cuenta}
@@ -1313,6 +1380,7 @@ export function RegistroCliente({
 const useEstilos = crearEstilos(({ tipo, tema }) =>
   StyleSheet.create({
     pantalla: { flex: 1 },
+    centrada: { alignSelf: "center", width: "100%", maxWidth: 650 },
     modo: {
       flexDirection: "row",
       alignItems: "center",
@@ -1336,6 +1404,7 @@ const useEstilos = crearEstilos(({ tipo, tema }) =>
     accionModo: { ...tipo.fila, fontSize: 14, color: tema.acento },
     alternar: { minHeight: 44, justifyContent: "center", paddingHorizontal: 10 },
     cabecera: { paddingHorizontal: 20 },
+    cabeceraSimple: { paddingHorizontal: 10 },
     tituloBloque: { gap: 8, paddingVertical: 6 },
     nombreBloque: { ...tipo.titulo, color: tema.texto },
     detalleBloque: { ...tipo.secundario, marginTop: -4 },

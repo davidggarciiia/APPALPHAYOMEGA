@@ -2,6 +2,11 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react-nativ
 import type { SesionEntrenador } from "@alpha-omega/shared"
 import AjustarSesion from "../../app/entrenador/sesion/[id]/ajustar"
 
+jest.mock("react-native-safe-area-context", () => ({
+  ...jest.requireActual("react-native-safe-area-context"),
+  useSafeAreaInsets: () => ({ top: 0, right: 0, bottom: 18, left: 0 }),
+}))
+
 const mockBack = jest.fn()
 const mockLeer = jest.fn()
 const mockAjustar = jest.fn()
@@ -59,11 +64,13 @@ it("ajustar una carga conserva toda la información de la sesión publicada", as
   mockLeer.mockResolvedValue(original)
   mockAjustar.mockResolvedValue(original)
   await render(<AjustarSesion />)
+  await fireEvent.press(await screen.findByRole("button", { name: /^Editar 1\. Press/ }))
   await fireEvent.changeText(
     await screen.findByLabelText("Peso kg — Press, serie 1 (opcional)"),
     "42",
   )
-  await fireEvent.press(screen.getByRole("button", { name: "Guardar ajuste" }))
+  await fireEvent.press(screen.getByRole("button", { name: "Listo" }))
+  await fireEvent.press(await screen.findByRole("button", { name: "Guardar ajuste" }))
   await waitFor(() => expect(mockAjustar).toHaveBeenCalled())
   expect(mockAjustar.mock.calls[0]![1]).toMatchObject({
     duracion: original.prescripcion.duracion,

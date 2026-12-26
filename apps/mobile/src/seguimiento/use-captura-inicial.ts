@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react"
 import type { MedioFoto, SolicitarSubida } from "@alpha-omega/shared"
+import { faltaDe } from "../lib/errores"
 import type { ApiMedios } from "./medios-api"
 import { obtenerFoto, type FotoPreparada, type OrigenFoto } from "./preparar-foto"
 import { soltarCopia, subirFoto } from "./subir-foto"
@@ -13,6 +14,11 @@ export type DestinoInicial = {
   alBloquear: (bloqueado: boolean) => void
 }
 
+type DestinoProgreso = Omit<DestinoInicial, "valoracionId" | "alBloquear"> & {
+  progresoDirecto: true
+  alBloquear?: never
+}
+
 type Captura = {
   origen: OrigenFoto
   foto: FotoPreparada
@@ -21,9 +27,9 @@ type Captura = {
 type Fase = "libre" | "preparando" | "previa" | "subiendo" | "confirmando" | "fallo"
 type Aviso = { mensaje: string; ajustes?: boolean }
 
-/** La copia y los datos del envío sobreviven al fallo, pero nunca a la visita. */
+/** La copia y la misma operación sobreviven al fallo, pero nunca al desmontar la captura. */
 export function useCapturaInicial(
-  { clienteId, valoracionId, fechaToma, api, nuevoId, alBloquear }: DestinoInicial,
+  destino: DestinoInicial | DestinoProgreso,
   alGuardar: (medio: MedioFoto) => void,
   alReleer: () => void,
 ): {
@@ -31,10 +37,12 @@ export function useCapturaInicial(
   foto?: FotoPreparada
   aviso: Aviso | null
   elegir: (origen: OrigenFoto, pose: Pick<MedioFoto, "vista" | "etiqueta">) => Promise<void>
-  enviar: () => Promise<void>
+  origen?: OrigenFoto
+  enviar: (fecha?: string) => Promise<void>
   descartar: () => void
   repetir: () => void
 } {
+  const { clienteId, fechaToma, api, nuevoId, alBloquear } = destino
   const [fase, cambiar] = useState<Fase>("libre")
   const [aviso, avisar] = useState<Aviso | null>(null)
   const captura = useRef<Captura | null>(null)
@@ -58,7 +66,7 @@ export function useCapturaInicial(
     }
   }, [])
   const bloqueado = fase !== "libre"
-  useEffect(() => alBloquear(bloqueado), [alBloquear, bloqueado])
+  useEffect(() => alBloquear?.(bloqueado), [alBloquear, bloqueado])
 
   const elegir = async (
     origen: OrigenFoto,
@@ -78,7 +86,10 @@ export function useCapturaInicial(
           datos: {
             operacionId: nuevoId(),
             clienteId,
-            destino: { tipo: "valoracion", valoracionId },
+            destino:
+              "progresoDirecto" in destino
+                ? { tipo: "progreso" }
+                : { tipo: "valoracion", valoracionId: destino.valoracionId },
             vista,
             etiqueta,
             fechaToma,
@@ -96,9 +107,13 @@ export function useCapturaInicial(
     }
   }
 
-  const enviar = async (): Promise<void> => {
+  const enviar = async (fecha?: string): Promise<void> => {
     const pendiente = captura.current
     if (!pendiente || envio.current) return
+    // En un reintento hay que mantener también la fecha de la primera confirmación.
+    if (fase === "previa" && fecha && pendiente.datos.destino.tipo === "progreso")
+      pendiente.datos.fechaToma = fecha
+    avisar(null)
     const control = new AbortController()
     envio.current = control
     cambiar("subiendo")
@@ -111,8 +126,17 @@ export function useCapturaInicial(
       soltar()
       cambiar("libre")
       alGuardar(medio)
-    } catch {
-      if (montado.current) cambiar("fallo")
+    } catch (error) {
+      if (montado.current) {
+        if ("progresoDirecto" in destino)
+          avisar({
+            mensaje: faltaDe(
+              error,
+              "No se pudo confirmar la foto. Puedes reintentar sin repetir la toma.",
+            ).texto,
+          })
+        cambiar("fallo")
+      }
     } finally {
       envio.current = null
       if (!montado.current) soltar()
@@ -123,7 +147,8 @@ export function useCapturaInicial(
     if (!captura.current || envio.current) return
     soltar()
     cambiar("libre")
-    // Si solo se perdió la respuesta, la foto ya podría estar en la visita.
+    avisar(null)
+    // Si solo se perdió la respuesta, la foto ya podría estar en el historial.
     if (fase === "fallo") alReleer()
   }
   const repetir = (): void => {
@@ -132,5 +157,14 @@ export function useCapturaInicial(
     soltar()
     void elegir(anterior.origen, anterior.datos)
   }
-  return { fase, foto: captura.current?.foto, aviso, elegir, enviar, descartar, repetir }
+  return {
+    fase,
+    origen: captura.current?.origen,
+    foto: captura.current?.foto,
+    aviso,
+    elegir,
+    enviar,
+    descartar,
+    repetir,
+  }
 }

@@ -1,5 +1,6 @@
 import type { ResumenSemanal } from "@alpha-omega/shared"
 
+import { normalizar } from "../lib/busqueda"
 import { lunesDeSemana, sumarDias } from "../entrenamiento/fechas"
 
 type Cliente = ResumenSemanal["clientes"][number]
@@ -7,11 +8,7 @@ type Cliente = ResumenSemanal["clientes"][number]
 export const nombreCliente = (cliente: { nombre: string; apellidos: string | null }): string =>
   [cliente.nombre, cliente.apellidos].filter(Boolean).join(" ")
 
-export const normalizar = (texto: string): string =>
-  texto
-    .normalize("NFD")
-    .replace(/[\u0300-\u036f]/g, "")
-    .toLowerCase()
+export { normalizar } from "../lib/busqueda"
 
 /**
  * El agregado ya contiene toda la semana. Calculamos los motivos una sola vez

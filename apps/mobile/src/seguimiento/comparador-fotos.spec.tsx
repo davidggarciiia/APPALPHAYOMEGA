@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, jest } from "@jest/globals"
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react-native"
-import { Platform, StyleSheet } from "react-native"
+import { Dimensions, Platform, StyleSheet } from "react-native"
 import { MedioFotoSchema, type AccesoMedio, type MedioFoto } from "@alpha-omega/shared"
 
 import { ComparadorFotos } from "./comparador-fotos"
@@ -961,25 +961,38 @@ describe("eliminar", () => {
 })
 
 describe("uso en pantallas estrechas", () => {
-  it("pone las fotos lado a lado si caben y las apila si no", async () => {
-    const api = apiFalsa()
-    await render(
-      <ComparadorFotos fotos={[frenteEnero, frenteSeptiembre]} api={api} puedeBorrar={nadie} />,
-    )
-    await screen.findByLabelText("Frente, 24 sep 2026")
-    const direccion = (): unknown =>
-      StyleSheet.flatten(screen.getByTestId("fotos-comparadas").props.style).flexDirection
-    const medir = async (width: number): Promise<void> => {
-      await fireEvent(screen.getByTestId("fotos-comparadas"), "layout", {
-        nativeEvent: { layout: { x: 0, y: 0, width, height: 600 } },
-      })
-    }
+  it.each([1, 2])(
+    "adapta las fotos al ancho disponible y al tamaño de letra ×%i",
+    async (fontScale) => {
+      const ventana = Dimensions.get("window")
+      Dimensions.set({ window: { ...ventana, fontScale } })
+      try {
+        const api = apiFalsa()
+        await render(
+          <ComparadorFotos fotos={[frenteEnero, frenteSeptiembre]} api={api} puedeBorrar={nadie} />,
+        )
+        await screen.findByLabelText("Frente, 24 sep 2026")
+        const direccion = (): unknown =>
+          StyleSheet.flatten(screen.getByTestId("fotos-comparadas").props.style).flexDirection
+        const medir = async (width: number): Promise<void> => {
+          await fireEvent(screen.getByTestId("fotos-comparadas"), "layout", {
+            nativeEvent: { layout: { x: 0, y: 0, width, height: 600 } },
+          })
+        }
 
-    await medir(250)
-    expect(direccion()).toBe("column")
-    await medir(318)
-    expect(direccion()).toBe("row")
-  })
+        await medir(250)
+        expect(direccion()).toBe("column")
+        await medir(280)
+        expect(direccion()).toBe(fontScale === 1 ? "row" : "column")
+        await medir(318)
+        expect(direccion()).toBe(fontScale === 1 ? "row" : "column")
+        await medir(600)
+        expect(direccion()).toBe("row")
+      } finally {
+        Dimensions.set({ window: ventana })
+      }
+    },
+  )
 
   it("los controles miden al menos 44 px de alto", async () => {
     const api = apiFalsa()
@@ -1093,4 +1106,34 @@ describe("superposición de dos vistas", () => {
     expect(screen.queryByRole("button", { name: "Superponer" })).toBeNull()
     expect(screen.getByLabelText("Frente, 24 sep 2026: foto retirada")).toBeTruthy()
   })
+})
+
+it("en la ficha compacta solo ofrece eliminar al desplegar los detalles y exige confirmación", async () => {
+  const api = apiFalsa()
+  await render(
+    <ComparadorFotos
+      fotos={[frenteEnero, frenteMayo, frenteSeptiembre, espaldaSeptiembre]}
+      api={api}
+      puedeBorrar={(f) => f.id === frenteEnero.id}
+      desdeResumen
+      compacto
+    />,
+  )
+  await screen.findByLabelText("Frente, 10 ene 2026")
+  expect(screen.queryByRole("button", { name: /Eliminar la foto/ })).toBeNull()
+  await fireEvent.press(screen.getByRole("button", { name: "Detalles de las fotos" }))
+  expect(screen.getAllByText("Subida por Entrenadora Demo")).toHaveLength(2)
+  expect(screen.getAllByRole("button", { name: /Eliminar la foto/ })).toHaveLength(1)
+  await fireEvent.press(
+    screen.getByRole("button", { name: "Eliminar la foto de Frente, 10 ene 2026" }),
+  )
+  expect(await screen.findByText("¿Eliminar esta foto?")).toBeTruthy()
+  expect(api.borrar).not.toHaveBeenCalled()
+  await fireEvent.press(screen.getByRole("button", { name: "Cancelar" }))
+  await fireEvent.press(screen.getByRole("radio", { name: "Espalda" }))
+  expect(screen.queryByRole("button", { name: /Eliminar la foto/ })).toBeNull()
+  expect(
+    screen.getByRole("button", { name: "Detalles de las fotos", expanded: false }),
+  ).toBeTruthy()
+  expect(api.borrar).not.toHaveBeenCalled()
 })

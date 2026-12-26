@@ -44,6 +44,8 @@ it("añade, quita y reordena filas directamente sin mezclar sus valores", async 
   await vista.rerender(tabla([banca, remo]))
   for (const propiedad of ["entering", "exiting", "layout"])
     expect(screen.getByTestId("ejercicio-constructor-segundo").props[propiedad]).toBeUndefined()
+  expect(screen.queryByRole("button", { name: "Subir Remo" })).toBeNull()
+  await fireEvent.press(screen.getByRole("button", { name: "Ordenar o quitar Remo, posición 2" }))
   await fireEvent.press(screen.getByRole("button", { name: "Subir Remo" }))
   expect(mover).toHaveBeenCalledWith(remo.id, -1)
   await vista.rerender(tabla([remo, banca]))

@@ -1,4 +1,5 @@
 import type { EjercicioEnRutina, SesionEnRutina } from "@alpha-omega/shared"
+import { modoDeRir } from "../../entrenamiento/sesion/campos-serie"
 import { filaDeEjercicio, seccionesDeSesion, type RutinaPdf, type Tecnica } from "./modelo"
 import {
   ALTO,
@@ -198,7 +199,7 @@ export async function esfuerzoYRegistro(
   abrir: Abrir,
 ): Promise<Pagina | null> {
   const ejercicios = datos.patron.sesiones.flatMap((s) => s.ejercicios)
-  const rir = ejercicios.flatMap((e) => (e.rir ? [e.rir] : []))
+  const conRir = ejercicios.some((e) => e.rir || modoDeRir(e) !== "desactivado")
   const calibrar = ejercicios.some((e) => e.calibrar)
   const subida = ejercicios.some((e) => e.subidaKg)
   const rango = ejercicios.some((e) =>
@@ -207,7 +208,7 @@ export async function esfuerzoYRegistro(
         s.tipoMedicion === "repeticiones" && (s.repeticionesMax ?? s.repeticiones) > s.repeticiones,
     ),
   )
-  if (!datos.plan && !rir.length && !calibrar && !subida && !rango) return null
+  if (!datos.plan && !conRir && !calibrar && !subida && !rango) return null
   const pagina = await abrir(false)
   const { p } = pagina
   let y = pagina.y
@@ -225,7 +226,7 @@ export async function esfuerzoYRegistro(
     const paso = CAJA / (max + 1)
     for (let i = 0; i <= max; i++) {
       p.rect(MARGEN + paso * i, y + 3, paso - 2, 30, oro, 0.18 + (0.82 * i) / max)
-      const n = String(i)
+      const n = max === 5 && i === 5 ? "5+" : String(i)
       p.texto(
         n,
         MARGEN + paso * (i + 0.5) - f.fuerte.widthOfTextAtSize(n, 12) / 2,
@@ -238,12 +239,12 @@ export async function esfuerzoYRegistro(
     p.texto(fin, FIN, y + 48, f.fuerte, 9, bronce, true)
     y += 62
   }
-  if (rir.length) {
+  if (conRir) {
     titulo("RIR  /  REPETICIONES EN RESERVA")
     parrafo(
-      "Al terminar la serie, calcula cuántas repeticiones más podrías hacer con la misma técnica. Respeta el margen que indique tu entrenador.",
+      "Si al acabar la serie te quedaban dos repeticiones más con buena técnica, anota un 2. En «RIR final» apunta un único valor al terminar el ejercicio.",
     )
-    escala(5, "Sin repeticiones en reserva", "Cinco repeticiones en reserva")
+    escala(5, "Sin repeticiones en reserva", "Cinco o más en reserva")
   }
   titulo("RPE  /  ESFUERZO DE LA SESIÓN")
   parrafo(
@@ -268,7 +269,7 @@ export async function esfuerzoYRegistro(
     "Registra el trabajo real de cada serie. Si cambias de ejercicio o te cuesta mantener la técnica, deja una nota para tu entrenador.",
   )
   parrafo(
-    "Para avisar de una molestia, usa el aviso junto al ejercicio. Indica dónde la has notado, cuándo apareció y con qué intensidad.",
+    "Si notas una molestia, abre «Más opciones» en el registro guiado. Indica dónde la notas, cuándo apareció y con qué intensidad.",
   )
   return p
 }

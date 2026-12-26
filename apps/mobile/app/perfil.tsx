@@ -4,7 +4,7 @@ import Constants from "expo-constants"
 import { useRouter } from "expo-router"
 import { useEffect, useState } from "react"
 import { Controller, useForm } from "react-hook-form"
-import { Pressable, StyleSheet, Text, View } from "react-native"
+import { Platform, Pressable, StyleSheet, Text, View } from "react-native"
 import { z } from "zod"
 import { CambiosDePerfilSchema, type PerfilPropio } from "@alpha-omega/shared"
 import {
@@ -290,7 +290,11 @@ export default function Perfil(): React.JSX.Element {
           {perfil.rol === "entrenador" && (
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel="Nutricionista. Reparto de clientes y alta de su perfil"
+              accessibilityLabel={
+                Platform.OS === "web"
+                  ? undefined
+                  : "Nutricionista. Reparto de clientes y alta de su perfil"
+              }
               onPress={() => router.push("/nutricionista")}
               style={({ pressed }) => [s.tarjeta, s.filaEnlace, pressed && s.pulsada]}
             >

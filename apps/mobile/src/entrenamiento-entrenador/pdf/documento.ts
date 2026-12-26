@@ -15,6 +15,7 @@ import type { Tematica } from "./fotos"
 import { elegirFoto, portadaDe, type Foto, type Ilustracion, type Zona } from "./seleccion-fotos"
 import { tecnicaDeSesion, esfuerzoYRegistro, enlaceTecnica } from "./guia"
 import { filaDeEjercicio, seccionesDeSesion, type RutinaPdf } from "./modelo"
+import { registroEnPapel } from "./registro"
 import {
   ALTO,
   ANCHO,
@@ -267,7 +268,8 @@ async function paginaDeSesion(
     y += 14 + nota.length * 15
   }
   let orden = 0
-  for (const grupo of seccionesDeSesion(sesion)) {
+  const secciones = seccionesDeSesion(sesion)
+  for (const grupo of secciones) {
     const titulo = lineas(grupo.titulo.toUpperCase(), f.titulo, 17, CAJA - 142)
     const tiempo = lineas(grupo.minutos, f.fuerte, 10.5, 120)
     const detalle = lineas(grupo.detalle, f.fuerte, 10, CAJA - 28)
@@ -303,7 +305,8 @@ async function paginaDeSesion(
       const { celdas, notas } = filaDeEjercicio(ejercicio, datos.nombres, sesion.circuito?.vueltas)
       const nombre = lineas(celdas[0]!, f.fuerte, 12, CAJA - 208)
       const pauta = lineas(celdas[1]!, f.titulo, 16, 158)
-      const prescripcion = ["RIR", "Descanso", "Carga inicial", "Subida"]
+      const etiquetaRir = ejercicio.modoRir === "alFinalizarEjercicio" ? "RIR final" : "RIR"
+      const prescripcion = [etiquetaRir, "Descanso", "Carga inicial", "Subida"]
         .flatMap((etiqueta, i) => {
           const valor = celdas[i + 2]
           return !valor || valor === "-" ? [] : [etiqueta + " " + valor]
@@ -337,6 +340,14 @@ async function paginaDeSesion(
     }
     y += 6
   }
+  if (p === primera)
+    registroEnPapel(
+      p,
+      f,
+      y,
+      secciones.flatMap((g) => g.ejercicios),
+      datos.nombres,
+    )
   return primera
 }
 

@@ -28,10 +28,12 @@ export function usePrivacidadFotos(
 
 export function CabeceraFotos({
   titulo,
+  mostrar = "Mostrar fotos",
   ocultas,
   alternar,
 }: {
   titulo: string
+  mostrar?: string
   ocultas: boolean
   alternar: () => void
 }): React.JSX.Element {
@@ -42,7 +44,7 @@ export function CabeceraFotos({
       <Text style={s.titulo} accessibilityRole="header">
         {titulo}
       </Text>
-      <Pulsable style={s.boton} onPress={alternar}>
+      <Pulsable style={s.boton} onPress={alternar} accessibilityState={{ expanded: !ocultas }}>
         <View aria-hidden>
           <Svg
             width={18}
@@ -57,7 +59,7 @@ export function CabeceraFotos({
             {!ocultas && <Path d="M3 3L21 21" strokeLinecap="round" />}
           </Svg>
         </View>
-        <Text style={s.accion}>{ocultas ? "Mostrar fotos" : "Ocultar fotos"}</Text>
+        <Text style={s.accion}>{ocultas ? mostrar : "Ocultar fotos"}</Text>
       </Pulsable>
     </View>
   )

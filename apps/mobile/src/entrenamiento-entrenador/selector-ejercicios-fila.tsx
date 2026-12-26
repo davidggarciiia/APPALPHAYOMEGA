@@ -1,11 +1,15 @@
 import { Platform, Pressable, StyleSheet, Text, View } from "react-native"
-import type { Ejercicio } from "@alpha-omega/shared"
+import type { ApiDeCatalogo, EntradaCatalogo } from "../catalogo-ejercicios/api"
 import { ETIQUETA_DE_GRUPO } from "../catalogo-ejercicios/grupos"
-import { TecnicaEjercicio } from "../catalogo-ejercicios/tecnica-ejercicio"
-import { alto, crearEstilos, radio } from "../tema"
+import { MiniaturaEjercicio } from "../catalogo-ejercicios/miniatura-ejercicio"
+import { TecnicaEnLista } from "../catalogo-ejercicios/tecnica-en-lista"
+import { Icono } from "../componentes/iconos"
+import { alto, crearEstilos, radio, useTema } from "../tema"
 
 export function FilaSelector({
   ejercicio,
+  leer,
+  alMedir,
   veces,
   existente,
   completa,
@@ -13,15 +17,18 @@ export function FilaSelector({
   alternar,
   anadir,
 }: {
-  ejercicio: Ejercicio
+  ejercicio: EntradaCatalogo
+  leer: ApiDeCatalogo["leer"]
   veces: number
   existente: boolean
   completa: boolean
+  alMedir: (id: string) => void
   abierta: boolean
   alternar: () => void
   anadir: () => void
 }): React.JSX.Element {
   const s = useEstilos()
+  const { tema } = useTema()
   const nombre = ejercicio.nombre
   const grupo = ETIQUETA_DE_GRUPO[ejercicio.grupoPrincipal]
   const marca =
@@ -42,9 +49,18 @@ export function FilaSelector({
           onPress={anadir}
           style={({ pressed }) => [s.anadir, pressed && s.presionado, completa && s.completa]}
         >
-          <View style={[s.mas, veces > 0 && s.elegido]} aria-hidden>
-            <View style={[s.signo, veces > 0 && s.signoElegido]} />
-            <View style={[s.signo, s.vertical, veces > 0 && s.signoElegido]} />
+          <View aria-hidden>
+            <MiniaturaEjercicio nombre={nombre} grupo={ejercicio.grupoPrincipal} compacta />
+            <View style={[s.mas, veces > 0 && s.elegido]}>
+              {veces > 0 ? (
+                <Icono nombre="hecho" tamano={14} color={tema.sobreAcento} />
+              ) : (
+                <>
+                  <View style={s.signo} />
+                  <View style={[s.signo, s.vertical]} />
+                </>
+              )}
+            </View>
           </View>
           <View style={s.datos}>
             <Text style={s.nombre}>
@@ -73,7 +89,7 @@ export function FilaSelector({
       </View>
       {abierta && (
         <View style={s.detalle}>
-          <TecnicaEjercicio ejercicio={ejercicio} />
+          <TecnicaEnLista ejercicio={ejercicio} leer={leer} alMedir={alMedir} />
         </View>
       )}
     </View>
@@ -94,8 +110,13 @@ const useEstilos = crearEstilos(({ tema, tipo }) =>
       gap: 10,
     },
     mas: {
-      width: 32,
-      height: 32,
+      position: "absolute",
+      bottom: -3,
+      right: -3,
+      width: 21,
+      height: 21,
+      borderWidth: 1,
+      borderColor: tema.fondo,
       justifyContent: "center",
       alignItems: "center",
       borderRadius: radio.pastilla,
@@ -103,13 +124,12 @@ const useEstilos = crearEstilos(({ tema, tipo }) =>
     },
     signo: {
       position: "absolute",
-      width: 12,
+      width: 10,
       height: 2,
       borderRadius: 2,
       backgroundColor: tema.texto,
     },
     vertical: { transform: [{ rotate: "90deg" }] },
-    signoElegido: { backgroundColor: tema.sobreAcento },
     elegido: { backgroundColor: tema.boton },
     presionado: { opacity: 0.68 },
     completa: { opacity: 0.62 },

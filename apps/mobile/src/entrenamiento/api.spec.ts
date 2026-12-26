@@ -81,3 +81,25 @@ it("propaga el fallo de una página posterior sin devolver un historial parcial"
   await expect(api.molestias("cliente")).rejects.toThrow()
   expect(fetchMock).toHaveBeenCalledTimes(2)
 })
+
+it("valida las referencias por ejercicio y conserva el acceso autenticado", async () => {
+  const sesionId = molestia(1).sesionId
+  const ejercicioId = molestia(2).id
+  const fila = { ejercicioId, ejercicioPrescritoId: molestia(3).id, grupoPrincipal: "pecho" }
+  const respuesta = {
+    sesionId,
+    fechaActual: "2026-11-18",
+    revisionPrescripcion: 1,
+    ejercicios: [fila],
+  }
+  fetchMock.mockResolvedValueOnce(new Response(JSON.stringify(respuesta)))
+  await expect(api.apoyo!("cliente/uno", new AbortController().signal)).resolves.toEqual(respuesta)
+  const [url, opciones] = fetchMock.mock.calls[0]!
+  expect(new URL(String(url)).pathname).toBe("/entrenamiento/sesiones/cliente%2Funo/apoyo")
+  expect(new Headers(opciones?.headers).get("Authorization")).toBe("Bearer token-vigente")
+  expect(opciones?.signal).toBeDefined()
+  fetchMock.mockResolvedValueOnce(
+    new Response(JSON.stringify({ ...respuesta, ejercicios: [fila, fila] })),
+  )
+  await expect(api.apoyo!(sesionId!)).rejects.toThrow()
+})

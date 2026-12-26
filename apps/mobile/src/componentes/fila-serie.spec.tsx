@@ -115,7 +115,7 @@ it("mantiene anterior y RIR en líneas legibles con una sola etiqueta accesible"
   await render(<FilaSerie {...props} anterior={"67,5×8\nRIR 2"} />)
   const anterior = screen.getByLabelText("Anterior: 67,5×8, RIR 2")
   expect(anterior.props.children).toBe("67,5×8\nRIR 2")
-  expect(anterior).toHaveStyle({ width: 52, fontSize: 13, lineHeight: 16 })
+  expect(anterior).toHaveStyle({ width: 76, fontSize: 13, lineHeight: 16 })
 })
 
 it("marca y desmarca mediante callbacks con háptica solo al completar", async () => {
