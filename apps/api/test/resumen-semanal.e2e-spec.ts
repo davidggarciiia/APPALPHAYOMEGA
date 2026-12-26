@@ -393,6 +393,17 @@ describe("Resumen semanal agregado del entrenador", () => {
         nota: null,
       })
       .expect(201)
+    // El corte depende de la fecha de creación, no de cuándo se ejecuta la suite.
+    const where = { id: molestia.body.id as string }
+    await entorno.prisma.molestia.update({
+      where,
+      data: { creadaEn: new Date("2026-12-14T00:00:00Z") },
+    })
+    expect(delCliente(await resumen("2026-12-07")).molestiasAbiertas).toEqual([])
+    await entorno.prisma.molestia.update({
+      where,
+      data: { creadaEn: new Date("2026-12-13T23:59:59.999Z") },
+    })
     expect(delCliente(await resumen("2026-12-07")).molestiasAbiertas).toEqual([
       expect.objectContaining({ id: molestia.body.id, sesionId, zona: "hombro", intensidad: 7 }),
     ])

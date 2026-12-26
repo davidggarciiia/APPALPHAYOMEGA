@@ -8,6 +8,7 @@ import { EntrenamientoModule } from "./entrenamiento/entrenamiento.module.js"
 import { CorreoModule } from "./correo/correo.module.js"
 import { IdentityModule } from "./identity/identity.module.js"
 import { MediosModule } from "./medios/medios.module.js"
+import { NotificacionesModule } from "./notificaciones/notificaciones.module.js"
 import { NutricionModule } from "./nutricion/nutricion.module.js"
 import { PrismaModule } from "./prisma/prisma.module.js"
 import { SaludModule } from "./salud/salud.module.js"
@@ -25,6 +26,7 @@ import { SeguimientoModule } from "./seguimiento/seguimiento.module.js"
     CatalogoEjerciciosModule,
     EntrenamientoModule,
     NutricionModule,
+    NotificacionesModule,
     SeguimientoModule,
     MediosModule,
     BonosModule,

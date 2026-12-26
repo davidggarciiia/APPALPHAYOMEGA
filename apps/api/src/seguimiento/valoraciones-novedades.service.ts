@@ -1,5 +1,6 @@
 import { ForbiddenException, Injectable, NotFoundException } from "@nestjs/common"
 import {
+  AVISOS_SEGUIMIENTO_POR_BUZON as MAXIMO,
   ListadoAvisosSeguimientoSchema,
   type AvisoSeguimiento,
   type LeerAvisosSeguimiento,
@@ -10,8 +11,6 @@ import { invalida } from "../entrenamiento/documentos.js"
 import type { IdentidadVerificada } from "../identity/peticion.js"
 import { PrismaService } from "../prisma/prisma.service.js"
 
-/** Inicio muestra los avisos más recientes; su origen conserva el resto. */
-const MAXIMO = 50
 const AUTOR = { select: { id: true, nombre: true, apellidos: true } } as const
 
 type Autor = { id: string; nombre: string; apellidos: string | null }
@@ -19,6 +18,23 @@ type Aviso = Omit<AvisoSeguimiento, "leidoEn">
 
 function autor(fila: Autor): AvisoSeguimiento["autor"] {
   return { id: fila.id, nombre: [fila.nombre, fila.apellidos].filter(Boolean).join(" ") }
+}
+
+export function avisoFotosRecibidas(
+  cliente: Autor,
+  id: string,
+  estado: string,
+  recibidaEn: Date,
+): Aviso {
+  return {
+    id,
+    tipo: "fotosRecibidas",
+    clienteId: cliente.id,
+    autor: autor(cliente),
+    creadoEn: recibidaEn.toISOString(),
+    destino: { tipo: "solicitud", solicitudId: id },
+    vigente: estado === "recibida",
+  }
 }
 
 /** Más recientes primero; a igual fecha, un orden estable por id. */
@@ -104,17 +120,7 @@ export class ValoracionesNovedadesService {
     })
     return solicitudes.flatMap((fila): Aviso[] =>
       fila.recibidaEn
-        ? [
-            {
-              id: fila.id,
-              tipo: "fotosRecibidas",
-              clienteId,
-              autor: autor(fila.cliente),
-              creadoEn: fila.recibidaEn.toISOString(),
-              destino: { tipo: "solicitud", solicitudId: fila.id },
-              vigente: fila.estado === "recibida",
-            },
-          ]
+        ? [avisoFotosRecibidas(fila.cliente, fila.id, fila.estado, fila.recibidaEn)]
         : [],
     )
   }

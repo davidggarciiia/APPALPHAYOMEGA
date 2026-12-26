@@ -1,3 +1,4 @@
+import type { Prisma } from "@prisma/client"
 import { ForbiddenException, Injectable, NotFoundException } from "@nestjs/common"
 import {
   ListadoNovedadesSchema,
@@ -6,6 +7,7 @@ import {
   type ListadoNovedades,
   type MarcarNovedadesLeidas,
   type NovedadesLeidas,
+  type NovedadEntrenamiento,
   type SesionEntrenador,
 } from "@alpha-omega/shared"
 
@@ -15,6 +17,45 @@ import { conflicto, leerDocumento } from "./documentos.js"
 import { registrarNovedad } from "./novedades.js"
 import { nombreDeAutor } from "./nombre-autor.js"
 import { SesionesService } from "./sesiones.service.js"
+
+const PROYECCION = {
+  autor: { select: { id: true, nombre: true, apellidos: true, rol: true } },
+  sesion: { select: { prescripcion: true, version: true } },
+} as const
+
+export function relacionesNovedad(usuarioId: string): typeof PROYECCION & {
+  lecturas: { where: { usuarioId: string }; select: { leidaEn: true } }
+} {
+  return { ...PROYECCION, lecturas: { where: { usuarioId }, select: { leidaEn: true } } }
+}
+
+type FilaNovedad = Prisma.NovedadEntrenamientoGetPayload<{
+  include: ReturnType<typeof relacionesNovedad>
+}>
+
+/** Tipo y rol se validan en el esquema de respuesta de cada listado. */
+export function novedadPublica(fila: FilaNovedad): Omit<NovedadEntrenamiento, "tipo" | "autor"> & {
+  tipo: string
+  autor: { id: string; nombre: string; rol: string }
+} {
+  const nombre = nombreDeAutor(fila.autor)
+  return {
+    id: fila.id,
+    sesionId: fila.sesionId,
+    clienteId: fila.clienteId,
+    tipo: fila.tipo,
+    sesionNombre: leerDocumento(fila.sesion.prescripcion, PrescripcionSchema, fila.sesion.version)
+      .nombre,
+    autor: {
+      id: fila.autor.id,
+      // shortcut: las novedades admiten 120 caracteres; conservar extremos hasta ampliar contrato.
+      nombre: nombre.length > 120 ? `${nombre.slice(0, 59)}…${nombre.slice(-60)}` : nombre,
+      rol: fila.autor.rol,
+    },
+    creadaEn: fila.creadaEn.toISOString(),
+    leidaEn: fila.lecturas[0]?.leidaEn.toISOString() ?? null,
+  }
+}
 
 @Injectable()
 export class NovedadesService {
@@ -62,11 +103,7 @@ export class NovedadesService {
     const [filas, total, sinLeer] = await Promise.all([
       this.prisma.novedadEntrenamiento.findMany({
         where: donde,
-        include: {
-          autor: { select: { id: true, nombre: true, apellidos: true, rol: true } },
-          sesion: { select: { prescripcion: true, version: true } },
-          lecturas: { where: { usuarioId: identidad.sub }, select: { leidaEn: true } },
-        },
+        include: relacionesNovedad(identidad.sub),
         orderBy: [{ creadaEn: "desc" }, { id: "asc" }],
         skip: consulta.desplazamiento,
         take: consulta.limite,
@@ -79,28 +116,7 @@ export class NovedadesService {
     return ListadoNovedadesSchema.parse({
       total,
       sinLeer,
-      novedades: filas.map((fila) => {
-        const nombre = nombreDeAutor(fila.autor)
-        return {
-          id: fila.id,
-          sesionId: fila.sesionId,
-          clienteId: fila.clienteId,
-          tipo: fila.tipo,
-          sesionNombre: leerDocumento(
-            fila.sesion.prescripcion,
-            PrescripcionSchema,
-            fila.sesion.version,
-          ).nombre,
-          autor: {
-            id: fila.autor.id,
-            // shortcut: las novedades admiten 120 caracteres; conservar extremos hasta ampliar contrato.
-            nombre: nombre.length > 120 ? `${nombre.slice(0, 59)}…${nombre.slice(-60)}` : nombre,
-            rol: fila.autor.rol,
-          },
-          creadaEn: fila.creadaEn.toISOString(),
-          leidaEn: fila.lecturas[0]?.leidaEn.toISOString() ?? null,
-        }
-      }),
+      novedades: filas.map(novedadPublica),
     })
   }
 
