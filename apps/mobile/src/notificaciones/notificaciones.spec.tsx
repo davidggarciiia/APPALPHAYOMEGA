@@ -1,9 +1,10 @@
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react-native"
-import { AppState, type AppStateStatus } from "react-native"
+import { AppState, Platform, type AppStateStatus } from "react-native"
 import Notificaciones from "../../app/notificaciones"
 import type { ListadoNovedades, ListadoAvisosSeguimiento } from "@alpha-omega/shared"
 import { useSesion } from "../sesion"
 import { listarUsuarios } from "../lib/api"
+import { ErrorDePermiso, ErrorDelServidor } from "../lib/http"
 import { ProveedorNotificaciones, BotonNotificaciones } from "./contexto"
 import { BandejaNotificaciones } from "./bandeja"
 
@@ -65,7 +66,7 @@ beforeEach(() => {
       fase: "dentro",
       usuario: { id: "cliente", nombre: "Lara", apellidos: "García", rol: "cliente" },
     },
-    pedir: jest.fn(),
+    pedir: jest.fn().mockRejectedValue(new ErrorDelServidor(404)),
   } as unknown as ReturnType<typeof useSesion>)
   mockEntrenamiento.novedades.mockResolvedValue(novedades)
   mockEntrenamiento.leerNovedades.mockResolvedValue({ leidas: 1 })
@@ -216,7 +217,7 @@ it("descuenta solo revisiones recibidas y conserva el acceso a páginas no consu
 it("sustituye las novedades de la ficha: conserva los tres eventos, confirma solo el abierto y navega con nombre completo", async () => {
   jest.mocked(useSesion).mockReturnValue({
     estado: { fase: "dentro", usuario: { id: "entrenador", rol: "entrenador" } },
-    pedir: jest.fn(),
+    pedir: jest.fn().mockRejectedValue(new ErrorDelServidor(404)),
   } as unknown as ReturnType<typeof useSesion>)
   mockRuta = "/notificaciones"
   await render(<Pantalla />)
@@ -319,7 +320,7 @@ it("actualiza el contador al leer una notificación de la segunda página", asyn
 it("lleva fotos recibidas del entrenador a la ficha de Progreso conservando su lectura", async () => {
   jest.mocked(useSesion).mockReturnValue({
     estado: { fase: "dentro", usuario: { id: "entrenador", rol: "entrenador" } },
-    pedir: jest.fn(),
+    pedir: jest.fn().mockRejectedValue(new ErrorDelServidor(404)),
   } as unknown as ReturnType<typeof useSesion>)
   mockSeguimiento.avisos.mockResolvedValue(avisos)
   mockRuta = "/notificaciones"
@@ -435,3 +436,333 @@ it("tirar para refrescar vuelve a pedir los avisos aunque la carga sea reciente"
   await act(async () => refresco.props.onRefresh())
   await waitFor(() => expect(mockEntrenamiento.novedades).toHaveBeenCalledTimes(llamadas + 1))
 })
+
+const cita = {
+  id: "cita",
+  reservaId: "reserva",
+  servicio: "entrenoPersonal",
+  clienteId: "cliente",
+  tipo: "asignada",
+  duracionMinutos: 60,
+  fecha: "2026-10-28",
+  horaInicio: "10:30",
+  creadaEn: "2026-10-26T10:00:00.000Z",
+  leidaEn: null,
+}
+
+function iniciarCon(pedir: jest.Mock, rol = "cliente") {
+  jest.mocked(useSesion).mockReturnValue({
+    estado: { fase: "dentro", usuario: { id: rol, nombre: "Lara", rol } },
+    pedir,
+  } as unknown as ReturnType<typeof useSesion>)
+}
+
+it("en inicio de entrenador solo pide el contador y abrir carga la bandeja sin esperar a la caché", async () => {
+  const pedir = jest
+    .fn()
+    .mockResolvedValueOnce({ sinLeer: 103 })
+    .mockResolvedValueOnce({
+      clientes: [
+        { id: "cliente", nombre: "Lara García", entrenamiento: novedades, seguimiento: avisos },
+      ],
+      siguiente: null,
+    })
+  iniciarCon(pedir, "entrenador")
+  const vista = await render(<Pantalla />)
+  await screen.findByRole("button", { name: "Notificaciones, 103 sin leer" })
+  expect(pedir.mock.calls.map(([ruta]) => ruta)).toEqual(["/notificaciones/entrenador/sin-leer"])
+  expect(listarUsuarios).not.toHaveBeenCalled()
+  expect(mockEntrenamiento.novedades).not.toHaveBeenCalled()
+  expect(mockSeguimiento.avisos).not.toHaveBeenCalled()
+  mockRuta = "/notificaciones"
+  await vista.rerender(<Pantalla />)
+  await screen.findByRole("button", { name: "Notificaciones, 4 sin leer" })
+  expect(pedir.mock.calls.map(([ruta]) => ruta)).toEqual([
+    "/notificaciones/entrenador/sin-leer",
+    "/notificaciones/entrenador",
+  ])
+  expect(await screen.findByText("Lara García cambió el día de Fuerza A")).toBeOnTheScreen()
+})
+
+it("el contador lento de inicio no sustituye a la bandeja ya abierta", async () => {
+  let resolver!: (valor: unknown) => void
+  const pendiente = new Promise((ok) => {
+    resolver = ok
+  })
+  const pedir = jest
+    .fn()
+    .mockReturnValueOnce(pendiente)
+    .mockResolvedValueOnce({ clientes: [], siguiente: null })
+  iniciarCon(pedir, "entrenador")
+  const vista = await render(<Pantalla />)
+  mockRuta = "/notificaciones"
+  await vista.rerender(<Pantalla />)
+  await screen.findByText("Todo al día")
+  await act(async () => resolver({ sinLeer: 8 }))
+  expect(screen.getByRole("button", { name: "Notificaciones" })).toBeOnTheScreen()
+  expect(pedir.mock.calls[0]![2]!.signal.aborted).toBe(true)
+})
+
+it("muestra la cita asignada, confirma solo esa lectura y abre su fecha exacta", async () => {
+  const pedir = jest
+    .fn()
+    .mockResolvedValueOnce({ avisos: [cita], sinLeer: 1, total: 1 })
+    .mockResolvedValueOnce({ ...cita, leidaEn: "2026-10-27T14:30:00Z" })
+  iniciarCon(pedir)
+  await render(<Pantalla />)
+  await screen.findByRole("button", { name: "Notificaciones, 4 sin leer" })
+  expect(pedir).toHaveBeenCalledTimes(1)
+  await fireEvent.press(
+    await screen.findByRole("button", { name: /Reserva confirmada.*10:30.*sin leer/ }),
+  )
+  await waitFor(() =>
+    expect(mockPush).toHaveBeenCalledWith({
+      pathname: "/reservas",
+      params: { fecha: cita.fecha, reservaId: cita.reservaId },
+    }),
+  )
+  expect(pedir.mock.calls[1][0]).toBe("/reservas/avisos/cita/lectura")
+  expect(pedir.mock.calls[1][2].method).toBe("PATCH")
+  expect(mockEntrenamiento.leerNovedades).not.toHaveBeenCalled()
+  expect(screen.getByRole("button", { name: "Notificaciones, 3 sin leer" })).toBeOnTheScreen()
+})
+
+it("una cancelación sin otros avisos ocupa la bandeja y si falla la lectura no altera el contador", async () => {
+  mockEntrenamiento.novedades.mockResolvedValue({ novedades: [], total: 0, sinLeer: 0 })
+  const pedir = jest
+    .fn()
+    .mockResolvedValueOnce({ avisos: [{ ...cita, tipo: "cancelada" }], sinLeer: 1, total: 1 })
+    .mockRejectedValueOnce(new Error("Sin red"))
+  iniciarCon(pedir)
+  await render(<Pantalla />)
+  await fireEvent.press(await screen.findByRole("button", { name: /Reserva cancelada/ }))
+  expect(screen.queryByText("Todo al día")).toBeNull()
+  expect(screen.getByRole("button", { name: "Notificaciones, 1 sin leer" })).toBeOnTheScreen()
+  expect(await screen.findByText(/No se pudo guardar la lectura/)).toBeOnTheScreen()
+})
+
+it("marcar todo recupera páginas antiguas sin duplicar ids ni marcar revisiones históricas", async () => {
+  const antigua = { ...novedades.novedades[0], id: "antigua" }
+  mockEntrenamiento.novedades
+    .mockResolvedValueOnce({ ...novedades, total: 5, sinLeer: 5 })
+    .mockResolvedValueOnce({
+      novedades: [antigua, { ...antigua, id: "revision", tipo: "sesion_revisada" }],
+      total: 5,
+      sinLeer: 5,
+    })
+    .mockResolvedValue({ novedades: [], total: 0, sinLeer: 0 })
+  const pedir = jest
+    .fn()
+    .mockResolvedValueOnce({ avisos: [{ ...cita, leidaEn: cita.creadaEn }], total: 2, sinLeer: 1 })
+    .mockResolvedValueOnce({ avisos: [{ ...cita, id: "antigua" }], total: 2, sinLeer: 1 })
+    .mockResolvedValueOnce({ ...cita, id: "antigua", leidaEn: cita.creadaEn })
+    .mockResolvedValue({ avisos: [], total: 0, sinLeer: 0 })
+  iniciarCon(pedir)
+  await render(<Pantalla />)
+  await fireEvent.press(await screen.findByRole("button", { name: /Marcar todo como leído/ }))
+  await waitFor(() =>
+    expect(mockEntrenamiento.leerNovedades).toHaveBeenCalledWith("sesion", {
+      novedadIds: ["aviso-0", "aviso-1", "aviso-2", "antigua"],
+    }),
+  )
+  expect(mockEntrenamiento.novedades).toHaveBeenCalledWith("cliente", 3)
+  await screen.findByText("Todo al día")
+  expect(pedir.mock.calls.map(([ruta]) => ruta)).toEqual(
+    expect.arrayContaining(["/reservas/avisos/antigua/lectura"]),
+  )
+})
+
+it("ordena por pendientes y actividad y deja ocultar a quien está al día", async () => {
+  const buzon = (id: string, nombre: string, sinLeer: number, dia: number) => ({
+    id,
+    nombre,
+    entrenamiento: {
+      novedades: [
+        {
+          ...novedades.novedades[0],
+          clienteId: id,
+          leidaEn: sinLeer ? null : "2026-10-29T10:00:00Z",
+          creadaEn: `2026-10-${dia}T10:00:00Z`,
+        },
+      ],
+      sinLeer,
+      total: 1,
+    },
+    seguimiento: { avisos: [], sinLeer: 0 },
+  })
+  mockRuta = "/notificaciones"
+  iniciarCon(
+    jest.fn().mockResolvedValue({
+      clientes: [buzon("a", "Ana", 0, 28), buzon("b", "Berta", 1, 25), buzon("c", "Cris", 1, 26)],
+      siguiente: null,
+    }),
+    "entrenador",
+  )
+  await render(<Pantalla />)
+  await screen.findByText("Cris")
+  const nombres = () => screen.getAllByRole("header").map((n) => n.props.children)
+  expect(nombres()).toEqual(["Cris", "Berta", "Ana"])
+  await fireEvent.press(screen.getByRole("button", { name: "Con pendientes, 2 clientes" }))
+  expect(nombres()).toEqual(["Cris", "Berta"])
+  await fireEvent.press(screen.getByRole("button", { name: "Todos, 3 clientes" }))
+  expect(nombres()).toEqual(["Cris", "Berta", "Ana"])
+})
+
+it("el primer tramo limita las tarjetas montadas sin ocultar el total pendiente", async () => {
+  const clientes = Array.from({ length: 11 }, (_, i) => ({
+    id: String(i),
+    nombre: `Entrena ${i}`,
+    entrenamiento: novedades,
+    seguimiento: { avisos: [], sinLeer: 0 },
+  }))
+  mockRuta = "/notificaciones"
+  iniciarCon(jest.fn().mockResolvedValue({ clientes, siguiente: null }), "entrenador")
+  await render(<Pantalla />)
+  await screen.findByRole("button", { name: "Notificaciones, 33 sin leer" })
+  expect(screen.getAllByRole("header")).toHaveLength(6)
+  await fireEvent.press(screen.getByRole("button", { name: "Mostrar más clientes, quedan 5" }))
+  expect(screen.getAllByRole("header")).toHaveLength(11)
+})
+
+it("pide otra página de reservas y una ya leída se abre sin PATCH", async () => {
+  const anterior = {
+    ...cita,
+    id: "otra",
+    reservaId: "otra-reserva",
+    tipo: "cancelada",
+    leidaEn: cita.creadaEn,
+  }
+  const pedir = jest
+    .fn()
+    .mockResolvedValueOnce({ avisos: [cita], total: 2, sinLeer: 1 })
+    .mockResolvedValueOnce({ avisos: [anterior], total: 2, sinLeer: 1 })
+  iniciarCon(pedir)
+  await render(<Pantalla />)
+  await fireEvent.press(await screen.findByRole("button", { name: "Ver más reservas" }))
+  await fireEvent.press(await screen.findByRole("button", { name: /Reserva cancelada/ }))
+  expect(pedir.mock.calls[1][0]).toContain("desplazamiento=1")
+  expect(pedir).toHaveBeenCalledTimes(2)
+  expect(mockPush).toHaveBeenCalledWith({
+    pathname: "/reservas",
+    params: { fecha: cita.fecha, reservaId: "otra-reserva" },
+  })
+})
+
+it("oculta los datos al revocar el permiso durante la lectura de la reserva", async () => {
+  const pedir = jest
+    .fn()
+    .mockResolvedValueOnce({ avisos: [cita], total: 1, sinLeer: 1 })
+    .mockRejectedValueOnce(new ErrorDePermiso())
+  iniciarCon(pedir)
+  await render(<Pantalla />)
+  await fireEvent.press(await screen.findByRole("button", { name: /Reserva confirmada/ }))
+  expect(await screen.findByRole("alert")).toHaveTextContent(/permiso/)
+  expect(screen.queryByText("Reserva confirmada")).toBeNull()
+  expect(mockPush).not.toHaveBeenCalled()
+  expect(screen.getByRole("button", { name: "Notificaciones" })).toBeOnTheScreen()
+})
+
+it("si falla solo la agenda mantiene entrenamiento y ofrece actualizar sin dar todo por leído", async () => {
+  const pedir = jest
+    .fn()
+    .mockRejectedValueOnce(new ErrorDelServidor(503))
+    .mockResolvedValueOnce({ avisos: [cita], sinLeer: 1, total: 1 })
+  iniciarCon(pedir)
+  await render(<Pantalla />)
+  await screen.findByText("Lara García cambió el día de Fuerza A")
+  expect(screen.getByRole("button", { name: "Notificaciones, 3 sin leer" })).toBeOnTheScreen()
+  expect(screen.queryByRole("button", { name: /Marcar todo/ })).toBeNull()
+  await fireEvent.press(screen.getByRole("button", { name: "Reintentar avisos de reservas" }))
+  expect(
+    await screen.findByRole("button", { name: "Notificaciones, 4 sin leer" }),
+  ).toBeOnTheScreen()
+})
+
+it("un fallo de reservas no anuncia que esté todo al día", async () => {
+  mockEntrenamiento.novedades.mockResolvedValue({ novedades: [], total: 0, sinLeer: 0 })
+  iniciarCon(jest.fn().mockRejectedValueOnce(new ErrorDelServidor(500)))
+  await render(<Pantalla />)
+  await screen.findByRole("button", { name: "Reintentar avisos de reservas" })
+  expect(screen.queryByText("Todo al día")).toBeNull()
+})
+
+it("al volver desde segundo plano con la bandeja anterior carga el detalle aunque haya un contador en curso", async () => {
+  mockRuta = "/notificaciones"
+  let cambiar!: (estado: AppStateStatus) => void
+  jest.spyOn(AppState, "addEventListener").mockImplementation((_tipo, listener) => {
+    cambiar = listener
+    return { remove: jest.fn() }
+  })
+  const pedir = jest
+    .fn()
+    .mockResolvedValueOnce({ clientes: [], siguiente: null })
+    .mockReturnValueOnce(new Promise(() => undefined))
+    .mockResolvedValueOnce({
+      clientes: [{ id: "cliente", nombre: "Lara", entrenamiento: novedades, seguimiento: avisos }],
+      siguiente: null,
+    })
+  iniciarCon(pedir, "entrenador")
+  const vista = await render(<Pantalla />)
+  await screen.findByText("Todo al día")
+  mockRuta = "/"
+  await vista.rerender(<Pantalla />)
+  const reloj = adelantarReloj(60_000)
+  try {
+    await act(async () => {
+      cambiar("background")
+      cambiar("active")
+    })
+    expect(pedir.mock.calls[1][0]).toBe("/notificaciones/entrenador/sin-leer")
+    mockRuta = "/notificaciones"
+    await vista.rerender(<Pantalla />)
+    await screen.findByText("Lara García cambió el día de Fuerza A")
+    expect(pedir.mock.calls[1][2].signal.aborted).toBe(true)
+  } finally {
+    reloj.mockRestore()
+  }
+})
+
+it("en web las etiquetas accesibles incluyen también el texto visible de cada aviso", async () => {
+  const plataforma = Object.getOwnPropertyDescriptor(Platform, "OS")!
+  Object.defineProperty(Platform, "OS", { configurable: true, value: "web" })
+  try {
+    iniciarCon(jest.fn().mockResolvedValue({ avisos: [cita], total: 1, sinLeer: 1 }))
+    mockSeguimiento.avisos.mockResolvedValue(avisos)
+    await render(<Pantalla />)
+    for (const nombre of [
+      /28\s*OCT\s*Reserva confirmada\s*Entreno personal\s*10:30 · 60 min.*sin leer/,
+      /Lara García envió fotos.*Nueva/,
+      /Lara García cambió el día de Fuerza A.*sin leer/,
+    ]) {
+      const aviso = await screen.findByRole("button", { name: nombre })
+      expect(aviso.props.accessibilityLabel).toBeUndefined()
+    }
+  } finally {
+    Object.defineProperty(Platform, "OS", plataforma)
+  }
+})
+
+it.each([
+  ["entrenamiento", /Lara García cambió el día de Fuerza A/],
+  ["seguimiento", /Lara García envió fotos/],
+  ["paginación", /Ver más novedades/],
+] as const)(
+  "una revocación en %s retira la bandeja y no navega al contenido",
+  async (accion, boton) => {
+    mockSeguimiento.avisos.mockResolvedValue(avisos)
+    if (accion === "paginación") {
+      mockEntrenamiento.novedades
+        .mockResolvedValueOnce({ ...novedades, total: 7, sinLeer: 5 })
+        .mockRejectedValueOnce(new ErrorDePermiso())
+    } else if (accion === "seguimiento")
+      mockSeguimiento.leerAvisos.mockRejectedValueOnce(new ErrorDePermiso())
+    else mockEntrenamiento.leerNovedades.mockRejectedValueOnce(new ErrorDePermiso())
+    await render(<Pantalla />)
+    await fireEvent.press(await screen.findByRole("button", { name: boton }))
+    await screen.findByText(/Ya no tienes permiso/)
+    expect(screen.queryByText("Lara García envió fotos")).toBeNull()
+    expect(screen.queryByText("Lara García cambió el día de Fuerza A")).toBeNull()
+    expect(mockPush).not.toHaveBeenCalled()
+    expect(screen.getByRole("button", { name: "Notificaciones" })).toBeOnTheScreen()
+  },
+)

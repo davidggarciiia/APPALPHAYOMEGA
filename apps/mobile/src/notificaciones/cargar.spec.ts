@@ -1,12 +1,15 @@
 import type { ListadoNovedades, UsuarioPublico } from "@alpha-omega/shared"
 import type { ApiEntrenamiento } from "../entrenamiento/api"
 import { listarUsuarios } from "../lib/api"
+import { ErrorDelServidor } from "../lib/http"
 import type { PeticionAutenticada } from "../lib/peticion-autenticada"
 import { cargarNotificaciones } from "./cargar"
 
 jest.mock("../lib/api", () => ({ listarUsuarios: jest.fn() }))
 
-const pedir = jest.fn() as unknown as PeticionAutenticada
+const pedir = jest
+  .fn()
+  .mockRejectedValue(new ErrorDelServidor(404)) as unknown as PeticionAutenticada
 const entrenamiento = {
   novedades: jest.fn(async () => ({ novedades: [], total: 0, sinLeer: 2 })),
 } as unknown as ApiEntrenamiento
@@ -157,4 +160,73 @@ it("el entrenador no consulta a los clientes dados de baja pero sigue paginando 
   expect(buzones.every((buzon) => Number(buzon.id) % 2 === 1)).toBe(true)
   expect(api.novedades).toHaveBeenCalledTimes(51)
   expect(avisos.avisos).toHaveBeenCalledTimes(51)
+})
+
+const entrenador = { rol: "entrenador" } as UsuarioPublico
+
+it("pide un lote por cursor y no descarga la cartera ni fichas privadas", async () => {
+  const uno = { id: "1", nombre: "Ana" }
+  const dos = { id: "2", nombre: "Cristina" }
+  const peticion = jest
+    .fn()
+    .mockResolvedValueOnce({ clientes: [uno], siguiente: "1" })
+    .mockResolvedValueOnce({ clientes: [dos], siguiente: null })
+  const buzon = await cargarNotificaciones(entrenador, peticion, entrenamiento, seguimiento)
+  expect(buzon).toEqual([uno, dos])
+  expect(peticion.mock.calls.map(([ruta]) => ruta)).toEqual([
+    "/notificaciones/entrenador",
+    "/notificaciones/entrenador?despues=1",
+  ])
+  expect(listarUsuarios).not.toHaveBeenCalled()
+  expect(entrenamiento.novedades).not.toHaveBeenCalled()
+  expect(seguimiento.avisos).not.toHaveBeenCalled()
+})
+
+it("no reintenta por la API histórica un permiso denegado ni una página incompleta", async () => {
+  const peticion = jest
+    .fn()
+    .mockRejectedValueOnce(new ErrorDelServidor(403))
+    .mockResolvedValueOnce({ clientes: [{ id: "1" }], siguiente: "1" })
+    .mockRejectedValueOnce(new ErrorDelServidor(404))
+  await expect(
+    cargarNotificaciones(entrenador, peticion, entrenamiento, seguimiento),
+  ).rejects.toThrow("403")
+  await expect(
+    cargarNotificaciones(entrenador, peticion, entrenamiento, seguimiento),
+  ).rejects.toThrow("404")
+  expect(listarUsuarios).not.toHaveBeenCalled()
+})
+
+it("rechaza páginas repetidas sin dejar un bucle activo", async () => {
+  const peticion = jest
+    .fn()
+    .mockResolvedValueOnce({ clientes: [{ id: "1" }], siguiente: "1" })
+    .mockResolvedValueOnce({ clientes: [{ id: "1" }], siguiente: "1" })
+    .mockResolvedValueOnce({ clientes: [], siguiente: null })
+  await expect(
+    cargarNotificaciones(entrenador, peticion, entrenamiento, seguimiento),
+  ).rejects.toThrow()
+  expect(peticion).toHaveBeenCalledTimes(2)
+})
+
+it("rechaza reservas de otro cliente aunque la respuesta sea válida para el contrato", async () => {
+  const peticion = jest
+    .fn()
+    .mockResolvedValue({ avisos: [{ clienteId: "otro" }], total: 1, sinLeer: 1 })
+  await expect(
+    cargarNotificaciones(
+      { rol: "cliente", id: "yo" } as UsuarioPublico,
+      peticion,
+      entrenamiento,
+      seguimiento,
+    ),
+  ).rejects.toThrow()
+})
+
+it.each(["nutricionista", "empleado"] as const)("no pide notificaciones del %s", async (rol) => {
+  const peticion = jest.fn()
+  expect(
+    await cargarNotificaciones({ rol } as UsuarioPublico, peticion, entrenamiento, seguimiento),
+  ).toEqual([])
+  expect(peticion).not.toHaveBeenCalled()
 })

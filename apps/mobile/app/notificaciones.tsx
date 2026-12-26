@@ -3,9 +3,10 @@ import { SafeAreaView } from "react-native-safe-area-context"
 
 import { BandejaNotificaciones } from "../src/notificaciones/bandeja"
 import { useNotificaciones } from "../src/notificaciones/contexto"
-import { tema } from "../src/tema"
+import { useTema } from "../src/tema"
 
 export default function Notificaciones(): React.JSX.Element {
+  const { tema } = useTema()
   const buzon = useNotificaciones()
   return (
     <SafeAreaView edges={["left", "right"]} style={s.pantalla}>

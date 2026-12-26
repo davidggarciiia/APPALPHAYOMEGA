@@ -278,7 +278,7 @@ it.each([true, false])(
     await screen.findByText("Ana comentó Fuerza A")
     expect(screen.queryByText(/revisó|revisad/i)).toBeNull()
     expect(screen.getAllByRole("button")).toHaveLength(1)
-    expect(screen.getByText("1 novedades sin leer")).toBeOnTheScreen()
+    expect(screen.getByText("1 novedad sin leer")).toBeOnTheScreen()
     await fireEvent.press(screen.getByRole("button", { name: /comentó/ }))
     expect(leerNovedades).toHaveBeenCalledWith(novedad.sesionId, { novedadIds: [novedad.id] })
     expect(abrir).toHaveBeenCalledWith(novedad.sesionId)
@@ -308,7 +308,7 @@ it("pagina desde cero contra la API filtrada si la copia solo contiene revisione
   await fireEvent.press(screen.getByRole("button", { name: "Ver más novedades" }))
   expect(novedades).toHaveBeenCalledWith(novedad.clienteId, 0)
   expect(await screen.findByText("Ana comentó Fuerza A")).toBeOnTheScreen()
-  expect(screen.getByText("1 novedades sin leer")).toBeOnTheScreen()
+  expect(screen.getByText("1 novedad sin leer")).toBeOnTheScreen()
   expect(screen.queryByRole("button", { name: "Ver más novedades" })).toBeNull()
 })
 

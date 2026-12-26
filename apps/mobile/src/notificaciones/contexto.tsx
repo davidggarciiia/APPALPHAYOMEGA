@@ -9,27 +9,34 @@ import {
 } from "react"
 import { usePathname, useRouter } from "expo-router"
 import { AppState, StyleSheet, Text } from "react-native"
-import type { ListadoAvisosSeguimiento } from "@alpha-omega/shared"
+import type { ListadoAvisosReserva, ListadoAvisosSeguimiento } from "@alpha-omega/shared"
 import { Icono } from "../componentes/iconos"
 import { Pulsable } from "../componentes/pulsable"
 import { useEntrenamiento } from "../entrenamiento/use-entrenamiento"
+import { ErrorDePermiso, ErrorDeSesion } from "../lib/http"
 import { useValoraciones } from "../seguimiento/use-valoraciones"
 import { useSesion } from "../sesion"
-import { radio, tema } from "../tema"
-import { cargarNotificaciones, contadoresEntrenamiento, type BuzonCliente } from "./cargar"
+import { radio, crearEstilos, useTema } from "../tema"
+import { marcarLeidas } from "./lecturas"
+import {
+  contadorEntrenador,
+  cargarNotificaciones,
+  contadoresEntrenamiento,
+  type BuzonCliente,
+} from "./cargar"
 
 /** Una carga reciente sirve: volver a la bandeja o a primer plano no repite la cartera entera. */
 const VIGENCIA_MS = 20_000
-/** Los avisos se marcan en lotes: es lo que admite cada endpoint. */
-const LOTE_AVISOS = 50
-const LOTE_NOVEDADES = 100
 
 type Buzon = {
   clientes: BuzonCliente[] | null
+  sinLeer: number
+  accesoRevocado: (causa: unknown) => boolean
+  actualizarReservas: (clienteId: string, listado: ListadoAvisosReserva) => void
   cargando: boolean
   error: string
   recargar: () => void
-  /** Marca como leído todo lo pendiente que la bandeja tiene cargado. */
+  /** Marca todas las pendientes, incluidas las páginas anteriores. */
   marcarTodoLeido: () => Promise<void>
   marcando: boolean
   errorMarcar: string
@@ -45,7 +52,8 @@ export function totalSinLeer(clientes: BuzonCliente[] | null): number {
       (total, cliente) =>
         total +
         contadoresEntrenamiento(cliente.entrenamiento).sinLeer +
-        cliente.seguimiento.sinLeer,
+        cliente.seguimiento.sinLeer +
+        (cliente.reservas?.sinLeer ?? 0),
       0,
     ) ?? 0
   )
@@ -58,15 +66,17 @@ export function ProveedorNotificaciones({ children }: { children: ReactNode }): 
   const seguimiento = useValoraciones()
   const ruta = usePathname()
   const usuario = estado.fase === "dentro" ? estado.usuario : null
+  const [soloContador, setSoloContador] = useState<number | null>(null)
   const [clientes, setClientes] = useState<BuzonCliente[] | null>(null)
   const [cargando, setCargando] = useState(true)
   const [error, setError] = useState("")
   const [intento, setIntento] = useState(0)
   const [marcando, setMarcando] = useState(false)
   const [errorMarcar, setErrorMarcar] = useState("")
-  const marcandoAhora = useRef(false)
+  const lecturaActual = useRef<AbortController | null>(null)
+  useEffect(() => () => lecturaActual.current?.abort(), [usuario?.id, usuario?.rol])
   const ultimaCarga = useRef(0)
-  const enCurso = useRef(false)
+  const enCurso = useRef<"contador" | "bandeja" | null>(null)
   const consulta = useRef(0)
   const cargaActual = useRef<AbortController | null>(null)
   const anterior = useRef(ruta)
@@ -82,36 +92,58 @@ export function ProveedorNotificaciones({ children }: { children: ReactNode }): 
     const controlador = new AbortController()
     cargaActual.current = controlador
     setCargando(true)
-    enCurso.current = true
-    void cargarNotificaciones(usuario, pedir, api, seguimiento, controlador.signal)
-      .then((buzones) => {
+    const ligera = usuario.rol === "entrenador" && anterior.current !== "/notificaciones"
+    enCurso.current = ligera ? "contador" : "bandeja"
+    const cargar = async () => {
+      if (ligera) {
+        const contador = await contadorEntrenador(pedir, controlador.signal)
+        if (contador !== null) return { contador, buzones: null }
+      }
+      const buzones = await cargarNotificaciones(
+        usuario,
+        pedir,
+        api,
+        seguimiento,
+        controlador.signal,
+      )
+      return { contador: null, buzones }
+    }
+    void cargar()
+      .then(({ contador, buzones }) => {
         if (propia !== consulta.current) return
         ultimaCarga.current = Date.now()
+        setSoloContador(contador)
         setClientes(buzones)
         setError("")
       })
       .catch(() => {
         if (propia !== consulta.current) return
         ultimaCarga.current = 0
+        setSoloContador(null)
         setClientes(null)
         setError("No se pudieron cargar las notificaciones.")
       })
       .finally(() => {
         if (propia === consulta.current) {
-          enCurso.current = false
+          enCurso.current = null
           setCargando(false)
         }
       })
     return () => {
       consulta.current += 1
-      enCurso.current = false
+      enCurso.current = null
       controlador.abort()
     }
   }, [usuario, pedir, api, seguimiento, intento])
   useEffect(() => {
-    if (ruta === "/notificaciones" && anterior.current !== ruta) recargarSiHaceFalta()
+    if (ruta === "/notificaciones" && anterior.current !== ruta) {
+      // La campana no sustituye al detalle, aunque la consulta sea reciente o esté en curso.
+      if (usuario?.rol === "entrenador" && (clientes === null || enCurso.current === "contador"))
+        recargar()
+      else recargarSiHaceFalta()
+    }
     anterior.current = ruta
-  }, [ruta, recargarSiHaceFalta])
+  }, [ruta, usuario, clientes, recargar, recargarSiHaceFalta])
   useEffect(() => {
     let previa = AppState.currentState
     const escucha = AppState.addEventListener("change", (actual) => {
@@ -120,11 +152,36 @@ export function ProveedorNotificaciones({ children }: { children: ReactNode }): 
     })
     return () => escucha.remove()
   }, [recargarSiHaceFalta])
-  const confirmarEntrenamiento = (clienteId: string, novedadId: string): void => {
+  const cancelarCarga = (): void => {
     consulta.current += 1
     cargaActual.current?.abort()
-    enCurso.current = false
+    enCurso.current = null
     setCargando(false)
+  }
+  const accesoRevocado = (causa: unknown): boolean => {
+    if (!(causa instanceof ErrorDePermiso || causa instanceof ErrorDeSesion)) return false
+    cancelarCarga()
+    lecturaActual.current?.abort()
+    ultimaCarga.current = 0
+    setSoloContador(null)
+    setClientes(null)
+    setMarcando(false)
+    setErrorMarcar("")
+    setError("Ya no tienes permiso para consultar estos avisos.")
+    return true
+  }
+  const actualizarReservas = (clienteId: string, listado: ListadoAvisosReserva): void => {
+    if (usuario?.rol !== "cliente" || clienteId !== usuario.id) return
+    cancelarCarga()
+    setClientes(
+      (actual) =>
+        actual?.map((cliente) =>
+          cliente.id === clienteId ? { ...cliente, reservas: listado } : cliente,
+        ) ?? null,
+    )
+  }
+  const confirmarEntrenamiento = (clienteId: string, novedadId: string): void => {
+    cancelarCarga()
     setClientes(
       (actual) =>
         actual?.map((cliente) => {
@@ -147,10 +204,7 @@ export function ProveedorNotificaciones({ children }: { children: ReactNode }): 
     )
   }
   const confirmarSeguimiento = (clienteId: string, listado: ListadoAvisosSeguimiento): void => {
-    consulta.current += 1
-    cargaActual.current?.abort()
-    enCurso.current = false
-    setCargando(false)
+    cancelarCarga()
     setClientes(
       (actual) =>
         actual?.map((cliente) =>
@@ -159,40 +213,32 @@ export function ProveedorNotificaciones({ children }: { children: ReactNode }): 
     )
   }
   const marcarTodoLeido = async (): Promise<void> => {
-    if (marcandoAhora.current || !clientes) return
-    marcandoAhora.current = true
+    if (lecturaActual.current || !clientes || cargando || clientes.some((c) => c.reservas === null))
+      return
+    const lectura = new AbortController()
+    lecturaActual.current = lectura
     setMarcando(true)
     setErrorMarcar("")
     try {
-      for (const cliente of clientes) {
-        const avisoIds = cliente.seguimiento.avisos
-          .filter((aviso) => aviso.vigente && aviso.leidoEn === null)
-          .map((aviso) => aviso.id)
-        for (let i = 0; i < avisoIds.length; i += LOTE_AVISOS)
-          await seguimiento.leerAvisos(cliente.id, avisoIds.slice(i, i + LOTE_AVISOS))
-        // Las revisiones antiguas no se enseñan ni se cuentan: tampoco se tocan.
-        const porSesion = new Map<string, string[]>()
-        for (const novedad of cliente.entrenamiento.novedades) {
-          if (novedad.tipo === "sesion_revisada" || novedad.leidaEn) continue
-          porSesion.set(novedad.sesionId, [...(porSesion.get(novedad.sesionId) ?? []), novedad.id])
-        }
-        for (const [sesionId, ids] of porSesion)
-          for (let i = 0; i < ids.length; i += LOTE_NOVEDADES)
-            await api.leerNovedades(sesionId, { novedadIds: ids.slice(i, i + LOTE_NOVEDADES) })
-      }
-    } catch {
-      setErrorMarcar("No se han podido marcar todas como leídas. Inténtalo de nuevo.")
+      await marcarLeidas(clientes, pedir, api, seguimiento, lectura.signal)
+    } catch (causa) {
+      if (!lectura.signal.aborted && !accesoRevocado(causa))
+        setErrorMarcar("No se han podido marcar todas como leídas. Inténtalo de nuevo.")
     } finally {
-      marcandoAhora.current = false
-      setMarcando(false)
-      // Con lo que haya salido bien o mal, se vuelve a pedir el estado real al servidor.
-      recargar()
+      lecturaActual.current = null
+      if (!lectura.signal.aborted) {
+        setMarcando(false)
+        recargar()
+      }
     }
   }
   return (
     <Contexto.Provider
       value={{
         clientes,
+        sinLeer: soloContador ?? totalSinLeer(clientes),
+        actualizarReservas,
+        accesoRevocado,
         cargando,
         error,
         recargar,
@@ -209,10 +255,12 @@ export function ProveedorNotificaciones({ children }: { children: ReactNode }): 
 }
 
 export function BotonNotificaciones(): React.JSX.Element | null {
+  const { tema } = useTema()
+  const s = useEstilos()
   const buzon = useNotificaciones()
   const router = useRouter()
   if (!buzon) return null
-  const sinLeer = totalSinLeer(buzon.clientes)
+  const sinLeer = buzon.sinLeer
   return (
     <Pulsable
       style={s.boton}
@@ -230,27 +278,29 @@ export function BotonNotificaciones(): React.JSX.Element | null {
   )
 }
 
-const s = StyleSheet.create({
-  boton: {
-    minWidth: 44,
-    minHeight: 44,
-    borderRadius: radio.campo,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  numero: {
-    position: "absolute",
-    right: 0,
-    top: 0,
-    color: tema.sobreAcento,
-    backgroundColor: tema.acento,
-    borderRadius: radio.pastilla,
-    paddingHorizontal: 4,
-    fontFamily: tema.fuenteSemi,
-    fontSize: 11,
-    lineHeight: 18,
-    minWidth: 18,
-    textAlign: "center",
-    fontVariant: ["tabular-nums"],
-  },
-})
+const useEstilos = crearEstilos(({ tema }) =>
+  StyleSheet.create({
+    boton: {
+      minWidth: 44,
+      minHeight: 44,
+      borderRadius: radio.campo,
+      alignItems: "center",
+      justifyContent: "center",
+    },
+    numero: {
+      position: "absolute",
+      right: 0,
+      top: 0,
+      color: tema.sobreAcento,
+      backgroundColor: tema.boton,
+      borderRadius: radio.pastilla,
+      paddingHorizontal: 4,
+      fontFamily: tema.fuenteSemi,
+      fontSize: 11,
+      lineHeight: 18,
+      minWidth: 18,
+      textAlign: "center",
+      fontVariant: ["tabular-nums"],
+    },
+  }),
+)
