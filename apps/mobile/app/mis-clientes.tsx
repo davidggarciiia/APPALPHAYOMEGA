@@ -1,116 +1,28 @@
-import { useRouter } from "expo-router"
-import { useEffect, useState } from "react"
-import { ActivityIndicator, StyleSheet, Text, View } from "react-native"
-import { SafeAreaView } from "react-native-safe-area-context"
-import type { ResumenUsuario } from "@alpha-omega/shared"
+import { useLocalSearchParams, useRouter } from "expo-router"
+import { AvisoDeError } from "../src/componentes/formulario"
+import { EstadoAsignados } from "../src/nutricion/accesos-cliente"
+import { rutaFicha } from "../src/nutricion/asignados"
+import { ListaClientes } from "../src/nutricion/lista-clientes"
+import { useAsignados } from "../src/nutricion/use-asignados"
 
-import { BotonSecundario } from "../src/componentes/formulario"
-import { listarMisClientes } from "../src/lib/api"
-import { faltaDe, type Falta } from "../src/lib/errores"
-import { ListaClientes, nombreCompleto } from "../src/nutricion/lista-clientes"
-import { useSesion } from "../src/sesion"
-import { tema } from "../src/tema"
-
-type Fase = "cargando" | "listo" | "error"
-
-const SIN_FALTA: Falta = { texto: "", reintentable: true, sesionCaducada: false }
-
-/**
- * Lo que ve el nutricionista: sus asignados y nadie mas.
- *
- * La lista no lleva identificador en la peticion. Sale del token que el servidor
- * ya verifico, asi que no hay forma de pedir la lista de otro cambiando un
- * numero.
- */
 export default function MisClientes(): React.JSX.Element {
-  const { estado: sesion, pedir } = useSesion()
+  const { cuenta, clientes, falta, actualizar } = useAsignados()
+  const { estado } = useLocalSearchParams<{ estado?: string }>()
+  const filtro = estado === "pendiente" || estado === "activo" ? estado : "todos"
   const router = useRouter()
-
-  const [fase, setFase] = useState<Fase>("cargando")
-  const [clientes, setClientes] = useState<ResumenUsuario[]>([])
-  const [falta, setFalta] = useState<Falta>(SIN_FALTA)
-  const [intento, setIntento] = useState(0)
-
-  const tokenAcceso = sesion.fase === "dentro" ? sesion.tokenAcceso : null
-
-  useEffect(() => {
-    if (tokenAcceso === null) return
-
-    let vigente = true
-
-    listarMisClientes(pedir)
-      .then((listado) => {
-        if (!vigente) return
-
-        setClientes(listado.usuarios)
-        setFase("listo")
-      })
-      .catch((error: unknown) => {
-        if (!vigente) return
-
-        setFalta(faltaDe(error, "No hemos podido cargar tus clientes."))
-        setFase("error")
-      })
-
-    return () => {
-      vigente = false
-    }
-  }, [tokenAcceso, pedir, intento])
-
-  if (fase === "cargando") {
+  if (!cuenta)
     return (
-      <View style={estilos.centrado}>
-        <ActivityIndicator
-          color={tema.acento}
-          size="large"
-          accessibilityLabel="Cargando tus clientes"
-        />
-      </View>
+      <AvisoDeError mensaje="Solo los nutricionistas pueden consultar sus clientes asignados." />
     )
-  }
-
-  if (fase === "error") {
-    return (
-      <View style={estilos.centrado}>
-        <Text style={estilos.aviso} accessibilityRole="alert">
-          {falta.texto}
-        </Text>
-        {falta.reintentable && (
-          <BotonSecundario
-            texto="REINTENTAR"
-            onPress={() => {
-              setFase("cargando")
-              setIntento((n) => n + 1)
-            }}
-          />
-        )}
-      </View>
-    )
-  }
-
   return (
-    <SafeAreaView style={estilos.pantalla}>
-      <ListaClientes
-        clientes={clientes}
-        abrir={(cliente) =>
-          router.push({
-            pathname: "/nutricion/cliente/[id]",
-            params: { id: cliente.id, nombre: nombreCompleto(cliente) },
-          })
-        }
-      />
-    </SafeAreaView>
+    <ListaClientes
+      key={JSON.stringify([cuenta, filtro])}
+      estadoInicial={filtro}
+      clientes={clientes ?? []}
+      aviso={!clientes && <EstadoAsignados falta={falta} actualizar={actualizar} />}
+      actualizar={actualizar}
+      abrir={(cliente) => router.push(rutaFicha(cliente))}
+      abrirSeccion={(cliente, seccion) => router.push(rutaFicha(cliente, seccion))}
+    />
   )
 }
-
-const estilos = StyleSheet.create({
-  pantalla: { flex: 1, backgroundColor: tema.fondo },
-  centrado: {
-    flex: 1,
-    alignItems: "center",
-    justifyContent: "center",
-    backgroundColor: tema.fondo,
-    padding: 24,
-  },
-  aviso: { fontFamily: tema.fuenteTexto, color: tema.texto, fontSize: 15, textAlign: "center" },
-})

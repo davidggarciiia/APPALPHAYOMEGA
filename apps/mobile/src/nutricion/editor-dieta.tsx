@@ -1,24 +1,26 @@
 import { useEffect, useRef, useState } from "react"
-import { Pressable, StyleSheet, Text, View } from "react-native"
+import { StyleSheet, Text, View } from "react-native"
 import { AvisoDeError, BotonPrincipal, BotonSecundario, Campo } from "../componentes/formulario"
 import { useSalidaProtegida } from "../componentes/salida-protegida"
 import { ErrorDePeticion, ErrorDePermiso, ErrorDeRed } from "../lib/http"
-import { degradadoOro, tema } from "../tema"
+import huerta from "../../assets/huerta.webp"
+import { FotoPortada } from "../componentes/foto-portada"
+import { crearEstilos } from "../tema"
 import type { ApiNutricion } from "./api"
+import { verificarTitular } from "./acceso-dieta"
 import { Accion } from "./editor-comida"
 import {
   convertir,
-  DIAS_SEMANA,
   desdeDocumento,
-  duplicarTipo,
   mover,
   nuevaDieta,
-  nuevoTipo,
-  quitarTipo,
   type DietaEditable,
   type GeneradorDeIds,
 } from "./editor-modelo"
-import { EditorTipo } from "./editor-tipo"
+import { EditorSemana } from "./editor-semana"
+import { OpcionesCliente } from "./opciones-cliente"
+import { EditorTipos } from "./editor-tipos"
+import { VistaPrevia } from "./vista-previa"
 
 export type OrigenDelEditor = "borrador" | "vigente" | "nueva"
 
@@ -48,12 +50,14 @@ export function EditorDieta({
   ids: GeneradorDeIds
   volver: () => void
 }): React.JSX.Element {
+  const s = useEstilos()
   const [dieta, setDieta] = useState<DietaEditable | null>(null)
   const [revision, setRevision] = useState(0)
   const [guardado, setGuardado] = useState<Guardado>("sin cambios")
   const [errores, setErrores] = useState<string[]>([])
   const [falloCarga, setFalloCarga] = useState("")
   const [recarga, setRecarga] = useState(0)
+  const [intento, setIntento] = useState(0)
   const enCurso = useRef(false)
   const edicion = useRef(0)
   // Un único intento automático por edición: si falla, no se reintenta en bucle.
@@ -74,24 +78,30 @@ export function EditorDieta({
       if (origen === "vigente" && recarga === 0) {
         const { dieta: publicada } = await api.vigente(clienteId)
         if (!vigente) return
+        verificarTitular(publicada, clienteId)
         setDieta(publicada ? desdeDocumento(publicada.documento, ids) : nuevaDieta(ids))
         setRevision(0)
         return
       }
       const { borrador } = await api.borrador(clienteId)
       if (!vigente) return
+      verificarTitular(borrador, clienteId)
       setDieta(borrador ? desdeDocumento(borrador.documento, ids) : nuevaDieta(ids))
       setRevision(borrador?.revision ?? 0)
       setGuardado("sin cambios")
     }
-    cargar().catch(() => {
+    cargar().catch((fallo: unknown) => {
       if (vigente)
-        setFalloCarga("No se pudo cargar la dieta. Revisa la conexión y vuelve a intentarlo.")
+        setFalloCarga(
+          fallo instanceof ErrorDePermiso
+            ? "No tienes acceso a la dieta de este cliente."
+            : "No se pudo cargar la dieta. Revisa la conexión y vuelve a intentarlo.",
+        )
     })
     return () => {
       vigente = false
     }
-  }, [api, clienteId, origen, ids, recarga])
+  }, [api, clienteId, origen, ids, recarga, intento])
 
   useEffect(() => {
     if (guardado !== "cambios" || edicion.current === autoIntentada.current) return
@@ -106,7 +116,14 @@ export function EditorDieta({
     return (
       <View style={s.contenido}>
         <AvisoDeError mensaje={falloCarga} />
-        <BotonSecundario texto="Volver" onPress={volver} />
+        <BotonSecundario
+          texto="Reintentar"
+          onPress={() => {
+            setFalloCarga("")
+            setIntento((n) => n + 1)
+          }}
+        />
+        <BotonSecundario texto="Volver" onPress={() => proteger(volver)} />
       </View>
     )
   }
@@ -132,6 +149,7 @@ export function EditorDieta({
     setGuardado("guardando")
     try {
       const borrador = await api.guardar(clienteId, revision, documento)
+      verificarTitular(borrador, clienteId)
       setRevision(borrador.revision)
       setGuardado(edicion.current === edicionEnviada ? "guardado" : "cambios")
     } catch (error) {
@@ -166,6 +184,14 @@ export function EditorDieta({
 
   return (
     <View style={s.contenido}>
+      {origen === "nueva" && (
+        <View style={s.portada}>
+          <FotoPortada fuente={huerta} />
+          <Text accessibilityRole="header" style={s.titulo}>
+            Nueva dieta
+          </Text>
+        </View>
+      )}
       <Text style={s.estado} accessibilityLiveRegion="polite">
         {estadoGuardado[guardado]}
       </Text>
@@ -183,66 +209,17 @@ export function EditorDieta({
         value={dieta.nombre}
         maxLength={120}
         onChangeText={(nombre) => cambiar({ ...dieta, nombre })}
-        placeholder="Plan de octubre"
+        placeholder="Nombre del plan"
       />
 
       <Text style={s.seccion} accessibilityRole="header">
         Semana
       </Text>
-      {DIAS_SEMANA.map((dia, n) => (
-        <View key={dia} style={s.dia}>
-          <Text style={s.nombreDia}>{dia}</Text>
-          <View style={s.opciones}>
-            {dieta.tipos.map((tipo) => {
-              const elegido = dieta.semana[n] === tipo.id
-              return (
-                <Pressable
-                  key={tipo.id}
-                  accessibilityRole="radio"
-                  aria-checked={elegido}
-                  accessibilityState={{ checked: elegido }}
-                  accessibilityLabel={`${dia}: ${tipo.nombre || "tipo sin nombre"}`}
-                  onPress={() =>
-                    cambiar({
-                      ...dieta,
-                      semana: dieta.semana.map((id, i) => (i === n ? tipo.id : id)),
-                    })
-                  }
-                  style={[s.opcion, elegido && s.opcionActiva]}
-                >
-                  <Text style={[s.textoOpcion, elegido && s.textoActivo]}>
-                    {tipo.nombre || "Sin nombre"}
-                  </Text>
-                </Pressable>
-              )
-            })}
-          </View>
-        </View>
-      ))}
-
+      <EditorSemana dieta={dieta} ids={ids} nueva={origen === "nueva"} cambiar={cambiar} />
       <Text style={s.seccion} accessibilityRole="header">
         Tipos de día
       </Text>
-      {dieta.tipos.map((tipo) => (
-        <EditorTipo
-          key={tipo.id}
-          valor={tipo}
-          ids={ids}
-          cambiar={(nuevo) =>
-            cambiar({ ...dieta, tipos: dieta.tipos.map((t) => (t.id === nuevo.id ? nuevo : t)) })
-          }
-          duplicar={
-            dieta.tipos.length < 7 ? () => cambiar(duplicarTipo(dieta, tipo.id, ids)) : null
-          }
-          quitar={dieta.tipos.length > 1 ? () => cambiar(quitarTipo(dieta, tipo.id)) : null}
-        />
-      ))}
-      <Accion
-        texto="+ Tipo de día"
-        deshabilitado={dieta.tipos.length >= 7}
-        onPress={() => cambiar({ ...dieta, tipos: [...dieta.tipos, nuevoTipo(ids)] })}
-      />
-
+      <EditorTipos dieta={dieta} ids={ids} cambiar={cambiar} />
       <Text style={s.seccion} accessibilityRole="header">
         Indicaciones
       </Text>
@@ -305,6 +282,14 @@ export function EditorDieta({
         }
       />
 
+      <OpcionesCliente dieta={dieta} cambiar={cambiar} />
+      <VistaPrevia
+        preparar={() => {
+          const revisionLocal = convertir(dieta)
+          if (!revisionLocal.documento) setErrores(revisionLocal.errores)
+          return revisionLocal.documento
+        }}
+      />
       {errores.map((error) => (
         <AvisoDeError key={error} mensaje={error} />
       ))}
@@ -319,43 +304,41 @@ export function EditorDieta({
   )
 }
 
-const s = StyleSheet.create({
-  contenido: { gap: 12 },
-  tenue: { color: tema.textoTenue, fontFamily: tema.fuenteTexto },
-  estado: { color: tema.textoTenue, fontFamily: tema.fuenteBoton, fontSize: 13 },
-  aviso: { backgroundColor: tema.acentoSuave, borderRadius: 14, padding: 12 },
-  seccion: {
-    color: tema.texto,
-    fontFamily: tema.fuenteTitulo,
-    fontSize: 24,
-    textTransform: "uppercase",
-    marginTop: 12,
-  },
-  dia: { gap: 6 },
-  nombreDia: {
-    color: tema.textoSecundario,
-    fontFamily: tema.fuenteBoton,
-    fontSize: 14,
-    textTransform: "capitalize",
-  },
-  opciones: { flexDirection: "row", flexWrap: "wrap", gap: 6 },
-  opcion: {
-    minHeight: 40,
-    borderRadius: 20,
-    borderColor: tema.bordeFuerte,
-    borderWidth: 1,
-    paddingHorizontal: 14,
-    justifyContent: "center",
-    backgroundColor: tema.superficie,
-  },
-  opcionActiva: { ...degradadoOro, borderColor: "transparent" },
-  textoOpcion: { color: tema.textoSecundario, fontFamily: tema.fuenteBoton, fontSize: 13 },
-  textoActivo: { color: tema.sobreAcento },
-  indicacion: {
-    backgroundColor: tema.superficie,
-    borderColor: tema.borde,
-    borderWidth: 1,
-    borderRadius: 16,
-    padding: 12,
-  },
-})
+const useEstilos = crearEstilos(({ tema }) =>
+  StyleSheet.create({
+    portada: {
+      minHeight: 128,
+      marginHorizontal: -20,
+      padding: 20,
+      backgroundColor: "#101011",
+      justifyContent: "flex-end",
+    },
+    titulo: {
+      fontFamily: tema.fuentePortada,
+      textTransform: "uppercase",
+      fontSize: 36,
+      lineHeight: 44,
+      color: "#fff",
+    },
+    contenido: { gap: 12 },
+    tenue: { color: tema.textoTenue, fontFamily: tema.fuenteTexto },
+    nota: { fontFamily: tema.fuenteTexto, fontSize: 13, lineHeight: 19, color: tema.textoTenue },
+    estado: { color: tema.textoTenue, fontFamily: tema.fuenteBoton, fontSize: 13 },
+    aviso: { backgroundColor: tema.acentoSuave, borderRadius: 14, padding: 12 },
+    seccion: {
+      color: tema.texto,
+      fontFamily: tema.fuenteBoton,
+      fontSize: 21,
+      letterSpacing: -0.6,
+      marginTop: 12,
+    },
+    opciones: { flexDirection: "row", flexWrap: "wrap", gap: 6 },
+    indicacion: {
+      backgroundColor: tema.superficie,
+      borderColor: tema.borde,
+      borderWidth: 1,
+      borderRadius: 16,
+      padding: 12,
+    },
+  }),
+)

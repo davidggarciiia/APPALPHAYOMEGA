@@ -1,6 +1,7 @@
 import { StyleSheet, Text, View } from "react-native"
+import { EstructuraComidas } from "./estructura-comidas"
 import { Campo } from "../componentes/formulario"
-import { tema } from "../tema"
+import { crearEstilos } from "../tema"
 import { Accion, CamposMacros, EditorComida } from "./editor-comida"
 import {
   copiarComida,
@@ -15,21 +16,27 @@ export function EditorTipo({
   valor,
   cambiar,
   duplicar,
+  dias,
+  copiar,
   quitar,
   ids,
 }: {
   valor: TipoEditable
+  dias?: string
+  copiar: React.ReactNode
   cambiar: (valor: TipoEditable) => void
   duplicar: (() => void) | null
   quitar: (() => void) | null
   ids: GeneradorDeIds
 }): React.JSX.Element {
+  const s = useEstilos()
   const nombre = valor.nombre || "Tipo de día sin nombre"
   return (
     <View style={s.tipo}>
       <Text style={s.titulo} accessibilityRole="header">
         {nombre}
       </Text>
+      {dias && <Text style={s.ayuda}>{dias}</Text>}
       <Campo
         etiqueta="Nombre del tipo de día"
         value={valor.nombre}
@@ -45,9 +52,10 @@ export function EditorTipo({
       />
       <Text style={s.leyenda}>Comidas</Text>
       {valor.comidas.length === 0 && (
-        <Text style={s.ayuda}>
-          Sin comidas, el cliente verá solo el objetivo. Sirve para quien no tiene dieta contratada.
-        </Text>
+        <>
+          <Text style={s.ayuda}>Para una pauta solo de objetivos, deja las comidas en blanco.</Text>
+          <EstructuraComidas ids={ids} crear={(comidas) => cambiar({ ...valor, comidas })} />
+        </>
       )}
       {valor.comidas.map((comida, n) => (
         <EditorComida
@@ -88,6 +96,7 @@ export function EditorTipo({
           }
         />
       </View>
+      {copiar}
       <View style={s.acciones}>
         {duplicar && (
           <Accion texto="Duplicar tipo de día" etiqueta={`Duplicar ${nombre}`} onPress={duplicar} />
@@ -100,29 +109,31 @@ export function EditorTipo({
   )
 }
 
-const s = StyleSheet.create({
-  tipo: {
-    backgroundColor: tema.superficie,
-    borderColor: tema.borde,
-    borderWidth: 1,
-    borderRadius: 18,
-    padding: 14,
-    gap: 8,
-  },
-  titulo: {
-    color: tema.texto,
-    fontFamily: tema.fuenteTitulo,
-    fontSize: 26,
-    textTransform: "uppercase",
-  },
-  leyenda: {
-    color: tema.acento,
-    fontFamily: tema.fuenteBoton,
-    fontSize: 12,
-    letterSpacing: 1.6,
-    textTransform: "uppercase",
-    marginTop: 10,
-  },
-  ayuda: { color: tema.textoTenue, fontFamily: tema.fuenteTexto, fontSize: 13 },
-  acciones: { flexDirection: "row", flexWrap: "wrap" },
-})
+const useEstilos = crearEstilos(({ tema }) =>
+  StyleSheet.create({
+    tipo: {
+      backgroundColor: tema.superficie,
+      borderColor: tema.borde,
+      borderWidth: 1,
+      borderRadius: 18,
+      padding: 14,
+      gap: 8,
+    },
+    titulo: {
+      color: tema.texto,
+      fontFamily: tema.fuentePortada,
+      fontSize: 26,
+      textTransform: "uppercase",
+    },
+    leyenda: {
+      color: tema.acento,
+      fontFamily: tema.fuenteBoton,
+      fontSize: 12,
+      letterSpacing: 1.6,
+      textTransform: "uppercase",
+      marginTop: 10,
+    },
+    ayuda: { color: tema.textoTenue, fontFamily: tema.fuenteTexto, fontSize: 13 },
+    acciones: { flexDirection: "row", flexWrap: "wrap" },
+  }),
+)

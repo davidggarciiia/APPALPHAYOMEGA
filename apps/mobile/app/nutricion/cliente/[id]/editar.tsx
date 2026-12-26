@@ -5,11 +5,12 @@ import { PantallaDeFormulario } from "../../../../src/componentes/formulario"
 import { useNutricion } from "../../../../src/nutricion/api"
 import { EditorDieta, type OrigenDelEditor } from "../../../../src/nutricion/editor-dieta"
 import { useSesion } from "../../../../src/sesion"
-import { tema } from "../../../../src/tema"
+import { useTema } from "../../../../src/tema"
 
 const ORIGENES: readonly OrigenDelEditor[] = ["borrador", "vigente", "nueva"]
 
 export default function EditarDieta(): React.JSX.Element {
+  const { tema } = useTema()
   const { id, origen } = useLocalSearchParams<{ id: string; origen?: string }>()
   const { estado } = useSesion()
   const api = useNutricion()
@@ -17,12 +18,14 @@ export default function EditarDieta(): React.JSX.Element {
   const profesional =
     estado.fase === "dentro" &&
     (estado.usuario.rol === "entrenador" || estado.usuario.rol === "nutricionista")
+      ? estado.usuario
+      : null
   const desde = ORIGENES.find((valor) => valor === origen) ?? "borrador"
   return (
     <PantallaDeFormulario sinTarjeta>
       {profesional && typeof id === "string" ? (
         <EditorDieta
-          key={`${id}-${desde}`}
+          key={JSON.stringify([profesional.id, profesional.rol, id, desde])}
           clienteId={id}
           api={api}
           origen={desde}

@@ -759,24 +759,26 @@ it.each([new ErrorDeRed(), new ErrorDelServidor(503), new Error("Respuesta invá
   },
 )
 
-it.each([new ErrorDeSesion(), new ErrorDePermiso()])(
-  "no consulta la copia cuando falla la autorización con %s (N-04)",
-  async (fallo) => {
-    const { nutricion, seguimiento } = apis(null)
-    nutricion.vigente.mockRejectedValue(fallo)
-    await render(
-      <HoyInicio
-        clienteId={CLIENTE}
-        nutricion={nutricion}
-        seguimiento={seguimiento}
-        objetivoPasos={null}
-      />,
-    )
-    await screen.findByRole("button", { name: "Peso: sin apuntar. Cambiar" })
-    expect(leerCopia).not.toHaveBeenCalled()
-    expect(screen.queryByRole("checkbox")).toBeNull()
-  },
-)
+it.each([
+  new ErrorDeSesion(),
+  new ErrorDePermiso(),
+  new ErrorDelServidor(409),
+  new ErrorDelServidor(404),
+])("no consulta la copia cuando falla la autorización con %s (N-04)", async (fallo) => {
+  const { nutricion, seguimiento } = apis(null)
+  nutricion.vigente.mockRejectedValue(fallo)
+  await render(
+    <HoyInicio
+      clienteId={CLIENTE}
+      nutricion={nutricion}
+      seguimiento={seguimiento}
+      objetivoPasos={null}
+    />,
+  )
+  await screen.findByRole("button", { name: "Peso: sin apuntar. Cambiar" })
+  expect(leerCopia).not.toHaveBeenCalled()
+  expect(screen.queryByRole("checkbox")).toBeNull()
+})
 
 it("recupera la edición de suplementos al volver a cargar desde el servidor (N-04)", async () => {
   const { nutricion, seguimiento } = apis(dieta([{ nombre: "Vitamina D", dosis: null }]))

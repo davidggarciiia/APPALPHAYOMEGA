@@ -13,6 +13,8 @@ import {
   type BorradorDieta,
   type DietaPublicada,
   type ListadoMedidas,
+  type Macros,
+  type TipoDeDia,
   type Suplemento,
   type ValoracionCorporal,
 } from "@alpha-omega/shared"
@@ -21,11 +23,11 @@ import { edadEn, leerDecimal, miles, pesoLegible } from "../seguimiento/modelo"
 import { hoyAgenda } from "../entrenamiento/fechas"
 import { Fila, Tarjeta, Titulo } from "../entrenamiento/plan/piezas"
 import { fechaCorta } from "../entrenamiento/plan/modelo"
-import { degradadoOro, tema } from "../tema"
+import { crearEstilos, useTema } from "../tema"
 import { deficit, gastoTotal, gramosDeMacros, porcentajesDe, type Pauta } from "./calculo"
 import { esCreatina } from "./hoy-modelo"
 
-const CREATINA: Suplemento = { nombre: "Creatina monohidrato", dosis: "3–5 g al día" }
+const CREATINA: Suplemento = { nombre: "Creatina monohidrato", dosis: null }
 
 /** Estado del formulario: textos tal como se escriben. */
 type Textos = {
@@ -44,6 +46,32 @@ type Textos = {
 const coma = (valor: number | null | undefined): string =>
   valor === null || valor === undefined ? "" : String(valor).replace(".", ",")
 
+type ModoReparto = "soloKcal" | "conservar" | "porcentajes"
+
+function datosObjetivo(tipo?: TipoDeDia) {
+  const objetivoInicial = tipo?.objetivo ?? null
+  const pct = objetivoInicial ? porcentajesDe(objetivoInicial) : null
+  const modo: ModoReparto =
+    !objetivoInicial || pct
+      ? "porcentajes"
+      : [objetivoInicial.grasaG, objetivoInicial.proteinaG, objetivoInicial.hidratosG].some(
+            (g) => g !== null,
+          )
+        ? "conservar"
+        : "soloKcal"
+  return {
+    modo,
+    objetivoInicial,
+    repartoInicial: {
+      kcal: coma(objetivoInicial?.kcal),
+      hidratos: coma(pct?.hidratos ?? 45),
+      proteina: coma(pct?.proteina ?? 25),
+      grasas: coma(pct?.grasas ?? 30),
+    },
+    margen: coma(tipo?.margenKcal ?? (objetivoInicial ? 0 : 100)),
+  }
+}
+
 /** La pauta guardada manda; una valoración parcial conserva sus huecos. */
 export function textosIniciales(
   documento: DietaPublicada["documento"] | null,
@@ -51,7 +79,7 @@ export function textosIniciales(
   valoracion: ValoracionCorporal | null = null,
 ): Formulario {
   const calculo = documento?.calculo
-  const objetivo = documento?.tiposDeDia[0]?.objetivo ?? null
+  const objetivo = datosObjetivo(documento?.tiposDeDia[0])
   const ultima = <K extends "pesoKg" | "alturaCm" | "grasaPct">(clave: K) =>
     [...(medidas?.medidas ?? [])].reverse().find((m) => m[clave] !== null)?.[clave] ?? null
   const corporal = (magnitud: "peso" | "altura" | "grasa", unidad: "kg" | "cm" | "%") => {
@@ -65,30 +93,13 @@ export function textosIniciales(
     return null
   }
   const nacimiento = medidas?.fechaNacimiento ?? null
-  const pct = objetivo ? porcentajesDe(objetivo) : null
-  const repartoInicial = {
-    kcal: coma(objetivo?.kcal ?? null),
-    hidratos: coma(pct?.hidratos ?? 45),
-    proteina: coma(pct?.proteina ?? 25),
-    grasas: coma(pct?.grasas ?? 30),
-  }
   return {
+    destino: documento && documento.tiposDeDia.length > 1 ? null : undefined,
     suplementosIniciales: documento?.suplementos ?? [],
     notaCalculo: calculo?.nota ?? null,
-    objetivoInicial:
-      objetivo &&
-      objetivo.kcal !== null &&
-      objetivo.hidratosG !== null &&
-      objetivo.proteinaG !== null &&
-      objetivo.grasaG !== null
-        ? {
-            kcal: objetivo.kcal,
-            hidratosG: objetivo.hidratosG,
-            proteinaG: objetivo.proteinaG,
-            grasaG: objetivo.grasaG,
-          }
-        : null,
-    repartoInicial,
+    modo: objetivo.modo,
+    objetivoInicial: objetivo.objetivoInicial,
+    repartoInicial: objetivo.repartoInicial,
     otrasIndicaciones: (documento?.indicaciones ?? []).filter((i) => i.titulo !== "Peso en ayunas")
       .length,
     textos: {
@@ -105,8 +116,8 @@ export function textosIniciales(
             : ultima("grasaPct"),
       ),
       factor: coma(calculo?.factorActividad ?? 1.55),
-      ...repartoInicial,
-      margen: coma(documento?.tiposDeDia[0]?.margenKcal ?? 100),
+      ...objetivo.repartoInicial,
+      margen: objetivo.margen,
     },
     sexo: calculo?.sexo ?? "hombre",
     creatina: (documento?.suplementos ?? []).some(esCreatina),
@@ -117,6 +128,7 @@ export function textosIniciales(
 }
 
 type Formulario = {
+  destino: string | null | undefined
   textos: Textos
   sexo: "hombre" | "mujer"
   creatina: boolean
@@ -125,7 +137,8 @@ type Formulario = {
   nota: string
   suplementosIniciales: Suplemento[]
   notaCalculo: string | null
-  objetivoInicial: Pauta["objetivo"] | null
+  modo: ModoReparto
+  objetivoInicial: Macros | null
   repartoInicial: Pick<Textos, "kcal" | "hidratos" | "proteina" | "grasas">
   otrasIndicaciones: number
 }
@@ -152,26 +165,44 @@ export function pautaDesde(f: Formulario): Pauta | string {
   if (al === null || al < 100 || al > 250) return "Escribe la altura (100–250 cm)."
   if (ed === null || ed < 10 || ed > 100) return "Escribe la edad."
   if (fa === null || fa < 1.2 || fa > 2.2) return "El factor de actividad va de 1,2 a 2,2."
-  if (k === null || k < 800 || k > 10000) return "Escribe las calorías del objetivo."
-  if (reparto.hidratos + reparto.proteina + reparto.grasas !== 100)
-    return "Los porcentajes de macros tienen que sumar 100."
+  if (k === null || !Number.isInteger(k) || k < 800 || k > 10000)
+    return "Escribe las calorías del objetivo en números enteros."
+  const margen = t.margen.trim() === "" ? 0 : numero(t.margen)
+  if (margen === null || !Number.isInteger(margen) || margen > 1000)
+    return "El margen debe ser un número entero entre 0 y 1000 kcal."
+  if (margen > k) return "El margen no puede superar las calorías del objetivo."
+  if (f.modo === "porcentajes") {
+    if ([t.hidratos, t.proteina, t.grasas].some((v) => numero(v) === null))
+      return "Escribe un número en cada porcentaje. Puedes indicar 0."
+    if (Math.abs(reparto.hidratos + reparto.proteina + reparto.grasas - 100) > 1e-8)
+      return "Los porcentajes de macros tienen que sumar 100."
+  }
   if (f.pesoDiario && f.otrasIndicaciones >= 10)
     return "La dieta ya tiene diez indicaciones. Edita las indicaciones antes de añadir el peso diario."
   const grasa = numero(t.grasa)
   if (t.grasa.trim() !== "" && (grasa === null || grasa < 2 || grasa > 70))
     return "Escribe la grasa corporal (2–70 %) o deja el campo vacío."
+  if (f.destino === null) return "Elige a qué tipo de día aplicar el objetivo."
   const nota = f.nota.trim()
   const sinCambiarObjetivo = (
     Object.keys(f.repartoInicial) as Array<keyof typeof f.repartoInicial>
   ).every((clave) => t[clave] === f.repartoInicial[clave])
   const suplementos = f.suplementosIniciales.filter((s) => f.creatina || !esCreatina(s))
   if (f.creatina && !f.suplementosIniciales.some(esCreatina)) suplementos.push(CREATINA)
+  if (suplementos.length > 10) return "La dieta admite hasta 10 suplementos."
+  const objetivo =
+    f.modo === "soloKcal"
+      ? { kcal: k, hidratosG: null, proteinaG: null, grasaG: null }
+      : f.objetivoInicial &&
+          (f.modo === "conservar" || (sinCambiarObjetivo && porcentajesDe(f.objetivoInicial)))
+        ? { ...f.objetivoInicial, kcal: k }
+        : { kcal: k, ...gramosDeMacros(k, reparto) }
+  if ([objetivo.proteinaG, objetivo.hidratosG, objetivo.grasaG].some((g) => g !== null && g > 2000))
+    return "Revisa los porcentajes. El plan admite hasta 2000 g por macronutriente."
   return {
-    objetivo:
-      sinCambiarObjetivo && f.objetivoInicial
-        ? { ...f.objetivoInicial }
-        : { kcal: Math.round(k), ...gramosDeMacros(k, reparto) },
-    margenKcal: Math.min(1000, Math.round(numero(t.margen) ?? 0)),
+    ...(f.destino && { destino: f.destino }),
+    objetivo,
+    margenKcal: margen,
     suplementos,
     registroComidas: f.registroComidas,
     pesoDiario: f.pesoDiario,
@@ -203,6 +234,8 @@ function Campo({
   ancho?: number
   bloqueado?: boolean
 }): React.JSX.Element {
+  const { tema } = useTema()
+  const s = useEstilos()
   return (
     <View style={s.campoFila}>
       <TextInput
@@ -244,6 +277,8 @@ export function PautaNutricion({
   alCambiar: (pauta: Pauta | string) => void
   bloqueado?: boolean
 }): React.JSX.Element {
+  const { tema, degradadoOro } = useTema()
+  const s = useEstilos()
   const { width } = useWindowDimensions()
   const [formulario, setFormulario] = useState<Formulario>(() =>
     textosIniciales(base?.documento ?? null, medidas, valoracion),
@@ -279,12 +314,27 @@ export function PautaNutricion({
       }
     }
 
+  const objetivoEditado = (["kcal", "margen", "hidratos", "proteina", "grasas"] as const).some(
+    (campo) => editados.current.has(campo),
+  )
+  const elegirDestino = (id: string): void => {
+    const tipo = base?.documento.tiposDeDia.find((d) => d.id === id)
+    if (!tipo || objetivoEditado) return cambiarFormulario({ destino: id })
+    const { modo, objetivoInicial, repartoInicial, margen } = datosObjetivo(tipo)
+    cambiarFormulario({
+      destino: id,
+      modo,
+      objetivoInicial,
+      repartoInicial,
+      textos: { ...textos, ...repartoInicial, margen },
+    })
+  }
   const peso = numero(textos.peso)
   const altura = numero(textos.altura)
   const edad = numero(textos.edad)
   const factor = numero(textos.factor)
   const kcal = numero(textos.kcal)
-  const margen = numero(textos.margen) ?? 0
+  const margen = textos.margen.trim() === "" ? 0 : numero(textos.margen)
   const pct = {
     hidratos: numero(textos.hidratos) ?? 0,
     proteina: numero(textos.proteina) ?? 0,
@@ -304,12 +354,14 @@ export function PautaNutricion({
     Object.keys(formulario.repartoInicial) as Array<keyof typeof formulario.repartoInicial>
   ).every((clave) => textos[clave] === formulario.repartoInicial[clave])
   const gramos =
-    sinCambiarObjetivo && formulario.objetivoInicial
+    formulario.objetivoInicial &&
+    (formulario.modo === "conservar" ||
+      (sinCambiarObjetivo && porcentajesDe(formulario.objetivoInicial)))
       ? formulario.objetivoInicial
       : kcal !== null
         ? gramosDeMacros(kcal, pct)
         : null
-  const suma = pct.hidratos + pct.proteina + pct.grasas
+  const suma = Number((pct.hidratos + pct.proteina + pct.grasas).toFixed(8))
 
   const dosColumnas = width >= 900
   const primerNombre = nombre.split(" ")[0] ?? nombre
@@ -317,7 +369,7 @@ export function PautaNutricion({
     formulario.suplementosIniciales
       .filter(esCreatina)
       .map((s) => (s.dosis === null ? s.nombre : `${s.nombre}, ${s.dosis}`))
-      .join("; ") || `${CREATINA.nombre}, ${CREATINA.dosis}`
+      .join(" · ") || CREATINA.nombre
 
   const conmutador = (
     texto: string,
@@ -435,8 +487,49 @@ export function PautaNutricion({
         <View style={[s.grupo, dosColumnas && s.columna]}>
           <Titulo>Objetivo diario</Titulo>
           <View style={s.objetivo}>
+            {base && base.documento.tiposDeDia.length > 1 && (
+              <View
+                style={s.grupo}
+                accessibilityRole="radiogroup"
+                accessibilityLabel="Aplicar el objetivo a"
+              >
+                <Text style={s.fuerte}>Aplicar el objetivo a</Text>
+                <Text style={s.tenue}>
+                  {objetivoEditado
+                    ? "Los cambios se conservan al elegir otro destino."
+                    : "Elige un tipo para cargar su objetivo antes de editarlo."}
+                </Text>
+                <View style={s.destinos}>
+                  {[
+                    ...base.documento.tiposDeDia.map((tipo) => ({
+                      id: tipo.id,
+                      nombre: "Solo " + tipo.nombre,
+                    })),
+                    { id: "todos", nombre: "Todos los tipos" },
+                  ].map(({ id, nombre: etiqueta }) => {
+                    const elegido = formulario.destino === id
+                    return (
+                      <Pressable
+                        key={id}
+                        accessibilityRole="radio"
+                        aria-checked={elegido}
+                        accessibilityState={{ checked: elegido, disabled: bloqueado }}
+                        disabled={bloqueado}
+                        onPress={() => elegirDestino(id)}
+                        style={[s.sexo, s.destino, elegido && degradadoOro]}
+                      >
+                        <Text style={[s.textoSexo, elegido && s.textoSexoActivo]}>{etiqueta}</Text>
+                      </Pressable>
+                    )
+                  })}
+                </View>
+                <Text style={s.tenue}>
+                  Las notas, los suplementos y el registro se aplican a toda la semana.
+                </Text>
+              </View>
+            )}
             <View style={s.filaObjetivo}>
-              <View style={s.flex}>
+              <View style={s.celdaObjetivo}>
                 <Text style={s.tenue}>Calorías</Text>
                 <Campo
                   bloqueado={bloqueado}
@@ -444,80 +537,155 @@ export function PautaNutricion({
                   valor={textos.kcal}
                   cambiar={cambiar("kcal")}
                   unidad="kcal"
-                  ancho={90}
+                  ancho={76}
                 />
               </View>
-              <View style={s.derecha}>
-                <View style={s.campoFila}>
-                  <Text style={s.tenue}>Rango ±</Text>
-                  <Campo
-                    bloqueado={bloqueado}
-                    etiqueta="Margen del rango en kcal"
-                    valor={textos.margen}
-                    cambiar={cambiar("margen")}
-                    ancho={56}
-                  />
-                </View>
-                {kcal !== null && (
-                  <Text style={s.fuerte}>
-                    {miles(kcal - margen)}–{miles(kcal + margen)}
-                  </Text>
-                )}
-                {kcal !== null && gasto !== null && (
-                  <Text style={s.tenue}>
-                    {(() => {
-                      const d = deficit(kcal, gasto)
-                      return d.kcal >= 0
-                        ? `Déficit de unos ${Math.round(d.kcal / 10) * 10} kcal, un ${d.pct} %`
-                        : `Superávit de unos ${Math.round(-d.kcal / 10) * 10} kcal, un ${-d.pct} %`
-                    })()}
-                  </Text>
-                )}
+              <View style={s.celdaObjetivo}>
+                <Text style={s.tenue}>Rango ±</Text>
+                <Campo
+                  bloqueado={bloqueado}
+                  etiqueta="Margen del rango en kcal"
+                  valor={textos.margen}
+                  cambiar={cambiar("margen")}
+                  ancho={76}
+                  unidad="kcal"
+                />
               </View>
             </View>
-            <View style={s.barra} accessible={false}>
-              <View
-                style={[s.tramo, { flex: Math.max(pct.hidratos, 1), backgroundColor: tema.acento }]}
-              />
-              <View
-                style={[
-                  s.tramo,
-                  { flex: Math.max(pct.proteina, 1), backgroundColor: tema.textoSecundario },
-                ]}
-              />
-              <View
-                style={[s.tramo, { flex: Math.max(pct.grasas, 1), backgroundColor: tema.naranja }]}
-              />
-            </View>
-            <View style={s.macros}>
+            {kcal !== null &&
+              margen !== null &&
+              Number.isInteger(margen) &&
+              margen > 0 &&
+              margen <= Math.min(kcal, 1000) && (
+                <Text style={s.fuerte}>
+                  {miles(kcal - margen)}–{miles(kcal + margen)} kcal
+                </Text>
+              )}
+            {kcal !== null && gasto !== null && (
+              <Text style={s.tenue}>
+                {(() => {
+                  const d = deficit(kcal, gasto)
+                  return d.kcal >= 0
+                    ? `Déficit de unos ${Math.round(d.kcal / 10) * 10} kcal, un ${d.pct} %`
+                    : `Superávit de unos ${Math.round(-d.kcal / 10) * 10} kcal, un ${-d.pct} %`
+                })()}
+              </Text>
+            )}
+            <View
+              accessibilityRole="radiogroup"
+              accessibilityLabel="Reparto de macros"
+              style={s.destinos}
+            >
               {(
                 [
-                  ["hidratos", "Hidratos", gramos?.hidratosG, tema.acento],
-                  ["proteina", "Proteína", gramos?.proteinaG, tema.textoSecundario],
-                  ["grasas", "Grasas", gramos?.grasaG, tema.naranja],
+                  ["soloKcal", "Solo kcal"],
+                  ["porcentajes", "Porcentajes"],
+                  ["conservar", "Mantener gramos"],
                 ] as const
-              ).map(([clave, texto, g, color]) => (
-                <View key={clave} style={s.macro}>
-                  <View style={s.campoFila}>
-                    <View style={[s.punto, { backgroundColor: color }]} />
-                    <Text style={s.tenue}>{texto} ·</Text>
-                    <Campo
-                      bloqueado={bloqueado}
-                      etiqueta={`Porcentaje de ${texto.toLowerCase()}`}
-                      valor={textos[clave]}
-                      cambiar={cambiar(clave)}
-                      unidad="%"
-                      ancho={44}
-                    />
-                  </View>
-                  <Text style={s.gramos}>{g === undefined ? "—" : `${g} g`}</Text>
-                  {clave === "proteina" && g !== undefined && peso !== null && (
-                    <Text style={s.tenue}>{coma(Math.round((g / peso) * 10) / 10)} g por kg</Text>
-                  )}
-                </View>
-              ))}
+              ).map(([modo, etiqueta]) => {
+                const inicial = formulario.objetivoInicial
+                if (
+                  modo === "conservar" &&
+                  (!inicial ||
+                    [inicial.proteinaG, inicial.hidratosG, inicial.grasaG].every((g) => g === null))
+                )
+                  return null
+                const elegido = formulario.modo === modo
+                return (
+                  <Pressable
+                    key={modo}
+                    accessibilityRole="radio"
+                    aria-checked={elegido}
+                    accessibilityState={{ checked: elegido, disabled: bloqueado }}
+                    disabled={bloqueado}
+                    onPress={() => {
+                      if (elegido) return
+                      editados.current.add("hidratos")
+                      cambiarFormulario({ modo })
+                    }}
+                    style={[s.sexo, s.destino, elegido && degradadoOro]}
+                  >
+                    <Text style={[s.textoSexo, elegido && s.textoSexoActivo]}>{etiqueta}</Text>
+                  </Pressable>
+                )
+              })}
             </View>
-            {suma !== 100 && <Text style={s.error}>Los porcentajes suman {suma} %, no 100.</Text>}
+            {formulario.modo === "soloKcal" && (
+              <Text style={s.tenue}>
+                Se publicarán las calorías y el margen sin objetivos de macros.
+              </Text>
+            )}
+            {formulario.modo === "conservar" && formulario.objetivoInicial && (
+              <Text style={s.tenue}>
+                Se conservan los gramos actuales de{" "}
+                {[
+                  ["hidratos", formulario.objetivoInicial.hidratosG],
+                  ["proteína", formulario.objetivoInicial.proteinaG],
+                  ["grasas", formulario.objetivoInicial.grasaG],
+                ]
+                  .filter(([, g]) => g !== null)
+                  .map(([nombre, g]) => nombre + " (" + g + " g)")
+                  .join(", ")}
+                .
+              </Text>
+            )}
+            {formulario.modo === "porcentajes" && (
+              <>
+                <View style={s.barra} accessible={false}>
+                  <View
+                    style={[
+                      s.tramo,
+                      { flex: Math.max(pct.hidratos, 1), backgroundColor: tema.acento },
+                    ]}
+                  />
+                  <View
+                    style={[
+                      s.tramo,
+                      { flex: Math.max(pct.proteina, 1), backgroundColor: tema.textoSecundario },
+                    ]}
+                  />
+                  <View
+                    style={[
+                      s.tramo,
+                      { flex: Math.max(pct.grasas, 1), backgroundColor: tema.naranja },
+                    ]}
+                  />
+                </View>
+                <View style={s.macros}>
+                  {(
+                    [
+                      ["hidratos", "Hidratos", gramos?.hidratosG, tema.acento],
+                      ["proteina", "Proteína", gramos?.proteinaG, tema.textoSecundario],
+                      ["grasas", "Grasas", gramos?.grasaG, tema.naranja],
+                    ] as const
+                  ).map(([clave, texto, g, color]) => (
+                    <View key={clave} style={s.macro}>
+                      <View style={s.campoFila}>
+                        <View style={[s.punto, { backgroundColor: color }]} />
+                        <Text style={[s.tenue, { flexShrink: 1 }]}>{texto}</Text>
+                      </View>
+                      <Campo
+                        bloqueado={bloqueado}
+                        etiqueta={`Porcentaje de ${texto.toLowerCase()}`}
+                        valor={textos[clave]}
+                        cambiar={cambiar(clave)}
+                        unidad="%"
+                        ancho={54}
+                      />
+                      <Text style={s.gramos}>{g == null ? "—" : `${g} g`}</Text>
+                      {clave === "proteina" && g != null && peso !== null && peso > 0 && (
+                        <Text style={s.tenue}>
+                          {coma(Math.round((g / peso) * 10) / 10)} g por kg
+                        </Text>
+                      )}
+                    </View>
+                  ))}
+                </View>
+                {suma !== 100 && (
+                  <Text style={s.error}>Los porcentajes suman {suma} %, no 100.</Text>
+                )}
+              </>
+            )}
             <View style={s.separador} />
             {conmutador(etiquetaCreatina, creatina, (v) => cambiarFormulario({ creatina: v }))}
             {conmutador("Peso en ayunas cada día", pesoDiario, (v) =>
@@ -548,69 +716,73 @@ export function PautaNutricion({
   )
 }
 
-const s = StyleSheet.create({
-  contenido: { gap: 28 },
-  columnas: { gap: 28 },
-  columnasAnchas: { flexDirection: "row", alignItems: "flex-start" },
-  columna: { flex: 1 },
-  grupo: { gap: 12 },
-  flex: { flex: 1 },
-  texto: { color: tema.texto, fontFamily: tema.fuenteTexto, fontSize: 15 },
-  fuerte: { color: tema.texto, fontFamily: tema.fuenteBoton, fontSize: 15 },
-  valor: { color: tema.textoSecundario, fontFamily: tema.fuenteTexto, fontSize: 14 },
-  tenue: { color: tema.textoTenue, fontFamily: tema.fuenteTexto, fontSize: 13 },
-  error: { color: tema.aviso, fontFamily: tema.fuenteTexto, fontSize: 13 },
-  campoFila: { flexDirection: "row", alignItems: "center", gap: 6 },
-  campo: {
-    height: 44,
-    borderRadius: 10,
-    borderWidth: 1,
-    borderColor: tema.bordeFuerte,
-    backgroundColor: tema.hundido,
-    color: tema.texto,
-    fontFamily: tema.fuenteBoton,
-    fontSize: 15,
-    textAlign: "center",
-  },
-  sexos: { flexDirection: "row", gap: 6 },
-  sexo: {
-    minHeight: 44,
-    paddingHorizontal: 12,
-    borderRadius: 10,
-    borderWidth: 1,
-    borderColor: tema.bordeFuerte,
-    justifyContent: "center",
-  },
-  textoSexo: { color: tema.texto, fontFamily: tema.fuenteSemi, fontSize: 14 },
-  textoSexoActivo: { color: tema.sobreAcento, fontFamily: tema.fuenteBoton },
-  objetivo: {
-    backgroundColor: tema.superficie,
-    borderRadius: 20,
-    padding: 16,
-    gap: 12,
-    borderWidth: 1,
-    borderColor: tema.bordeDestacado,
-  },
-  filaObjetivo: { flexDirection: "row", gap: 12 },
-  derecha: { alignItems: "flex-end", gap: 4 },
-  barra: { flexDirection: "row", gap: 3, height: 6 },
-  tramo: { borderRadius: 3 },
-  macros: { flexDirection: "row", gap: 12, flexWrap: "wrap" },
-  macro: { flex: 1, minWidth: 120, gap: 4 },
-  punto: { width: 8, height: 8, borderRadius: 4 },
-  gramos: { color: tema.texto, fontFamily: tema.fuenteBoton, fontSize: 20 },
-  separador: { height: 1, backgroundColor: tema.borde },
-  conmutador: { flexDirection: "row", alignItems: "center", gap: 12, minHeight: 44 },
-  nota: {
-    minHeight: 96,
-    borderRadius: 14,
-    borderWidth: 1,
-    borderColor: tema.bordeFuerte,
-    backgroundColor: tema.superficie,
-    color: tema.texto,
-    fontFamily: tema.fuenteTexto,
-    fontSize: 15,
-    padding: 14,
-    textAlignVertical: "top",
-  },
-})
+const useEstilos = crearEstilos(({ tema }) =>
+  StyleSheet.create({
+    contenido: { gap: 28 },
+    columnas: { gap: 28 },
+    columnasAnchas: { flexDirection: "row", alignItems: "flex-start" },
+    columna: { flex: 1 },
+    grupo: { gap: 12 },
+    flex: { flex: 1 },
+    texto: { color: tema.texto, fontFamily: tema.fuenteTexto, fontSize: 15 },
+    fuerte: { color: tema.texto, fontFamily: tema.fuenteBoton, fontSize: 15 },
+    valor: { color: tema.textoSecundario, fontFamily: tema.fuenteTexto, fontSize: 14 },
+    tenue: { color: tema.textoTenue, fontFamily: tema.fuenteTexto, fontSize: 13 },
+    error: { color: tema.aviso, fontFamily: tema.fuenteTexto, fontSize: 13 },
+    campoFila: { flexDirection: "row", alignItems: "center", gap: 6 },
+    campo: {
+      height: 44,
+      borderRadius: 10,
+      borderWidth: 1,
+      borderColor: tema.bordeFuerte,
+      backgroundColor: tema.hundido,
+      color: tema.texto,
+      fontFamily: tema.fuenteBoton,
+      fontSize: 15,
+      textAlign: "center",
+    },
+    destinos: { flexDirection: "row", flexWrap: "wrap", gap: 6 },
+    destino: { maxWidth: "100%" },
+    sexos: { flexDirection: "row", gap: 6 },
+    sexo: {
+      minHeight: 44,
+      paddingHorizontal: 12,
+      borderRadius: 10,
+      borderWidth: 1,
+      borderColor: tema.bordeFuerte,
+      justifyContent: "center",
+    },
+    textoSexo: { color: tema.texto, fontFamily: tema.fuenteSemi, fontSize: 14 },
+    textoSexoActivo: { color: tema.sobreAcento, fontFamily: tema.fuenteBoton },
+    objetivo: {
+      backgroundColor: tema.superficie,
+      borderRadius: 20,
+      padding: 16,
+      gap: 12,
+      borderWidth: 1,
+      borderColor: tema.bordeDestacado,
+    },
+    filaObjetivo: { flexDirection: "row", gap: 12, flexWrap: "wrap" },
+    celdaObjetivo: { gap: 4, flexGrow: 1, minWidth: 106 },
+    barra: { flexDirection: "row", gap: 3, height: 6 },
+    tramo: { borderRadius: 3 },
+    macros: { flexDirection: "row", gap: 8, flexWrap: "wrap" },
+    macro: { flex: 1, minWidth: 76, gap: 6 },
+    punto: { width: 8, height: 8, borderRadius: 4 },
+    gramos: { color: tema.texto, fontFamily: tema.fuenteBoton, fontSize: 20 },
+    separador: { height: 1, backgroundColor: tema.borde },
+    conmutador: { flexDirection: "row", alignItems: "center", gap: 12, minHeight: 44 },
+    nota: {
+      minHeight: 96,
+      borderRadius: 14,
+      borderWidth: 1,
+      borderColor: tema.bordeFuerte,
+      backgroundColor: tema.superficie,
+      color: tema.texto,
+      fontFamily: tema.fuenteTexto,
+      fontSize: 15,
+      padding: 14,
+      textAlignVertical: "top",
+    },
+  }),
+)

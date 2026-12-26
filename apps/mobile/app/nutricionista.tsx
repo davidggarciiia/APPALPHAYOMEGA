@@ -9,7 +9,7 @@ import { InsigniaDeEstado } from "../src/componentes/insignia-estado"
 import { asignarCliente, leerAsignaciones, listarUsuarios, retirarCliente } from "../src/lib/api"
 import { faltaDe, type Falta } from "../src/lib/errores"
 import { useSesion } from "../src/sesion"
-import { tema } from "../src/tema"
+import { crearEstilos, useTema } from "../src/tema"
 
 const LIMITE = 100
 
@@ -28,6 +28,8 @@ const SIN_FALTA: Falta = { texto: "", reintentable: true, sesionCaducada: false 
  * cerrarle la sesion ni esperar a que caduque nada.
  */
 export default function Nutricionista(): React.JSX.Element {
+  const { tema } = useTema()
+  const estilos = useEstilos()
   const { estado: sesion, pedir } = useSesion()
   const router = useRouter()
 
@@ -280,71 +282,73 @@ function conCambio(previos: Set<string>, id: string, dentro: boolean): Set<strin
   return siguiente
 }
 
-const estilos = StyleSheet.create({
-  pantalla: { flex: 1, backgroundColor: tema.fondo },
-  centrado: {
-    flex: 1,
-    alignItems: "center",
-    justifyContent: "center",
-    backgroundColor: tema.fondo,
-    padding: 24,
-  },
-  cabecera: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    paddingHorizontal: 20,
-    paddingTop: 12,
-    paddingBottom: 8,
-  },
-  titulo: { fontFamily: tema.fuenteBoton, color: tema.acento, fontSize: 16, letterSpacing: 3 },
-  ficha: {
-    marginHorizontal: 20,
-    marginTop: 4,
-    padding: 16,
-    backgroundColor: tema.superficie,
-    borderColor: tema.borde,
-    borderWidth: 1,
-    borderRadius: 10,
-    gap: 4,
-  },
-  nombreNutri: { fontFamily: tema.fuenteSemi, color: tema.texto, fontSize: 18 },
-  correo: { fontFamily: tema.fuenteTexto, color: tema.textoTenue, fontSize: 12 },
-  detalle: {
-    fontFamily: tema.fuenteTexto,
-    color: tema.textoTenue,
-    fontSize: 12,
-    marginTop: 8,
-    lineHeight: 17,
-  },
-  aviso: { fontFamily: tema.fuenteTexto, color: tema.texto, fontSize: 15, textAlign: "center" },
-  error: {
-    fontFamily: tema.fuenteTexto,
-    color: tema.error,
-    fontSize: 13,
-    textAlign: "center",
-    marginTop: 12,
-  },
-  lista: { padding: 20, gap: 10 },
-  fila: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    backgroundColor: tema.superficie,
-    borderColor: tema.borde,
-    borderWidth: 1,
-    borderRadius: 10,
-    padding: 14,
-    gap: 12,
-  },
-  datos: { flex: 1, flexDirection: "row", alignItems: "center", gap: 10 },
-  nombre: { fontFamily: tema.fuenteTexto, color: tema.texto, fontSize: 16, flexShrink: 1 },
-  vacio: {
-    fontFamily: tema.fuenteTexto,
-    color: tema.textoTenue,
-    fontSize: 14,
-    textAlign: "center",
-    lineHeight: 20,
-    marginTop: 40,
-  },
-})
+const useEstilos = crearEstilos(({ tema }) =>
+  StyleSheet.create({
+    pantalla: { flex: 1, backgroundColor: tema.fondo },
+    centrado: {
+      flex: 1,
+      alignItems: "center",
+      justifyContent: "center",
+      backgroundColor: tema.fondo,
+      padding: 24,
+    },
+    cabecera: {
+      flexDirection: "row",
+      alignItems: "center",
+      justifyContent: "space-between",
+      paddingHorizontal: 20,
+      paddingTop: 12,
+      paddingBottom: 8,
+    },
+    titulo: { fontFamily: tema.fuenteBoton, color: tema.acento, fontSize: 16, letterSpacing: 3 },
+    ficha: {
+      marginHorizontal: 20,
+      marginTop: 4,
+      padding: 16,
+      backgroundColor: tema.superficie,
+      borderColor: tema.borde,
+      borderWidth: 1,
+      borderRadius: 10,
+      gap: 4,
+    },
+    nombreNutri: { fontFamily: tema.fuenteSemi, color: tema.texto, fontSize: 18 },
+    correo: { fontFamily: tema.fuenteTexto, color: tema.textoTenue, fontSize: 12 },
+    detalle: {
+      fontFamily: tema.fuenteTexto,
+      color: tema.textoTenue,
+      fontSize: 12,
+      marginTop: 8,
+      lineHeight: 17,
+    },
+    aviso: { fontFamily: tema.fuenteTexto, color: tema.texto, fontSize: 15, textAlign: "center" },
+    error: {
+      fontFamily: tema.fuenteTexto,
+      color: tema.error,
+      fontSize: 13,
+      textAlign: "center",
+      marginTop: 12,
+    },
+    lista: { padding: 20, gap: 10 },
+    fila: {
+      flexDirection: "row",
+      alignItems: "center",
+      justifyContent: "space-between",
+      backgroundColor: tema.superficie,
+      borderColor: tema.borde,
+      borderWidth: 1,
+      borderRadius: 10,
+      padding: 14,
+      gap: 12,
+    },
+    datos: { flex: 1, flexDirection: "row", alignItems: "center", gap: 10 },
+    nombre: { fontFamily: tema.fuenteTexto, color: tema.texto, fontSize: 16, flexShrink: 1 },
+    vacio: {
+      fontFamily: tema.fuenteTexto,
+      color: tema.textoTenue,
+      fontSize: 14,
+      textAlign: "center",
+      lineHeight: 20,
+      marginTop: 40,
+    },
+  }),
+)

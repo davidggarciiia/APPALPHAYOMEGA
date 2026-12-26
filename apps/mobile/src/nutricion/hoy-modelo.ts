@@ -26,7 +26,9 @@ export function comidaDeAhora(
 ): string | null {
   const pendientes = comidas.filter((c) => !hechas.has(c.id))
   if (pendientes.length === 0) return null
-  const conHora = pendientes.filter((c) => c.hora !== null)
+  const conHora = pendientes
+    .filter((c) => c.hora !== null)
+    .sort((a, b) => a.hora!.localeCompare(b.hora!))
   if (conHora.length === 0) return pendientes[0]!.id
   const llegadas = conHora.filter((c) => c.hora! <= hora)
   return (llegadas[llegadas.length - 1] ?? conHora[0])!.id

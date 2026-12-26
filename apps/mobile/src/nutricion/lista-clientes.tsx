@@ -1,130 +1,343 @@
-import { useState } from "react"
-import { FlatList, Pressable, StyleSheet, Text, View } from "react-native"
+import { useMemo, useRef, useState, type ReactNode } from "react"
+import {
+  Platform,
+  FlatList,
+  Pressable,
+  StyleSheet,
+  Text,
+  View,
+  useWindowDimensions,
+} from "react-native"
 import type { ResumenUsuario } from "@alpha-omega/shared"
-
-import { Campo } from "../componentes/formulario"
+import Svg, { Circle, Path } from "react-native-svg"
+import { EstadoVacio } from "../componentes/estado-vacio"
+import { Icono } from "../componentes/iconos"
 import { InsigniaDeEstado } from "../componentes/insignia-estado"
-import { tema } from "../tema"
+import { Pestanas } from "../componentes/piezas"
+import { Pulsable } from "../componentes/pulsable"
+import { alto, crearEstilos, radio, useTema } from "../tema"
+import { BuscarCliente, Iniciales } from "./accesos-cliente"
+import {
+  filtrarClientes,
+  MINIMO_PARA_BUSCAR,
+  nombreCompleto,
+  type FiltroCuenta,
+  type SeccionFicha,
+} from "./asignados"
 
-/** Con pocos clientes la búsqueda estorba más que ayuda. */
-const MINIMO_PARA_BUSCAR = 6
+export { filtrarClientes, nombreCompleto } from "./asignados"
 
-/** Minúsculas y sin tildes, para que «Maria» encuentre a «María». */
-function normalizar(texto: string): string {
-  return texto.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase()
+type Orden = "original" | "nombre" | "apellido"
+const CAMBIO_ORDEN = {
+  original: { texto: "Ordenar A–Z", destino: "nombre" },
+  nombre: { texto: "Por apellido", destino: "apellido" },
+  apellido: { texto: "Orden original", destino: "original" },
+} as const
+
+function ordenar(clientes: ResumenUsuario[], orden: Orden): ResumenUsuario[] {
+  if (orden === "original") return clientes
+  const comparador = new Intl.Collator("es", { sensitivity: "base" })
+  return [...clientes].sort((a, b) => {
+    if (orden === "apellido") {
+      const primero = a.apellidos?.trim(),
+        segundo = b.apellidos?.trim()
+      if (primero && !segundo) return -1
+      if (!primero && segundo) return 1
+      if (primero && segundo) {
+        const diferencia = comparador.compare(primero, segundo)
+        if (diferencia) return diferencia
+      }
+    }
+    return comparador.compare(nombreCompleto(a), nombreCompleto(b))
+  })
 }
 
-export function nombreCompleto(cliente: ResumenUsuario): string {
-  return [cliente.nombre, cliente.apellidos].filter(Boolean).join(" ")
-}
+type AbrirSeccion = (cliente: ResumenUsuario, seccion: Exclude<SeccionFicha, "pauta">) => void
 
-/** Los clientes que contienen el texto buscado en su nombre, apellidos o correo. */
-export function filtrarClientes(clientes: ResumenUsuario[], busqueda: string): ResumenUsuario[] {
-  const buscado = normalizar(busqueda.trim())
-  if (buscado === "") return clientes
-  return clientes.filter((cliente) =>
-    normalizar(`${nombreCompleto(cliente)} ${cliente.email}`).includes(buscado),
-  )
-}
-
-/** Los clientes asignados al nutricionista, con búsqueda en el dispositivo. */
+/** La búsqueda y los filtros se conservan al regresar de una ficha de la misma cuenta. */
 export function ListaClientes({
   clientes,
   abrir,
+  abrirSeccion,
+  estadoInicial = "todos",
+  aviso,
+  actualizar,
 }: {
   clientes: ResumenUsuario[]
   abrir: (cliente: ResumenUsuario) => void
+  abrirSeccion?: AbrirSeccion
+  estadoInicial?: FiltroCuenta
+  aviso?: ReactNode
+  actualizar?: () => void
 }): React.JSX.Element {
+  const s = useEstilos()
+  const { tema } = useTema()
+  const { width, fontScale } = useWindowDimensions()
+  const amplia = width / fontScale >= 525
+  const lista = useRef<FlatList<ResumenUsuario>>(null)
   const [busqueda, setBusqueda] = useState("")
-  const visibles = filtrarClientes(clientes, busqueda)
-  const buscando = busqueda.trim() !== ""
+  const [orden, setOrden] = useState<Orden>("original")
+  const [filtro, setFiltro] = useState<FiltroCuenta>(estadoInicial)
+  const [abierto, desplegar] = useState<string | null>(null)
+  const pendientes = useMemo(
+    () => clientes.filter((c) => c.estado === "pendiente").length,
+    [clientes],
+  )
+  const ordenados = useMemo(() => ordenar(clientes, orden), [clientes, orden])
+  const visibles = useMemo(() => {
+    const grupo = filtro === "todos" ? ordenados : ordenados.filter((c) => c.estado === filtro)
+    return filtrarClientes(grupo, busqueda)
+  }, [ordenados, busqueda, filtro])
+  const reiniciar = (): void => {
+    desplegar(null)
+    lista.current?.scrollToOffset({ offset: 0, animated: false })
+  }
+  const buscar = (valor: string): void => {
+    reiniciar()
+    setBusqueda(valor)
+  }
+  const opciones = [
+    { valor: "todos", texto: "Todos " + clientes.length },
+    { valor: "activo", texto: "Activos " + (clientes.length - pendientes) },
+    { valor: "pendiente", texto: "Pendientes " + pendientes },
+  ] as const
+  if (aviso) return <View style={s.aviso}>{aviso}</View>
+  if (!clientes.length)
+    return (
+      <View style={s.contenedor}>
+        <EstadoVacio
+          icono="clientes"
+          titulo="Sin asignaciones"
+          texto="El entrenador todavía no te ha asignado ningún cliente. Cuando lo haga aparecerán aquí."
+        />
+        {actualizar && (
+          <Pulsable onPress={actualizar} style={s.actualizar}>
+            <Text style={s.accion}>Actualizar lista</Text>
+          </Pulsable>
+        )}
+      </View>
+    )
+
   return (
-    <View style={estilos.contenedor}>
-      {clientes.length >= MINIMO_PARA_BUSCAR && (
-        <View style={estilos.busqueda}>
-          <Campo
-            etiqueta="Buscar cliente"
-            soloPlaceholder
-            value={busqueda}
-            onChangeText={setBusqueda}
-            autoCapitalize="none"
-            autoCorrect={false}
-            returnKeyType="search"
-            clearButtonMode="while-editing"
+    <View style={s.contenedor}>
+      <View style={s.cabecera}>
+        {(clientes.length >= MINIMO_PARA_BUSCAR || busqueda !== "") && (
+          <BuscarCliente busqueda={busqueda} cambiar={buscar} />
+        )}
+        {(pendientes > 0 || filtro !== "todos") && (
+          <Pestanas
+            variante="pil"
+            opciones={opciones}
+            activa={filtro}
+            cambiar={(nuevo) => {
+              reiniciar()
+              setFiltro(nuevo)
+            }}
           />
-          {buscando && (
-            <Text style={estilos.cuenta} accessibilityLiveRegion="polite">
-              {visibles.length} de {clientes.length}
+        )}
+        <View style={s.orden}>
+          <Text style={s.cuenta} accessibilityLiveRegion="polite">
+            {filtro !== "todos" || busqueda.trim()
+              ? visibles.length + " de " + clientes.length
+              : clientes.length === 1
+                ? "1 cliente"
+                : clientes.length + " clientes"}
+          </Text>
+          {clientes.length > 1 && orden !== "original" && (
+            <Text style={s.cuenta} accessibilityLiveRegion="polite">
+              {orden === "nombre" ? "Nombre ↑" : "Apellidos ↑"}
             </Text>
           )}
+          {clientes.length > 1 && (
+            <Pulsable
+              style={s.ordenar}
+              onPress={() => {
+                reiniciar()
+                setOrden(CAMBIO_ORDEN[orden].destino)
+              }}
+            >
+              <Svg
+                width={18}
+                height={18}
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke={tema.texto}
+                strokeWidth={2}
+                aria-hidden
+              >
+                <Path d="M4 5 H20 M4 12 H15 M4 19 H10" strokeLinecap="round" />
+              </Svg>
+              <Text style={s.accion}>{CAMBIO_ORDEN[orden].texto}</Text>
+            </Pulsable>
+          )}
         </View>
-      )}
+      </View>
       <FlatList
+        ref={lista}
         data={visibles}
+        extraData={abierto}
         keyExtractor={(cliente) => cliente.id}
-        contentContainerStyle={estilos.lista}
+        contentContainerStyle={s.lista}
         keyboardShouldPersistTaps="handled"
+        keyboardDismissMode="on-drag"
         renderItem={({ item }) => {
           const nombre = nombreCompleto(item)
+          const expandido = abierto === item.id
+          const pendiente = item.estado === "pendiente"
           return (
-            <Pressable
-              style={({ pressed }) => [estilos.fila, pressed && estilos.filaPulsada]}
-              accessibilityRole="button"
-              accessibilityLabel={`${nombre}. ${item.email}`}
-              accessibilityHint="Abre su dieta"
-              onPress={() => abrir(item)}
-            >
-              <View style={estilos.datos}>
-                <Text style={estilos.nombre} numberOfLines={1}>
-                  {nombre}
-                </Text>
-                <Text style={estilos.correo} numberOfLines={1}>
-                  {item.email}
-                </Text>
+            <View style={s.linea}>
+              <View style={s.fila}>
+                <Pressable
+                  style={({ pressed }) => [s.cliente, pressed && s.pulsada]}
+                  accessibilityRole="button"
+                  accessibilityLabel={
+                    Platform.OS === "web"
+                      ? undefined
+                      : nombre + ". " + item.email + (pendiente ? ". Cuenta pendiente" : "")
+                  }
+                  accessibilityHint="Abre su pauta de nutrición"
+                  onPress={() => abrir(item)}
+                >
+                  <Iniciales cliente={item} />
+                  <View style={s.datos}>
+                    <Text style={s.nombre}>{nombre}</Text>
+                    <Text style={s.correo} numberOfLines={2}>
+                      {item.email}
+                    </Text>
+                    {!amplia && pendiente && <Text style={s.pendiente}>Cuenta pendiente</Text>}
+                  </View>
+                  {amplia && <InsigniaDeEstado estado={item.estado} />}
+                </Pressable>
+                {abrirSeccion && (
+                  <Pulsable
+                    style={[s.mas, expandido && s.abierto]}
+                    accessibilityLabel={"Otras secciones de " + nombre}
+                    accessibilityState={{ expanded: expandido }}
+                    onPress={() => desplegar(expandido ? null : item.id)}
+                  >
+                    <Svg width={22} height={22} viewBox="0 0 24 24" fill={tema.texto} aria-hidden>
+                      {[5, 12, 19].map((x) => (
+                        <Circle key={x} cx={x} cy={12} r={2} />
+                      ))}
+                    </Svg>
+                  </Pulsable>
+                )}
               </View>
-              <InsigniaDeEstado estado={item.estado} />
-            </Pressable>
+              {expandido && abrirSeccion && (
+                <View style={s.acciones}>
+                  <Pulsable
+                    style={s.acceso}
+                    accessibilityHint={"De " + nombre}
+                    onPress={() => abrirSeccion(item, "seguimiento")}
+                  >
+                    <Icono nombre="progreso" color={tema.texto} tamano={18} />
+                    <Text style={s.accion}>Seguimiento</Text>
+                  </Pulsable>
+                  <Pulsable
+                    style={s.acceso}
+                    accessibilityHint={"De " + nombre}
+                    onPress={() => abrirSeccion(item, "historial")}
+                  >
+                    <Icono nombre="plan" color={tema.texto} tamano={18} />
+                    <Text style={s.accion}>Historial</Text>
+                  </Pulsable>
+                </View>
+              )}
+            </View>
           )
         }}
         ListEmptyComponent={
-          <Text style={estilos.vacio}>
-            {buscando
-              ? "Ningún cliente coincide con lo que buscas."
-              : "El entrenador todavía no te ha asignado ningún cliente. Cuando lo haga aparecerán aquí."}
-          </Text>
+          <View style={s.vacio}>
+            <Text style={s.mensaje}>
+              {busqueda.trim()
+                ? "Ningún cliente coincide con lo que buscas."
+                : filtro === "pendiente"
+                  ? "No hay cuentas pendientes de activación."
+                  : "No hay cuentas activas."}
+            </Text>
+            <Pulsable
+              style={s.actualizar}
+              onPress={() => {
+                buscar("")
+                setFiltro("todos")
+              }}
+            >
+              <Text style={s.accion}>Ver todos</Text>
+            </Pulsable>
+          </View>
+        }
+        ListFooterComponent={
+          actualizar && visibles.length ? (
+            <Pulsable style={s.actualizar} onPress={actualizar}>
+              <Text style={s.accion}>Actualizar lista</Text>
+            </Pulsable>
+          ) : undefined
         }
       />
     </View>
   )
 }
 
-const estilos = StyleSheet.create({
-  contenedor: { flex: 1 },
-  busqueda: { paddingHorizontal: 20, paddingTop: 12, gap: 6 },
-  cuenta: { fontFamily: tema.fuenteTexto, color: tema.textoTenue, fontSize: 13 },
-  lista: { padding: 20, gap: 10 },
-  fila: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    minHeight: 64,
-    backgroundColor: tema.superficie,
-    borderColor: tema.borde,
-    borderWidth: 1,
-    borderRadius: 10,
-    padding: 14,
-    gap: 12,
-  },
-  filaPulsada: { borderColor: tema.acento },
-  datos: { flex: 1, gap: 3 },
-  nombre: { fontFamily: tema.fuenteTexto, color: tema.texto, fontSize: 16 },
-  correo: { fontFamily: tema.fuenteTexto, color: tema.textoTenue, fontSize: 13 },
-  vacio: {
-    fontFamily: tema.fuenteTexto,
-    color: tema.textoTenue,
-    fontSize: 14,
-    textAlign: "center",
-    lineHeight: 20,
-    marginTop: 40,
-  },
-})
+const useEstilos = crearEstilos(({ tema, tipo }) =>
+  StyleSheet.create({
+    contenedor: { flex: 1 },
+    aviso: { padding: 20 },
+    cabecera: { paddingHorizontal: 20, paddingTop: 10, gap: 10 },
+    orden: {
+      flexDirection: "row",
+      alignItems: "center",
+      justifyContent: "space-between",
+      flexWrap: "wrap",
+      gap: 6,
+      minHeight: alto.tactil,
+    },
+    cuenta: { ...tipo.secundario, fontFamily: tema.fuenteSemi, color: tema.textoTenue },
+    ordenar: { flexDirection: "row", alignItems: "center", gap: 6 },
+    accion: { ...tipo.secundario, fontFamily: tema.fuenteBoton, color: tema.texto },
+    lista: { paddingHorizontal: 20, paddingBottom: 24 },
+    linea: { borderTopWidth: StyleSheet.hairlineWidth, borderColor: tema.borde },
+    fila: { flexDirection: "row", alignItems: "center", gap: 6 },
+    cliente: {
+      flex: 1,
+      minHeight: 76,
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 12,
+      paddingVertical: 12,
+    },
+    pulsada: { backgroundColor: tema.superficie },
+    datos: { flex: 1, gap: 2 },
+    nombre: { ...tipo.cuerpo, fontFamily: tema.fuenteBoton, color: tema.texto },
+    correo: { ...tipo.secundario, color: tema.textoTenue },
+    pendiente: { ...tipo.secundario, fontFamily: tema.fuenteSemi, color: tema.acento },
+    mas: {
+      width: alto.tactil,
+      alignItems: "center",
+      justifyContent: "center",
+      borderRadius: radio.pastilla,
+    },
+    abierto: { backgroundColor: tema.acentoSuave },
+    acciones: { flexDirection: "row", gap: 8, flexWrap: "wrap", paddingBottom: 14 },
+    acceso: {
+      flexGrow: 1,
+      flexDirection: "row",
+      alignItems: "center",
+      justifyContent: "center",
+      borderRadius: radio.pastilla,
+      paddingHorizontal: 12,
+      gap: 6,
+      backgroundColor: tema.superficieAlta,
+    },
+    actualizar: {
+      marginVertical: 16,
+      alignSelf: "center",
+      justifyContent: "center",
+      paddingHorizontal: 18,
+      borderWidth: 1,
+      borderColor: tema.bordeFuerte,
+      borderRadius: radio.pastilla,
+    },
+    vacio: { paddingTop: 40 },
+    mensaje: { ...tipo.cuerpo, textAlign: "center", color: tema.textoTenue },
+  }),
+)

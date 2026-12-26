@@ -8,11 +8,17 @@ import { FichaNutricion } from "../../../../src/nutricion/ficha-nutricion"
 import { crearConsultaValoracionParaPauta } from "../../../../src/nutricion/valoracion-para-pauta"
 import { useSeguimiento } from "../../../../src/seguimiento/use-seguimiento"
 import { useSesion } from "../../../../src/sesion"
-import { tema } from "../../../../src/tema"
+import { useTema } from "../../../../src/tema"
 
 /** La ficha de nutrición de un cliente, para el entrenador o su nutricionista. */
 export default function DietaDelCliente(): React.JSX.Element {
-  const { id, nombre } = useLocalSearchParams<{ id: string; nombre?: string }>()
+  const { tema } = useTema()
+  const { id, nombre, seccion } = useLocalSearchParams<{
+    id: string
+    nombre?: string
+    seccion?: string
+  }>()
+  const seccionInicial = seccion === "seguimiento" || seccion === "historial" ? seccion : "pauta"
   const { estado, pedir } = useSesion()
   const consultarValoracion = useMemo(() => crearConsultaValoracionParaPauta(pedir), [pedir])
   const api = useNutricion()
@@ -21,10 +27,14 @@ export default function DietaDelCliente(): React.JSX.Element {
   const profesional =
     estado.fase === "dentro" &&
     (estado.usuario.rol === "entrenador" || estado.usuario.rol === "nutricionista")
+      ? estado.usuario
+      : null
   return (
     <PantallaDeFormulario sinTarjeta>
       {profesional && typeof id === "string" ? (
         <FichaNutricion
+          key={JSON.stringify([profesional.id, profesional.rol, id, seccionInicial])}
+          seccionInicial={seccionInicial}
           clienteId={id}
           nombre={typeof nombre === "string" && nombre !== "" ? nombre : "Cliente"}
           api={api}

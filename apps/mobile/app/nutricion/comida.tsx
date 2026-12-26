@@ -7,12 +7,12 @@ import { BotonSecundario, PantallaDeFormulario } from "../../src/componentes/for
 import { Aviso } from "../../src/componentes/aviso"
 import { Esqueleto, GrupoEsqueletos } from "../../src/componentes/esqueleto"
 import { almacenDispositivo } from "../../src/entrenamiento/almacen-dispositivo"
-import { hoyAgenda } from "../../src/entrenamiento/fechas"
+import { useRelojDieta } from "../../src/nutricion/use-reloj-dieta"
 import { faltaDe, type Falta } from "../../src/lib/errores"
 import { ErrorDeRed } from "../../src/lib/http"
 import { useNutricion } from "../../src/nutricion/api"
 import { ComidaDelDia } from "../../src/nutricion/comida-del-dia"
-import { leerCopia } from "../../src/nutricion/copia-local"
+import { copiaTrasFallo, verificarTitular } from "../../src/nutricion/acceso-dieta"
 import { tipoDelDia } from "../../src/nutricion/hoy-modelo"
 import { useSesion } from "../../src/sesion"
 import { espacio, radio } from "../../src/tema"
@@ -32,12 +32,40 @@ type Estado =
 export default function ComidaDeHoy(): React.JSX.Element {
   const { id } = useLocalSearchParams<{ id: string }>()
   const { estado: sesion } = useSesion()
+  const { hoy, revision } = useRelojDieta()
+  if (!("usuario" in sesion) || sesion.usuario.rol !== "cliente")
+    return (
+      <PantallaDeFormulario sinTarjeta>
+        <Aviso mensaje="Esta comida solo está disponible para cuentas de cliente." />
+      </PantallaDeFormulario>
+    )
+  const clienteId = sesion.usuario.id
+  return (
+    <ComidaDeCuenta
+      key={JSON.stringify([clienteId, hoy, id])}
+      clienteId={clienteId}
+      hoy={hoy}
+      revision={revision}
+      id={id}
+    />
+  )
+}
+
+function ComidaDeCuenta({
+  clienteId,
+  hoy,
+  revision,
+  id,
+}: {
+  clienteId: string
+  hoy: string
+  revision: number
+  id: string
+}): React.JSX.Element {
   const api = useNutricion()
   const router = useRouter()
   const [estado, setEstado] = useState<Estado>({ fase: "cargando" })
   const [intento, setIntento] = useState(0)
-  const clienteId = "usuario" in sesion ? sesion.usuario.id : null
-  const hoy = hoyAgenda()
   const volver = (): void => (router.canGoBack() ? router.back() : router.replace("/nutricion"))
 
   // Lee la comida del servidor o, sin red, de la última copia de la dieta.
@@ -58,17 +86,21 @@ export default function ComidaDeHoy(): React.JSX.Element {
         }
         const [lecturaDieta, lecturaComidas] = lecturas
         if (lecturaDieta.status === "rejected") throw lecturaDieta.reason
-        if (lecturaComidas.status === "rejected") throw lecturaComidas.reason
         const { dieta } = lecturaDieta.value
-        const { comidas } = lecturaComidas.value
+        verificarTitular(dieta, cliente)
+        // Si solo faltan registros, la dieta recién leída prevalece sobre la copia.
+        const registros =
+          lecturaComidas.status === "fulfilled" ? lecturaComidas.value.comidas : null
         const comida = buscar(dieta)
         return dieta && comida
           ? {
               fase: "lista",
               dieta,
               comida,
-              registrada: comidas.find((c) => c.comidaId === comida.id),
-              enLinea: true,
+              registrada: registros?.find(
+                (c) => c.comidaId === comida.id && c.dietaId === dieta.id && c.fecha === hoy,
+              ),
+              enLinea: registros !== null,
             }
           : {
               fase: "error",
@@ -83,7 +115,7 @@ export default function ComidaDeHoy(): React.JSX.Element {
         // La copia solo sustituye una lectura sin red, nunca un rechazo de acceso
         // ni una respuesta que no cumple el contrato.
         if (error instanceof ErrorDeRed) {
-          const copia = await leerCopia(almacenDispositivo, cliente).catch(() => null)
+          const copia = await copiaTrasFallo(error, almacenDispositivo, cliente)
           const comida = buscar(copia?.dieta ?? null)
           if (copia?.dieta && comida)
             return { fase: "lista", dieta: copia.dieta, comida, enLinea: false }
@@ -100,7 +132,6 @@ export default function ComidaDeHoy(): React.JSX.Element {
 
   useFocusEffect(
     useCallback(() => {
-      if (clienteId === null) return
       let vigente = true
       void cargar(clienteId).then((nuevo) => {
         if (vigente) setEstado(nuevo)
@@ -108,7 +139,7 @@ export default function ComidaDeHoy(): React.JSX.Element {
       return () => {
         vigente = false
       }
-    }, [cargar, clienteId, intento]),
+    }, [cargar, clienteId, intento, revision]),
   )
 
   return (
@@ -145,8 +176,9 @@ export default function ComidaDeHoy(): React.JSX.Element {
           />
         </>
       )}
-      {estado.fase === "lista" && clienteId !== null && (
+      {estado.fase === "lista" && (
         <ComidaDelDia
+          key={estado.dieta.id}
           comida={estado.comida}
           registrada={estado.registrada}
           // Primero la decisión del profesional: con ella no hay registro que reintentar.

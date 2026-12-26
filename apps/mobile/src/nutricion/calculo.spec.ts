@@ -54,6 +54,37 @@ describe("aplicar la pauta a la dieta", () => {
     ])
   })
 
+  it("exige elegir el alcance y nunca sobrescribe otro tipo de día en silencio", () => {
+    const base = aplicarPauta(null, pauta, () => u(1))
+    const descanso = { ...base.tiposDeDia[0]!, id: u(2), nombre: "Descanso", margenKcal: 55 }
+    const conTipos = {
+      ...base,
+      tiposDeDia: [{ ...base.tiposDeDia[0]!, nombre: "Entreno" }, descanso],
+      semana: [1, 2, 1, 2, 1, 2, 2].map(u),
+    }
+    const cambios = { ...pauta, objetivo: { ...pauta.objetivo, kcal: 3200 } }
+    expect(() => aplicarPauta(conTipos, cambios, () => u(4))).toThrow(/tipo de día/)
+    expect(() => aplicarPauta(conTipos, { ...cambios, destino: u(3) }, () => u(4))).toThrow(
+      /tipo de día/,
+    )
+    const individual = aplicarPauta(conTipos, { ...cambios, destino: u(1) }, () => u(4))
+    expect(individual.tiposDeDia[0]?.objetivo?.kcal).toBe(3200)
+    expect(individual.tiposDeDia[1]).toEqual(descanso)
+    const conjunta = aplicarPauta(conTipos, { ...cambios, destino: "todos" }, () => u(4))
+    expect(conjunta.tiposDeDia.map((t) => t.objetivo?.kcal)).toEqual([3200, 3200])
+  })
+
+  it("un cambio de pauta conserva la redacción y el orden de las indicaciones del profesional", () => {
+    const base = aplicarPauta(null, pauta, () => u(1))
+    const indicaciones = [
+      { titulo: "Peso en ayunas", texto: "Revisar el lunes en consulta" },
+      { titulo: "Pauta", texto: "Anota tus dudas" },
+    ]
+    expect(aplicarPauta({ ...base, indicaciones }, pauta, () => u(2)).indicaciones).toEqual(
+      indicaciones,
+    )
+  })
+
   it("con dieta cambia el objetivo de cada día y conserva sus comidas y pautas", () => {
     const base = aplicarPauta(null, pauta, () => u(1))
     const conPautas = {

@@ -7,7 +7,7 @@ import { AvisoDeError } from "../componentes/formulario"
 import { Icono } from "../componentes/iconos"
 import { BotonAtras, BotonDorado, Enlace } from "../entrenamiento/sesion/controles"
 import { faltaDe } from "../lib/errores"
-import { degradadoOro, tema } from "../tema"
+import { crearEstilos, useTema } from "../tema"
 import { Objetivo, resumenDeMacros } from "./dia-dieta"
 
 type Alternativas = Extract<Comida, { forma: "alternativas" }>
@@ -34,6 +34,8 @@ function Segmentos({
   cambiar: (indice: number) => void
   etiqueta: string
 }): React.JSX.Element {
+  const { degradadoOro } = useTema()
+  const s = useEstilos()
   return (
     <View style={s.segmentos} accessibilityRole="tablist" accessibilityLabel={etiqueta}>
       {opciones.map((texto, n) => (
@@ -60,6 +62,7 @@ function Cabecera({
   subtitulo: string
   volver: () => void
 }): React.JSX.Element {
+  const s = useEstilos()
   return (
     <>
       <BotonAtras etiqueta="Volver a Nutrición" onPress={volver} />
@@ -91,6 +94,8 @@ function ElegirAlternativa({
   guardar: (eleccion: EleccionDeComida) => void
   accion: Accion
 }): React.JSX.Element {
+  const { degradadoOro } = useTema()
+  const s = useEstilos()
   const previa =
     registrada?.eleccion.tipo === "alternativa" ? registrada.eleccion.alternativaId : null
   const inicial = Math.max(
@@ -188,6 +193,7 @@ function ArmarPlato({
   guardar: (eleccion: EleccionDeComida) => void
   accion: Accion
 }): React.JSX.Element {
+  const s = useEstilos()
   const previos =
     registrada?.eleccion.tipo === "plato"
       ? Object.fromEntries(registrada.eleccion.elegidos.map((e) => [e.columna, e.alimento]))
@@ -318,6 +324,8 @@ export function ComidaDelDia({
   /** Sin conexión: vuelve a cargar la comida sin perder lo elegido. */
   reintentar?: () => Promise<void>
 }): React.JSX.Element {
+  const { tema } = useTema()
+  const s = useEstilos()
   const [enviando, setEnviando] = useState(false)
   const [reintentando, setReintentando] = useState(false)
   const [sigueSinRed, setSigueSinRed] = useState(false)
@@ -454,118 +462,120 @@ export function ComidaDelDia({
   )
 }
 
-const s = StyleSheet.create({
-  contenido: { gap: 20, paddingBottom: 24 },
-  confirmacion: {
-    backgroundColor: tema.acentoSuave,
-    borderColor: tema.bordeDestacado,
-    borderWidth: 1,
-    borderRadius: 14,
-    padding: 14,
-    gap: 4,
-  },
-  cabeceraConfirmacion: { flexDirection: "row", alignItems: "center", gap: 8 },
-  marca: {
-    width: 22,
-    height: 22,
-    borderRadius: 11,
-    backgroundColor: tema.exito,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  confirmacionTitulo: { color: tema.acento, fontFamily: tema.fuenteBoton, fontSize: 16 },
-  titulos: { gap: 6 },
-  titulo: {
-    color: tema.texto,
-    fontFamily: tema.fuenteTitulo,
-    fontSize: 34,
-    lineHeight: 38,
-    textTransform: "uppercase",
-  },
-  subtitulo: { color: tema.textoTenue, fontFamily: tema.fuenteTexto, fontSize: 15 },
-  segmentos: {
-    flexDirection: "row",
-    flexWrap: "wrap",
-    backgroundColor: tema.superficie,
-    borderRadius: 14,
-    padding: 4,
-    gap: 4,
-  },
-  segmento: {
-    flexGrow: 1,
-    flexBasis: "30%",
-    minHeight: 44,
-    borderRadius: 10,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  textoSegmento: { color: tema.texto, fontFamily: tema.fuenteSemi, fontSize: 15 },
-  textoSegmentoActivo: { color: tema.sobreAcento, fontFamily: tema.fuenteBoton },
-  lista: { gap: 12 },
-  opcion: {
-    backgroundColor: tema.superficie,
-    borderRadius: 20,
-    padding: 16,
-    gap: 8,
-    borderWidth: 1,
-    borderColor: tema.bordeFuerte,
-  },
-  opcionActiva: { borderColor: tema.acento },
-  cabeceraOpcion: { flexDirection: "row", alignItems: "center", gap: 12, marginBottom: 4 },
-  nombreOpcion: { flex: 1, color: tema.texto, fontFamily: tema.fuenteBoton, fontSize: 17 },
-  radio: {
-    width: 28,
-    height: 28,
-    borderRadius: 14,
-    borderWidth: 2,
-    borderColor: tema.bordeFuerte,
-  },
-  radioActivo: { borderColor: "transparent" },
-  alimento: { flexDirection: "row", justifyContent: "space-between", gap: 12 },
-  nombreAlimento: {
-    flex: 1,
-    color: tema.textoSecundario,
-    fontFamily: tema.fuenteTexto,
-    fontSize: 14,
-  },
-  cantidad: { color: tema.texto, fontFamily: tema.fuenteBoton, fontSize: 14 },
-  nota: { color: tema.textoTenue, fontFamily: tema.fuenteTexto, fontSize: 13 },
-  plato: {
-    backgroundColor: tema.superficie,
-    borderRadius: 20,
-    padding: 16,
-    gap: 12,
-    borderWidth: 1,
-    borderColor: tema.bordeDestacado,
-  },
-  tituloPlato: { color: tema.texto, fontFamily: tema.fuenteBoton, fontSize: 17 },
-  cajas: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
-  caja: {
-    flexGrow: 1,
-    flexBasis: 120,
-    backgroundColor: tema.superficieAlta,
-    borderRadius: 14,
-    padding: 12,
-    gap: 4,
-  },
-  etiquetaCaja: { color: tema.textoTenue, fontFamily: tema.fuenteTexto, fontSize: 12 },
-  nombreCaja: { color: tema.texto, fontFamily: tema.fuenteBoton, fontSize: 15 },
-  cantidadCaja: { color: tema.acento, fontFamily: tema.fuenteBoton, fontSize: 14 },
-  rejilla: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
-  // Dos columnas, como en el diseño.
-  baldosa: {
-    flexGrow: 1,
-    flexBasis: "45%",
-    minHeight: 60,
-    backgroundColor: tema.superficie,
-    borderRadius: 14,
-    padding: 12,
-    gap: 2,
-    borderWidth: 1,
-    borderColor: tema.bordeFuerte,
-  },
-  baldosaActiva: { borderColor: tema.acento, backgroundColor: tema.acentoSuave },
-  nombreBaldosa: { color: tema.texto, fontFamily: tema.fuenteBoton, fontSize: 15 },
-  cantidadBaldosa: { color: tema.textoTenue, fontFamily: tema.fuenteTexto, fontSize: 14 },
-  cantidadActiva: { color: tema.acento, fontFamily: tema.fuenteBoton },
-})
+const useEstilos = crearEstilos(({ tema }) =>
+  StyleSheet.create({
+    contenido: { gap: 20, paddingBottom: 24 },
+    confirmacion: {
+      backgroundColor: tema.acentoSuave,
+      borderColor: tema.bordeDestacado,
+      borderWidth: 1,
+      borderRadius: 14,
+      padding: 14,
+      gap: 4,
+    },
+    cabeceraConfirmacion: { flexDirection: "row", alignItems: "center", gap: 8 },
+    marca: {
+      width: 22,
+      height: 22,
+      borderRadius: 11,
+      backgroundColor: tema.exito,
+      alignItems: "center",
+      justifyContent: "center",
+    },
+    confirmacionTitulo: { color: tema.acento, fontFamily: tema.fuenteBoton, fontSize: 16 },
+    titulos: { gap: 6 },
+    titulo: {
+      color: tema.texto,
+      fontFamily: tema.fuenteTitulo,
+      fontSize: 34,
+      lineHeight: 38,
+      textTransform: "uppercase",
+    },
+    subtitulo: { color: tema.textoTenue, fontFamily: tema.fuenteTexto, fontSize: 15 },
+    segmentos: {
+      flexDirection: "row",
+      flexWrap: "wrap",
+      backgroundColor: tema.superficie,
+      borderRadius: 14,
+      padding: 4,
+      gap: 4,
+    },
+    segmento: {
+      flexGrow: 1,
+      flexBasis: "30%",
+      minHeight: 44,
+      borderRadius: 10,
+      alignItems: "center",
+      justifyContent: "center",
+    },
+    textoSegmento: { color: tema.texto, fontFamily: tema.fuenteSemi, fontSize: 15 },
+    textoSegmentoActivo: { color: tema.sobreAcento, fontFamily: tema.fuenteBoton },
+    lista: { gap: 12 },
+    opcion: {
+      backgroundColor: tema.superficie,
+      borderRadius: 20,
+      padding: 16,
+      gap: 8,
+      borderWidth: 1,
+      borderColor: tema.bordeFuerte,
+    },
+    opcionActiva: { borderColor: tema.acento },
+    cabeceraOpcion: { flexDirection: "row", alignItems: "center", gap: 12, marginBottom: 4 },
+    nombreOpcion: { flex: 1, color: tema.texto, fontFamily: tema.fuenteBoton, fontSize: 17 },
+    radio: {
+      width: 28,
+      height: 28,
+      borderRadius: 14,
+      borderWidth: 2,
+      borderColor: tema.bordeFuerte,
+    },
+    radioActivo: { borderColor: "transparent" },
+    alimento: { flexDirection: "row", justifyContent: "space-between", gap: 12 },
+    nombreAlimento: {
+      flex: 1,
+      color: tema.textoSecundario,
+      fontFamily: tema.fuenteTexto,
+      fontSize: 14,
+    },
+    cantidad: { color: tema.texto, fontFamily: tema.fuenteBoton, fontSize: 14 },
+    nota: { color: tema.textoTenue, fontFamily: tema.fuenteTexto, fontSize: 13 },
+    plato: {
+      backgroundColor: tema.superficie,
+      borderRadius: 20,
+      padding: 16,
+      gap: 12,
+      borderWidth: 1,
+      borderColor: tema.bordeDestacado,
+    },
+    tituloPlato: { color: tema.texto, fontFamily: tema.fuenteBoton, fontSize: 17 },
+    cajas: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
+    caja: {
+      flexGrow: 1,
+      flexBasis: 120,
+      backgroundColor: tema.superficieAlta,
+      borderRadius: 14,
+      padding: 12,
+      gap: 4,
+    },
+    etiquetaCaja: { color: tema.textoTenue, fontFamily: tema.fuenteTexto, fontSize: 12 },
+    nombreCaja: { color: tema.texto, fontFamily: tema.fuenteBoton, fontSize: 15 },
+    cantidadCaja: { color: tema.acento, fontFamily: tema.fuenteBoton, fontSize: 14 },
+    rejilla: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
+    // Dos columnas, como en el diseño.
+    baldosa: {
+      flexGrow: 1,
+      flexBasis: "45%",
+      minHeight: 60,
+      backgroundColor: tema.superficie,
+      borderRadius: 14,
+      padding: 12,
+      gap: 2,
+      borderWidth: 1,
+      borderColor: tema.bordeFuerte,
+    },
+    baldosaActiva: { borderColor: tema.acento, backgroundColor: tema.acentoSuave },
+    nombreBaldosa: { color: tema.texto, fontFamily: tema.fuenteBoton, fontSize: 15 },
+    cantidadBaldosa: { color: tema.textoTenue, fontFamily: tema.fuenteTexto, fontSize: 14 },
+    cantidadActiva: { color: tema.acento, fontFamily: tema.fuenteBoton },
+  }),
+)

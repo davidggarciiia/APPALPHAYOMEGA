@@ -198,6 +198,22 @@ describe("FichaNutricion", () => {
     expect(screen.getByLabelText("Calorías del objetivo").props.value).toBe("2500")
   })
 
+  it("permite crear desde la ficha sin pasar por historial", async () => {
+    const { nutricion, seguimiento } = apis()
+    const editar = jest.fn()
+    await render(
+      <FichaNutricion
+        clienteId={CLIENTE}
+        nombre="Cliente"
+        api={nutricion}
+        seguimiento={seguimiento}
+        nuevoId={nuevoId}
+        editar={editar}
+      />,
+    )
+    await fireEvent.press(await screen.findByText("Crear dieta"))
+    expect(editar).toHaveBeenCalledWith("nueva")
+  })
   it("pide confirmación antes de sustituir una pauta editada por el editor de comidas", async () => {
     const { nutricion, seguimiento } = apis()
     const editar = jest.fn()
@@ -477,4 +493,187 @@ describe("FichaNutricion", () => {
       }),
     )
   })
+})
+
+it("permite aplicar una pauta solo a un tipo y revisar el borrador sin recalcular el resto", async () => {
+  const { nutricion, seguimiento, guardar } = apis()
+  nutricion.publicar = jest.fn(async () => ({}) as never)
+  const tipo = (nombre: string, kcal: number) => ({
+    id: nuevoId(),
+    nombre,
+    objetivo: { kcal, hidratosG: null, proteinaG: null, grasaG: null },
+    comidas: [],
+  })
+  const entreno = tipo("Entreno", 2200),
+    descanso = tipo("Descanso", 1900)
+  const documento: DocumentoDieta = {
+    formato: 1,
+    nombre: "Primera semana",
+    tiposDeDia: [entreno, descanso],
+    semana: [0, 1, 0, 1, 0, 1, 1].map((n) => (n ? descanso.id : entreno.id)),
+    indicaciones: [],
+  }
+  nutricion.borrador = async () => ({
+    borrador: {
+      id: nuevoId(),
+      clienteId: CLIENTE,
+      revision: 1,
+      documento,
+      actualizadoEn: "2026-09-24T10:00:00.000Z",
+    },
+  })
+  await render(
+    <FichaNutricion
+      clienteId={CLIENTE}
+      nombre="Cliente"
+      api={nutricion}
+      seguimiento={seguimiento}
+      nuevoId={nuevoId}
+      editar={jest.fn()}
+    />,
+  )
+  expect(await screen.findByText("Revisar y publicar dieta")).toBeTruthy()
+  await fireEvent.changeText(screen.getByLabelText("Calorías del objetivo"), "2300")
+  await fireEvent.press(screen.getByRole("button", { name: "Publicar cambios" }))
+  expect(screen.queryByText("¿Publicar los cambios?")).toBeNull()
+  expect(guardar).not.toHaveBeenCalled()
+  await fireEvent.press(screen.getByRole("radio", { name: "Solo Entreno" }))
+  await fireEvent.press(screen.getByRole("button", { name: "Publicar cambios" }))
+  expect(screen.getByText(/solo cambia el objetivo de Entreno/i)).toBeTruthy()
+  await fireEvent.press(screen.getAllByRole("button", { name: "Publicar cambios" }).at(-1)!)
+  await waitFor(() => expect(guardar).toHaveBeenCalledTimes(1))
+  expect(guardar.mock.calls[0]![2].tiposDeDia[1]).toEqual(descanso)
+})
+
+it("en seguimiento se puede consultar el plato elegido sin mezclar versiones anteriores", async () => {
+  const { nutricion, seguimiento } = apis()
+  const tipoId = nuevoId(),
+    comidaId = nuevoId(),
+    dietaId = nuevoId()
+  const fecha = hoyAgenda()
+  const dieta: DietaPublicada = {
+    id: dietaId,
+    clienteId: CLIENTE,
+    publicadaEn: fecha + "T00:01:00Z",
+    documento: {
+      formato: 1,
+      nombre: "Turnos",
+      semana: Array(7).fill(tipoId),
+      indicaciones: [],
+      tiposDeDia: [
+        {
+          id: tipoId,
+          nombre: "Tarde",
+          objetivo: null,
+          comidas: [
+            {
+              id: comidaId,
+              nombre: "Cena",
+              hora: null,
+              indicacion: null,
+              forma: "intercambio",
+              columnas: [{ nombre: "Base", alimentos: [{ nombre: "Arroz", cantidad: null }] }],
+            },
+          ],
+        },
+      ],
+    },
+  }
+  nutricion.vigente = async () => ({ dieta, deNutricionista: true })
+  nutricion.comidas = async () => ({
+    comidas: [
+      {
+        fecha,
+        dietaId,
+        comidaId,
+        eleccion: { tipo: "plato", elegidos: [{ columna: "Base", alimento: "Arroz" }] },
+        registradaEn: fecha + "T12:00:00Z",
+      },
+      {
+        fecha,
+        dietaId: nuevoId(),
+        comidaId: nuevoId(),
+        eleccion: { tipo: "hecha" },
+        registradaEn: fecha + "T08:00:00Z",
+      },
+    ],
+  })
+  await render(
+    <FichaNutricion
+      clienteId={CLIENTE}
+      nombre="Cliente"
+      api={nutricion}
+      seguimiento={seguimiento}
+      nuevoId={nuevoId}
+      editar={jest.fn()}
+    />,
+  )
+  expect(await screen.findByText("1 de 1")).toBeTruthy()
+  await fireEvent.press(screen.getByRole("tab", { name: "Seguimiento" }))
+  await fireEvent.press(screen.getByRole("button", { name: /^Hoy.*1 de 1 comidas/ }))
+  expect(screen.getByText("Arroz")).toBeTruthy()
+  expect(screen.getByText("1 registro de otra dieta")).toBeTruthy()
+})
+
+it("confirma la salida de una pauta editada antes de publicar el borrador guardado por separado", async () => {
+  const { nutricion, seguimiento } = apis()
+  const planId = nuevoId()
+  const borrador: BorradorDieta = {
+    id: nuevoId(),
+    clienteId: CLIENTE,
+    revision: 1,
+    actualizadoEn: "2026-09-10T12:00:00Z",
+    documento: {
+      formato: 1,
+      nombre: "Plan vigente",
+      indicaciones: [],
+      semana: Array<string>(7).fill(planId),
+      tiposDeDia: [
+        {
+          id: planId,
+          nombre: "Todos",
+          objetivo: { kcal: 2000, proteinaG: null, hidratosG: null, grasaG: null },
+          comidas: [],
+        },
+      ],
+    },
+  }
+  nutricion.borrador = async () => ({ borrador })
+  nutricion.publicar = jest.fn<ApiNutricion["publicar"]>()
+  await render(
+    <FichaNutricion
+      clienteId={CLIENTE}
+      nombre="Cliente"
+      api={nutricion}
+      seguimiento={seguimiento}
+      nuevoId={nuevoId}
+      editar={jest.fn()}
+    />,
+  )
+  await fireEvent.changeText(await screen.findByLabelText("Calorías del objetivo"), "2300")
+  await fireEvent.press(screen.getByRole("tab", { name: "Historial" }))
+  await fireEvent.press(await screen.findByRole("button", { name: "Publicar" }))
+  await fireEvent.press(screen.getByRole("button", { name: "Confirmar y publicar" }))
+  expect(nutricion.publicar).not.toHaveBeenCalled()
+  await fireEvent.press(screen.getByRole("button", { name: "Seguir editando" }))
+  await fireEvent.press(screen.getByRole("tab", { name: "Pauta" }))
+  expect(screen.getByLabelText("Calorías del objetivo").props.value).toBe("2300")
+})
+
+it("abre directamente seguimiento y conserva el acceso a la pauta sin otra navegación", async () => {
+  const { nutricion, seguimiento } = apis()
+  await render(
+    <FichaNutricion
+      seccionInicial="seguimiento"
+      clienteId={CLIENTE}
+      nombre="Cliente"
+      api={nutricion}
+      seguimiento={seguimiento}
+      nuevoId={nuevoId}
+      editar={jest.fn()}
+    />,
+  )
+  expect(await screen.findByText("Últimos 14 días")).toBeTruthy()
+  await fireEvent.press(screen.getByRole("tab", { name: "Pauta" }))
+  expect(screen.getByText("Objetivo diario")).toBeTruthy()
 })

@@ -14,11 +14,14 @@ import {
   BotonSecundario,
 } from "../componentes/formulario"
 import { ErrorDePeticion, ErrorDePermiso } from "../lib/http"
-import { tema } from "../tema"
+import { crearEstilos } from "../tema"
 import type { ApiNutricion } from "./api"
 import type { OrigenDelEditor } from "./editor-dieta"
 import { Accion } from "./editor-comida"
-import { DocumentoVisible } from "./vista-dieta"
+import { ContenidoConsulta, VistaPrevia } from "./vista-previa"
+import { verificarTitular } from "./acceso-dieta"
+import { HojaNutricion } from "./hoja-nutricion"
+import { resumenPublicacion } from "./resumen-publicacion"
 
 const fecha = (iso: string): string =>
   new Date(iso).toLocaleString("es-ES", {
@@ -45,32 +48,46 @@ export function PanelDieta({
   editar,
   nuevoId,
   alCambiar,
+  proteger = (accion) => accion(),
 }: {
   clienteId: string
   api: ApiNutricion
   editar: (origen: OrigenDelEditor) => void
   nuevoId: () => string
   alCambiar?: () => void
+  proteger?: (accion: () => void) => void
 }): React.JSX.Element {
+  const s = useEstilos()
   const [datos, setDatos] = useState<Datos | null>(null)
   const [error, setError] = useState("")
-  const [aviso, setAviso] = useState("")
+  const [aviso, mostrar] = useState({ texto: "", exito: false })
+  const setAviso = (texto: string, exito = false): void => mostrar({ texto, exito })
   const [confirmando, setConfirmando] = useState<"publicar" | "descartar" | null>(null)
   const [ocupado, setOcupado] = useState(false)
   const [abierta, setAbierta] = useState<DietaDelHistorico | null>(null)
   const [intento, setIntento] = useState(0)
   const [cargandoMas, setCargandoMas] = useState(false)
   const consulta = useRef(0)
-  const operacion = useRef<{ revision: number; id: string } | null>(null)
+  const detalle = useRef(0)
+  const [cargandoDetalle, setCargandoDetalle] = useState<string | null>(null)
+  const [conflicto, setConflicto] = useState(false)
+  const enCurso = useRef(false)
+  const operacion = useRef<{ borradorId: string; revision: number; id: string } | null>(null)
 
   useFocusEffect(
     useCallback(() => {
       let vigente = true
       consulta.current += 1
       setCargandoMas(false)
+      setAbierta(null)
+      setCargandoDetalle(null)
+      setConfirmando(null)
+      setConflicto(false)
       Promise.all([api.vigente(clienteId), api.borrador(clienteId), api.historico(clienteId, 0)])
         .then(([{ dieta }, { borrador }, historico]) => {
           if (!vigente) return
+          verificarTitular(dieta, clienteId)
+          verificarTitular(borrador, clienteId)
           setDatos({ vigente: dieta, borrador, historico })
           setError("")
         })
@@ -85,6 +102,7 @@ export function PanelDieta({
       return () => {
         vigente = false
         consulta.current += 1
+        detalle.current += 1
       }
     }, [api, clienteId, intento]),
   )
@@ -102,80 +120,148 @@ export function PanelDieta({
   const { vigente, borrador, historico } = datos
   const archivadas = historico.dietas.filter((d) => d.estado === "archivada")
 
-  const publicar = async (): Promise<void> => {
-    if (borrador === null) return
-    // El mismo id en cada reintento de la misma revisión: el servidor no publica dos veces.
-    if (operacion.current?.revision !== borrador.revision) {
-      operacion.current = { revision: borrador.revision, id: nuevoId() }
+  const abrirArchivo = async (id: string): Promise<void> => {
+    const solicitud = ++detalle.current
+    setCargandoDetalle(id)
+    setAviso("")
+    try {
+      const documento = await api.delHistorico(clienteId, id)
+      if (solicitud !== detalle.current) return
+      verificarTitular(documento, clienteId)
+      if (documento.id !== id || documento.estado !== "archivada") throw new ErrorDePermiso()
+      setAbierta(documento)
+    } catch {
+      if (solicitud === detalle.current) setAviso("No se pudo abrir esa dieta.")
+    } finally {
+      if (solicitud === detalle.current) setCargandoDetalle(null)
     }
+  }
+
+  const publicar = async (): Promise<void> => {
+    if (borrador === null || enCurso.current || conflicto) return
+    // El mismo id en cada reintento de la misma revisión: el servidor no publica dos veces.
+    if (
+      operacion.current?.revision !== borrador.revision ||
+      operacion.current.borradorId !== borrador.id
+    ) {
+      operacion.current = { borradorId: borrador.id, revision: borrador.revision, id: nuevoId() }
+    }
+    enCurso.current = true
     setOcupado(true)
     try {
       await api.publicar(clienteId, operacion.current.id, borrador.revision)
       operacion.current = null
       setConfirmando(null)
-      setAviso("Dieta publicada. El cliente ya la ve.")
+      setAviso("Dieta publicada. El cliente ya la ve.", true)
       setIntento((n) => n + 1)
       alCambiar?.()
     } catch (fallo) {
+      if (fallo instanceof ErrorDePeticion && fallo.detalle.codigo === "revision_obsoleta") {
+        operacion.current = null
+        setConflicto(true)
+        setConfirmando(null)
+        setAviso("El borrador ha cambiado. Actualízalo y revisa la nueva versión.")
+        return
+      }
       setAviso(
         fallo instanceof ErrorDePeticion
           ? `${fallo.message} Recarga la dieta antes de volver a publicar.`
           : "No se ha podido confirmar la publicación. Reintenta: no se publicará dos veces.",
       )
     } finally {
+      enCurso.current = false
       setOcupado(false)
     }
   }
 
   const descartar = async (): Promise<void> => {
-    if (borrador === null) return
+    if (borrador === null || enCurso.current || conflicto) return
+    enCurso.current = true
     setOcupado(true)
     try {
       await api.descartar(clienteId, borrador.revision)
       setConfirmando(null)
-      setAviso("Borrador descartado.")
+      setAviso("Borrador descartado.", true)
       setIntento((n) => n + 1)
       alCambiar?.()
     } catch (fallo) {
+      if (fallo instanceof ErrorDePeticion && fallo.detalle.codigo === "revision_obsoleta") {
+        operacion.current = null
+        setConflicto(true)
+        setConfirmando(null)
+        setAviso("El borrador ha cambiado. Actualízalo y revisa la nueva versión.")
+        return
+      }
       setAviso(
         fallo instanceof ErrorDePeticion
           ? `${fallo.message}`
           : "No se ha podido descartar el borrador. Reintenta con conexión.",
       )
     } finally {
+      enCurso.current = false
       setOcupado(false)
     }
   }
 
   return (
     <View style={s.contenido}>
-      {aviso !== "" && (
-        <Text style={s.aviso} accessibilityLiveRegion="polite">
-          {aviso}
-        </Text>
-      )}
+      {aviso.texto !== "" &&
+        (aviso.exito ? (
+          <Text style={s.aviso} accessibilityLiveRegion="polite">
+            {aviso.texto}
+          </Text>
+        ) : (
+          <AvisoDeError mensaje={aviso.texto} />
+        ))}
 
       <View style={s.tarjeta}>
         <Text style={s.leyenda}>BORRADOR</Text>
-        {borrador ? (
+        {conflicto ? (
+          <BotonSecundario
+            texto="Actualizar borrador"
+            onPress={() => {
+              setAviso("")
+              setDatos(null)
+              setIntento((n) => n + 1)
+            }}
+          />
+        ) : borrador ? (
           <>
             <Text style={s.nombre}>{borrador.documento.nombre}</Text>
             <Text style={s.tenue}>
               Guardado el {fecha(borrador.actualizadoEn)} · el cliente todavía no lo ve
             </Text>
-            <BotonSecundario texto="Editar borrador" onPress={() => editar("borrador")} />
+            {!confirmando && (
+              <>
+                <BotonSecundario texto="Editar borrador" onPress={() => editar("borrador")} />
+                <VistaPrevia key={borrador.revision} preparar={() => borrador.documento} />
+              </>
+            )}
             {confirmando === "publicar" ? (
               <View style={s.confirmar}>
                 <Text style={s.textoConfirmar}>
                   Al publicar, el cliente verá «{borrador.documento.nombre}» y la dieta actual
                   pasará al histórico.
                 </Text>
+                <Text style={s.encabezado}>
+                  {vigente ? "Cambios respecto a la vigente" : "Resumen de la semana"}
+                </Text>
+                {resumenPublicacion(vigente?.documento ?? null, borrador.documento).map(
+                  (cambio) => (
+                    <View key={cambio} style={s.lineaCambio}>
+                      <View style={s.marca} />
+                      <Text style={[s.textoConfirmar, { flex: 1 }]}>{cambio}</Text>
+                    </View>
+                  ),
+                )}
                 <BotonPrincipal
                   texto="Confirmar y publicar"
                   ocupado={ocupado}
-                  onPress={() => void publicar()}
+                  onPress={() => proteger(() => void publicar())}
                 />
-                <BotonSecundario texto="Cancelar" onPress={() => setConfirmando(null)} />
+                {!ocupado && (
+                  <BotonSecundario texto="Cancelar" onPress={() => setConfirmando(null)} />
+                )}
               </View>
             ) : confirmando === "descartar" ? (
               <View style={s.confirmar}>
@@ -185,9 +271,11 @@ export function PanelDieta({
                 <BotonDestructivo
                   texto="Descartar borrador"
                   ocupado={ocupado}
-                  onPress={() => void descartar()}
+                  onPress={() => proteger(() => void descartar())}
                 />
-                <BotonSecundario texto="Cancelar" onPress={() => setConfirmando(null)} />
+                {!ocupado && (
+                  <BotonSecundario texto="Cancelar" onPress={() => setConfirmando(null)} />
+                )}
               </View>
             ) : (
               <>
@@ -218,7 +306,7 @@ export function PanelDieta({
           <Text style={s.tenue}>
             {vigente.documento.nombre} · publicada el {fecha(vigente.publicadaEn)}
           </Text>
-          <DocumentoVisible documento={vigente.documento} />
+          <ContenidoConsulta documento={vigente.documento} />
         </>
       ) : (
         <Text style={s.tenue}>El cliente todavía no tiene ninguna dieta publicada.</Text>
@@ -239,16 +327,10 @@ export function PanelDieta({
               </Text>
             </View>
             <Accion
-              texto={abierta?.id === d.id ? "Cerrar" : "Ver"}
-              etiqueta={`${abierta?.id === d.id ? "Cerrar" : "Ver"} ${d.nombre}`}
-              onPress={() =>
-                abierta?.id === d.id
-                  ? setAbierta(null)
-                  : void api
-                      .delHistorico(clienteId, d.id)
-                      .then(setAbierta)
-                      .catch(() => setAviso("No se pudo abrir esa dieta."))
-              }
+              texto={cargandoDetalle === d.id ? "Cargando…" : "Ver"}
+              etiqueta={`Ver ${d.nombre}`}
+              deshabilitado={cargandoDetalle === d.id}
+              onPress={() => void abrirArchivo(d.id)}
             />
           </View>
         ))
@@ -299,54 +381,78 @@ export function PanelDieta({
         </View>
       )}
       {abierta && (
-        <View style={s.tarjeta}>
-          <Text style={s.leyenda}>DIETA ANTERIOR · SOLO LECTURA</Text>
-          <Text style={s.nombre}>{abierta.documento.nombre}</Text>
-          <DocumentoVisible documento={abierta.documento} />
-        </View>
+        <HojaNutricion
+          titulo="DIETA ANTERIOR · SOLO LECTURA"
+          etiquetaCierre="Cerrar dieta anterior"
+          cerrar={() => setAbierta(null)}
+        >
+          <Text style={s.seccion} accessibilityRole="header" aria-level={1}>
+            {abierta.documento.nombre}
+          </Text>
+          <Text style={s.tenue}>
+            Publicada el {fecha(abierta.publicadaEn)} por {abierta.publicadaPor.nombre}
+          </Text>
+          <ContenidoConsulta documento={abierta.documento} />
+        </HojaNutricion>
       )}
     </View>
   )
 }
 
-const s = StyleSheet.create({
-  contenido: { gap: 12 },
-  tenue: { color: tema.textoTenue, fontFamily: tema.fuenteTexto, fontSize: 13 },
-  aviso: {
-    backgroundColor: tema.exitoSuave,
-    color: tema.texto,
-    borderRadius: 12,
-    padding: 12,
-    fontFamily: tema.fuenteBoton,
-  },
-  tarjeta: {
-    backgroundColor: tema.superficie,
-    borderColor: tema.borde,
-    borderWidth: 1,
-    borderRadius: 18,
-    padding: 16,
-    gap: 6,
-  },
-  leyenda: { color: tema.acento, fontFamily: tema.fuenteBoton, fontSize: 12, letterSpacing: 2.4 },
-  nombre: { color: tema.texto, fontFamily: tema.fuenteBoton, fontSize: 18 },
-  confirmar: { backgroundColor: tema.acentoSuave, borderRadius: 14, padding: 12, marginTop: 8 },
-  textoConfirmar: { color: tema.texto, fontFamily: tema.fuenteTexto, fontSize: 14, lineHeight: 20 },
-  seccion: {
-    color: tema.texto,
-    fontFamily: tema.fuenteTitulo,
-    fontSize: 24,
-    textTransform: "uppercase",
-    marginTop: 8,
-  },
-  fila: {
-    flexDirection: "row",
-    alignItems: "center",
-    backgroundColor: tema.superficie,
-    borderColor: tema.borde,
-    borderWidth: 1,
-    borderRadius: 14,
-    paddingLeft: 14,
-  },
-  datosFila: { flex: 1, paddingVertical: 10, gap: 2 },
-  nombreFila: { color: tema.texto, fontFamily: tema.fuenteBoton, fontSize: 15 },
-})
+const useEstilos = crearEstilos(({ tema }) =>
+  StyleSheet.create({
+    contenido: { gap: 12 },
+    tenue: { color: tema.textoTenue, fontFamily: tema.fuenteTexto, fontSize: 13 },
+    aviso: {
+      backgroundColor: tema.exitoSuave,
+      color: tema.texto,
+      borderRadius: 12,
+      padding: 12,
+      fontFamily: tema.fuenteBoton,
+    },
+    tarjeta: {
+      backgroundColor: tema.superficie,
+      borderColor: tema.borde,
+      borderWidth: 1,
+      borderRadius: 18,
+      padding: 16,
+      gap: 6,
+    },
+    leyenda: { color: tema.acento, fontFamily: tema.fuenteBoton, fontSize: 12, letterSpacing: 2.4 },
+    nombre: { color: tema.texto, fontFamily: tema.fuenteBoton, fontSize: 18 },
+    encabezado: { color: tema.texto, fontFamily: tema.fuenteBoton, fontSize: 15 },
+    confirmar: {
+      backgroundColor: tema.acentoSuave,
+      borderRadius: 14,
+      padding: 12,
+      marginTop: 8,
+      gap: 8,
+    },
+    lineaCambio: { flexDirection: "row", alignItems: "center", gap: 8 },
+    marca: { width: 5, height: 5, borderRadius: 3, backgroundColor: tema.acento },
+    textoConfirmar: {
+      color: tema.texto,
+      fontFamily: tema.fuenteTexto,
+      fontSize: 14,
+      lineHeight: 20,
+    },
+    seccion: {
+      color: tema.texto,
+      fontFamily: tema.fuenteTitulo,
+      fontSize: 24,
+      textTransform: "uppercase",
+      marginTop: 8,
+    },
+    fila: {
+      flexDirection: "row",
+      alignItems: "center",
+      backgroundColor: tema.superficie,
+      borderColor: tema.borde,
+      borderWidth: 1,
+      borderRadius: 14,
+      paddingLeft: 14,
+    },
+    datosFila: { flex: 1, paddingVertical: 10, gap: 2 },
+    nombreFila: { color: tema.texto, fontFamily: tema.fuenteBoton, fontSize: 15 },
+  }),
+)

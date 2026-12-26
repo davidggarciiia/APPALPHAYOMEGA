@@ -103,3 +103,12 @@ describe("suplementos", () => {
     expect(suplementoTomado({ nombre: "Omega 3", dosis: null }, null)).toBe(false)
   })
 })
+
+it("si se han reordenado las comidas, «Ahora» sigue su horario sin alterar el orden del plan", () => {
+  const reordenadas = [cena, comida, media]
+  expect(comidaDeAhora(reordenadas, new Set(), "08:00")).toBe(media.id)
+  expect(comidaDeAhora(reordenadas, new Set(), "15:10")).toBe(comida.id)
+  expect(comidaDeAhora(reordenadas, new Set(), "23:00")).toBe(cena.id)
+  expect(comidaDeAhora(reordenadas, new Set([cena.id]), "23:00")).toBe(comida.id)
+  expect(reordenadas).toEqual([cena, comida, media])
+})

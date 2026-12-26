@@ -11,6 +11,7 @@ import type {
 } from "@alpha-omega/shared"
 
 import ComidaDeHoy from "../../app/nutricion/comida"
+import { hoyAgenda } from "../entrenamiento/fechas"
 import {
   ErrorDelServidor,
   ErrorDePermiso,
@@ -28,6 +29,7 @@ const COMIDA = "00000000-0000-4000-8000-000000000002"
 const DULCE = "00000000-0000-4000-8000-000000000011"
 const SALADA = "00000000-0000-4000-8000-000000000012"
 const mockReemplazar = jest.fn()
+const mockUsuario = { id: CLIENTE, rol: "cliente" }
 
 jest.mock("expo-router", () => ({
   useLocalSearchParams: () => ({ id: "00000000-0000-4000-8000-000000000002" }),
@@ -43,7 +45,7 @@ jest.mock("../sesion", () => ({
   useSesion: () => ({
     estado: {
       fase: "dentro",
-      usuario: { id: "10000000-0000-4000-8000-000000000000", rol: "cliente" },
+      usuario: mockUsuario,
     },
   }),
 }))
@@ -128,6 +130,8 @@ const salada = (): boolean =>
   screen.getByRole("radio", { name: /^Tostada con pavo/ }).props.accessibilityState.checked === true
 
 beforeEach(() => {
+  mockUsuario.rol = "cliente"
+  mockUsuario.id = CLIENTE
   mockApi.registrarComida.mockImplementation(async (_c, fecha, comidaId, datos) => ({
     fecha,
     comidaId,
@@ -339,7 +343,7 @@ describe("ruta de una comida de hoy", () => {
     expect(screen.queryByText("Comida registrada")).toBeNull()
     conRed(dieta(), [
       {
-        fecha: "2026-09-24",
+        fecha: hoyAgenda(),
         comidaId: COMIDA,
         dietaId: DIETA,
         eleccion: { tipo: "alternativa", alternativaId: DULCE },
@@ -355,7 +359,7 @@ describe("ruta de una comida de hoy", () => {
   it("con red y registro habilitado corrige y quita la comida con el servidor", async () => {
     conRed(dieta(true), [
       {
-        fecha: "2026-09-24",
+        fecha: hoyAgenda(),
         comidaId: COMIDA,
         dietaId: DIETA,
         eleccion: { tipo: "alternativa", alternativaId: DULCE },
@@ -380,4 +384,70 @@ describe("ruta de una comida de hoy", () => {
     await waitFor(() => expect(screen.queryByText("Comida registrada")).toBeNull())
     expect(mockApi.quitarComida).toHaveBeenCalledWith(CLIENTE, expect.any(String), COMIDA)
   })
+})
+
+it("no abre la dieta archivada si se ha retirado y falla la consulta de registros", async () => {
+  sinRed(dieta())
+  mockApi.vigente.mockResolvedValue({ dieta: null, deNutricionista: true })
+  await render(<ComidaDeHoy />)
+  expect(await screen.findByText("Esta comida ya no está en tu dieta de hoy.")).toBeTruthy()
+  expect(copia).not.toHaveBeenCalled()
+  expect(screen.queryByText("Tortitas de avena")).toBeNull()
+})
+
+it("si falla solo la lectura de registros, muestra la dieta recién descargada en modo consulta", async () => {
+  sinRed(dieta(true))
+  mockApi.vigente.mockResolvedValue({ dieta: dieta(false), deNutricionista: true })
+  await render(<ComidaDeHoy />)
+  expect(await screen.findByText(SOLO_CONSULTA)).toBeTruthy()
+  expect(copia).not.toHaveBeenCalled()
+  expect(screen.queryByRole("button", { name: "Registrar comida" })).toBeNull()
+})
+
+it("impide que una cuenta profesional cargue la comida de cliente desde un enlace", async () => {
+  mockUsuario.rol = "entrenador"
+  conRed(dieta())
+  await render(<ComidaDeHoy />)
+  expect(mockApi.vigente).not.toHaveBeenCalled()
+  expect(mockApi.comidas).not.toHaveBeenCalled()
+  expect(copia).not.toHaveBeenCalled()
+  expect(screen.queryByText("Tortitas de avena")).toBeNull()
+})
+
+it("oculta la comida al instante si se cambia de cuenta", async () => {
+  conRed(dieta())
+  const vista = await render(<ComidaDeHoy />)
+  expect(await screen.findByText("Tortitas de avena")).toBeTruthy()
+  mockUsuario.id = "20000000-0000-4000-8000-000000000000"
+  mockApi.vigente.mockReturnValue(new Promise(() => undefined))
+  await vista.rerender(<ComidaDeHoy />)
+  expect(screen.queryByText("Tortitas de avena")).toBeNull()
+  expect(screen.getByLabelText("Cargando comida")).toBeTruthy()
+})
+
+it.each(["servidor", "copia"])(
+  "impide que la comida de otra cuenta se abra desde %s",
+  async (fuente) => {
+    const ajena = { ...dieta(), clienteId: "20000000-0000-4000-8000-000000000000" }
+    if (fuente === "servidor") conRed(ajena)
+    else sinRed(ajena)
+    await render(<ComidaDeHoy />)
+    expect(await screen.findByRole("button", { name: "Volver a Nutrición" })).toBeTruthy()
+    expect(screen.queryByText("Tortitas de avena")).toBeNull()
+  },
+)
+
+it("no toma la selección de otra dieta con el mismo identificador de comida", async () => {
+  conRed(dieta(), [
+    {
+      fecha: hoyAgenda(),
+      comidaId: COMIDA,
+      dietaId: "90000000-0000-4000-8000-000000000000",
+      eleccion: { tipo: "alternativa", alternativaId: DULCE },
+      registradaEn: "2026-09-24T10:00:00.000Z",
+    },
+  ])
+  await render(<ComidaDeHoy />)
+  expect(await screen.findByRole("button", { name: "Registrar comida" })).toBeTruthy()
+  expect(screen.queryByText("Comida registrada")).toBeNull()
 })

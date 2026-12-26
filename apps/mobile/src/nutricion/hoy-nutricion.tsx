@@ -1,5 +1,5 @@
 import { useState } from "react"
-import { Pressable, StyleSheet, Text, View } from "react-native"
+import { Platform, Pressable, StyleSheet, Text, View } from "react-native"
 import type {
   Comida,
   ComidaRegistrada,
@@ -9,14 +9,17 @@ import type {
 } from "@alpha-omega/shared"
 import { tieneAlgunNumero } from "@alpha-omega/shared"
 
+import { Avance } from "../componentes/avance"
 import { Icono } from "../componentes/iconos"
 import { BotonSecundario } from "../componentes/botones"
 import { Enlace } from "../entrenamiento/sesion/controles"
-import { radio, tema, tipo as tipografia } from "../tema"
+import { radio, crearEstilos, useTema } from "../tema"
 import { Objetivo } from "./dia-dieta"
 import { comidaDeAhora, subtituloDeComida, suplementoTomado, tipoDelDia } from "./hoy-modelo"
 
 function Check({ hecho }: { hecho: boolean }): React.JSX.Element {
+  const { tema } = useTema()
+  const s = useEstilos()
   return (
     <View style={[s.check, hecho && s.checkHecho]} accessible={false}>
       {hecho && <Icono nombre="hecho" color={tema.sobreExito} tamano={16} />}
@@ -66,12 +69,15 @@ export function HoyNutricion({
   tomarSuplemento: (suplemento: Suplemento, tomado: boolean) => void
   verSemana: () => void
 }): React.JSX.Element {
+  const { tema } = useTema()
+  const s = useEstilos()
   const [objetivoAbierto, setObjetivoAbierto] = useState(false)
   const tipo = tipoDelDia(documento, hoy)
   const comidas = tipo?.comidas ?? []
-  const porComida = new Map((registradas ?? []).map((r) => [r.comidaId, r]))
+  const soloConsulta = documento.registroComidas === false
+  const porComida = new Map((soloConsulta ? [] : (registradas ?? [])).map((r) => [r.comidaId, r]))
   const hechas = new Set(comidas.filter((c) => porComida.has(c.id)).map((c) => c.id))
-  const ahora = registradas === null ? null : comidaDeAhora(comidas, hechas, hora)
+  const ahora = !soloConsulta && registradas === null ? null : comidaDeAhora(comidas, hechas, hora)
   const ordenadas = ahora
     ? [
         ...comidas.filter((comida) => comida.id === ahora),
@@ -86,13 +92,20 @@ export function HoyNutricion({
         {comidas.length > 0 && (
           <View style={s.grupo}>
             <View style={s.cabecera}>
-              {registradas !== null && (
-                <Text style={s.cuenta}>
-                  {hechas.size} de {comidas.length}
-                </Text>
+              <Text style={s.titulo} accessibilityRole="header">
+                Comidas
+              </Text>
+              {soloConsulta ? (
+                <Text style={s.tenue}>Solo consulta</Text>
+              ) : (
+                registradas !== null && (
+                  <Text style={s.cuenta}>
+                    {hechas.size} de {comidas.length}
+                  </Text>
+                )
               )}
             </View>
-            {registradas === null ? (
+            {soloConsulta ? null : registradas === null ? (
               <Text style={s.tenue}>Registro de comidas no disponible</Text>
             ) : (
               <View
@@ -101,7 +114,7 @@ export function HoyNutricion({
                 accessibilityLabel="Comidas hechas"
                 accessibilityValue={{ min: 0, max: comidas.length, now: hechas.size }}
               >
-                <View style={[s.relleno, { width: `${(hechas.size / comidas.length) * 100}%` }]} />
+                <Avance actual={hechas.size} total={comidas.length} />
               </View>
             )}
             <View style={s.lista}>
@@ -115,7 +128,8 @@ export function HoyNutricion({
                     key={comida.id}
                     style={[s.filaComida, n > 0 && s.separada, esAhora && s.filaAhora]}
                   >
-                    {registradas !== null &&
+                    {!soloConsulta &&
+                      registradas !== null &&
                       (puedeRegistrar && marcarComida ? (
                         <Pressable
                           style={s.zonaCheck}
@@ -140,9 +154,13 @@ export function HoyNutricion({
                     <Pressable
                       style={s.cuerpoFila}
                       accessibilityRole="button"
-                      accessibilityLabel={`${comida.nombre}${esAhora ? `, ${momento}` : ""}${
-                        hecha ? ", hecha" : ""
-                      }${hecha && subtitulo === "Hecha" ? "" : `: ${subtitulo}`}`}
+                      accessibilityLabel={
+                        Platform.OS === "web"
+                          ? undefined
+                          : `${comida.nombre}${esAhora ? `, ${momento}` : ""}${
+                              hecha ? ", hecha" : ""
+                            }${hecha && subtitulo === "Hecha" ? "" : `: ${subtitulo}`}`
+                      }
                       onPress={() => abrirComida(comida)}
                     >
                       <View style={s.textos}>
@@ -267,92 +285,90 @@ export function HoyNutricion({
   )
 }
 
-const s = StyleSheet.create({
-  contenido: { gap: 28 },
-  grupo: { gap: 12 },
-  cabecera: { flexDirection: "row", justifyContent: "space-between", alignItems: "baseline" },
-  titulo: { ...tipografia.titulo, color: tema.texto },
-  cuenta: { color: tema.acento, fontFamily: tema.fuenteBoton, fontSize: 15 },
-  tenue: { color: tema.textoTenue, fontFamily: tema.fuenteTexto, fontSize: 13 },
-  nota: { color: tema.textoSecundario, fontFamily: tema.fuenteTexto, fontSize: 15, lineHeight: 21 },
-  pista: { height: 8, borderRadius: 4, backgroundColor: tema.superficieAlta, overflow: "hidden" },
-  relleno: { height: 8, backgroundColor: tema.acento },
-  lista: {
-    backgroundColor: tema.superficie,
-    borderRadius: 20,
-    paddingHorizontal: 16,
-    borderWidth: 1,
-    borderColor: tema.bordeDestacado,
-  },
-  fila: { minHeight: 64, flexDirection: "row", alignItems: "center", gap: 14 },
-  filaComida: { minHeight: 64, flexDirection: "row", alignItems: "center", gap: 6 },
-  // Zona táctil de 44 con la casilla de 28 dentro; el margen negativo conserva la alineación.
-  zonaCheck: {
-    width: 44,
-    height: 44,
-    alignItems: "center",
-    justifyContent: "center",
-    marginLeft: -8,
-  },
-  reciente: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    gap: 12,
-    paddingHorizontal: 4,
-  },
-  textoReciente: { flex: 1, color: tema.acento, fontFamily: tema.fuenteBoton, fontSize: 15 },
-  filaAhora: { backgroundColor: "rgba(255,195,76,.04)" },
-  separada: { borderTopWidth: 1, borderTopColor: tema.borde },
-  cuerpoFila: { flex: 1, flexDirection: "row", alignItems: "center", gap: 12, minHeight: 64 },
-  textos: { flex: 1, gap: 2, minWidth: 0 },
-  nombreFila: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 8 },
-  nombre: { color: tema.texto, fontFamily: tema.fuenteBoton, fontSize: 16 },
-  nombreAhora: { color: tema.acento },
-  ahora: {
-    borderRadius: 6,
-    paddingHorizontal: 6,
-    paddingVertical: 2,
-    backgroundColor: tema.acentoSuave,
-    borderWidth: 1,
-    borderColor: tema.acento,
-  },
-  textoAhora: { color: tema.acento, fontFamily: tema.fuenteSemi, fontSize: 11 },
-  check: {
-    width: 28,
-    height: 28,
-    borderRadius: 8,
-    borderWidth: 2,
-    borderColor: tema.bordeFuerte,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  checkHecho: { borderColor: tema.exito, backgroundColor: tema.exito },
-  objetivo: {
-    backgroundColor: tema.superficie,
-    borderRadius: radio.tarjeta,
-    padding: 16,
-    gap: 10,
-    borderWidth: 1,
-    borderColor: tema.bordeDestacado,
-  },
-  botonObjetivo: {
-    minHeight: 48,
-    flexDirection: "row",
-    justifyContent: "space-between",
-    alignItems: "center",
-    paddingHorizontal: 16,
-    backgroundColor: tema.superficie,
-    borderRadius: radio.tarjeta,
-  },
-  pautas: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
-  pauta: {
-    flexGrow: 1,
-    flexBasis: 140,
-    backgroundColor: tema.superficie,
-    borderRadius: 14,
-    padding: 14,
-    gap: 4,
-  },
-  tituloPauta: { color: tema.acento, fontFamily: tema.fuenteBoton, fontSize: 17 },
-})
+const useEstilos = crearEstilos(({ tipo: tipografia, tema }) =>
+  StyleSheet.create({
+    contenido: { gap: 28 },
+    grupo: { gap: 12 },
+    cabecera: { flexDirection: "row", justifyContent: "space-between", alignItems: "baseline" },
+    titulo: { ...tipografia.titulo, color: tema.texto },
+    cuenta: { color: tema.acento, fontFamily: tema.fuenteBoton, fontSize: 15 },
+    tenue: { color: tema.textoTenue, fontFamily: tema.fuenteTexto, fontSize: 13 },
+    nota: {
+      color: tema.textoSecundario,
+      fontFamily: tema.fuenteTexto,
+      fontSize: 15,
+      lineHeight: 21,
+    },
+    pista: { height: 4, borderRadius: 4, backgroundColor: tema.superficieAlta, overflow: "hidden" },
+    lista: { gap: 4 },
+    fila: { minHeight: 64, flexDirection: "row", alignItems: "center", gap: 14 },
+    filaComida: { minHeight: 64, flexDirection: "row", alignItems: "center", gap: 6 },
+    // Zona táctil de 44 con la casilla de 28 dentro; el margen negativo conserva la alineación.
+    zonaCheck: {
+      width: 44,
+      height: 44,
+      alignItems: "center",
+      justifyContent: "center",
+      marginLeft: -8,
+    },
+    reciente: {
+      flexDirection: "row",
+      alignItems: "center",
+      justifyContent: "space-between",
+      gap: 12,
+      paddingHorizontal: 4,
+    },
+    textoReciente: { flex: 1, color: tema.acento, fontFamily: tema.fuenteBoton, fontSize: 15 },
+    filaAhora: { backgroundColor: tema.superficie, borderRadius: 14, paddingHorizontal: 12 },
+    separada: { borderTopWidth: 1, borderTopColor: tema.borde },
+    cuerpoFila: { flex: 1, flexDirection: "row", alignItems: "center", gap: 12, minHeight: 64 },
+    textos: { flex: 1, gap: 2, minWidth: 0 },
+    nombreFila: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 8 },
+    nombre: { color: tema.texto, fontFamily: tema.fuenteBoton, fontSize: 16 },
+    nombreAhora: { color: tema.texto },
+    ahora: {
+      borderRadius: 6,
+      paddingHorizontal: 6,
+      paddingVertical: 2,
+      backgroundColor: tema.acentoSuave,
+    },
+    textoAhora: { color: tema.acento, fontFamily: tema.fuenteSemi, fontSize: 11 },
+    check: {
+      width: 28,
+      height: 28,
+      borderRadius: 14,
+      borderWidth: 1.5,
+      borderColor: tema.bordeFuerte,
+      alignItems: "center",
+      justifyContent: "center",
+    },
+    checkHecho: { borderColor: tema.exito, backgroundColor: tema.exito },
+    objetivo: {
+      backgroundColor: tema.superficie,
+      borderRadius: radio.tarjeta,
+      padding: 16,
+      gap: 10,
+      borderWidth: 1,
+      borderColor: tema.bordeDestacado,
+    },
+    botonObjetivo: {
+      minHeight: 48,
+      flexDirection: "row",
+      justifyContent: "space-between",
+      alignItems: "center",
+      paddingHorizontal: 16,
+      backgroundColor: tema.superficie,
+      borderRadius: radio.tarjeta,
+    },
+    pautas: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
+    pauta: {
+      flexGrow: 1,
+      flexBasis: 140,
+      backgroundColor: tema.superficie,
+      borderRadius: 14,
+      padding: 14,
+      gap: 4,
+    },
+    tituloPauta: { color: tema.acento, fontFamily: tema.fuenteBoton, fontSize: 17 },
+  }),
+)

@@ -1,8 +1,9 @@
 import { useState } from "react"
-import { Pressable, StyleSheet, Text, TextInput, View } from "react-native"
+import { Platform, Pressable, StyleSheet, Text, TextInput, View } from "react-native"
 import { MAX_ALTERNATIVAS_POR_COMIDA } from "@alpha-omega/shared"
 import { Campo } from "../componentes/formulario"
-import { degradadoOro, tema } from "../tema"
+import { PegarLista } from "./pegar-lista"
+import { crearEstilos, useTema } from "../tema"
 import {
   copiarAlternativa,
   nuevaAlternativa,
@@ -29,10 +30,13 @@ export function Accion({
   onPress: () => void
   deshabilitado?: boolean
 }): React.JSX.Element {
+  const s = useEstilos()
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={etiqueta}
+      accessibilityLabel={
+        Platform.OS === "web" && !etiqueta.includes(texto) ? texto + " · " + etiqueta : etiqueta
+      }
       accessibilityState={{ disabled: deshabilitado }}
       disabled={deshabilitado}
       onPress={onPress}
@@ -52,6 +56,7 @@ export function CamposMacros({
   cambiar: (valor: MacrosEditables) => void
   prefijo: string
 }): React.JSX.Element {
+  const s = useEstilos()
   const campos = [
     ["kcal", "Kcal"],
     ["proteinaG", "Proteína (g)"],
@@ -90,6 +95,8 @@ function Alimentos({
   prefijo: string
   maximo: number
 }): React.JSX.Element {
+  const { tema } = useTema()
+  const s = useEstilos()
   const editar = (clave: string, cambio: Partial<AlimentoEditable>): void =>
     cambiar(lista.map((a) => (a.clave === clave ? { ...a, ...cambio } : a)))
   return (
@@ -105,29 +112,34 @@ function Alimentos({
             maxLength={80}
             onChangeText={(nombre) => editar(a.clave, { nombre })}
           />
-          <TextInput
-            style={[s.entrada, s.cantidad]}
-            accessibilityLabel={`Cantidad ${n + 1} — ${prefijo}`}
-            placeholder="Cantidad"
-            placeholderTextColor={tema.textoTenue}
-            value={a.cantidad}
-            maxLength={40}
-            onChangeText={(cantidad) => editar(a.clave, { cantidad })}
-          />
-          <Accion
-            texto="✕"
-            etiqueta={`Quitar alimento ${n + 1} — ${prefijo}`}
-            deshabilitado={lista.length === 1}
-            onPress={() => cambiar(lista.filter((x) => x.clave !== a.clave))}
-          />
+          <View style={s.medida}>
+            <TextInput
+              style={[s.entrada, s.cantidad]}
+              accessibilityLabel={`Cantidad ${n + 1} — ${prefijo}`}
+              placeholder="Cantidad"
+              placeholderTextColor={tema.textoTenue}
+              value={a.cantidad}
+              maxLength={40}
+              onChangeText={(cantidad) => editar(a.clave, { cantidad })}
+            />
+            <Accion
+              texto="✕"
+              etiqueta={`Quitar alimento ${n + 1} — ${prefijo}`}
+              deshabilitado={lista.length === 1}
+              onPress={() => cambiar(lista.filter((x) => x.clave !== a.clave))}
+            />
+          </View>
         </View>
       ))}
-      <Accion
-        texto="+ Alimento"
-        etiqueta={`Añadir alimento — ${prefijo}`}
-        deshabilitado={lista.length >= maximo}
-        onPress={() => cambiar([...lista, nuevoAlimento(ids)])}
-      />
+      <View style={s.acciones}>
+        <Accion
+          texto="+ Alimento"
+          etiqueta={`Añadir alimento — ${prefijo}`}
+          deshabilitado={lista.length >= maximo}
+          onPress={() => cambiar([...lista, nuevoAlimento(ids)])}
+        />
+        <PegarLista lista={lista} cambiar={cambiar} prefijo={prefijo} ids={ids} maximo={maximo} />
+      </View>
     </View>
   )
 }
@@ -147,6 +159,7 @@ function Alternativa({
   ids: GeneradorDeIds
   puedeCrecer: boolean
 }): React.JSX.Element {
+  const s = useEstilos()
   const [conMacros, setConMacros] = useState(Object.values(valor.macros).some((v) => v !== ""))
   const nombre = valor.titulo || "plato sin título"
   return (
@@ -214,26 +227,46 @@ export function EditorComida({
   subir: (() => void) | null
   ids: GeneradorDeIds
 }): React.JSX.Element {
+  const s = useEstilos()
   const [abierta, setAbierta] = useState(valor.nombre === "")
   const [formaPendiente, setFormaPendiente] = useState<FormaDeComida | null>(null)
   const nombre = valor.nombre || "Comida sin nombre"
   const total = valor.grupos.reduce((suma, g) => suma + g.alternativas.length, 0)
+  const pendiente =
+    valor.forma === "alternativas"
+      ? valor.grupos.some((g) =>
+          g.alternativas.some(
+            (a) => !a.titulo.trim() || !a.alimentos.some((item) => item.nombre.trim()),
+          ),
+        )
+      : valor.columnas.some(
+          (c) => !c.nombre.trim() || !c.alimentos.some((item) => item.nombre.trim()),
+        )
   const puedeCrecer = total < MAX_ALTERNATIVAS_POR_COMIDA
   return (
     <View style={s.comida}>
       <Pressable
         accessibilityRole="button"
         accessibilityState={{ expanded: abierta }}
-        accessibilityLabel={`${nombre}, ${abierta ? "plegar" : "desplegar"}`}
+        accessibilityLabel={
+          Platform.OS === "web" ? undefined : `${nombre}, ${abierta ? "plegar" : "desplegar"}`
+        }
         onPress={() => setAbierta(!abierta)}
         style={s.cabecera}
       >
-        <Text style={s.titulo}>{nombre}</Text>
+        <View style={s.filaTitulo}>
+          <Text style={s.titulo}>{nombre}</Text>
+          <Text style={s.editar}>{abierta ? "Cerrar" : pendiente ? "Completar" : "Editar"}</Text>
+        </View>
         <Text style={s.resumen}>
-          {valor.forma === "alternativas"
-            ? `${total} ${total === 1 ? "plato completo" : "platos completos"}`
-            : `${valor.columnas.length} grupos de intercambio`}
-          {valor.hora ? ` · ${valor.hora}` : ""} {abierta ? "▴" : "▾"}
+          {pendiente
+            ? valor.forma === "alternativas"
+              ? "Platos completos"
+              : "Intercambio"
+            : valor.forma === "alternativas"
+              ? `${total} ${total === 1 ? "plato completo" : "platos completos"}`
+              : `${valor.columnas.length} grupos de intercambio`}
+          {valor.hora ? ` · ${valor.hora}` : ""}
         </Text>
       </Pressable>
       {abierta && (
@@ -459,74 +492,99 @@ export function EditorComida({
   )
 }
 
-const s = StyleSheet.create({
-  accion: { minHeight: 44, justifyContent: "center", paddingHorizontal: 10 },
-  apagada: { opacity: 0.4 },
-  textoAccion: { color: tema.acento, fontFamily: tema.fuenteBoton, fontSize: 14 },
-  fila: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
-  celda: { flexGrow: 1, flexBasis: 120 },
-  ancha: { flexBasis: 200 },
-  alimentos: { gap: 6, marginTop: 8 },
-  alimento: { flexDirection: "row", alignItems: "center", gap: 6 },
-  entrada: {
-    minHeight: 44,
-    borderRadius: 10,
-    backgroundColor: tema.suave,
-    borderColor: tema.borde,
-    borderWidth: 1,
-    color: tema.texto,
-    fontFamily: tema.fuenteTexto,
-    fontSize: 15,
-    paddingHorizontal: 10,
-  },
-  nombreAlimento: { flex: 2, minWidth: 0 },
-  cantidad: { flex: 1, minWidth: 0 },
-  alternativa: {
-    backgroundColor: tema.superficie,
-    borderColor: tema.borde,
-    borderWidth: 1,
-    borderRadius: 14,
-    padding: 12,
-  },
-  acciones: { flexDirection: "row", flexWrap: "wrap", justifyContent: "flex-end" },
-  comida: {
-    borderColor: tema.borde,
-    borderWidth: 1,
-    borderRadius: 16,
-    backgroundColor: tema.suave,
-  },
-  cabecera: { minHeight: 52, paddingHorizontal: 14, paddingVertical: 10, gap: 2 },
-  titulo: { color: tema.texto, fontFamily: tema.fuenteBoton, fontSize: 17 },
-  resumen: { color: tema.textoTenue, fontFamily: tema.fuenteTexto, fontSize: 13 },
-  cuerpo: { paddingHorizontal: 12, paddingBottom: 12, gap: 10 },
-  formas: { flexDirection: "row", gap: 6, marginTop: 8 },
-  forma: {
-    flex: 1,
-    minHeight: 44,
-    borderRadius: 12,
-    borderColor: tema.bordeFuerte,
-    borderWidth: 1,
-    alignItems: "center",
-    justifyContent: "center",
-    paddingHorizontal: 6,
-  },
-  formaActiva: { ...degradadoOro, borderColor: "transparent" },
-  avisoForma: {
-    backgroundColor: tema.superficie,
-    borderColor: tema.bordeFuerte,
-    borderWidth: 1,
-    borderRadius: 12,
-    padding: 12,
-    gap: 6,
-  },
-  tituloAvisoForma: { color: tema.texto, fontFamily: tema.fuenteBoton, fontSize: 14 },
-  textoAvisoForma: { color: tema.textoSecundario, fontFamily: tema.fuenteTexto, fontSize: 13 },
-  textoForma: {
-    color: tema.textoSecundario,
-    fontFamily: tema.fuenteBoton,
-    fontSize: 13,
-    textAlign: "center",
-  },
-  textoFormaActiva: { color: tema.sobreAcento },
-  grupo: { gap: 8, borderLeftColor: tema.acentoClaro, borderLeftWidth: 3, paddingLeft: 10 },
-})
+const useEstilos = crearEstilos(({ tema }) =>
+  StyleSheet.create({
+    accion: {
+      minHeight: 44,
+      minWidth: 44,
+      alignItems: "center",
+      justifyContent: "center",
+      paddingHorizontal: 10,
+    },
+    apagada: { opacity: 0.4 },
+    textoAccion: { color: tema.acento, fontFamily: tema.fuenteBoton, fontSize: 14 },
+    fila: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
+    celda: { flexGrow: 1, flexBasis: 120 },
+    ancha: { flexBasis: 200 },
+    alimentos: { gap: 6, marginTop: 8 },
+    alimento: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 6 },
+    entrada: {
+      minHeight: 44,
+      borderRadius: 10,
+      backgroundColor: tema.suave,
+      borderColor: tema.borde,
+      borderWidth: 1,
+      color: tema.texto,
+      fontFamily: tema.fuenteTexto,
+      fontSize: 15,
+      paddingHorizontal: 10,
+    },
+    nombreAlimento: { flexGrow: 2, flexBasis: 124, minWidth: 0, paddingHorizontal: 8 },
+    medida: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 4,
+      flexBasis: 124,
+      flexGrow: 1,
+      flexShrink: 1,
+    },
+    cantidad: { flex: 1, minWidth: 0, paddingHorizontal: 8 },
+    alternativa: {
+      backgroundColor: tema.superficie,
+      borderColor: tema.borde,
+      borderWidth: 1,
+      borderRadius: 14,
+      padding: 12,
+    },
+    acciones: { flexDirection: "row", flexWrap: "wrap", justifyContent: "flex-end" },
+    comida: {
+      borderColor: tema.borde,
+      borderWidth: 1,
+      borderRadius: 16,
+      backgroundColor: tema.suave,
+    },
+    cabecera: { minHeight: 52, paddingHorizontal: 14, paddingVertical: 10, gap: 2 },
+    filaTitulo: {
+      flexDirection: "row",
+      alignItems: "center",
+      justifyContent: "space-between",
+      gap: 6,
+      flexWrap: "wrap",
+    },
+    editar: { color: tema.acento, fontFamily: tema.fuenteSemi, fontSize: 13 },
+    titulo: { color: tema.texto, fontFamily: tema.fuenteBoton, fontSize: 17, flexShrink: 1 },
+    resumen: { color: tema.textoTenue, fontFamily: tema.fuenteTexto, fontSize: 13 },
+    cuerpo: { paddingHorizontal: 12, paddingBottom: 12, gap: 10 },
+    formas: { flexDirection: "row", flexWrap: "wrap", gap: 6, marginTop: 8 },
+    forma: {
+      flexGrow: 1,
+      flexBasis: 108,
+      minHeight: 44,
+      borderRadius: 12,
+      borderColor: tema.bordeFuerte,
+      borderWidth: 1,
+      alignItems: "center",
+      justifyContent: "center",
+      paddingHorizontal: 6,
+    },
+    formaActiva: { backgroundColor: tema.boton, borderColor: "transparent" },
+    avisoForma: {
+      backgroundColor: tema.superficie,
+      borderColor: tema.bordeFuerte,
+      borderWidth: 1,
+      borderRadius: 12,
+      padding: 12,
+      gap: 6,
+    },
+    tituloAvisoForma: { color: tema.texto, fontFamily: tema.fuenteBoton, fontSize: 14 },
+    textoAvisoForma: { color: tema.textoSecundario, fontFamily: tema.fuenteTexto, fontSize: 13 },
+    textoForma: {
+      color: tema.textoSecundario,
+      fontFamily: tema.fuenteBoton,
+      fontSize: 13,
+      textAlign: "center",
+    },
+    textoFormaActiva: { color: tema.sobreAcento },
+    grupo: { gap: 8, borderLeftColor: tema.acentoClaro, borderLeftWidth: 3, paddingLeft: 10 },
+  }),
+)

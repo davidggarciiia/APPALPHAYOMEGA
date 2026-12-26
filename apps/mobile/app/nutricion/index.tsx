@@ -6,10 +6,11 @@ import { useNutricion } from "../../src/nutricion/api"
 import { VistaDieta } from "../../src/nutricion/vista-dieta"
 import { useSeguimiento } from "../../src/seguimiento/use-seguimiento"
 import { useSesion } from "../../src/sesion"
-import { tema } from "../../src/tema"
+import { useTema } from "../../src/tema"
 
 /** La dieta del cliente. También sin conexión, con la última copia descargada. */
 export default function MiDieta(): React.JSX.Element {
+  const { tema } = useTema()
   const { estado } = useSesion()
   const api = useNutricion()
   const seguimiento = useSeguimiento()

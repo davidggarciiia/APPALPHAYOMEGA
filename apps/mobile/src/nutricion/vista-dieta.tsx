@@ -1,6 +1,6 @@
 import { useCallback, useRef, useState } from "react"
 import { useFocusEffect } from "expo-router"
-import { AppState, Pressable, ScrollView, StyleSheet, Text, View } from "react-native"
+import { Platform, Pressable, ScrollView, StyleSheet, Text, View } from "react-native"
 import type {
   Comida,
   ComidaRegistrada,
@@ -16,16 +16,21 @@ import { cambioDeSuplemento } from "./hoy-modelo"
 import { HoyNutricion } from "./hoy-nutricion"
 import type { AlmacenLocal } from "../entrenamiento/almacen-local"
 import { hoyAgenda } from "../entrenamiento/fechas"
-import { ErrorDePermiso, ErrorDeRed, ErrorDeSesion } from "../lib/http"
+import { ErrorDeRed } from "../lib/http"
 import { EstadoVacio } from "../componentes/estado-vacio"
 import { AvisoDeError, BotonSecundario } from "../componentes/formulario"
 import { Aviso } from "../componentes/aviso"
 import { Esqueleto, GrupoEsqueletos } from "../componentes/esqueleto"
 import { Pestanas } from "../componentes/piezas"
-import { tema, tipo as tipografia } from "../tema"
+import { crearEstilos, oscuro } from "../tema"
+import citricos from "../../assets/citricos.webp"
+import { FotoPortada } from "../componentes/foto-portada"
 import type { ApiNutricion } from "./api"
-import { guardarCopia, leerCopia } from "./copia-local"
+import { guardarCopia } from "./copia-local"
+import { copiaTrasFallo, verificarTitular } from "./acceso-dieta"
+import { useRelojDieta } from "./use-reloj-dieta"
 import { DiaDieta } from "./dia-dieta"
+import { ListaCompra } from "./lista-compra"
 
 const DIAS = ["Lunes", "Martes", "Miércoles", "Jueves", "Viernes", "Sábado", "Domingo"] as const
 const INICIALES = ["L", "M", "X", "J", "V", "S", "D"] as const
@@ -39,8 +44,23 @@ function TiraDias({
   dia: number
   seleccionar: (dia: number) => void
 }): React.JSX.Element {
+  const s = useEstilos()
+  const tira = useRef<React.ComponentRef<typeof ScrollView>>(null)
+  const ancho = useRef(0)
+  const centros = useRef<number[]>([])
+  function centrar(indice: number): void {
+    const centro = centros.current[indice]
+    if (ancho.current && centro !== undefined)
+      tira.current?.scrollTo({ x: Math.max(0, centro - ancho.current / 2), animated: false })
+  }
   return (
     <ScrollView
+      ref={tira}
+      style={s.tira}
+      onLayout={({ nativeEvent }) => {
+        ancho.current = nativeEvent.layout.width
+        centrar(dia)
+      }}
       horizontal
       showsHorizontalScrollIndicator={false}
       contentContainerStyle={s.semana}
@@ -51,10 +71,21 @@ function TiraDias({
         return (
           <Pressable
             key={n}
+            onLayout={({ nativeEvent }) => {
+              const { x, width } = nativeEvent.layout
+              centros.current[n] = x + width / 2
+              if (dia === n) centrar(n)
+            }}
             accessibilityRole="tab"
             accessibilityState={{ selected: dia === n }}
-            accessibilityLabel={`${DIAS[n]}: ${tipo?.nombre ?? "sin tipo"}`}
-            onPress={() => seleccionar(n)}
+            accessibilityLabel={
+              Platform.OS === "web" ? undefined : `${DIAS[n]}: ${tipo?.nombre ?? "sin tipo"}`
+            }
+            aria-description={DIAS[n]}
+            onPress={() => {
+              centrar(n)
+              seleccionar(n)
+            }}
             style={[s.dia, dia === n && s.diaActivo]}
           >
             <Text style={[s.inicial, dia === n && s.inicialActiva]}>{inicial}</Text>
@@ -107,6 +138,7 @@ export function DocumentoVisible({
   /** 0 = lunes. Si se indica y no es hoy, se abre en «Semana» con ese día elegido. */
   diaInicial?: number
 }): React.JSX.Element {
+  const s = useEstilos()
   const hoy = diaDeLaSemana(hoyAgenda())
   const [pestana, setPestana] = useState<"hoy" | "semana">(
     diaInicial !== undefined && diaInicial !== hoy ? "semana" : "hoy",
@@ -159,17 +191,28 @@ type PropsVistaDieta = {
 
 /** La dieta vigente del cliente, con copia cifrada para leerla sin conexión. */
 export function VistaDieta(props: PropsVistaDieta): React.JSX.Element {
-  return <VistaDietaDeCuenta key={JSON.stringify([props.cuenta, props.clienteId])} {...props} />
+  const { hoy, revision } = useRelojDieta("minuto")
+  return (
+    <VistaDietaDeCuenta
+      key={JSON.stringify([props.cuenta, props.clienteId, hoy])}
+      hoy={hoy}
+      revision={revision}
+      {...props}
+    />
+  )
 }
 
 function VistaDietaDeCuenta({
+  hoy,
+  revision,
   clienteId,
   cuenta,
   api,
   almacen,
   seguimiento,
   abrirComida,
-}: PropsVistaDieta): React.JSX.Element {
+}: PropsVistaDieta & { hoy: string; revision: number }): React.JSX.Element {
+  const s = useEstilos()
   const [estado, setEstado] = useState<Estado>({ fase: "cargando" })
   const [intento, setIntento] = useState(0)
   const [semana, setSemana] = useState(false)
@@ -185,7 +228,6 @@ function VistaDietaDeCuenta({
   const guardando = useRef(false)
   const versionDia = useRef(0)
   const colaCopia = useRef<Promise<void>>(Promise.resolve())
-  const hoy = hoyAgenda()
   const [diaElegido, setDiaElegido] = useState<number | null>(null)
   const diaActual = diaDeLaSemana(hoy)
   const diaVisible = diaElegido ?? diaActual
@@ -204,7 +246,9 @@ function VistaDietaDeCuenta({
         try {
           const { dieta, deNutricionista } = await api.vigente(clienteId, cancelacion.signal)
           if (!actual()) return
+          verificarTitular(dieta, clienteId)
           setEstado({ fase: "lista", dieta, deNutricionista, copiaDel: null })
+          setReciente(null)
           const lecturaDia = versionDia.current
           const lecturaComidas = versionComidas.current
           // Lo marcado hoy. Sin ello, la dieta se ve igual pero no se marca. Una lectura
@@ -236,41 +280,34 @@ function VistaDietaDeCuenta({
           await colaCopia.current
         } catch (error) {
           if (!actual()) return
-          // Una sesión caducada o un permiso retirado no son «sin conexión»: la copia no vale.
-          if (!(error instanceof ErrorDeSesion) && !(error instanceof ErrorDePermiso)) {
-            const copia = await leerCopia(almacen, cuenta).catch(() => null)
-            if (!actual()) return
-            setEstado(
-              copia
-                ? {
-                    fase: "lista",
-                    dieta: copia.dieta,
-                    deNutricionista: copia.deNutricionista ?? null,
-                    copiaDel: copia.actualizadaEn,
-                  }
-                : {
-                    fase: "error",
-                    mensaje:
-                      error instanceof ErrorDeRed
-                        ? "Necesitas conexión para descargar tu dieta la primera vez. Después podrás verla sin red."
-                        : "No hemos podido cargar tu dieta.",
-                  },
-            )
-            return
-          }
-          setEstado({ fase: "error", mensaje: "No hemos podido cargar tu dieta." })
+          const copia = await copiaTrasFallo(error, almacen, cuenta, clienteId)
+          if (!actual()) return
+          setRegistradas(null)
+          setReciente(null)
+          setEstado(
+            copia
+              ? {
+                  fase: "lista",
+                  dieta: copia.dieta,
+                  deNutricionista: copia.deNutricionista ?? null,
+                  copiaDel: copia.actualizadaEn,
+                }
+              : {
+                  fase: "error",
+                  mensaje:
+                    error instanceof ErrorDeRed
+                      ? "Necesitas conexión para descargar tu dieta la primera vez. Después podrás verla sin red."
+                      : "No hemos podido cargar tu dieta.",
+                },
+          )
         }
       }
       void cargar()
-      const actividad = AppState.addEventListener("change", (siguiente) => {
-        if (siguiente === "active") void cargar()
-      })
       return () => {
         vigente = false
         cancelacion.abort()
-        actividad.remove()
       }
-    }, [api, almacen, clienteId, cuenta, intento, seguimiento, hoy]),
+    }, [api, almacen, clienteId, cuenta, intento, seguimiento, hoy, revision]),
   )
 
   if (estado.fase === "cargando") {
@@ -362,6 +399,22 @@ function VistaDietaDeCuenta({
           alReintentar={() => setIntento((n) => n + 1)}
         />
       )}
+      {dieta && (
+        <View style={s.portada}>
+          <FotoPortada fuente={citricos} />
+          <Text style={s.fechaPortada}>
+            {semana
+              ? "Plan semanal"
+              : `${diaVisible === diaActual ? "Hoy" : DIAS[diaVisible]} · ${tipoVisible?.nombre ?? "Sin pauta"}`}
+          </Text>
+          <View style={s.cabeceraPortada}>
+            <Text accessibilityRole="header" aria-level={1} style={s.tituloPortada}>
+              Nutrición
+            </Text>
+            <ListaCompra key={dieta.id} documento={dieta.documento} dia={diaVisible} />
+          </View>
+        </View>
+      )}
       {dieta === null ? (
         <EstadoVacio
           icono="nutricion"
@@ -406,7 +459,9 @@ function VistaDietaDeCuenta({
               deNutricionista={estado.deNutricionista}
               hoy={hoy}
               hora={horaActual()}
-              registradas={registradas}
+              registradas={
+                registradas?.filter((r) => r.dietaId === dieta.id && r.fecha === hoy) ?? null
+              }
               dia={dia}
               diaCargado={diaCargado}
               puedeTomar={
@@ -416,7 +471,12 @@ function VistaDietaDeCuenta({
                 enLinea && registradas !== null && dieta.documento.registroComidas !== false
               }
               comidaOcupada={comidaOcupada}
-              reciente={reciente}
+              reciente={
+                enLinea &&
+                registradas?.some((r) => r.dietaId === dieta.id && r.comidaId === reciente?.id)
+                  ? reciente
+                  : null
+              }
               marcarComida={(comida, hecha) => void marcarComida(comida, hecha)}
               abrirComida={(comida) => (abrirComida ? abrirComida(comida) : setSemana(true))}
               tomarSuplemento={(suplemento, tomado) => void tomarSuplemento(suplemento, tomado)}
@@ -429,42 +489,75 @@ function VistaDietaDeCuenta({
   )
 }
 
-const s = StyleSheet.create({
-  contenido: { gap: 20 },
-  semana: { flexDirection: "row", flexGrow: 1 },
-  dia: {
-    flex: 1,
-    minWidth: 44,
-    minHeight: 60,
-    borderRadius: 14,
-    alignItems: "center",
-    justifyContent: "center",
-    paddingHorizontal: 2,
-    gap: 4,
-  },
-  diaActivo: { backgroundColor: tema.superficieAlta },
-  marcaDia: { position: "absolute", bottom: 0, height: 3, width: 24, backgroundColor: tema.acento },
-  inicial: { color: tema.texto, fontFamily: tema.fuenteBoton, fontSize: 16 },
-  inicialActiva: { color: tema.acento },
-  tipoDia: { color: tema.textoTenue, fontFamily: tema.fuenteTexto, fontSize: 12 },
-  titulo: { ...tipografia.titulo, color: tema.texto },
-  nombre: { color: tema.texto, fontFamily: tema.fuenteBoton, fontSize: 18 },
-  tenue: { color: tema.textoTenue, fontFamily: tema.fuenteTexto, fontSize: 13 },
-  pautas: { gap: 12 },
-  indicaciones: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
-  indicacion: {
-    flexGrow: 1,
-    flexBasis: 160,
-    backgroundColor: tema.superficie,
-    borderRadius: 14,
-    padding: 14,
-    gap: 4,
-  },
-  tituloIndicacion: { color: tema.acento, fontFamily: tema.fuenteBoton, fontSize: 17 },
-  textoIndicacion: {
-    color: tema.textoTenue,
-    fontFamily: tema.fuenteTexto,
-    fontSize: 13,
-    lineHeight: 19,
-  },
-})
+const useEstilos = crearEstilos(({ tema, tipo: tipografia }) =>
+  StyleSheet.create({
+    contenido: { gap: 20 },
+    portada: {
+      minHeight: 154,
+      marginHorizontal: -20,
+      justifyContent: "flex-end",
+      padding: 20,
+      backgroundColor: oscuro.tema.fondo,
+    },
+    cabeceraPortada: {
+      flexDirection: "row",
+      alignItems: "center",
+      justifyContent: "space-between",
+      gap: 8,
+      flexWrap: "wrap",
+    },
+    tituloPortada: {
+      ...tipografia.tituloPantalla,
+      fontFamily: tema.fuentePortada,
+      fontSize: 42,
+      lineHeight: 52,
+      color: oscuro.tema.texto,
+    },
+    fechaPortada: { ...tipografia.micro, color: oscuro.tema.texto, maxWidth: "66%" },
+    tira: { marginHorizontal: -20 },
+    semana: { flexDirection: "row", flexGrow: 1, gap: 2, paddingHorizontal: 8 },
+    dia: {
+      flexGrow: 1,
+      flexShrink: 1,
+      minWidth: 44,
+      minHeight: 60,
+      borderRadius: 14,
+      alignItems: "center",
+      justifyContent: "center",
+      paddingHorizontal: 1,
+      gap: 4,
+    },
+    diaActivo: { backgroundColor: tema.acentoSuave },
+    marcaDia: {
+      position: "absolute",
+      bottom: 0,
+      height: 3,
+      width: 24,
+      backgroundColor: tema.acento,
+    },
+    inicial: { color: tema.texto, fontFamily: tema.fuenteBoton, fontSize: 16 },
+    inicialActiva: { color: tema.acento },
+    tipoDia: { maxWidth: 120, color: tema.textoTenue, fontFamily: tema.fuenteTexto, fontSize: 12 },
+    titulo: { ...tipografia.seccion, color: tema.texto },
+    nombre: { color: tema.texto, fontFamily: tema.fuenteBoton, fontSize: 18 },
+    tenue: { color: tema.textoTenue, fontFamily: tema.fuenteTexto, fontSize: 13 },
+    pautas: { gap: 12 },
+    indicaciones: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
+    indicacion: {
+      flexGrow: 1,
+      flexBasis: 160,
+      borderLeftWidth: 2,
+      borderLeftColor: tema.bordeDestacado,
+      paddingHorizontal: 14,
+      paddingVertical: 6,
+      gap: 4,
+    },
+    tituloIndicacion: { color: tema.acento, fontFamily: tema.fuenteBoton, fontSize: 17 },
+    textoIndicacion: {
+      color: tema.textoTenue,
+      fontFamily: tema.fuenteTexto,
+      fontSize: 15,
+      lineHeight: 22,
+    },
+  }),
+)

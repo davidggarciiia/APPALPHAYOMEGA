@@ -50,7 +50,9 @@ export function porcentajesDe(objetivo: Macros): Porcentajes | null {
 
 /** Lo que decide el profesional en «Pauta». */
 export type Pauta = {
-  objetivo: { kcal: number; hidratosG: number; proteinaG: number; grasaG: number }
+  /** «todos» o el identificador de un tipo. Obligatorio cuando hay varios. */
+  destino?: string
+  objetivo: Macros & { kcal: number }
   margenKcal: number
   suplementos: Suplemento[]
   registroComidas: boolean
@@ -63,8 +65,8 @@ export type Pauta = {
 const PESO_DIARIO = { titulo: "Peso en ayunas", texto: "cada día, al levantarte" }
 
 /**
- * La pauta sobre la dieta: el objetivo pasa a todos los tipos de día y se
- * conservan sus comidas. Sin dieta, una de objetivos para todos los días.
+ * Una pauta solo cambia el objetivo de los días elegidos. Las comidas y las
+ * indicaciones personalizadas permanecen en la dieta.
  */
 export function aplicarPauta(
   documento: DocumentoDieta | null,
@@ -83,20 +85,27 @@ export function aplicarPauta(
       indicaciones: [],
     }
   }
-  const otras = base.indicaciones.filter((i) => i.titulo !== PESO_DIARIO.titulo)
-  if (pauta.pesoDiario && otras.length >= 10) {
+  const destino = pauta.destino ?? (base.tiposDeDia.length === 1 ? "todos" : null)
+  if (destino !== "todos" && !base.tiposDeDia.some((tipo) => tipo.id === destino)) {
+    throw new Error("Elige el tipo de día al que se aplicará el objetivo.")
+  }
+  const anadirPeso =
+    pauta.pesoDiario && !base.indicaciones.some((i) => i.titulo === PESO_DIARIO.titulo)
+  if (anadirPeso && base.indicaciones.length >= 10) {
     throw new Error(
       "La dieta ya tiene diez indicaciones. Edita las indicaciones antes de añadir el peso diario.",
     )
   }
   return {
     ...base,
-    tiposDeDia: base.tiposDeDia.map((tipo) => ({
-      ...tipo,
-      objetivo,
-      margenKcal: pauta.margenKcal,
-    })),
-    indicaciones: pauta.pesoDiario ? [...otras, PESO_DIARIO] : otras,
+    tiposDeDia: base.tiposDeDia.map((tipo) =>
+      destino === "todos" || destino === tipo.id
+        ? { ...tipo, objetivo, margenKcal: pauta.margenKcal }
+        : tipo,
+    ),
+    indicaciones: anadirPeso
+      ? [...base.indicaciones, PESO_DIARIO]
+      : base.indicaciones.filter((i) => pauta.pesoDiario || i.titulo !== PESO_DIARIO.titulo),
     suplementos: pauta.suplementos,
     registroComidas: pauta.registroComidas,
     nota: pauta.nota,

@@ -1,7 +1,8 @@
 import { useCallback, useRef, useState } from "react"
 import { randomUUID } from "expo-crypto"
 import { useFocusEffect } from "expo-router"
-import { StyleSheet, Text, View } from "react-native"
+import { Platform, StyleSheet, Text, useWindowDimensions, View } from "react-native"
+import { Avance } from "../componentes/avance"
 import { Pulsable } from "../componentes/pulsable"
 import type {
   CambiarDia,
@@ -16,15 +17,14 @@ import { Aviso } from "../componentes/aviso"
 import { Esqueleto, GrupoEsqueletos } from "../componentes/esqueleto"
 import { Icono } from "../componentes/iconos"
 import { almacenDispositivo } from "../entrenamiento/almacen-dispositivo"
-import { hoyAgenda } from "../entrenamiento/fechas"
 import { Dialogo } from "../entrenamiento/sesion/controles"
 import { faltaDe } from "../lib/errores"
-import { ErrorDePermiso, ErrorDeSesion } from "../lib/http"
-import { espacio, radio, tema, tipo } from "../tema"
+import { espacio, radio, crearEstilos, useTema } from "../tema"
 import type { ApiSeguimiento } from "../seguimiento/api"
 import { leerDecimal, miles, pesoLegible, suenoLegible } from "../seguimiento/modelo"
 import type { ApiNutricion } from "./api"
-import { leerCopia } from "./copia-local"
+import { copiaTrasFallo, verificarTitular } from "./acceso-dieta"
+import { useRelojDieta } from "./use-reloj-dieta"
 import { cambioDeSuplemento, suplementoTomado } from "./hoy-modelo"
 
 type Dato = "pesoKg" | "pasos" | "suenoMin" | "cinturaCm"
@@ -36,7 +36,7 @@ const EDICION: Record<
 > = {
   pesoKg: {
     titulo: "Peso en ayunas",
-    texto: "En kilos, al levantarte y antes de desayunar. Por ejemplo, 111,6.",
+    texto: "Pésate al levantarte, antes de desayunar.",
     etiqueta: "Peso (kg)",
     teclado: "decimal-pad",
   },
@@ -48,13 +48,13 @@ const EDICION: Record<
   },
   suenoMin: {
     titulo: "Sueño",
-    texto: "Lo que dormiste anoche, en horas y minutos. Por ejemplo, 7 horas y 40 minutos.",
+    texto: "¿Cuánto dormiste anoche? Por ejemplo, 7 horas y 40 minutos.",
     etiqueta: "Horas dormidas",
     teclado: "number-pad",
   },
   cinturaCm: {
     titulo: "Cintura",
-    texto: "En centímetros, medida como te indicó tu entrenador. Por ejemplo, 92,5.",
+    texto: "Mídete como te indicó tu entrenador.",
     etiqueta: "Cintura (cm)",
     teclado: "decimal-pad",
   },
@@ -136,13 +136,7 @@ export function leerHorasYMinutos(
   return Number(m || "0") < 60 && total <= 1440 ? { suenoMin: total } : error
 }
 
-/** «Hoy» de Inicio: datos diarios, cintura pautada y suplementos de la dieta publicada. */
-export function HoyInicio({
-  clienteId,
-  seguimiento,
-  nutricion,
-  objetivoPasos,
-}: {
+type PropsHoyInicio = {
   clienteId: string
   seguimiento: Pick<
     ApiSeguimiento,
@@ -150,7 +144,24 @@ export function HoyInicio({
   >
   nutricion: Pick<ApiNutricion, "vigente">
   objetivoPasos: number | null
-}): React.JSX.Element {
+}
+
+/** «Hoy» de Inicio: datos diarios, cintura pautada y suplementos de la dieta publicada. */
+export function HoyInicio(props: PropsHoyInicio): React.JSX.Element {
+  const { hoy } = useRelojDieta()
+  return <HoyDeCuenta key={JSON.stringify([props.clienteId, hoy])} {...props} hoy={hoy} />
+}
+
+function HoyDeCuenta({
+  clienteId,
+  seguimiento,
+  nutricion,
+  objetivoPasos,
+  hoy,
+}: PropsHoyInicio & { hoy: string }): React.JSX.Element {
+  const { tema } = useTema()
+  const s = useEstilos()
+  const { width, fontScale } = useWindowDimensions()
   const [dia, setDia] = useState<DiaDeSeguimiento | null>(null)
   const [diaCargado, setDiaCargado] = useState(false)
   const [configuracion, setConfiguracion] = useState<ConfiguracionSeguimiento | null>(null)
@@ -168,7 +179,6 @@ export function HoyInicio({
   const guardando = useRef(false)
   const versionDia = useRef(0)
   const versionCintura = useRef(0)
-  const hoy = hoyAgenda()
   const diaSemana = new Date(`${hoy}T00:00:00Z`).getUTCDay() || 7
 
   useFocusEffect(
@@ -219,16 +229,13 @@ export function HoyInicio({
         .vigente(clienteId)
         .then(({ dieta }) => {
           if (!vigente) return
+          verificarTitular(dieta, clienteId)
           setSuplementos(dieta?.documento.suplementos ?? [])
           setSuplementosDeCopia(false)
         })
         .catch(async (fallo) => {
           if (!vigente) return
-          // Como en Nutrición, una sesión caducada o un permiso retirado no permiten usar la copia.
-          const copia =
-            fallo instanceof ErrorDeSesion || fallo instanceof ErrorDePermiso
-              ? null
-              : await leerCopia(almacenDispositivo, clienteId).catch(() => null)
+          const copia = await copiaTrasFallo(fallo, almacenDispositivo, clienteId)
           if (!vigente) return
           setSuplementos(copia?.dieta?.documento.suplementos ?? [])
           setSuplementosDeCopia(copia !== null)
@@ -293,6 +300,11 @@ export function HoyInicio({
     setEditando(dato)
   }
 
+  const indicadoresHoy = configuracion ? pedidosDeHoy(configuracion, diaSemana) : []
+  const compacto =
+    indicadoresHoy.length > 1 &&
+    indicadoresHoy.length <= 3 &&
+    (width - 40) / fontScale >= indicadoresHoy.length * 106
   const fila = (
     dato: Dato,
     nombre: string,
@@ -302,35 +314,40 @@ export function HoyInicio({
   ): React.JSX.Element => (
     <Pulsable
       key={dato}
-      style={[s.fila, !primera && s.separada]}
+      style={[s.fila, compacto && s.columna, !primera && (compacto ? s.divisor : s.separada)]}
       accessibilityRole="button"
-      accessibilityLabel={`${nombre}: ${valor ?? "sin apuntar"}. Cambiar`}
+      accessibilityLabel={
+        Platform.OS === "web" ? undefined : `${nombre}: ${valor ?? "sin apuntar"}. Cambiar`
+      }
       accessibilityState={{ disabled: ocupado || !cargado }}
       disabled={ocupado || !cargado}
       onPress={() => abrir(dato)}
     >
-      <View style={s.datosFila}>
-        <Text style={s.nombre}>{nombre}</Text>
+      <View style={compacto ? s.datosColumna : s.datosFila}>
+        <View style={s.rotulo}>
+          <Icono nombre={dato} tamano={17} color={tema.acento} />
+          <Text style={compacto ? s.nombreCorto : s.nombre}>{nombre}</Text>
+        </View>
         <Text style={valor === null ? s.apuntar : s.valor}>{valor ?? "Apuntar"}</Text>
+        {!compacto && <Icono nombre="adelante" tamano={16} color={tema.textoTenue} />}
       </View>
       {dato === "pasos" && objetivoPasos !== null && objetivoPasos > 0 && (
         <View style={s.pista} accessible={false}>
-          <View
-            style={[
-              s.progreso,
-              { width: `${Math.min(100, ((dia?.pasos ?? 0) / objetivoPasos) * 100)}%` },
-            ]}
-          />
+          <Avance actual={dia?.pasos ?? 0} total={objetivoPasos} />
         </View>
       )}
     </Pulsable>
   )
   const edicion = editando ? EDICION[editando] : null
-  const indicadoresHoy = configuracion ? pedidosDeHoy(configuracion, diaSemana) : []
   const cargandoInicial = (!configuracion || !diaCargado) && error === ""
 
   return (
     <View style={s.contenido}>
+      {(cargandoInicial || indicadoresHoy.length > 0 || suplementos.length > 0) && (
+        <Text style={s.titulo} accessibilityRole="header">
+          Registro diario
+        </Text>
+      )}
       {cargandoInicial ? (
         <View
           accessible
@@ -348,38 +365,42 @@ export function HoyInicio({
       ) : (
         (indicadoresHoy.length > 0 || suplementos.length > 0) && (
           <View style={s.tarjeta}>
-            {indicadoresHoy.map((indicador, n) => {
-              if (indicador === "peso")
-                return fila(
-                  "pesoKg",
-                  "Peso",
-                  dia?.pesoKg != null ? pesoLegible(dia.pesoKg) : null,
-                  n === 0,
-                )
-              if (indicador === "pasos")
-                return fila(
-                  "pasos",
-                  "Pasos",
-                  dia?.pasos != null
-                    ? `${miles(dia.pasos)}${objetivoPasos ? ` / ${miles(objetivoPasos)}` : ""}`
-                    : null,
-                  n === 0,
-                )
-              if (indicador === "sueno")
-                return fila(
-                  "suenoMin",
-                  "Sueño",
-                  dia?.suenoMin != null ? suenoLegible(dia.suenoMin) : null,
-                  n === 0,
-                )
-              return fila(
-                "cinturaCm",
-                "Cintura",
-                cintura != null ? cmLegible(cintura) : null,
-                n === 0,
-                cintura !== undefined,
-              )
-            })}
+            {indicadoresHoy.length > 0 && (
+              <View style={compacto && s.columnas}>
+                {indicadoresHoy.map((indicador, n) => {
+                  if (indicador === "peso")
+                    return fila(
+                      "pesoKg",
+                      "Peso",
+                      dia?.pesoKg != null ? pesoLegible(dia.pesoKg) : null,
+                      n === 0,
+                    )
+                  if (indicador === "pasos")
+                    return fila(
+                      "pasos",
+                      "Pasos",
+                      dia?.pasos != null
+                        ? `${miles(dia.pasos)}${objetivoPasos ? ` / ${miles(objetivoPasos)}` : ""}`
+                        : null,
+                      n === 0,
+                    )
+                  if (indicador === "sueno")
+                    return fila(
+                      "suenoMin",
+                      "Sueño",
+                      dia?.suenoMin != null ? suenoLegible(dia.suenoMin) : null,
+                      n === 0,
+                    )
+                  return fila(
+                    "cinturaCm",
+                    "Cintura",
+                    cintura != null ? cmLegible(cintura) : null,
+                    n === 0,
+                    cintura !== undefined,
+                  )
+                })}
+              </View>
+            )}
             {suplementos.map((suplemento, indice) => {
               const tomado = suplementoTomado(suplemento, dia)
               return (
@@ -430,6 +451,7 @@ export function HoyInicio({
       )}
       {error !== "" && editando === null && <AvisoDeError mensaje={error} />}
       <Dialogo
+        hoja
         visible={edicion !== null}
         titulo={edicion?.titulo ?? ""}
         texto={edicion?.texto ?? ""}
@@ -455,6 +477,7 @@ export function HoyInicio({
           <View style={s.dosCampos}>
             <View style={s.campoCorto}>
               <Campo
+                selectTextOnFocus
                 etiqueta="Horas"
                 value={texto}
                 editable={!ocupado}
@@ -468,6 +491,7 @@ export function HoyInicio({
             </View>
             <View style={s.campoCorto}>
               <Campo
+                selectTextOnFocus
                 etiqueta="Minutos"
                 value={minutosTexto}
                 editable={!ocupado}
@@ -482,6 +506,7 @@ export function HoyInicio({
         )}
         {edicion && editando !== "suenoMin" && (
           <Campo
+            selectTextOnFocus
             etiqueta={edicion.etiqueta}
             value={texto}
             editable={!ocupado}
@@ -499,56 +524,64 @@ export function HoyInicio({
   )
 }
 
-const s = StyleSheet.create({
-  contenido: { gap: espacio[12] },
-  tarjeta: {
-    backgroundColor: tema.superficie,
-    borderRadius: radio.tarjeta,
-    paddingHorizontal: espacio[16],
-  },
-  carga: {
-    backgroundColor: tema.superficie,
-    borderRadius: radio.tarjeta,
-    padding: espacio[16],
-    gap: espacio[24],
-  },
-  fila: {
-    minHeight: 56,
-    paddingVertical: espacio[12],
-    justifyContent: "center",
-    gap: espacio[8],
-  },
-  datosFila: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    gap: espacio[12],
-  },
-  filaSuplemento: { flexDirection: "row", alignItems: "center" },
-  pista: { height: 4, backgroundColor: tema.borde, borderRadius: 2, overflow: "hidden" },
-  progreso: { height: 4, backgroundColor: tema.acento },
-  separada: { borderTopWidth: 1, borderTopColor: tema.borde },
-  nombre: { ...tipo.cuerpo, color: tema.texto, flexShrink: 1 },
-  suplemento: { flex: 1, gap: 2 },
-  dosis: { color: tema.textoTenue, fontFamily: tema.fuenteTexto, fontSize: 13 },
-  valor: {
-    color: tema.textoSecundario,
-    fontFamily: tema.fuenteTexto,
-    fontSize: 15,
-    fontVariant: ["tabular-nums"],
-  },
-  apuntar: { color: tema.acento, fontFamily: tema.fuenteBoton, fontSize: 15 },
-  dosCampos: { flexDirection: "row", gap: espacio[12] },
-  campoCorto: { flex: 1, gap: espacio[8] },
-  casilla: {
-    width: 28,
-    height: 28,
-    borderRadius: 8,
-    borderWidth: 1.5,
-    borderColor: tema.bordeFuerte,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  casillaHecha: { borderColor: tema.exito, backgroundColor: tema.exito },
-  anuncio: { position: "absolute", left: -10000, width: 1, height: 1, overflow: "hidden" },
-})
+const useEstilos = crearEstilos(({ tema, tipo }) =>
+  StyleSheet.create({
+    titulo: { ...tipo.seccion, color: tema.texto },
+    contenido: { gap: espacio[12] },
+    tarjeta: {
+      backgroundColor: tema.superficie,
+      borderRadius: radio.tarjeta,
+      paddingHorizontal: espacio[16],
+    },
+    carga: {
+      backgroundColor: tema.superficie,
+      borderRadius: radio.tarjeta,
+      padding: espacio[16],
+      gap: espacio[24],
+    },
+    fila: {
+      minHeight: 56,
+      paddingVertical: espacio[12],
+      justifyContent: "center",
+      gap: espacio[8],
+    },
+    columnas: { flexDirection: "row", marginHorizontal: -12, paddingVertical: 12 },
+    columna: { flex: 1, paddingVertical: 4, paddingHorizontal: 10, justifyContent: "flex-start" },
+    divisor: { borderLeftWidth: 1, borderLeftColor: tema.borde },
+    datosColumna: { gap: 6 },
+    rotulo: { flexDirection: "row", alignItems: "center", gap: 6, flexShrink: 1 },
+    nombreCorto: { ...tipo.secundario, fontFamily: tema.fuenteSemi, flexShrink: 1 },
+    datosFila: {
+      flexDirection: "row",
+      alignItems: "center",
+      justifyContent: "space-between",
+      gap: espacio[12],
+    },
+    filaSuplemento: { flexDirection: "row", alignItems: "center" },
+    pista: { height: 4, backgroundColor: tema.borde, borderRadius: 2, overflow: "hidden" },
+    separada: { borderTopWidth: 1, borderTopColor: tema.borde },
+    nombre: { ...tipo.cuerpo, color: tema.texto, flexShrink: 1 },
+    suplemento: { flex: 1, gap: 2 },
+    dosis: { color: tema.textoTenue, fontFamily: tema.fuenteTexto, fontSize: 13 },
+    valor: {
+      color: tema.texto,
+      fontFamily: tema.fuenteSemi,
+      fontSize: 16,
+      fontVariant: ["tabular-nums"],
+    },
+    apuntar: { color: tema.acento, fontFamily: tema.fuenteBoton, fontSize: 15 },
+    dosCampos: { flexDirection: "row", gap: espacio[12] },
+    campoCorto: { flex: 1, gap: espacio[8] },
+    casilla: {
+      width: 28,
+      height: 28,
+      borderRadius: 8,
+      borderWidth: 1.5,
+      borderColor: tema.bordeFuerte,
+      alignItems: "center",
+      justifyContent: "center",
+    },
+    casillaHecha: { borderColor: tema.exito, backgroundColor: tema.exito },
+    anuncio: { position: "absolute", left: -10000, width: 1, height: 1, overflow: "hidden" },
+  }),
+)

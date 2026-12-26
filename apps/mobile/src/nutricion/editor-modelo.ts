@@ -1,3 +1,4 @@
+import { esCreatina } from "./hoy-modelo"
 import {
   DocumentoDietaParaGuardarSchema,
   tieneAlgunNumero,
@@ -229,7 +230,12 @@ export function copiarAlternativa(
   a: AlternativaEditable,
   ids: GeneradorDeIds,
 ): AlternativaEditable {
-  return { ...a, id: ids(), alimentos: a.alimentos.map((x) => ({ ...x, clave: ids() })) }
+  return {
+    ...a,
+    id: ids(),
+    macros: { ...a.macros },
+    alimentos: a.alimentos.map((x) => ({ ...x, clave: ids() })),
+  }
 }
 export function copiarComida(c: ComidaEditable, ids: GeneradorDeIds): ComidaEditable {
   return {
@@ -254,7 +260,8 @@ export function duplicarTipo(d: DietaEditable, tipoId: string, ids: GeneradorDeI
   const copia: TipoEditable = {
     ...original,
     id: ids(),
-    nombre: `${original.nombre} (copia)`.slice(0, 40),
+    objetivo: { ...original.objetivo },
+    nombre: `${original.nombre.slice(0, 32)} (copia)`,
     comidas: original.comidas.map((c) => copiarComida(c, ids)),
   }
   return { ...d, tipos: [...d.tipos, copia] }
@@ -423,10 +430,24 @@ export function convertir(d: DietaEditable): Conversion {
       }
       return { titulo: i.titulo.trim(), texto: i.texto.trim() }
     })
+  const marcadores = new Set<string>()
+  const suplementos = d.suplementos?.map((suplemento, n) => {
+    const nombre = suplemento.nombre.trim()
+    const marcador = esCreatina(suplemento)
+      ? "creatina"
+      : nombre.toLocaleLowerCase("es").replace(/\s+/g, " ")
+    if (!nombre) errores.push("Escribe el nombre del suplemento " + (n + 1) + " o quítalo.")
+    else if (marcadores.has(marcador))
+      errores.push(
+        "El suplemento " + (n + 1) + " comparte registro diario con otro. Revisa los nombres.",
+      )
+    marcadores.add(marcador)
+    return { nombre, dosis: opcional(suplemento.dosis ?? "") }
+  })
   if (errores.length > 0) return { documento: null, errores: [...new Set(errores)] }
 
   const resultado = DocumentoDietaParaGuardarSchema.safeParse({
-    ...metadatos(d),
+    ...metadatos({ ...d, suplementos }),
     formato: 1,
     nombre: d.nombre.trim(),
     tiposDeDia,

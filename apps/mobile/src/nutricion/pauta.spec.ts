@@ -219,3 +219,52 @@ it("avisa del límite en vez de descartar la indicación de peso diario", () => 
   expect(() => aplicarPauta(original, { ...pauta, pesoDiario: true }, id)).toThrow(/diez|10/i)
   expect(original.indicaciones).toHaveLength(10)
 })
+
+it.each(["1001", "3,4", "abc", "-1"])(
+  "rechaza el margen %s en vez de sustituirlo por otro",
+  (margen) => {
+    const f = textosIniciales(aplicarPauta(null, pauta, id), null)
+    f.textos.margen = margen
+    expect(pautaDesde(f)).toEqual(expect.stringMatching(/margen/i))
+  },
+)
+
+it("el margen del objetivo no puede dejar un extremo negativo", () => {
+  const f = textosIniciales(aplicarPauta(null, pauta, id), null)
+  f.textos.kcal = "900"
+  f.textos.margen = "1000"
+  expect(pautaDesde(f)).toEqual(expect.stringMatching(/margen/i))
+})
+
+it("no interpreta como cero un porcentaje erróneo aunque los otros dos sumen cien", () => {
+  const f = textosIniciales(aplicarPauta(null, pauta, id), null)
+  Object.assign(f.textos, { hidratos: "60", proteina: "40", grasas: "abc" })
+  expect(pautaDesde(f)).toEqual(expect.stringMatching(/porcentaje/i))
+})
+
+it("mantiene los gramos sin pautar al corregir una nota con un objetivo parcial", () => {
+  const original = aplicarPauta(null, pauta, id)
+  const objetivo = { kcal: 2000, proteinaG: 123, grasaG: null, hidratosG: null }
+  original.tiposDeDia[0]!.objetivo = objetivo
+  const f = textosIniciales(original, null)
+  f.nota = "Nota corregida"
+  expect(pautaDesde(f)).toEqual(expect.objectContaining({ objetivo }))
+})
+
+it("permite una pauta solo de calorías al desactivar el reparto", () => {
+  const f = textosIniciales(aplicarPauta(null, pauta, id), null)
+  f.modo = "soloKcal"
+  expect(pautaDesde(f)).toEqual(
+    expect.objectContaining({
+      objetivo: { kcal: 3250, hidratosG: null, proteinaG: null, grasaG: null },
+    }),
+  )
+})
+
+it("la creatina nueva no recibe una dosis automática", () => {
+  const f = textosIniciales(aplicarPauta(null, { ...pauta, suplementos: [] }, id), null)
+  f.creatina = true
+  expect(pautaDesde(f)).toEqual(
+    expect.objectContaining({ suplementos: [{ nombre: "Creatina monohidrato", dosis: null }] }),
+  )
+})

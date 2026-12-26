@@ -243,3 +243,19 @@ it("editar una dieta publicada y volver a convertirla no cambia su contenido", (
   expect(original).not.toBeNull()
   expect(convertir(desdeDocumento(original!, ids)).documento).toEqual(original)
 })
+
+it.each([
+  [{ nombre: "", dosis: "Pauta escrita" }],
+  [
+    { nombre: "A", dosis: null },
+    { nombre: " a ", dosis: null },
+  ],
+  [
+    { nombre: "Creatina A", dosis: null },
+    { nombre: "Creatina B", dosis: null },
+  ],
+])("señala suplementos vacíos o que comparten marcador diario", (...suplementos) => {
+  const r = convertir({ ...conObjetivo(generador(), "2100"), suplementos })
+  expect(r.documento).toBeNull()
+  expect(r.errores.join(" ")).toMatch(/suplemento/i)
+})
