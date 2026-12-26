@@ -9,7 +9,7 @@ import {
 import { AvisoDeError, BotonPrincipal, BotonSecundario, Campo } from "../componentes/formulario"
 import { ErrorDePeticion } from "../lib/http"
 import { faltaDe } from "../lib/errores"
-import { tema } from "../tema"
+import { crearEstilos } from "../tema"
 import { leerDecimal } from "./modelo"
 
 type Indicador = ConfiguracionSeguimiento["indicadores"][number]
@@ -40,6 +40,7 @@ function Opcion({
   etiqueta?: string
   deshabilitada?: boolean
 }): React.JSX.Element {
+  const s = useEstilos()
   return (
     <Pressable
       accessibilityRole="button"
@@ -59,11 +60,14 @@ export function EditorConfiguracionSeguimiento({
   valor,
   guardar,
   recargar,
+  alEditar,
 }: {
   valor: ConfiguracionSeguimiento
   guardar: (datos: ConfiguracionSeguimiento) => Promise<ConfiguracionSeguimiento>
   recargar: () => void
+  alEditar?: (cambios: boolean) => void
 }): React.JSX.Element {
+  const s = useEstilos()
   const [borrador, setBorrador] = useState(valor)
   const [minimo, setMinimo] = useState(valor.objetivoPeso?.rangoKg?.minimo.toString() ?? "")
   const [maximo, setMaximo] = useState(valor.objetivoPeso?.rangoKg?.maximo.toString() ?? "")
@@ -74,12 +78,30 @@ export function EditorConfiguracionSeguimiento({
   const envioEnCurso = useRef(false)
   const bloqueado = estado === "guardando"
 
+  const modificado = estado !== "guardado"
   useEffect(() => {
+    alEditar?.(modificado)
+  }, [alEditar, modificado])
+  useEffect(
+    () => () => {
+      alEditar?.(false)
+    },
+    [alEditar],
+  )
+  const recargaSolicitada = useRef(false)
+  const ultimoValor = useRef(valor)
+  useEffect(() => {
+    // Una vuelta a la ficha puede traer una nueva instancia de la misma revisión.
+    if (valor === ultimoValor.current) return
+    ultimoValor.current = valor
+    if (modificado && !recargaSolicitada.current) return
+    recargaSolicitada.current = false
+    setError("")
     setBorrador(valor)
     setMinimo(valor.objetivoPeso?.rangoKg?.minimo.toString() ?? "")
     setMaximo(valor.objetivoPeso?.rangoKg?.maximo.toString() ?? "")
     setEstado("guardado")
-  }, [valor])
+  }, [valor, modificado])
 
   const cambiar = (nuevo: ConfiguracionSeguimiento): void => {
     if (envioEnCurso.current) return
@@ -213,7 +235,7 @@ export function EditorConfiguracionSeguimiento({
                   texto={
                     opcion === "ninguna" ? "No pedir" : opcion === "diaria" ? "Diario" : "Semanal"
                   }
-                  etiqueta={`${NOMBRES[indicador]}: ${opcion}`}
+                  etiqueta={`${NOMBRES[indicador]}: ${opcion === "ninguna" ? "No pedir" : opcion === "diaria" ? "Diario" : opcion}`}
                   elegida={(actual?.frecuencia ?? "ninguna") === opcion}
                   pulsar={() => frecuencia(indicador, opcion)}
                 />
@@ -367,7 +389,13 @@ export function EditorConfiguracionSeguimiento({
       </Text>
       {error !== "" && <AvisoDeError mensaje={error} />}
       {estado === "conflicto" && (
-        <BotonSecundario texto="Cargar versión guardada" onPress={recargar} />
+        <BotonSecundario
+          texto="Cargar versión guardada"
+          onPress={() => {
+            recargaSolicitada.current = true
+            recargar()
+          }}
+        />
       )}
       <BotonPrincipal
         texto="Guardar seguimiento"
@@ -378,25 +406,27 @@ export function EditorConfiguracionSeguimiento({
   )
 }
 
-const s = StyleSheet.create({
-  contenido: { gap: 12, padding: 16, backgroundColor: tema.superficie, borderRadius: 20 },
-  titulo: { color: tema.texto, fontFamily: tema.fuenteTitulo, fontSize: 24 },
-  subtitulo: { color: tema.texto, fontFamily: tema.fuenteBoton, fontSize: 18 },
-  texto: { color: tema.texto, fontFamily: tema.fuenteTexto, fontSize: 14 },
-  tenue: { color: tema.textoTenue, fontFamily: tema.fuenteTexto, fontSize: 13 },
-  fila: { flexDirection: "row", flexWrap: "wrap", gap: 6, alignItems: "center" },
-  bloque: { gap: 6, paddingVertical: 6, borderTopWidth: 1, borderTopColor: tema.borde },
-  opcion: {
-    paddingHorizontal: 10,
-    paddingVertical: 8,
-    borderRadius: 10,
-    borderWidth: 1,
-    borderColor: tema.bordeFuerte,
-    minHeight: 40,
-    justifyContent: "center",
-  },
-  opcionElegida: { borderColor: tema.acento, backgroundColor: tema.acentoSuave },
-  deshabilitada: { opacity: 0.6 },
-  previa: { gap: 6, padding: 12, backgroundColor: tema.superficieAlta, borderRadius: 12 },
-  mitad: { flex: 1, minWidth: 120 },
-})
+const useEstilos = crearEstilos(({ tema }) =>
+  StyleSheet.create({
+    contenido: { gap: 12, padding: 16, backgroundColor: tema.superficie, borderRadius: 20 },
+    titulo: { color: tema.texto, fontFamily: tema.fuenteTitulo, fontSize: 24 },
+    subtitulo: { color: tema.texto, fontFamily: tema.fuenteBoton, fontSize: 18 },
+    texto: { color: tema.texto, fontFamily: tema.fuenteTexto, fontSize: 14 },
+    tenue: { color: tema.textoTenue, fontFamily: tema.fuenteTexto, fontSize: 13 },
+    fila: { flexDirection: "row", flexWrap: "wrap", gap: 6, alignItems: "center" },
+    bloque: { gap: 6, paddingVertical: 6, borderTopWidth: 1, borderTopColor: tema.borde },
+    opcion: {
+      paddingHorizontal: 10,
+      paddingVertical: 8,
+      borderRadius: 10,
+      borderWidth: 1,
+      borderColor: tema.bordeFuerte,
+      minHeight: 40,
+      justifyContent: "center",
+    },
+    opcionElegida: { borderColor: tema.acento, backgroundColor: tema.acentoSuave },
+    deshabilitada: { opacity: 0.6 },
+    previa: { gap: 6, padding: 12, backgroundColor: tema.superficieAlta, borderRadius: 12 },
+    mitad: { flex: 1, minWidth: 120 },
+  }),
+)

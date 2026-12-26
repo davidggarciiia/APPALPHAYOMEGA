@@ -9,7 +9,7 @@ import {
 } from "@alpha-omega/shared"
 
 import { BotonSecundario, Campo } from "../componentes/formulario"
-import { alto, radio, tema, tipo } from "../tema"
+import { alto, radio, crearEstilos } from "../tema"
 import { edadEn, leerDecimal } from "./modelo"
 import { decimal, type CampoCorporal, type CampoGrasa } from "./valoracion-modelo"
 
@@ -24,9 +24,11 @@ function Opcion({
   bloqueado: boolean
   elegir: () => void
 }): React.JSX.Element {
+  const s = useEstilos()
   return (
     <Pressable
       accessibilityRole="radio"
+      aria-checked={elegida}
       accessibilityLabel={nombre}
       accessibilityState={{ checked: elegida, disabled: bloqueado }}
       disabled={bloqueado}
@@ -54,6 +56,7 @@ export function CalculoPliegues({
   cambiar: (grasa: CampoGrasa) => void
   bloqueado: boolean
 }): React.JSX.Element {
+  const s = useEstilos()
   const [protocolo, setProtocolo] = useState<ProtocoloGrasaPorPliegues | null>(null)
   const [sexo, setSexo] = useState<"hombre" | "mujer" | null>(null)
   const [edadEscrita, setEdad] = useState<string | null>(null)
@@ -166,23 +169,25 @@ export function CalculoPliegues({
   )
 }
 
-const s = StyleSheet.create({
-  grupo: { gap: 12 },
-  opciones: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
-  opcion: {
-    minHeight: alto.tactil,
-    paddingHorizontal: 12,
-    borderRadius: radio.campo,
-    borderWidth: 1,
-    borderColor: tema.bordeFuerte,
-    justifyContent: "center",
-  },
-  elegida: { borderColor: tema.acento, backgroundColor: tema.acentoSuave },
-  apagada: { opacity: 0.5 },
-  textoOpcion: { ...tipo.secundario, color: tema.textoSecundario },
-  textoElegido: { color: tema.acento },
-  resultado: { gap: 8 },
-  cifra: { ...tipo.tituloPantalla, ...tipo.cifras, color: tema.acento },
-  tenue: tipo.secundario,
-  aviso: { ...tipo.secundario, color: tema.aviso },
-})
+const useEstilos = crearEstilos(({ tema, tipo }) =>
+  StyleSheet.create({
+    grupo: { gap: 12 },
+    opciones: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
+    opcion: {
+      minHeight: alto.tactil,
+      paddingHorizontal: 12,
+      borderRadius: radio.campo,
+      borderWidth: 1,
+      borderColor: tema.bordeFuerte,
+      justifyContent: "center",
+    },
+    elegida: { borderColor: tema.acento, backgroundColor: tema.acentoSuave },
+    apagada: { opacity: 0.5 },
+    textoOpcion: { ...tipo.secundario, color: tema.textoSecundario },
+    textoElegido: { color: tema.acento },
+    resultado: { gap: 8 },
+    cifra: { ...tipo.tituloPantalla, ...tipo.cifras, color: tema.acento },
+    tenue: tipo.secundario,
+    aviso: { ...tipo.secundario, color: tema.aviso },
+  }),
+)

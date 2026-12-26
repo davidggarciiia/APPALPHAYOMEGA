@@ -18,7 +18,7 @@ import type { z } from "zod"
 import type { ApiEntrenamiento } from "../entrenamiento/api"
 import { hoyAgenda, lunesDeSemana, sumarDias } from "../entrenamiento/fechas"
 import { fechaCorta } from "../entrenamiento/plan/modelo"
-import { ErrorDePeticion, ErrorDeRed } from "../lib/http"
+import { ErrorDePermiso, ErrorDePeticion, ErrorDeRed } from "../lib/http"
 import type { PeticionAutenticada } from "../lib/peticion-autenticada"
 import { crearApiSeguimiento, type ApiSeguimiento } from "./api"
 import { HoyDiario } from "./hoy-diario"
@@ -812,6 +812,35 @@ describe("Progreso con más de 500 registros", () => {
     name: `Inicio · ${fechaCorta(fecha)}`,
   })
 
+  it("el permiso retirado oculta la última medición aunque otra consulta falle primero por red", async () => {
+    const { seguimiento } = servidorDeHistorico(medidasDiarias(501, hoyAgenda()))
+    const arbol = await render(progreso(seguimiento))
+    await screen.findByText("90,0 kg")
+    await arbol.rerender(progreso(seguimiento, false))
+    seguimiento.dias = async () => {
+      throw new ErrorDeRed()
+    }
+    seguimiento.pruebas = async () => {
+      await Promise.resolve()
+      throw new ErrorDePermiso()
+    }
+    await arbol.rerender(progreso(seguimiento))
+    expect(await screen.findByText(/No tienes permiso/)).toBeTruthy()
+    expect(screen.queryByText("90,0 kg")).toBeNull()
+    expect(screen.queryByRole("button", { name: "Reintentar" })).toBeNull()
+  })
+  it("al cambiar de cliente se borra la vista anterior incluso si el servidor no responde", async () => {
+    const { seguimiento } = servidorDeHistorico(medidasDiarias(501, hoyAgenda()))
+    const vista = (id: string) => (
+      <ProgresoCliente clienteId={id} seguimiento={seguimiento} entrenamiento={entrenamiento} />
+    )
+    const arbol = await render(vista(CLIENTE))
+    await screen.findByText("90,0 kg")
+    seguimiento.medidas = () => new Promise(() => {})
+    await arbol.rerender(vista("otro"))
+    expect(screen.queryByText("90,0 kg")).toBeNull()
+    expect(screen.getByLabelText("Cargando progreso")).toBeTruthy()
+  })
   it("parte de la primera toma y enseña la última medida y prueba", async () => {
     const hoy = hoyAgenda()
     const { estado, seguimiento } = servidorDeHistorico(

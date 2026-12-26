@@ -1,6 +1,6 @@
 import { useCallback, useRef, useState } from "react"
 import { useFocusEffect } from "expo-router"
-import { Pressable, StyleSheet, Text, View } from "react-native"
+import { Platform, Pressable, StyleSheet, Text, View } from "react-native"
 import {
   ZONA_AGENDA,
   type AvisoSeguimiento,
@@ -12,7 +12,7 @@ import { Icono } from "../componentes/iconos"
 import { fechaLegible } from "../entrenamiento/fechas"
 import { Fila, Tarjeta } from "../entrenamiento/plan/piezas"
 import { faltaDe, type Falta } from "../lib/errores"
-import { tema } from "../tema"
+import { crearEstilos, useTema } from "../tema"
 import type { ApiEvolucionAvisos } from "./valoraciones-api"
 
 type Modo = "cliente" | "entrenador"
@@ -75,6 +75,8 @@ function FilaAviso({
   ocupado: boolean
   pulsar: () => void
 }): React.JSX.Element {
+  const { tema } = useTema()
+  const s = useEstilos()
   const texto = descripcion(aviso, modo)
   const fecha = fechaDelAviso(aviso)
   if (!aviso.vigente) {
@@ -97,7 +99,9 @@ function FilaAviso({
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={`${texto}, ${fecha}${nuevo ? ", sin leer" : ""}`}
+      accessibilityLabel={
+        Platform.OS === "web" ? undefined : `${texto}, ${fecha}${nuevo ? ", sin leer" : ""}`
+      }
       accessibilityState={{ busy: abriendo, disabled: ocupado }}
       disabled={ocupado}
       onPress={pulsar}
@@ -125,6 +129,7 @@ export function AvisosSeguimiento({
   abrir,
   inicial,
   alLeer,
+  accesoRevocado,
 }: {
   clienteId: string
   api: Pick<ApiEvolucionAvisos, "avisos" | "leerAvisos">
@@ -132,7 +137,9 @@ export function AvisosSeguimiento({
   abrir: (aviso: AvisoSeguimiento) => void
   inicial?: ListadoAvisosSeguimiento
   alLeer?: (listado: ListadoAvisosSeguimiento) => void
+  accesoRevocado?: (causa: unknown) => boolean
 }): React.JSX.Element | null {
+  const s = useEstilos()
   const [cargados, setCargados] = useState<{
     clienteId: string
     listado: ListadoAvisosSeguimiento
@@ -195,23 +202,26 @@ export function AvisosSeguimiento({
     avisos.some((a) => a.id === id && a.vigente && a.leidoEn === null),
   )
 
-  const guardarLectura = async (ids: string[], visita: number): Promise<boolean> => {
+  const guardarLectura = async (
+    ids: string[],
+    visita: number,
+  ): Promise<"guardada" | "pendiente" | "cancelada"> => {
     try {
       const nuevo = await api.leerAvisos(clienteId, ids)
-      if (visita !== foco.current) return false
+      if (visita !== foco.current) return "cancelada"
       turno.current += 1
       setCargados({ clienteId, listado: nuevo })
       setFalloCarga(null)
       setSinGuardar((actual) => actual.filter((id) => !ids.includes(id)))
       alLeer?.(nuevo)
-      return true
+      return "guardada"
     } catch (fallo) {
-      if (visita !== foco.current) return false
+      if (visita !== foco.current || accesoRevocado?.(fallo)) return "cancelada"
       setSinGuardar((actual) => [...actual, ...ids.filter((id) => !actual.includes(id))])
       setFalloLectura(
         faltaDe(fallo, "No se pudo guardar que has leído el aviso. Puedes reintentarlo."),
       )
-      return false
+      return "pendiente"
     }
   }
 
@@ -221,8 +231,8 @@ export function AvisosSeguimiento({
     if (aviso.leidoEn === null) {
       ocupado.current = true
       setAbriendo(aviso.id)
-      await guardarLectura([aviso.id], visita)
-      if (visita !== foco.current) return
+      const resultado = await guardarLectura([aviso.id], visita)
+      if (visita !== foco.current || resultado === "cancelada") return
       ocupado.current = false
       setAbriendo(null)
     }
@@ -236,7 +246,7 @@ export function AvisosSeguimiento({
     const visita = foco.current
     const guardada = await guardarLectura(pendientes, visita)
     if (visita !== foco.current) return
-    if (guardada) setFalloLectura(null)
+    if (guardada === "guardada") setFalloLectura(null)
     ocupado.current = false
     setReintentando(false)
   }
@@ -303,15 +313,17 @@ export function AvisosSeguimiento({
   )
 }
 
-const s = StyleSheet.create({
-  grupo: { gap: 12 },
-  anuncio: { position: "absolute", left: -10000, width: 1, height: 1, overflow: "hidden" },
-  aviso: { flex: 1, minHeight: 44, flexDirection: "row", alignItems: "center", gap: 12 },
-  pulsado: { opacity: 0.8 },
-  textos: { flex: 1, gap: 4 },
-  fuerte: { color: tema.texto, fontFamily: tema.fuenteBoton, fontSize: 15 },
-  historial: { color: tema.textoSecundario, fontFamily: tema.fuenteTexto, fontSize: 15 },
-  tenue: { color: tema.textoTenue, fontFamily: tema.fuenteTexto, fontSize: 13, lineHeight: 18 },
-  estado: { color: tema.textoSecundario, fontFamily: tema.fuenteSemi, fontSize: 13 },
-  nueva: { color: tema.acento, fontFamily: tema.fuenteSemi, fontSize: 12 },
-})
+const useEstilos = crearEstilos(({ tema }) =>
+  StyleSheet.create({
+    grupo: { gap: 12 },
+    anuncio: { position: "absolute", left: -10000, width: 1, height: 1, overflow: "hidden" },
+    aviso: { flex: 1, minHeight: 44, flexDirection: "row", alignItems: "center", gap: 12 },
+    pulsado: { opacity: 0.8 },
+    textos: { flex: 1, gap: 4 },
+    fuerte: { color: tema.texto, fontFamily: tema.fuenteBoton, fontSize: 15 },
+    historial: { color: tema.textoSecundario, fontFamily: tema.fuenteTexto, fontSize: 15 },
+    tenue: { color: tema.textoTenue, fontFamily: tema.fuenteTexto, fontSize: 13, lineHeight: 18 },
+    estado: { color: tema.textoSecundario, fontFamily: tema.fuenteSemi, fontSize: 13 },
+    nueva: { color: tema.acento, fontFamily: tema.fuenteSemi, fontSize: 12 },
+  }),
+)

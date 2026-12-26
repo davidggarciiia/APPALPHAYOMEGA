@@ -4,14 +4,16 @@ import { Image, Linking, Pressable, StyleSheet, Text, View } from "react-native"
 import type { CrearSolicitudFotos, MedioFoto, SolicitudFotos, VistaFoto } from "@alpha-omega/shared"
 
 import { AvisoDeError, BotonPrincipal, BotonSecundario, Campo } from "../componentes/formulario"
+import guiaFotos from "../../assets/guia-fotos.webp"
 import { useSalidaProtegida } from "../componentes/salida-protegida"
 import { fechaLegible, hoyAgenda } from "../entrenamiento/fechas"
 import { Fila, Tarjeta, Titulo } from "../entrenamiento/plan/piezas"
 import { faltaDe } from "../lib/errores"
 import { ErrorDePeticion, ErrorDePermiso } from "../lib/http"
-import { tema } from "../tema"
+import { crearEstilos } from "../tema"
 import type { ApiMedios } from "./medios-api"
-import { liberarFoto, obtenerFoto, type FotoPreparada, type OrigenFoto } from "./preparar-foto"
+import { obtenerFoto, type FotoPreparada, type OrigenFoto } from "./preparar-foto"
+import { soltarCopia, subirFoto } from "./subir-foto"
 
 type VistaPedible = Exclude<VistaFoto, "otra">
 const VISTAS: Array<{ valor: VistaPedible; texto: string }> = [
@@ -72,15 +74,6 @@ function motivoSinReintento(pendiente: FotoPendiente, lista: SolicitudFotos[]): 
   return null
 }
 
-/**
- * Suelta la copia local de una foto. Si el móvil no deja borrarla, queda
- * anotada para volver a intentarlo al salir de la pantalla.
- */
-function soltarCopia(uri: string, porLiberar: Set<string>): void {
-  if (liberarFoto(uri) === "fallo") porLiberar.add(uri)
-  else porLiberar.delete(uri)
-}
-
 /** Formulario del entrenador para pedir fotos concretas. */
 function PedirFotos({
   pedir,
@@ -91,6 +84,7 @@ function PedirFotos({
   ocupado: boolean
   pendiente: boolean
 }): React.JSX.Element {
+  const s = useEstilos()
   const [vistas, setVistas] = useState<VistaPedible[]>(["frente"])
   const [fecha, setFecha] = useState("")
   const [mensaje, setMensaje] = useState("")
@@ -184,6 +178,7 @@ export function SolicitudesFotos({
   valoracionAbiertaId?: string | null
   registrarCierre?: (proteger: ((salir: () => void) => void) | null) => void
 }): React.JSX.Element {
+  const s = useEstilos()
   const [solicitudes, setSolicitudes] = useState<SolicitudFotos[] | null>(null)
   const [pidiendo, setPidiendo] = useState(false)
   const [solicitudPendiente, setSolicitudPendiente] = useState<CrearSolicitudFotos | null>(null)
@@ -333,38 +328,21 @@ export function SolicitudesFotos({
     let confirmada: MedioFoto
     const cancelacion = new AbortController()
     subidaActiva.current = cancelacion
-    const limite = setTimeout(() => cancelacion.abort(), 30_000)
     try {
-      const intencion = await api.solicitarSubida({
-        operacionId: pendiente.operacionId,
-        clienteId,
-        destino: { tipo: "solicitud", solicitudId: pendiente.solicitudId },
-        vista: pendiente.vista,
-        etiqueta: null,
-        fechaToma: pendiente.fechaToma,
-        tipoMime: pendiente.foto.tipoMime,
-        bytes: pendiente.foto.bytes,
-      })
-      if (cancelacion.signal.aborted) throw new Error("Subida cancelada")
-      if (intencion.subida) {
-        const archivo = await (
-          await fetch(pendiente.foto.uri, { signal: cancelacion.signal })
-        ).blob()
-        try {
-          const subida = await fetch(intencion.subida.url, {
-            method: intencion.subida.metodo,
-            headers: intencion.subida.cabeceras,
-            body: archivo,
-            signal: cancelacion.signal,
-          })
-          if (!subida.ok) throw new Error("No se pudo subir el archivo")
-        } finally {
-          ;(archivo as Blob & { close?: () => void }).close?.()
-        }
-      }
-      if (cancelacion.signal.aborted) throw new Error("Subida cancelada")
-      guardarFotoPendiente({ ...pendiente, fase: "confirmando" })
-      confirmada = await api.confirmar(intencion.medio.id)
+      confirmada = await subirFoto(
+        api,
+        {
+          operacionId: pendiente.operacionId,
+          clienteId,
+          destino: { tipo: "solicitud", solicitudId: pendiente.solicitudId },
+          vista: pendiente.vista,
+          etiqueta: null,
+          fechaToma: pendiente.fechaToma,
+        },
+        pendiente.foto,
+        cancelacion,
+        () => guardarFotoPendiente({ ...pendiente, fase: "confirmando" }),
+      )
     } catch {
       if (montado.current) {
         guardarFotoPendiente({ ...pendiente, fase: "fallo" })
@@ -379,7 +357,6 @@ export function SolicitudesFotos({
       }
       return
     } finally {
-      clearTimeout(limite)
       if (subidaActiva.current === cancelacion) subidaActiva.current = null
     }
     // El servidor ya tiene la foto: la copia local sobra.
@@ -526,6 +503,9 @@ export function SolicitudesFotos({
           onPress={() => void Linking.openSettings().catch(() => undefined)}
         />
       )}
+      {modo === "cliente" &&
+        !vistaPrevia &&
+        visibles.some((x) => x.vistas.some((v) => !enviadaPara(x, v))) && <GuiaFotos />}
       {solicitudes === null ? (
         error === "" && <Text style={s.tenue}>Cargando solicitudes…</Text>
       ) : visibles.length === 0 ? (
@@ -758,6 +738,47 @@ export function SolicitudesFotos({
   )
 }
 
+function GuiaFotos(): React.JSX.Element {
+  const [abierta, cambiar] = useState(false)
+  const s = useEstilos()
+  return (
+    <View style={s.guia}>
+      <Pressable
+        onPress={() => cambiar(!abierta)}
+        style={s.controles}
+        accessibilityRole="button"
+        accessibilityState={{ expanded: abierta }}
+        accessibilityLabel="Cómo hacer las fotos"
+      >
+        <Text style={s.fuerte}>Cómo hacer las fotos</Text>
+        <Text style={s.enlace} aria-hidden>
+          {abierta ? "−" : "+"}
+        </Text>
+      </Pressable>
+      {abierta && (
+        <View style={s.grupo}>
+          <Image
+            source={guiaFotos}
+            accessible
+            accessibilityRole="image"
+            accessibilityLabel="Ejemplo de encuadre de cuerpo entero de frente, de perfil y de espaldas"
+            style={s.ejemplo}
+            resizeMode="contain"
+          />
+          <Text style={s.texto}>
+            Deja espacio por encima de la cabeza y bajo los pies. Mantén la cámara recta y usa la
+            misma distancia y luz en cada revisión.
+          </Text>
+          <Text style={s.tenue}>
+            Usa ropa deportiva cómoda y un fondo sin otras personas. Envía solo las vistas que te
+            han pedido.
+          </Text>
+        </View>
+      )}
+    </View>
+  )
+}
+
 const TEXTOS_FOTO = {
   titulo: "¿Salir sin enviar la foto?",
   texto:
@@ -766,32 +787,48 @@ const TEXTOS_FOTO = {
   cancelar: "Quedarme",
 }
 
-const s = StyleSheet.create({
-  grupo: { gap: 12 },
-  textos: { flex: 1, gap: 4 },
-  texto: { color: tema.texto, fontFamily: tema.fuenteTexto, fontSize: 15 },
-  fuerte: { color: tema.texto, fontFamily: tema.fuenteBoton, fontSize: 15 },
-  tenue: { color: tema.textoTenue, fontFamily: tema.fuenteTexto, fontSize: 13, lineHeight: 18 },
-  estado: { color: tema.textoSecundario, fontFamily: tema.fuenteSemi, fontSize: 13 },
-  enlace: { color: tema.acento, fontFamily: tema.fuenteBoton, fontSize: 14 },
-  accion: { minHeight: 44, justifyContent: "center" },
-  vistaSolicitada: { gap: 8 },
-  accionesFoto: { gap: 8 },
-  previa: {
-    width: "100%",
-    maxHeight: 360,
-    borderRadius: 14,
-    backgroundColor: tema.hundido,
-  },
-  chips: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
-  chip: {
-    minHeight: 44,
-    paddingHorizontal: 14,
-    borderRadius: 22,
-    borderWidth: 1,
-    borderColor: tema.bordeFuerte,
-    justifyContent: "center",
-  },
-  chipElegido: { borderColor: tema.acento, backgroundColor: tema.acentoSuave },
-  textoChip: { color: tema.texto, fontFamily: tema.fuenteTexto, fontSize: 14 },
-})
+const useEstilos = crearEstilos(({ tema }) =>
+  StyleSheet.create({
+    grupo: { gap: 12 },
+    textos: { flex: 1, gap: 4 },
+    texto: { color: tema.texto, fontFamily: tema.fuenteTexto, fontSize: 15 },
+    fuerte: { color: tema.texto, fontFamily: tema.fuenteBoton, fontSize: 15 },
+    tenue: { color: tema.textoTenue, fontFamily: tema.fuenteTexto, fontSize: 13, lineHeight: 18 },
+    estado: { color: tema.textoSecundario, fontFamily: tema.fuenteSemi, fontSize: 13 },
+    enlace: { color: tema.acento, fontFamily: tema.fuenteBoton, fontSize: 14 },
+    accion: { minHeight: 44, justifyContent: "center" },
+    guia: {
+      backgroundColor: tema.superficieAlta,
+      borderRadius: 18,
+      paddingHorizontal: 14,
+      paddingVertical: 8,
+      gap: 6,
+    },
+    controles: {
+      flexDirection: "row",
+      alignItems: "center",
+      justifyContent: "space-between",
+      minHeight: 44,
+    },
+    ejemplo: { width: "100%", aspectRatio: 3 / 2, borderRadius: 12 },
+    vistaSolicitada: { gap: 8 },
+    accionesFoto: { gap: 8 },
+    previa: {
+      width: "100%",
+      maxHeight: 360,
+      borderRadius: 14,
+      backgroundColor: tema.hundido,
+    },
+    chips: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
+    chip: {
+      minHeight: 44,
+      paddingHorizontal: 14,
+      borderRadius: 22,
+      borderWidth: 1,
+      borderColor: tema.bordeFuerte,
+      justifyContent: "center",
+    },
+    chipElegido: { borderColor: tema.acento, backgroundColor: tema.acentoSuave },
+    textoChip: { color: tema.texto, fontFamily: tema.fuenteTexto, fontSize: 14 },
+  }),
+)

@@ -1,4 +1,6 @@
-import { fireEvent, render, screen } from "@testing-library/react-native"
+import { AppState } from "react-native"
+import { ErrorDePermiso } from "../lib/http"
+import { act, fireEvent, render, screen } from "@testing-library/react-native"
 import {
   CONFIGURACION_SEGUIMIENTO_INICIAL,
   type MedioFoto,
@@ -266,4 +268,118 @@ it("abre la galería en orden cronológico y solo carga inicialmente unas pocas 
   expect(dias).toEqual([...dias].sort((a, b) => a - b))
   expect(fechas.length).toBeLessThan(25)
   expect(acceso.mock.calls.length).toBeLessThanOrEqual(8)
+})
+
+it("oculta todas las tomas hasta que el cliente decida volver a verlas", async () => {
+  const acceso = jest.fn(async (medioId: string) => ({
+    medioId,
+    lectura: {
+      metodo: "GET",
+      url: "https://almacen.test/imagen",
+      cabeceras: {},
+      caducaEn: "2099-01-01T00:00:00.000Z",
+    },
+  }))
+  const medios = {
+    fotosDeCliente: async () => ({ fotos: [foto] }),
+    solicitudes: async () => ({ solicitudes: [] }),
+    acceso,
+  } as unknown as ApiMedios
+  await render(
+    <ProgresoRedisenado clienteId={clienteA} seguimiento={seguimiento} medios={medios} />,
+  )
+  await screen.findByLabelText(/^Antes: Frente/)
+  await fireEvent.press(screen.getByRole("button", { name: "Ocultar fotos" }))
+  expect(screen.queryByRole("image")).toBeNull()
+  expect(screen.queryByRole("button", { name: "Ver galería de fotos" })).toBeNull()
+  await fireEvent.press(screen.getByRole("button", { name: "Mostrar fotos" }))
+  await screen.findByLabelText(/^Antes: Frente/)
+  expect(acceso).toHaveBeenCalledTimes(2)
+})
+
+const conFotos = (): ApiMedios =>
+  ({
+    fotosDeCliente: async () => ({ fotos: [foto] }),
+    solicitudes: async () => ({ solicitudes: [] }),
+    acceso: async (medioId: string) => ({
+      medioId,
+      lectura: {
+        url: "https://almacen.test/imagen",
+        metodo: "GET",
+        caducaEn: "2099-01-01T00:00:00.000Z",
+        cabeceras: {},
+      },
+    }),
+  }) as unknown as ApiMedios
+
+it("una negativa de acceso en la renovación retira las fotos anteriores incluso con la galería abierta", async () => {
+  const vista = (medios: ApiMedios) => (
+    <ProgresoRedisenado clienteId={clienteA} seguimiento={seguimiento} medios={medios} />
+  )
+  const { rerender } = await render(vista(conFotos()))
+  await fireEvent.press(await screen.findByRole("button", { name: "Ver galería de fotos" }))
+  await screen.findByRole("header", { name: "Galería por fecha" })
+  await rerender(
+    vista({
+      ...conFotos(),
+      fotosDeCliente: async () => {
+        throw new ErrorDePermiso()
+      },
+    }),
+  )
+  expect(await screen.findByText("No tienes permiso para acceder a estos datos.")).toBeOnTheScreen()
+  expect(screen.queryByRole("header", { name: "Galería por fecha" })).toBeNull()
+  expect(screen.queryByRole("button", { name: "Ver galería de fotos" })).toBeNull()
+})
+
+it("el paso por segundo plano retira las imágenes y requiere acción para volver a verlas", async () => {
+  let estado: (s: "active" | "background") => void = () => undefined
+  const eventos = jest.mocked(AppState.addEventListener)
+  const anterior = eventos.getMockImplementation()!
+  eventos.mockImplementation((tipo, listener) => {
+    if (tipo === "change") estado = listener as typeof estado
+    return { remove: jest.fn() }
+  })
+  try {
+    await render(
+      <ProgresoRedisenado clienteId={clienteA} seguimiento={seguimiento} medios={conFotos()} />,
+    )
+    await screen.findByLabelText(/^Antes: Frente/)
+    await act(() => {
+      estado("background")
+      estado("active")
+    })
+    expect(screen.queryByLabelText(/^Antes: Frente/)).toBeNull()
+    await fireEvent.press(screen.getByRole("button", { name: "Mostrar fotos" }))
+    await screen.findByLabelText(/^Antes: Frente/)
+  } finally {
+    eventos.mockImplementation(anterior)
+  }
+})
+
+it("una petición fallida no oculta una denegación tardía de otra consulta con la galería abierta", async () => {
+  const medios = conFotos()
+  const vista = (lecturas: typeof seguimiento) => (
+    <ProgresoRedisenado clienteId={clienteA} seguimiento={lecturas} medios={medios} />
+  )
+  const { rerender } = await render(vista(seguimiento))
+  await fireEvent.press(await screen.findByRole("button", { name: "Ver galería de fotos" }))
+  await screen.findByRole("header", { name: "Galería por fecha" })
+  let denegar!: () => void
+  const espera = new Promise<never>((_, rechazar) => {
+    denegar = () => rechazar(new ErrorDePermiso())
+  })
+  await rerender(
+    vista({
+      ...seguimiento,
+      configuracion: async () => {
+        throw new Error("Sin conexión")
+      },
+      medidas: () => espera,
+    }),
+  )
+  expect(screen.getByRole("header", { name: "Galería por fecha" })).toBeTruthy()
+  await act(async () => denegar())
+  expect(await screen.findByText("No tienes permiso para acceder a estos datos.")).toBeTruthy()
+  expect(screen.queryByRole("header", { name: "Galería por fecha" })).toBeNull()
 })

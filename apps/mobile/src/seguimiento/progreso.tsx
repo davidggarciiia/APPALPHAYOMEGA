@@ -13,6 +13,7 @@ import type {
   ProgresionFuerza,
 } from "@alpha-omega/shared"
 
+import { faltaDe } from "../lib/errores"
 import { AvisoDeError, BotonSecundario } from "../componentes/formulario"
 import { Esqueleto, GrupoEsqueletos } from "../componentes/esqueleto"
 import type { ApiEntrenamiento } from "../entrenamiento/api"
@@ -20,7 +21,7 @@ import { hoyAgenda, lunesDeSemana, sumarDias } from "../entrenamiento/fechas"
 import { fechaCorta } from "../entrenamiento/plan/modelo"
 import { Fila, Pestanas, Tarjeta, Titulo } from "../entrenamiento/plan/piezas"
 import { Enlace } from "../entrenamiento/sesion/controles"
-import { espacio, radio, tema, tipo } from "../tema"
+import { espacio, radio, crearEstilos } from "../tema"
 import type { ApiSeguimiento } from "./api"
 import { EditorConfiguracionSeguimiento } from "./configuracion"
 import { AnadirMedida, AnadirPrueba } from "./formularios"
@@ -71,7 +72,13 @@ function diferencia(valor: number, unidad: string): string {
 }
 
 /** «Progreso»: peso, cintura, fuerza y pruebas físicas, con la semana y el punto de partida. */
-export function ProgresoCliente({
+export function ProgresoCliente(
+  props: React.ComponentProps<typeof ProgresoPorPerfil>,
+): React.JSX.Element {
+  return <ProgresoPorPerfil key={props.clienteId + ":" + props.modo} {...props} />
+}
+
+function ProgresoPorPerfil({
   clienteId,
   seguimiento,
   entrenamiento,
@@ -80,6 +87,7 @@ export function ProgresoCliente({
   modo = "cliente",
   resultados = [],
   abrirEjercicio,
+  alEditar,
 }: {
   clienteId: string
   seguimiento: ApiSeguimiento
@@ -90,12 +98,15 @@ export function ProgresoCliente({
   medios?: ApiMedios
   modo?: "cliente" | "entrenador"
   resultados?: ListadoResultados["resultados"]
+  alEditar?: (cambios: boolean) => void
   abrirEjercicio?: (ejercicioId: string) => void
 }): React.JSX.Element {
+  const s = useEstilos()
   const [pestana, setPestana] = useState<Pestana>()
   const [datos, setDatos] = useState<Datos | null>(null)
   const [error, setError] = useState("")
   const [intento, setIntento] = useState(0)
+  const [denegacion, setDenegacion] = useState("")
   const [formulario, setFormulario] = useState<"medida" | "prueba" | null>(null)
   const [verEvolucion, setVerEvolucion] = useState(false)
   const hoy = hoyAgenda()
@@ -105,26 +116,41 @@ export function ProgresoCliente({
     useCallback(() => {
       let vigente = true
       setError("")
+      // Cada petición vigila los permisos. Promise.all solo comunica el primer error,
+      // que puede ser una pérdida de red anterior a la retirada del acceso.
+      const vigilar = <T,>(peticion: Promise<T>): Promise<T> =>
+        peticion.catch((causa: unknown) => {
+          const fallo = faltaDe(causa, "")
+          if (vigente && !fallo.reintentable) {
+            vigente = false
+            setDatos(null)
+            setFormulario(null)
+            setVerEvolucion(false)
+            setDenegacion(fallo.texto)
+          }
+          throw causa
+        })
       Promise.all([
-        seguimiento.configuracion(clienteId),
-        seguimiento.dias(clienteId, sumarDias(hoy, -55), hoy),
-        seguimiento.medidas(clienteId),
-        seguimiento.pruebas(clienteId),
-        seguimiento.fuerza(clienteId),
-        entrenamiento.plan(clienteId, lunes),
-        entrenamiento.semana(clienteId, lunes),
+        vigilar(seguimiento.configuracion(clienteId)),
+        vigilar(seguimiento.dias(clienteId, sumarDias(hoy, -55), hoy)),
+        vigilar(seguimiento.medidas(clienteId)),
+        vigilar(seguimiento.pruebas(clienteId)),
+        vigilar(seguimiento.fuerza(clienteId)),
+        vigilar(entrenamiento.plan(clienteId, lunes)),
+        vigilar(entrenamiento.semana(clienteId, lunes)),
       ])
         .then(([configuracion, dias, medidas, pruebas, fuerza, { plan }, semana]) => {
-          if (vigente)
-            setDatos({
-              configuracion,
-              dias: dias.dias,
-              medidas,
-              pruebas: pruebas.pruebas,
-              fuerza: fuerza.ejercicios,
-              plan,
-              semana,
-            })
+          if (!vigente) return
+          setDenegacion("")
+          setDatos({
+            configuracion,
+            dias: dias.dias,
+            medidas,
+            pruebas: pruebas.pruebas,
+            fuerza: fuerza.ejercicios,
+            plan,
+            semana,
+          })
         })
         .catch(() => {
           if (vigente) setError("No se pudo cargar tu progreso. Revisa la conexión.")
@@ -135,6 +161,7 @@ export function ProgresoCliente({
     }, [seguimiento, entrenamiento, clienteId, hoy, lunes, intento]),
   )
 
+  if (denegacion) return <AvisoDeError mensaje={denegacion} />
   const recargar = (): void => setIntento((n) => n + 1)
   const opciones =
     datos?.configuracion.indicadores
@@ -149,9 +176,19 @@ export function ProgresoCliente({
       )}
       {modo === "entrenador" && datos && (
         <EditorConfiguracionSeguimiento
+          alEditar={alEditar}
           valor={datos.configuracion}
           guardar={async (configuracion) => {
-            const guardada = await seguimiento.guardarConfiguracion(clienteId, configuracion)
+            const guardada = await seguimiento
+              .guardarConfiguracion(clienteId, configuracion)
+              .catch((causa: unknown) => {
+                const fallo = faltaDe(causa, "")
+                if (!fallo.reintentable) {
+                  setDatos(null)
+                  setDenegacion(fallo.texto)
+                }
+                throw causa
+              })
             setDatos((actual) => (actual ? { ...actual, configuracion: guardada } : actual))
             return guardada
           }}
@@ -246,6 +283,7 @@ export function ProgresoCliente({
 }
 
 function CargaProgreso(): React.JSX.Element {
+  const s = useEstilos()
   return (
     <View
       accessible
@@ -309,6 +347,7 @@ function SiguientesRegistros({
   datos: Datos
   hoy: string
 }): React.JSX.Element | null {
+  const s = useEstilos()
   const siguientes = proximosRegistros(datos.configuracion, datos.dias, datos.medidas.medidas, hoy)
   if (siguientes.length === 0) return null
   return (
@@ -341,6 +380,7 @@ function Tendencia({
   sentido?: "neutral" | "favorable" | "desfavorable"
   children?: React.ReactNode
 }): React.JSX.Element {
+  const s = useEstilos()
   return (
     <View style={s.destacada}>
       <Text style={s.grande}>
@@ -366,6 +406,7 @@ function Tendencia({
 }
 
 function Peso({ datos, hoy }: { datos: Datos; hoy: string }): React.JSX.Element {
+  const s = useEstilos()
   const conPeso = datos.dias.filter((d) => d.pesoKg !== null)
   if (conPeso.length === 0)
     return <Tendencia grande="—" unidad="kg" subtitulo="Sin registros" cambio={null} />
@@ -444,6 +485,7 @@ function Cintura({ datos }: { datos: Datos }): React.JSX.Element {
 }
 
 function Fuerza({ ejercicios }: { ejercicios: ProgresionFuerza["ejercicios"] }): React.JSX.Element {
+  const s = useEstilos()
   if (ejercicios.length === 0) return <Text style={s.vacio}>Aún sin sesiones con carga.</Text>
   return (
     <View style={s.grupo}>
@@ -487,6 +529,7 @@ function Pruebas({
   pautadas: ConfiguracionSeguimiento["pruebasPrescritas"]
   puedeAnadir: boolean
 }): React.JSX.Element {
+  const s = useEstilos()
   const ordenadas = [...pruebas].sort(
     (a, b) => a.fecha.localeCompare(b.fecha) || a.creadoEn.localeCompare(b.creadoEn),
   )
@@ -557,6 +600,7 @@ function Pruebas({
 }
 
 function Semana({ datos, lunes }: { datos: Datos; lunes: string }): React.JSX.Element {
+  const s = useEstilos()
   const resumen = resumenDeSemana(datos.dias, lunes)
   const cintura = [...datos.medidas.medidas]
     .reverse()
@@ -597,6 +641,7 @@ function Inicio({
   hoy: string
   anadir: () => void
 }): React.JSX.Element {
+  const s = useEstilos()
   const inicio = puntoDePartida(datos.medidas.medidas)
   const nacimiento = datos.medidas.fechaNacimiento
   // Un dato de otra fecha lleva la suya: no se presenta como parte de la primera toma.
@@ -659,32 +704,34 @@ function Inicio({
   )
 }
 
-const s = StyleSheet.create({
-  contenido: { gap: espacio[28] },
-  grupo: { gap: espacio[12] },
-  cabecera: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
-  tenue: { ...tipo.secundario },
-  vacio: { ...tipo.cuerpo, color: tema.textoTenue },
-  destacada: {
-    backgroundColor: tema.superficie,
-    borderRadius: radio.tarjeta,
-    padding: espacio[16],
-    gap: espacio[8],
-  },
-  grande: {
-    color: tema.acento,
-    fontFamily: tema.fuenteTitulo,
-    fontSize: 56,
-    lineHeight: 60,
-    fontVariant: ["tabular-nums"],
-  },
-  unidad: { fontSize: 22, lineHeight: 26 },
-  sube: { color: tema.acento, fontFamily: tema.fuenteBoton },
-  baja: { color: tema.exito, backgroundColor: tema.exitoSuave, fontFamily: tema.fuenteBoton },
-  error: { color: tema.error, fontFamily: tema.fuenteBoton },
-  nombreEjercicio: { color: tema.texto, fontFamily: tema.fuenteBoton, fontSize: 17 },
-  textos: { flex: 1 },
-  texto: { color: tema.texto, fontFamily: tema.fuenteTexto, fontSize: 15 },
-  fuerte: { color: tema.texto, fontFamily: tema.fuenteBoton, fontSize: 15 },
-  valor: { color: tema.textoSecundario, fontFamily: tema.fuenteTexto, fontSize: 15 },
-})
+const useEstilos = crearEstilos(({ tipo, tema }) =>
+  StyleSheet.create({
+    contenido: { gap: espacio[28] },
+    grupo: { gap: espacio[12] },
+    cabecera: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
+    tenue: { ...tipo.secundario },
+    vacio: { ...tipo.cuerpo, color: tema.textoTenue },
+    destacada: {
+      backgroundColor: tema.superficie,
+      borderRadius: radio.tarjeta,
+      padding: espacio[16],
+      gap: espacio[8],
+    },
+    grande: {
+      color: tema.acento,
+      fontFamily: tema.fuenteTitulo,
+      fontSize: 56,
+      lineHeight: 60,
+      fontVariant: ["tabular-nums"],
+    },
+    unidad: { fontSize: 22, lineHeight: 26 },
+    sube: { color: tema.acento, fontFamily: tema.fuenteBoton },
+    baja: { color: tema.exito, backgroundColor: tema.exitoSuave, fontFamily: tema.fuenteBoton },
+    error: { color: tema.error, fontFamily: tema.fuenteBoton },
+    nombreEjercicio: { color: tema.texto, fontFamily: tema.fuenteBoton, fontSize: 17 },
+    textos: { flex: 1 },
+    texto: { color: tema.texto, fontFamily: tema.fuenteTexto, fontSize: 15 },
+    fuerte: { color: tema.texto, fontFamily: tema.fuenteBoton, fontSize: 15 },
+    valor: { color: tema.textoSecundario, fontFamily: tema.fuenteTexto, fontSize: 15 },
+  }),
+)

@@ -1,11 +1,13 @@
 import {
   crearPruebaEstandar,
+  protocoloInicial,
+  DocumentoValoracionSchema,
   type DefinicionCorporal,
   type DocumentoValoracion,
   type ValoracionProfesional,
 } from "@alpha-omega/shared"
 
-import { CAMPO_PRUEBA_VACIO, cambioDe, edicionDe } from "./valoracion-modelo"
+import { CAMPO_PRUEBA_VACIO, cambioDe, edicionDe, resultadoPrueba } from "./valoracion-modelo"
 
 // Definiciones y valores sintéticos.
 const peso: DefinicionCorporal = {
@@ -184,5 +186,105 @@ it("el porcentaje por pliegues necesita valor, método y fecha", () => {
     valorPct: 18.5,
     metodo: "Método del entrenador",
     fecha: "2026-09-24",
+  })
+})
+
+it("rechaza fechas inexistentes y evita redondear lecturas de pliegue sin avisar", () => {
+  const v = visita()
+  const e = edicionDe(v)
+  expect(cambioDe(v, { ...e, fechaToma: "2026-02-29" })).toEqual({
+    error: "Escribe la fecha de toma como AAAA-MM-DD.",
+  })
+  e.corporales[pliegue.id]!.lecturas = ["11,105"]
+  expect(cambioDe(v, e)).toEqual({ error: expect.stringMatching(/dos decimales/) })
+})
+
+describe("Guardado progresivo del protocolo inicial", () => {
+  let serie = 10
+  const { pruebas } = protocoloInicial(
+    () => `50000000-0000-4000-8000-${String(++serie).padStart(12, "0")}`,
+  )
+  const carrera = pruebas.find((d) => d.tipo === "cooper")!
+  const movilidad = pruebas.find((d) => d.observacional)!
+  const completa = { ...CAMPO_PRUEBA_VACIO, estado: "registrado" as const, protocoloCompleto: true }
+
+  it("admite solo una observación y guarda las otras once pendientes sin publicar datos numéricos", () => {
+    const v = visita({
+      definiciones: { corporales: [peso, pliegue], pruebas },
+      pruebas: pruebas.map((d) => ({ definicionId: d.id, estado: "pendiente" })),
+    })
+    const edicion = edicionDe(v)
+    edicion.pruebas[movilidad.id] = { ...completa, notas: "   " }
+    expect(cambioDe(v, edicion)).toEqual({ error: expect.stringMatching(/observación/) })
+    edicion.pruebas[movilidad.id] = {
+      ...completa,
+      notas: "  Mantiene los talones apoyados.  ",
+      fecha: "2026-09-17",
+    }
+    const cambio = cambioDe(v, edicion)
+    if ("error" in cambio) throw Error(cambio.error)
+    const guardado = DocumentoValoracionSchema.parse({
+      ...v.borrador!.documento,
+      ...cambio.contenido,
+    })
+    expect(guardado.pruebas.filter((r) => r.estado === "pendiente")).toHaveLength(11)
+    expect(guardado.pruebas.find((r) => r.estado === "registrado")).toEqual({
+      definicionId: movilidad.id,
+      estado: "registrado",
+      valores: {},
+      notas: "Mantiene los talones apoyados.",
+      fecha: "2026-09-17",
+      protocoloCompleto: true,
+    })
+  })
+
+  it("conserva centésimas de metro y de segundo al guardar y volver a abrir Cooper", () => {
+    const v = visita({
+      definiciones: { corporales: [peso, pliegue], pruebas: [carrera] },
+      pruebas: [{ definicionId: carrera.id, estado: "pendiente" }],
+    })
+    const edicion = edicionDe(v)
+    const valores = {
+      distancia: "2,40153",
+      duracion: "12:00,01",
+      fcMedia: "152",
+      fcMaxima: "181",
+      ritmoMedio: "1:08,04",
+    }
+    edicion.pruebas[carrera.id] = { ...completa, valores }
+    const cambio = cambioDe(v, edicion)
+    if ("error" in cambio) throw Error(cambio.error)
+    const documento = DocumentoValoracionSchema.parse({
+      ...v.borrador!.documento,
+      ...cambio.contenido,
+    })
+    expect(documento.pruebas[0]).toMatchObject({
+      valores: {
+        distancia: 2401.53,
+        duracion: 720.01,
+        fcMedia: 152,
+        fcMaxima: 181,
+        ritmoMedio: 68.04,
+      },
+    })
+    const borrador = visita(documento)
+    expect(edicionDe(borrador).pruebas[carrera.id]?.valores).toEqual(valores)
+    expect(cambioDe(borrador, edicionDe(borrador))).toEqual(cambio)
+  })
+
+  it.each<[string, string]>([
+    ["distancia", "2,123456"],
+    ["distancia", "20,01"],
+    ["duracion", "12:60"],
+    ["duracion", "121:00"],
+    ["ritmoMedio", "5.1"],
+    ["fcMedia", "140,5"],
+  ])("rechaza métricas incorrectas de Cooper (%s = %s)", (clave, valor) => {
+    expect(
+      resultadoPrueba(carrera, {
+        ...completa,
+        valores: { distancia: "2,5", duracion: "12:00", [clave]: valor },
+      }),
+    ).toHaveProperty("error")
   })
 })

@@ -28,7 +28,8 @@ import { Fila, Tarjeta, Titulo } from "../entrenamiento/plan/piezas"
 import { Chips } from "../entrenamiento/sesion/controles"
 import { faltaDe } from "../lib/errores"
 import { ErrorDePeticion } from "../lib/http"
-import { tema } from "../tema"
+import { crearEstilos } from "../tema"
+import { LADOS, LoteCorporal, type Lado } from "./lote-corporal"
 
 /**
  * Plantilla de valoración de un cliente: qué campos corporales y qué pruebas
@@ -68,13 +69,6 @@ const UNIDAD_CORPORAL: Record<UnidadCorporal, string> = {
   años: "años",
   indice: "índice",
 }
-
-type Lado = "ninguna" | "izquierda" | "derecha"
-const LADOS: ReadonlyArray<{ valor: Lado; texto: string }> = [
-  { valor: "ninguna", texto: "Ninguna" },
-  { valor: "izquierda", texto: "Izquierda" },
-  { valor: "derecha", texto: "Derecha" },
-]
 
 const NOMBRE_DE_TIPO: Record<TipoDePrueba, string> = {
   dominadas: "Dominadas",
@@ -242,6 +236,7 @@ const TEXTO_DE_ESTADO: Record<Estado, string> = {
 }
 
 type Abierto =
+  | { tipo: "lote"; bloque: "pliegues" | "medidas" }
   | { tipo: "corporal"; id: string | null; bloque: BloqueCorporal }
   | { tipo: "prueba"; id: string | null }
 
@@ -251,7 +246,9 @@ export function EditorPlantilla({
   nuevoId,
   cerrar,
   recargar,
+  iniciarPlicometro,
 }: {
+  iniciarPlicometro?: boolean
   plantilla: PlantillaValoracion
   guardar: (datos: GuardarPlantillaValoracion) => Promise<PlantillaValoracion>
   nuevoId: () => string
@@ -259,12 +256,15 @@ export function EditorPlantilla({
   /** Sin ella no se ofrece «Conservar mi edición» y cargar la guardada cierra el editor. */
   recargar?: () => Promise<PlantillaValoracion>
 }): React.JSX.Element {
+  const s = useEstilos()
   const [guardada, setGuardada] = useState(plantilla)
   const [corporales, setCorporales] = useState(plantilla.corporales)
   const [pruebas, setPruebas] = useState(plantilla.pruebas)
   const [estado, setEstado] = useState<Estado>("guardado")
   const [error, setError] = useState("")
-  const [abierto, setAbierto] = useState<Abierto | null>(null)
+  const [abierto, setAbierto] = useState<Abierto | null>(
+    iniciarPlicometro ? { tipo: "lote", bloque: "pliegues" } : null,
+  )
   /** Qué botón del conflicto está cargando la versión guardada. */
   const [recargando, setRecargando] = useState<"guardada" | "mia" | null>(null)
   const { proteger, proteccion } = useSalidaProtegida(estado !== "guardado")
@@ -367,6 +367,20 @@ export function EditorPlantilla({
     }
   }
 
+  if (abierto?.tipo === "lote")
+    return (
+      <LoteCorporal
+        bloque={abierto.bloque}
+        corporales={corporales}
+        sinGuardar={estado !== "guardado"}
+        nuevoId={nuevoId}
+        aplicar={(puntos) => {
+          cambiarCorporales([...corporales, ...puntos])
+          setAbierto(null)
+        }}
+        cancelar={() => setAbierto(null)}
+      />
+    )
   if (abierto?.tipo === "corporal") {
     const actual = corporales.find((d) => d.id === abierto.id) ?? null
     return (
@@ -432,12 +446,23 @@ export function EditorPlantilla({
             titulo={texto}
             vacia={lista.length === 0}
             anadir={
-              <BotonSecundario
-                texto="Añadir campo"
-                etiquetaAccesible={`Añadir campo a ${texto}`}
-                deshabilitado={bloqueado}
-                onPress={() => abrir({ tipo: "corporal", id: null, bloque })}
-              />
+              <View>
+                <BotonSecundario
+                  texto="Añadir campo"
+                  etiquetaAccesible={`Añadir campo a ${texto}`}
+                  deshabilitado={bloqueado}
+                  onPress={() => abrir({ tipo: "corporal", id: null, bloque })}
+                />
+                {bloque !== "bioimpedancia" && (
+                  <BotonSecundario
+                    texto={
+                      bloque === "pliegues" ? "Añadir varios pliegues" : "Añadir varios perímetros"
+                    }
+                    deshabilitado={bloqueado || corporales.length >= 60}
+                    onPress={() => abrir({ tipo: "lote", bloque })}
+                  />
+                )}
+              </View>
             }
           >
             <Filas
@@ -517,6 +542,7 @@ function Seccion({
   anadir: ReactNode
   children: ReactNode
 }): React.JSX.Element {
+  const s = useEstilos()
   return (
     <View style={s.grupo}>
       <Titulo>{titulo}</Titulo>
@@ -598,6 +624,7 @@ function Accion({
   pulsar: () => void
   deshabilitada: boolean
 }): React.JSX.Element {
+  const s = useEstilos()
   return (
     <Pressable
       accessibilityRole="button"
@@ -641,6 +668,7 @@ function FilaDefinicion({
   editar: () => void
   retirar: () => void
 }): React.JSX.Element {
+  const s = useEstilos()
   const retiro = nueva ? "Quitar" : activa ? "Desactivar" : "Activar"
   return (
     <Fila primera={primera}>
@@ -682,6 +710,7 @@ function FilaDefinicion({
 }
 
 function AvisoVersion(): React.JSX.Element {
+  const s = useEstilos()
   return (
     <Text style={s.aviso} accessibilityLiveRegion="polite">
       {AVISO_VERSION}
@@ -690,6 +719,7 @@ function AvisoVersion(): React.JSX.Element {
 }
 
 function Grupo({ etiqueta, children }: { etiqueta: string; children: ReactNode }) {
+  const s = useEstilos()
   return (
     <View style={s.grupoCampo}>
       <Text style={s.etiqueta}>{etiqueta}</Text>
@@ -757,6 +787,7 @@ function FormularioCorporal({
   aplicar: (definicion: DefinicionCorporal) => void
   cancelar: () => void
 }): React.JSX.Element {
+  const s = useEstilos()
   const [f, setF] = useState<FormCorporal>(() =>
     ajustar({
       bloque: actual?.bloque ?? bloque,
@@ -948,6 +979,7 @@ function construirPrueba(
       ? (base?.duracionPrescritaS ?? null)
       : (leerDuracion(f.duracion) ?? null),
     instrumento: textoONulo(f.instrumento),
+    ...(actual?.observacional ? { observacional: true as const } : {}),
     metricas,
     activa: actual?.activa ?? true,
   }
@@ -968,6 +1000,7 @@ function FormularioPrueba({
   aplicar: (definicion: DefinicionPrueba) => void
   cancelar: () => void
 }): React.JSX.Element {
+  const s = useEstilos()
   const [f, setF] = useState<FormPrueba>(() => formPrueba(actual))
   const [error, setError] = useState("")
   const inicial = useRef(JSON.stringify(f))
@@ -992,7 +1025,8 @@ function FormularioPrueba({
   const enviar = (): void => {
     if (!tipo) return setError("Elige una prueba.")
     if (f.nombre.trim() === "") return setError("Escribe el nombre.")
-    if (tipo === "personalizada" && !f.unidad) return setError("Elige la unidad.")
+    if (tipo === "personalizada" && !actual?.observacional && !f.unidad)
+      return setError("Elige la unidad.")
     if (!DURACION_FIJA.includes(tipo) && leerDuracion(f.duracion) === undefined)
       return setError("Escribe la duración en segundos enteros, de 1 a 3600.")
     if (conAngulos([f.nombre, f.variante, f.protocolo, f.instrumento, f.metrica]))
@@ -1037,7 +1071,7 @@ function FormularioPrueba({
               maxLength={80}
               onChangeText={(variante) => cambiar({ variante })}
             />
-            {tipo === "personalizada" && (
+            {tipo === "personalizada" && !actual?.observacional && (
               <Campo
                 etiqueta="Qué se anota (opcional)"
                 value={f.metrica}
@@ -1046,7 +1080,7 @@ function FormularioPrueba({
               />
             )}
           </View>
-          {tipo === "personalizada" && (
+          {tipo === "personalizada" && !actual?.observacional && (
             <Grupo etiqueta="Unidad">
               <Chips
                 etiqueta="Unidad"
@@ -1097,31 +1131,33 @@ function FormularioPrueba({
   )
 }
 
-const s = StyleSheet.create({
-  contenido: { gap: 20 },
-  grupo: { gap: 12 },
-  grupoCampo: { gap: 8 },
-  cabecera: { flexDirection: "row", gap: 12, alignItems: "flex-start" },
-  textos: { flex: 1, minWidth: 0, gap: 4 },
-  titulo: { color: tema.texto, fontFamily: tema.fuenteBoton, fontSize: 20 },
-  etiqueta: { color: tema.texto, fontFamily: tema.fuenteSemi, fontSize: 15 },
-  nombre: { color: tema.texto, fontFamily: tema.fuenteSemi, fontSize: 16 },
-  inactiva: { color: tema.textoTenue },
-  tenue: { color: tema.textoTenue, fontFamily: tema.fuenteTexto, fontSize: 13, lineHeight: 18 },
-  separado: { marginTop: 16 },
-  marca: { color: tema.acento, fontFamily: tema.fuenteSemi, fontSize: 13 },
-  aviso: { color: tema.aviso, fontFamily: tema.fuenteSemi, fontSize: 13, lineHeight: 18 },
-  acciones: { flexDirection: "row", flexWrap: "wrap", gap: 8, marginTop: 8 },
-  accion: {
-    minHeight: 44,
-    minWidth: 44,
-    paddingHorizontal: 12,
-    borderRadius: 10,
-    borderWidth: 1,
-    borderColor: tema.bordeFuerte,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  apagada: { opacity: 0.5 },
-  textoAccion: { color: tema.texto, fontFamily: tema.fuenteSemi, fontSize: 14 },
-})
+const useEstilos = crearEstilos(({ tema }) =>
+  StyleSheet.create({
+    contenido: { gap: 20 },
+    grupo: { gap: 12 },
+    grupoCampo: { gap: 8 },
+    cabecera: { flexDirection: "row", gap: 12, alignItems: "flex-start" },
+    textos: { flex: 1, minWidth: 0, gap: 4 },
+    titulo: { color: tema.texto, fontFamily: tema.fuenteBoton, fontSize: 20 },
+    etiqueta: { color: tema.texto, fontFamily: tema.fuenteSemi, fontSize: 15 },
+    nombre: { color: tema.texto, fontFamily: tema.fuenteSemi, fontSize: 16 },
+    inactiva: { color: tema.textoTenue },
+    tenue: { color: tema.textoTenue, fontFamily: tema.fuenteTexto, fontSize: 13, lineHeight: 18 },
+    separado: { marginTop: 16 },
+    marca: { color: tema.acento, fontFamily: tema.fuenteSemi, fontSize: 13 },
+    aviso: { color: tema.aviso, fontFamily: tema.fuenteSemi, fontSize: 13, lineHeight: 18 },
+    acciones: { flexDirection: "row", flexWrap: "wrap", gap: 8, marginTop: 8 },
+    accion: {
+      minHeight: 44,
+      minWidth: 44,
+      paddingHorizontal: 12,
+      borderRadius: 10,
+      borderWidth: 1,
+      borderColor: tema.bordeFuerte,
+      alignItems: "center",
+      justifyContent: "center",
+    },
+    apagada: { opacity: 0.5 },
+    textoAccion: { color: tema.texto, fontFamily: tema.fuenteSemi, fontSize: 14 },
+  }),
+)

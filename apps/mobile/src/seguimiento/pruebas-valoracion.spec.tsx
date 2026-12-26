@@ -1,6 +1,6 @@
 import { useState } from "react"
 import { fireEvent, render, screen } from "@testing-library/react-native"
-import { crearPruebaEstandar, type DefinicionPrueba } from "@alpha-omega/shared"
+import { crearPruebaEstandar, protocoloInicial, type DefinicionPrueba } from "@alpha-omega/shared"
 
 import { BloquePruebas, type ReferenciaPrueba } from "./pruebas-valoracion"
 import { CAMPO_PRUEBA_VACIO, type CampoPrueba } from "./valoracion-modelo"
@@ -252,4 +252,108 @@ it("sin pruebas en la visita lo explica", async () => {
   await render(<Banco definiciones={[]} cambiar={jest.fn()} />)
   expect(screen.getByText("Esta visita no tiene pruebas en su plantilla.")).toBeTruthy()
   expect(screen.queryByRole("radio")).toBeNull()
+})
+
+describe("Ficha de pruebas de la valoración inicial", () => {
+  let secuencia = 10
+  const { pruebas } = protocoloInicial(() => id(secuencia++))
+  const abrir = (nombre: string) => fireEvent.press(screen.getByRole("button", { name: nombre }))
+  const elegir = (nombre: string) => fireEvent.press(screen.getByRole("radio", { name: nombre }))
+
+  it("agrupa las doce pruebas y separa los dos tiempos de suspensión", async () => {
+    const cambiar = jest.fn()
+    await render(<Banco definiciones={pruebas} cambiar={cambiar} />)
+    expect(screen.getAllByRole("button")).toHaveLength(12)
+    for (const [nombre, total] of [
+      ["Fuerza", 7],
+      ["Movilidad", 3],
+      ["Resistencia", 2],
+    ] as const) {
+      expect(screen.getByRole("header", { name: nombre })).toBeTruthy()
+      expect(screen.getByText(`0 de ${total}`)).toBeTruthy()
+    }
+    const extension = "Suspensión en barra · Extensión"
+    const flexion = "Suspensión en barra · Flexión"
+    await abrir(extension)
+    expect(cambiar).not.toHaveBeenCalled()
+    await elegir(`Completa — ${extension}`)
+    await fireEvent.changeText(screen.getByLabelText(`${extension}: Duración (s)`), "45,5")
+    await abrir(extension)
+    expect(screen.getByText("45,5 s")).toBeTruthy()
+    await abrir(flexion)
+    await elegir(`Parcial — ${flexion}`)
+    const tiempo = screen.getByLabelText(`${flexion}: Duración (s)`)
+    expect(tiempo).toHaveDisplayValue("")
+    await fireEvent.changeText(tiempo, "20")
+    expect(screen.getByText("20 s · Parcial")).toBeTruthy()
+    expect(screen.getByText("2 de 7")).toBeTruthy()
+    await abrir(extension)
+    expect(screen.getByLabelText(`${extension}: Duración (s)`)).toHaveDisplayValue("45,5")
+  })
+
+  it("la movilidad se describe con una observación y admite fecha o motivo según el estado", async () => {
+    const cambiar = jest.fn()
+    await render(<Banco definiciones={pruebas} cambiar={cambiar} />)
+    for (const nombre of ["Sentadilla profunda", "Levantarse sin apoyos", "Abd Cristo"]) {
+      await abrir(nombre)
+      await elegir(`Completa — ${nombre}`)
+      expect(screen.getAllByLabelText(new RegExp(`^${nombre}: `))).toHaveLength(2)
+      await fireEvent.changeText(
+        screen.getByLabelText(`${nombre}: observaciones`),
+        "Mantiene el equilibrio",
+      )
+      await fireEvent.changeText(
+        screen.getByLabelText(`${nombre}: fecha si se hizo otro día (AAAA-MM-DD)`),
+        "2026-09-16",
+      )
+      expect(cambiar).toHaveBeenLastCalledWith(
+        pruebas.find((d) => d.nombre === nombre)!.id,
+        registrado({
+          protocoloCompleto: true,
+          fecha: "2026-09-16",
+          notas: "Mantiene el equilibrio",
+        }),
+      )
+      await abrir(nombre)
+    }
+    expect(screen.getByText("3 de 3")).toBeTruthy()
+    await abrir("Abd Cristo")
+    await elegir("No realizada — Abd Cristo")
+    await fireEvent.changeText(screen.getByLabelText("Abd Cristo: motivo (opcional)"), "Sin tiempo")
+    expect(cambiar).toHaveBeenLastCalledWith(
+      expect.any(String),
+      expect.objectContaining({ estado: "noRealizado", motivo: "Sin tiempo" }),
+    )
+    expect(screen.queryByLabelText("Abd Cristo: observaciones")).toBeNull()
+  })
+
+  it("Cooper y Course navette conservan sus unidades de ficha", async () => {
+    const anterior = {
+      definicionId: pruebas.find((d) => d.tipo === "cooper")!.id,
+      fecha: "2026-03-12",
+      valores: { distancia: 2415 },
+    }
+    await render(<Banco definiciones={pruebas} cambiar={jest.fn()} referencias={[anterior]} />)
+    await abrir("Cooper")
+    expect(screen.getByText("Anterior · 12 mar 2026: 2,415 km")).toBeTruthy()
+    await elegir("Completa — Cooper")
+    expect(
+      screen.getAllByLabelText(/^Cooper: [A-Z]/).map((c) => c.props.accessibilityLabel),
+    ).toEqual([
+      "Cooper: Duración (min:seg)",
+      "Cooper: Distancia (km)",
+      "Cooper: FC media (lpm), opcional",
+      "Cooper: FC máxima (lpm), opcional",
+      "Cooper: Ritmo medio (min:seg/km), opcional",
+    ])
+    await fireEvent.changeText(screen.getByLabelText("Cooper: Distancia (km)"), "2,375")
+    expect(screen.getByText("Por completar")).toBeTruthy()
+    await fireEvent.changeText(screen.getByLabelText("Cooper: Duración (min:seg)"), "12:00")
+    expect(screen.getByText("2,375 km")).toBeTruthy()
+    await abrir("Course navette")
+    await elegir("Completa — Course navette")
+    await fireEvent.changeText(screen.getByLabelText("Course navette: Palier alcanzado"), "7,5")
+    expect(screen.getByText("Palier 7,5")).toBeTruthy()
+    expect(screen.getByText("2 de 2")).toBeTruthy()
+  })
 })

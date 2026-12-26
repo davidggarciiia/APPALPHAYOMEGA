@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react"
 import { useFocusEffect } from "expo-router"
-import { Pressable, StyleSheet, Text, View } from "react-native"
+import { Platform, Pressable, StyleSheet, Text, View } from "react-native"
+import { PASOS_INICIALES } from "@alpha-omega/shared"
 import type {
   BloqueValoracion,
   DefinicionCorporal,
@@ -12,10 +13,12 @@ import type {
 
 import { AvisoDeError, BotonPrincipal, BotonSecundario } from "../componentes/formulario"
 import { fechaLegible, hoyAgenda } from "../entrenamiento/fechas"
-import { Fila, Tarjeta, Titulo } from "../entrenamiento/plan/piezas"
+import { Fila, Tarjeta } from "../entrenamiento/plan/piezas"
 import { Enlace } from "../entrenamiento/sesion/controles"
 import { faltaDe } from "../lib/errores"
-import { tema } from "../tema"
+import { crearEstilos } from "../tema"
+import { referenciasPliegues, type ReferenciaPliegue } from "./valoracion-modelo"
+import { InicioVisita, type EntradaVisita } from "./inicio-visita"
 import { BorradorValoracion } from "./borrador-valoracion"
 import { EditorPautaRevision, textoDePauta } from "./pauta-revision"
 import { EditorPlantilla } from "./plantilla-valoracion"
@@ -26,8 +29,13 @@ import type { ApiValoraciones } from "./valoraciones-api"
 
 type Vista =
   | { tipo: "lista" }
-  | { tipo: "visita"; valoracion: ValoracionProfesional; referencias: ReferenciaPrueba[] }
-  | { tipo: "plantilla" }
+  | {
+      tipo: "visita"
+      valoracion: ValoracionProfesional
+      referencias: ReferenciaPrueba[]
+      pliegues: Record<string, ReferenciaPliegue>
+    }
+  | { tipo: "plantilla"; iniciarPlicometro?: boolean }
   | { tipo: "pauta" }
 
 const NOMBRE_DE_BLOQUE: Record<BloqueValoracion, string> = {
@@ -60,9 +68,14 @@ function definicionesBasicas(nuevoId: () => string): DefinicionCorporal[] {
   ]
 }
 
-/** Bloques que la plantilla puede rellenar hoy (las fotos llegan con su propia tarea). */
+/** Las plantillas guiadas también permiten repetir la serie fotográfica en las revisiones. */
 function bloquesDisponibles(plantilla: PlantillaValoracion): BloqueValoracion[] {
   const activos = plantilla.corporales.filter((d) => d.activa).map((d) => d.bloque)
+  if (
+    plantilla.pruebas.some((p) => p.observacional && p.activa) &&
+    ["medidas", "pliegues", "bioimpedancia"].every((b) => activos.some((a) => a === b))
+  )
+    return [...PASOS_INICIALES]
   return (["medidas", "pliegues", "bioimpedancia", "pruebas"] as const).filter((b) =>
     b === "pruebas" ? plantilla.pruebas.some((p) => p.activa) : activos.includes(b),
   )
@@ -106,6 +119,7 @@ function VisitaPublicada({
   ocupado: boolean
   volver: () => void
 }): React.JSX.Element {
+  const s = useEstilos()
   const publicacion = valoracion.publicacion!
   const documento = publicacion.documento
   return (
@@ -149,17 +163,19 @@ export function ValoracionesProfesional({
   alEditar,
   iniciarInicial = false,
   fechaNacimiento,
-}: {
+  ...entrada
+}: EntradaVisita & {
   clienteId: string
   api: ApiValoraciones
   /** Sin él no se muestran las solicitudes de fotos (por ejemplo, en pruebas aisladas). */
   medios?: ApiMedios
   nuevoId: () => string
   alEditar?: (editando: boolean) => void
-  /** Abre la selección de la primera visita; nunca la crea sin confirmación. */
+  /** Activa la guía para altas nuevas y conserva la selección en plantillas personalizadas. */
   iniciarInicial?: boolean
   fechaNacimiento?: string | null
 }): React.JSX.Element {
+  const s = useEstilos()
   const [listado, setListado] = useState<ListadoValoraciones | null>(null)
   const [plantilla, setPlantilla] = useState<PlantillaValoracion | null>(null)
   const [proxima, setProxima] = useState<ProximaRevision | null>(null)
@@ -172,6 +188,11 @@ export function ValoracionesProfesional({
   const consulta = useRef(0)
   // La misma operación en cada reintento: el servidor no crea dos visitas ni correcciones.
   const operacion = useRef<string | null>(null)
+  const [guia, setGuia] = useState(iniciarInicial)
+  const abrirInicial = useCallback((valoracion: ValoracionProfesional) => {
+    setGuia(false)
+    setVista({ tipo: "visita", valoracion, referencias: [], pliegues: {} })
+  }, [])
   const entradaInicialAtendida = useRef(false)
   useEffect(() => {
     if (!iniciarInicial || entradaInicialAtendida.current || !listado || !plantilla) return
@@ -233,11 +254,17 @@ export function ValoracionesProfesional({
       valoracion.borrador && valoracion.anteriorId
         ? await api.leer(clienteId, valoracion.anteriorId).catch(() => null)
         : null
-    setVista({ tipo: "visita", valoracion, referencias: referenciasDe(valoracion, anterior) })
+    setVista({
+      tipo: "visita",
+      valoracion,
+      referencias: referenciasDe(valoracion, anterior),
+      pliegues: referenciasPliegues(valoracion, anterior),
+    })
   }
   const abrir = (id: string): Promise<void> =>
     accion(async () => mostrar(await api.leer(clienteId, id)), "No se pudo abrir la valoración.")
   const alLista = (): void => {
+    setGuia(false)
     setVista({ tipo: "lista" })
     setEligiendo(null)
     setIntento((n) => n + 1)
@@ -246,6 +273,7 @@ export function ValoracionesProfesional({
   if (vista.tipo === "plantilla" && plantilla)
     return (
       <EditorPlantilla
+        iniciarPlicometro={vista.iniciarPlicometro}
         plantilla={plantilla}
         guardar={(datos) => api.guardarPlantilla(clienteId, datos)}
         recargar={() => api.plantilla(clienteId)}
@@ -269,7 +297,9 @@ export function ValoracionesProfesional({
         <BorradorValoracion
           key={valoracion.borrador.id}
           valoracion={valoracion}
+          medios={medios}
           referencias={vista.referencias}
+          plieguesAnteriores={vista.pliegues}
           fechaNacimiento={fechaNacimiento}
           cambiar={(datos) => api.cambiar(clienteId, valoracion.id, datos)}
           recargar={() => api.leer(clienteId, valoracion.id)}
@@ -311,6 +341,18 @@ export function ValoracionesProfesional({
   if (listado === null || plantilla === null || proxima === null)
     return <Text style={s.tenue}>Cargando valoraciones…</Text>
 
+  const nueva = listado.total === 0 && plantilla.revision === 0 && !!entrada.consentimiento
+  if (guia && nueva)
+    return (
+      <InicioVisita
+        {...entrada}
+        clienteId={clienteId}
+        api={api}
+        nuevoId={nuevoId}
+        abrir={abrirInicial}
+        volver={alLista}
+      />
+    )
   const enCurso = listado.valoraciones.find((v) => v.estado !== "publicada")
   const ultima = listado.valoraciones[0]
   const disponibles = bloquesDisponibles(plantilla)
@@ -319,7 +361,13 @@ export function ValoracionesProfesional({
     accion(async () => {
       if (bloques.length === 0) throw new Error("Elige al menos un bloque.")
       operacion.current ??= nuevoId()
-      const base = { operacionId: operacion.current, fechaToma: hoyAgenda(), bloques }
+      const base = {
+        operacionId: operacion.current,
+        fechaToma: hoyAgenda(),
+        bloques: bloques.includes("fotos")
+          ? PASOS_INICIALES.filter((b) => bloques.includes(b))
+          : bloques,
+      }
       const creada = await api.crear(
         clienteId,
         ultima
@@ -343,13 +391,19 @@ export function ValoracionesProfesional({
     <View style={s.grupo}>
       <View style={s.cabecera}>
         <View style={s.textos}>
-          <Titulo>Valoraciones</Titulo>
+          <Text style={s.tituloPrincipal} accessibilityRole="header">
+            Valoraciones
+          </Text>
         </View>
         <Enlace texto="Plantilla" onPress={() => setVista({ tipo: "plantilla" })} />
       </View>
       <Pressable
         accessibilityRole="button"
-        accessibilityLabel={`Próxima revisión: ${textoDePauta(proxima.pauta)}. Cambiar`}
+        accessibilityLabel={
+          Platform.OS === "web"
+            ? undefined
+            : `Próxima revisión: ${textoDePauta(proxima.pauta)} Cambiar`
+        }
         onPress={() => setVista({ tipo: "pauta" })}
         style={s.pauta}
       >
@@ -364,6 +418,9 @@ export function ValoracionesProfesional({
         />
       ) : disponibles.length === 0 ? (
         <>
+          {nueva && (
+            <BotonPrincipal texto="Valoración inicial · 5 pasos" onPress={() => setGuia(true)} />
+          )}
           <Text style={s.tenue}>
             Para empezar, añade a la plantilla de este cliente lo que vas a medir.
           </Text>
@@ -371,6 +428,11 @@ export function ValoracionesProfesional({
             texto="Añadir peso y altura a la plantilla"
             ocupado={ocupado}
             onPress={() => void anadirBasicas()}
+          />
+          <BotonSecundario
+            texto="Configurar plicómetro"
+            deshabilitado={ocupado || plantilla.corporales.length >= 60}
+            onPress={() => setVista({ tipo: "plantilla", iniciarPlicometro: true })}
           />
         </>
       ) : eligiendo ? (
@@ -397,10 +459,15 @@ export function ValoracionesProfesional({
               )
             })}
           </View>
+          {eligiendo.length === 0 && (
+            <Text style={s.tenue} accessibilityLiveRegion="polite">
+              Elige al menos un bloque para continuar.
+            </Text>
+          )}
           <BotonPrincipal
             texto={ultima ? "Crear revisión" : "Crear valoración"}
             ocupado={ocupado}
-            deshabilitado={!ultima && eligiendo.length === 0}
+            deshabilitado={eligiendo.length === 0}
             onPress={() => void crear(eligiendo, null)}
           />
           <BotonSecundario texto="Cancelar" onPress={() => setEligiendo(null)} />
@@ -434,12 +501,16 @@ export function ValoracionesProfesional({
             <Pressable
               key={v.id}
               accessibilityRole="button"
-              accessibilityLabel={`${v.tipo === "inicial" ? "Inicial" : "Revisión"} del ${fechaLegible(v.fechaToma)}, ${NOMBRE_DE_ESTADO[v.estado]}`}
+              accessibilityLabel={
+                Platform.OS === "web"
+                  ? undefined
+                  : `${v.tipo === "inicial" ? "Inicial" : "Revisión"} del ${fechaLegible(v.fechaToma)}, ${NOMBRE_DE_ESTADO[v.estado]}`
+              }
               onPress={() => void abrir(v.id)}
             >
               <Fila primera={n === 0}>
                 <Text style={[s.texto, s.textos]}>
-                  {v.tipo === "inicial" ? "Inicial" : "Revisión"} · {fechaLegible(v.fechaToma)}
+                  {v.tipo === "inicial" ? "Inicial" : "Revisión"} del {fechaLegible(v.fechaToma)}
                 </Text>
                 <Text style={s.fuerte}>{NOMBRE_DE_ESTADO[v.estado]}</Text>
               </Fila>
@@ -504,32 +575,41 @@ export function ValoracionesProfesional({
   )
 }
 
-const s = StyleSheet.create({
-  grupo: { gap: 12 },
-  cabecera: { flexDirection: "row", gap: 12, alignItems: "center" },
-  textos: { flex: 1, gap: 4 },
-  titulo: { color: tema.texto, fontFamily: tema.fuenteBoton, fontSize: 20 },
-  subtitulo: { color: tema.texto, fontFamily: tema.fuenteSemi, fontSize: 15 },
-  tenue: { color: tema.textoTenue, fontFamily: tema.fuenteTexto, fontSize: 13, lineHeight: 18 },
-  texto: { color: tema.texto, fontFamily: tema.fuenteTexto, fontSize: 15 },
-  fuerte: { color: tema.texto, fontFamily: tema.fuenteBoton, fontSize: 14 },
-  enlace: { color: tema.acento, fontFamily: tema.fuenteBoton, fontSize: 14 },
-  pauta: {
-    minHeight: 44,
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    gap: 12,
-  },
-  chips: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
-  chip: {
-    minHeight: 44,
-    paddingHorizontal: 14,
-    borderRadius: 22,
-    borderWidth: 1,
-    borderColor: tema.bordeFuerte,
-    justifyContent: "center",
-  },
-  chipElegido: { borderColor: tema.acento, backgroundColor: tema.acentoSuave },
-  textoChip: { color: tema.texto, fontFamily: tema.fuenteTexto, fontSize: 14 },
-})
+const useEstilos = crearEstilos(({ tema }) =>
+  StyleSheet.create({
+    tituloPrincipal: {
+      fontFamily: tema.fuenteDeporte,
+      color: tema.texto,
+      fontSize: 34,
+      lineHeight: 39,
+      textTransform: "uppercase",
+    },
+    grupo: { gap: 12 },
+    cabecera: { flexDirection: "row", gap: 12, alignItems: "center" },
+    textos: { flex: 1, gap: 4 },
+    titulo: { color: tema.texto, fontFamily: tema.fuenteBoton, fontSize: 20 },
+    subtitulo: { color: tema.texto, fontFamily: tema.fuenteSemi, fontSize: 15 },
+    tenue: { color: tema.textoTenue, fontFamily: tema.fuenteTexto, fontSize: 13, lineHeight: 18 },
+    texto: { color: tema.texto, fontFamily: tema.fuenteTexto, fontSize: 15 },
+    fuerte: { color: tema.texto, fontFamily: tema.fuenteBoton, fontSize: 14 },
+    enlace: { color: tema.acento, fontFamily: tema.fuenteBoton, fontSize: 14 },
+    pauta: {
+      minHeight: 44,
+      flexDirection: "row",
+      alignItems: "center",
+      justifyContent: "space-between",
+      gap: 12,
+    },
+    chips: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
+    chip: {
+      minHeight: 44,
+      paddingHorizontal: 14,
+      borderRadius: 22,
+      borderWidth: 1,
+      borderColor: tema.bordeFuerte,
+      justifyContent: "center",
+    },
+    chipElegido: { borderColor: tema.acento, backgroundColor: tema.acentoSuave },
+    textoChip: { color: tema.texto, fontFamily: tema.fuenteTexto, fontSize: 14 },
+  }),
+)

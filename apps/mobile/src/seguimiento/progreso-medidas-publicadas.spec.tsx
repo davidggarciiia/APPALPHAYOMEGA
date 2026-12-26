@@ -205,3 +205,114 @@ it("mantiene versiones y métodos distintos separados y visibles, sin inventar u
   expect(screen.getByText("10 abr 2026: 80 cm")).toBeOnTheScreen()
   expect(screen.queryByText("10 ene 2026: 110 cm")).toBeNull()
 })
+
+it("permite recorrer el peso publicado y lo distingue del registro propio", async () => {
+  const peso = {
+    ...serie(
+      "c:peso:1",
+      "Peso",
+      [
+        ["2026-02-01", 81],
+        ["2026-04-04", 80.4],
+      ],
+      "Báscula",
+    ),
+    unidad: "kg",
+  }
+  await render(
+    <ProgresoRedisenado
+      clienteId="cliente"
+      seguimiento={seguimiento(["peso"])}
+      valoraciones={valoraciones([peso])}
+    />,
+  )
+  const fila = await screen.findByRole("button", { name: /^Peso · visita, 81 a 80,4 kg/ })
+  expect(screen.getByRole("button", { name: /^Peso, 79 a 78 kg/ })).toBeOnTheScreen()
+  await fireEvent.press(fila)
+  expect(screen.getByLabelText("Dato 2 de 2, 4 abr 2026, 80,4 kg")).toBeOnTheScreen()
+  expect(screen.queryByRole("button", { name: /Eliminar el registro/ })).toBeNull()
+})
+
+it("el detalle de composición abre únicamente el punto publicado elegido sin pedirlo dos veces", async () => {
+  const puntos = ["Tríceps", "Abdominal"].map((nombre, i) => ({
+    ...serie(
+      "c:zona:" + i,
+      nombre,
+      [
+        ["2026-01-02", 10.01],
+        ["2026-04-10", 10.02],
+      ],
+      "Plicómetro",
+    ),
+    bloque: "pliegues" as const,
+    unidad: "mm",
+  }))
+  const api = valoraciones(puntos)
+  const cargar = jest.spyOn(api, "evolucion")
+  await render(
+    <ProgresoRedisenado clienteId="cliente" seguimiento={seguimiento([])} valoraciones={api} />,
+  )
+  await fireEvent.press(await screen.findByRole("button", { name: /^Abdominal,/ }))
+  expect(await screen.findByTestId("serie Abdominal")).toBeOnTheScreen()
+  expect(screen.queryByTestId("serie Tríceps")).toBeNull()
+  expect(screen.getByLabelText("Dato 2 de 2, 10 abr 2026, 10,02 mm")).toBeOnTheScreen()
+  expect(cargar).toHaveBeenCalledTimes(1)
+})
+
+it("identifica las fechas de composición y permite comparar con la revisión anterior sin cambiar la historia", async () => {
+  const pliegue = {
+    ...serie(
+      "c:a:1",
+      "Punto A",
+      [
+        ["2026-01-03", 10],
+        ["2026-04-04", 10.35],
+        ["2026-05-04", 10.55],
+      ],
+      "Plicómetro",
+    ),
+    bloque: "pliegues" as const,
+    unidad: "mm",
+  }
+  await render(
+    <ProgresoRedisenado
+      clienteId="cliente"
+      seguimiento={seguimiento([])}
+      valoraciones={valoraciones([pliegue])}
+    />,
+  )
+  expect(await screen.findByText("3 ene 2026")).toBeTruthy()
+  expect(screen.getByText("4 may 2026")).toBeTruthy()
+  expect(screen.getByText("+0,55 mm")).toBeTruthy()
+  await fireEvent.press(screen.getByRole("radio", { name: "Desde la anterior" }))
+  expect(screen.getByText("4 abr 2026")).toBeTruthy()
+  expect(screen.getByText("+0,2 mm")).toBeTruthy()
+  await fireEvent.press(screen.getByRole("button", { name: /^Punto A,/ }))
+  expect(screen.getByText("Historial completo")).toBeTruthy()
+  expect(screen.getAllByText(/3 ene 2026/).length).toBeGreaterThan(0)
+})
+it("cada medición mantiene sus fechas cuando las visitas son diferentes y la toma aislada carece de cambio", async () => {
+  const pliegue = {
+    ...serie("c:a:1", "Punto A", [
+      ["2026-01-03", 10],
+      ["2026-05-04", 10.55],
+    ]),
+    bloque: "pliegues" as const,
+    unidad: "mm",
+  }
+  const otro = {
+    ...serie("c:b:1", "Punto B", [["2026-04-04", 5.2]]),
+    bloque: "pliegues" as const,
+    unidad: "mm",
+  }
+  await render(
+    <ProgresoRedisenado
+      clienteId="cliente"
+      seguimiento={seguimiento([])}
+      valoraciones={valoraciones([pliegue, otro])}
+    />,
+  )
+  expect(await screen.findByText("3 ene 2026 → 4 may 2026")).toBeTruthy()
+  expect(screen.getByText("4 abr 2026 · Una toma")).toBeTruthy()
+  expect(screen.queryByText("Desde la anterior")).toBeNull()
+})

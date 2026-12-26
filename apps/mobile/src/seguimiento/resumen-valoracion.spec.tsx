@@ -3,12 +3,14 @@ import { act, fireEvent, render, screen, waitFor } from "@testing-library/react-
 import {
   PublicacionValoracionSchema,
   crearPruebaEstandar,
+  protocoloInicial,
   proyeccionPublica,
   type DefinicionCorporal,
   type DocumentoValoracion,
   type PautaRevision,
   type ProximaRevision,
   type PublicacionValoracion,
+  type ResultadoPrueba,
 } from "@alpha-omega/shared"
 
 import { ValoracionesCliente } from "./resumen-valoracion"
@@ -310,6 +312,73 @@ describe("ValoracionesCliente", () => {
 
     await fireEvent.press(screen.getByRole("button", { name: "Volver al resumen" }))
     expect(screen.getByRole("header", { name: "Historial de valoraciones" })).toBeTruthy()
+  })
+
+  it("publica ambas suspensiones, la observación destacada, Cooper y el palier de Course navette", async () => {
+    let n = 10
+    const { pruebas } = protocoloInicial(() => uuid(5, ++n))
+    const movilidad = pruebas.find((d) => d.nombre === "Sentadilla profunda")!
+    const base = {
+      estado: "registrado" as const,
+      protocoloCompleto: true,
+      fecha: null,
+      notas: null,
+    }
+    const doc: DocumentoValoracion = {
+      ...PARCIAL,
+      bloques: ["pruebas"],
+      definiciones: { corporales: [], pruebas },
+      corporales: [],
+      destacados: [movilidad.id],
+      pruebas: pruebas.map((d): ResultadoPrueba => {
+        const resultado = { ...base, definicionId: d.id }
+        if (d.id === movilidad.id)
+          return {
+            ...resultado,
+            valores: {},
+            notas: "Mantiene ambos talones apoyados.",
+            fecha: "2026-09-11",
+          }
+        if (d.tipo === "suspension")
+          return { ...resultado, valores: { duracion: d.variante === "Extensión" ? 45.5 : 23 } }
+        if (d.tipo === "cooper")
+          return {
+            ...resultado,
+            valores: {
+              distancia: 2375,
+              duracion: 720,
+              ritmoMedio: 303,
+              fcMedia: 151,
+              fcMaxima: 175,
+            },
+          }
+        if (d.nombre === "Course navette") return { ...resultado, valores: { resultado: 7.5 } }
+        return { estado: "pendiente", definicionId: d.id }
+      }),
+    }
+    await render(<ValoracionesCliente clienteId={CLIENTE} api={api([publicacion({ doc })])} />)
+    expect(await screen.findByText("Mantiene ambos talones apoyados.")).toBeTruthy()
+    await fireEvent.press(
+      screen.getByRole("button", { name: "Ver el detalle de tu última valoración" }),
+    )
+    for (const texto of [
+      "Suspensión en barra · Extensión",
+      "45,5 s",
+      "Suspensión en barra · Flexión",
+      "23 s",
+      "Sentadilla profunda",
+      "Mantiene ambos talones apoyados.",
+      "Hecha el 11 sep 2026",
+      "2,375 km",
+      "Duración: 12:00 min",
+      "Ritmo medio por km: 5:03 min/km",
+      "FC media: 151 lpm",
+      "FC máxima: 175 lpm",
+      "Palier 7,5",
+    ]) {
+      expect(screen.getByText(texto)).toBeTruthy()
+    }
+    expect(screen.queryByText("Abd Cristo")).toBeNull()
   })
 
   it("en una valoración parcial enseña solo lo publicado", async () => {

@@ -327,3 +327,49 @@ it("no sustituye un valor guardado al cambiar de protocolo y respeta el bloqueo"
   expect(cambiarGrasa).not.toHaveBeenCalled()
   expect(screen.getByLabelText("Porcentaje de grasa (%)")).toHaveProp("value", "18,5")
 })
+
+it("recorre los puntos y salta al pendiente sin arrastrar datos de otra zona", async () => {
+  await render(<Arnes />)
+  await fireEvent.press(screen.getByRole("button", { name: "Punto a punto" }))
+  expect(screen.queryByLabelText(`Valor adoptado (mm) — ${B}`)).toBeNull()
+  await fireEvent.changeText(screen.getByLabelText(`Valor adoptado (mm) — ${A}`), "11,22")
+  expect(screen.getByText("1 de 2 puntos revisados")).toBeTruthy()
+  await fireEvent.press(screen.getByRole("button", { name: "Ir al siguiente pendiente" }))
+  const segundo = screen.getByLabelText(`Valor adoptado (mm) — ${B}`)
+  expect(segundo).toHaveProp("value", "")
+  await fireEvent.changeText(segundo, "5,24")
+  expect(screen.getByText("2 de 2 puntos revisados")).toBeTruthy()
+  expect(screen.getByText("Suma de 2 pliegues · 16,46 mm")).toBeTruthy()
+  await fireEvent.press(screen.getByRole("button", { name: "Punto anterior" }))
+  expect(screen.getByLabelText(`Valor adoptado (mm) — ${A}`)).toHaveProp("value", "11,22")
+  await fireEvent.press(screen.getByRole("button", { name: "Todos los puntos" }))
+  expect(screen.getByLabelText(`Valor adoptado (mm) — ${B}`)).toHaveProp("value", "5,24")
+})
+
+it("no suma una zona no realizada ni da por cerrada una lectura pendiente de decisión", async () => {
+  await render(
+    <Arnes
+      inicial={{ [puntoA.id]: { lecturas: ["4,20", "4,80"] }, [puntoB.id]: { noRealizado: true } }}
+    />,
+  )
+  expect(screen.getByText("1 de 2 puntos revisados")).toBeTruthy()
+  expect(screen.getByText("Falta elegir el valor adoptado.")).toBeTruthy()
+  await fireEvent.press(screen.getByRole("button", { name: `Adoptar lectura 1 — ${A}` }))
+  expect(screen.getByText("2 de 2 puntos revisados")).toBeTruthy()
+  expect(screen.getByText(/1 sin realizar/)).toBeTruthy()
+  expect(screen.queryByText(/^Suma de/)).toBeNull()
+})
+
+it.each(["0", "100,01", "10,123", ".."])(
+  "señala la lectura inválida %s antes de adoptarla",
+  async (texto) => {
+    await render(
+      <Arnes
+        inicial={{ [puntoA.id]: { lecturas: [texto], texto: "11" }, [puntoB.id]: { texto: "10" } }}
+      />,
+    )
+    expect(screen.getByRole("button", { name: `Adoptar lectura 1 — ${A}` })).toBeDisabled()
+    expect(screen.getByText(/Revisa la lectura 1/)).toBeTruthy()
+    expect(screen.getByText("1 de 2 puntos revisados")).toBeTruthy()
+  },
+)

@@ -197,3 +197,53 @@ it("sin unidad no añade cifras al eje", async () => {
   })
   expect(screen.queryAllByTestId("grafica-eje-valor", decorativo)).toHaveLength(0)
 })
+
+it("distingue las centésimas y limita las etiquetas a los días distintos", async () => {
+  const breves = [
+    { fecha: "2026-10-01", valor: 10.02 },
+    { fecha: "2026-10-02", valor: 10.01 },
+  ]
+  await render(
+    <Grafica
+      puntos={breves}
+      tendencia={breves}
+      unidad="mm"
+      descripcion="Pliegue"
+      izquierda="1 oct"
+      derecha="2 oct"
+    />,
+  )
+  await fireEvent(screen.getByRole("image"), "layout", {
+    nativeEvent: { layout: { width: 280, height: 140 } },
+  })
+  const eje = screen
+    .getAllByTestId("grafica-eje-valor", decorativo)
+    .flatMap((marca) => marca.children)
+    .map((hijo) => (typeof hijo === "string" ? hijo : hijo.props.content))
+  expect(eje).toEqual(["10,02 mm", "10,01 mm"])
+  expect(screen.getAllByTestId("grafica-fecha").map((n) => n.props.children)).toEqual([
+    "1 oct",
+    "2 oct",
+  ])
+})
+
+it("dos tomas del mismo día tienen una única etiqueta", async () => {
+  await render(grafica([puntos[0]!, { fecha: puntos[0]!.fecha, valor: 82 }]))
+  expect(screen.getAllByTestId("grafica-fecha")).toHaveLength(1)
+})
+
+it("en poco espacio diferencia el año en los dos extremos", async () => {
+  await render(
+    grafica([
+      { fecha: "2025-03-01", valor: 79 },
+      { fecha: "2026-03-01", valor: 82 },
+    ]),
+  )
+  await fireEvent(screen.getByRole("image"), "layout", {
+    nativeEvent: { layout: { width: 195, height: 140 } },
+  })
+  expect(screen.getAllByTestId("grafica-fecha").map((n) => n.props.children)).toEqual([
+    "1 mar 2025",
+    "1 mar 2026",
+  ])
+})

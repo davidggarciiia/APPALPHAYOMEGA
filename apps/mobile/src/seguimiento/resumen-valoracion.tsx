@@ -17,8 +17,8 @@ import { AvisoDeError, BotonSecundario } from "../componentes/formulario"
 import { fechaCorta } from "../entrenamiento/plan/modelo"
 import { Fila, Tarjeta, Titulo } from "../entrenamiento/plan/piezas"
 import { Enlace } from "../entrenamiento/sesion/controles"
-import { tema } from "../tema"
-import { decimal } from "./valoracion-modelo"
+import { crearEstilos } from "../tema"
+import { decimal, marcaDePrueba } from "./valoracion-modelo"
 import type { ApiValoracionesCliente } from "./valoraciones-api"
 
 const PAGINA = 10
@@ -40,7 +40,13 @@ const conUnidad = (valor: number, unidad: string): string =>
 type Publicado<R> = Exclude<R, { estado: "pendiente" }>
 type Linea = { texto: string; tono: "tenue" | "fuerte" | "alerta" }
 /** Una fila del detalle: nombre, valor a la derecha (si lo hay) y líneas de contexto. */
-type Dato = { id: string; nombre: string; valor: string | null; lineas: Linea[] }
+type Dato = {
+  id: string
+  nombre: string
+  valor: string | null
+  observacion?: string | null
+  lineas: Linea[]
+}
 
 const tenue = (texto: string | null | false | undefined): Linea[] =>
   texto ? [{ texto, tono: "tenue" }] : []
@@ -83,12 +89,13 @@ function datoPrueba(d: DefinicionPrueba, r: Publicado<ResultadoPrueba>, toma: st
   const valor = principal ? r.valores[principal.clave] : undefined
   return {
     ...base,
-    valor: principal && valor !== undefined ? conUnidad(valor, principal.unidad) : null,
+    valor: principal && valor !== undefined ? marcaDePrueba(d, principal, valor) : null,
+    observacion: d.observacional ? r.notas : null,
     lineas: [
       ...d.metricas.flatMap((m) =>
         m === principal || r.valores[m.clave] === undefined
           ? []
-          : tenue(`${m.nombre}: ${conUnidad(r.valores[m.clave]!, m.unidad)}`),
+          : tenue(`${m.nombre}: ${marcaDePrueba(d, m, r.valores[m.clave]!)}`),
       ),
       ...(r.protocoloCompleto ? [] : [{ texto: "Protocolo incompleto", tono: "alerta" } as const]),
       ...tenue(r.fecha !== null && r.fecha !== toma && `Hecha el ${fecha(r.fecha)}`),
@@ -156,6 +163,7 @@ export function ValoracionesCliente({
    */
   registrarAtras?: (atras: (() => boolean) | null) => void
 }): React.JSX.Element {
+  const s = useEstilos()
   const [datos, setDatos] = useState<Datos | null>(null)
   const [error, setError] = useState("")
   const [intento, setIntento] = useState(0)
@@ -295,6 +303,7 @@ function Encabezado({
   p: PublicacionValoracion
   titulo?: boolean
 }): React.JSX.Element {
+  const s = useEstilos()
   return (
     <View style={s.textos}>
       <View style={s.linea}>
@@ -319,9 +328,10 @@ function Ultima({
   publicacion: PublicacionValoracion
   abrir: () => void
 }): React.JSX.Element {
+  const s = useEstilos()
   const datos = bloquesDe(publicacion).flatMap((b) => b.datos)
   const destacados = publicacion.documento.destacados.flatMap((id) =>
-    datos.filter((d) => d.id === id && d.valor !== null),
+    datos.filter((d) => d.id === id && (d.valor !== null || d.observacion)),
   )
   return (
     <View style={s.grupo}>
@@ -330,8 +340,11 @@ function Ultima({
         <Encabezado p={publicacion} />
         {destacados.map((d) => (
           <Fila key={d.id}>
-            <Text style={[s.texto, s.flex]}>{d.nombre}</Text>
-            <Text style={s.valor}>{d.valor}</Text>
+            <View style={s.textos}>
+              <Text style={s.texto}>{d.nombre}</Text>
+              {d.observacion && <Text style={s.tenue}>{d.observacion}</Text>}
+            </View>
+            {d.valor !== null && <Text style={s.valor}>{d.valor}</Text>}
           </Fila>
         ))}
         <Enlace
@@ -349,6 +362,7 @@ function Proxima({
 }: {
   proxima: ProximaRevision
 }): React.JSX.Element {
+  const s = useEstilos()
   const cuando = !pauta
     ? "Sin programar"
     : pauta.fecha
@@ -374,6 +388,7 @@ function Detalle({
   publicacion: PublicacionValoracion
   volver: () => void
 }): React.JSX.Element {
+  const s = useEstilos()
   const bloques = bloquesDe(publicacion)
   return (
     <View style={s.contenido}>
@@ -408,38 +423,40 @@ function Detalle({
   )
 }
 
-const s = StyleSheet.create({
-  contenido: { gap: 28 },
-  grupo: { gap: 14 },
-  cabecera: { flexDirection: "row", gap: 12, alignItems: "flex-start" },
-  textos: { flex: 1, gap: 4 },
-  flex: { flex: 1 },
-  linea: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 8 },
-  destacada: { backgroundColor: tema.superficie, borderRadius: 20, padding: 18, gap: 8 },
-  nombre: { color: tema.texto, fontFamily: tema.fuenteBoton, fontSize: 18 },
-  marca: {
-    color: tema.acento,
-    fontFamily: tema.fuenteSemi,
-    fontSize: 12,
-    borderWidth: 1,
-    borderColor: tema.bordeDestacado,
-    borderRadius: 999,
-    paddingHorizontal: 8,
-    paddingVertical: 2,
-  },
-  conclusion: { color: tema.textoSecundario, fontFamily: tema.fuenteTexto, fontSize: 15 },
-  tenue: { color: tema.textoTenue, fontFamily: tema.fuenteTexto, fontSize: 14, lineHeight: 20 },
-  vacio: { color: tema.textoTenue, fontFamily: tema.fuenteTexto, fontSize: 15, lineHeight: 22 },
-  texto: { color: tema.texto, fontFamily: tema.fuenteTexto, fontSize: 15 },
-  fuerte: { color: tema.texto, fontFamily: tema.fuenteBoton, fontSize: 15 },
-  alerta: { color: tema.aviso, fontFamily: tema.fuenteSemi, fontSize: 14 },
-  hecha: { color: tema.exito, fontFamily: tema.fuenteSemi, fontSize: 14 },
-  valor: {
-    color: tema.textoSecundario,
-    fontFamily: tema.fuenteTexto,
-    fontSize: 15,
-    maxWidth: "55%",
-    textAlign: "right",
-  },
-  pulsado: { opacity: 0.8 },
-})
+const useEstilos = crearEstilos(({ tema }) =>
+  StyleSheet.create({
+    contenido: { gap: 28 },
+    grupo: { gap: 14 },
+    cabecera: { flexDirection: "row", gap: 12, alignItems: "flex-start" },
+    textos: { flex: 1, gap: 4 },
+    flex: { flex: 1 },
+    linea: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 8 },
+    destacada: { backgroundColor: tema.superficie, borderRadius: 20, padding: 18, gap: 8 },
+    nombre: { color: tema.texto, fontFamily: tema.fuenteBoton, fontSize: 18 },
+    marca: {
+      color: tema.acento,
+      fontFamily: tema.fuenteSemi,
+      fontSize: 12,
+      borderWidth: 1,
+      borderColor: tema.bordeDestacado,
+      borderRadius: 999,
+      paddingHorizontal: 8,
+      paddingVertical: 2,
+    },
+    conclusion: { color: tema.textoSecundario, fontFamily: tema.fuenteTexto, fontSize: 15 },
+    tenue: { color: tema.textoTenue, fontFamily: tema.fuenteTexto, fontSize: 14, lineHeight: 20 },
+    vacio: { color: tema.textoTenue, fontFamily: tema.fuenteTexto, fontSize: 15, lineHeight: 22 },
+    texto: { color: tema.texto, fontFamily: tema.fuenteTexto, fontSize: 15 },
+    fuerte: { color: tema.texto, fontFamily: tema.fuenteBoton, fontSize: 15 },
+    alerta: { color: tema.aviso, fontFamily: tema.fuenteSemi, fontSize: 14 },
+    hecha: { color: tema.exito, fontFamily: tema.fuenteSemi, fontSize: 14 },
+    valor: {
+      color: tema.textoSecundario,
+      fontFamily: tema.fuenteTexto,
+      fontSize: 15,
+      maxWidth: "55%",
+      textAlign: "right",
+    },
+    pulsado: { opacity: 0.8 },
+  }),
+)

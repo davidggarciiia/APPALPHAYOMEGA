@@ -8,7 +8,7 @@ import { Icono } from "../componentes/iconos"
 import { hoyAgenda } from "../entrenamiento/fechas"
 import { Dialogo } from "../entrenamiento/sesion/controles"
 import { faltaDe } from "../lib/errores"
-import { degradadoExito, tema } from "../tema"
+import { crearEstilos, useTema } from "../tema"
 import type { ApiSeguimiento } from "./api"
 import { leerDecimal, leerSueno, miles, pesoLegible, suenoLegible } from "./modelo"
 
@@ -20,7 +20,7 @@ const EDICION: Record<
 > = {
   pesoKg: {
     titulo: "Peso en ayunas",
-    texto: "En kilos, al levantarte y antes de desayunar. Por ejemplo, 111,6.",
+    texto: "Pésate al levantarte, antes de desayunar.",
     etiqueta: "Peso (kg)",
     teclado: "decimal-pad",
   },
@@ -78,6 +78,8 @@ export function HoyDiario({
   api: ApiSeguimiento
   objetivoPasos: number | null
 }): React.JSX.Element {
+  const { degradadoExito, tema } = useTema()
+  const s = useEstilos()
   const [dia, setDia] = useState<DiaDeSeguimiento | null>(null)
   const [editando, setEditando] = useState<Dato | null>(null)
   const [texto, setTexto] = useState("")
@@ -207,29 +209,31 @@ export function HoyDiario({
   )
 }
 
-const s = StyleSheet.create({
-  contenido: { gap: 14 },
-  titulo: { color: tema.texto, fontFamily: tema.fuenteBoton, fontSize: 20 },
-  tarjeta: { backgroundColor: tema.superficie, borderRadius: 20, paddingHorizontal: 16 },
-  fila: {
-    minHeight: 52,
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    gap: 12,
-  },
-  separada: { borderTopWidth: 1, borderTopColor: tema.borde },
-  nombre: { color: tema.texto, fontFamily: tema.fuenteTexto, fontSize: 15 },
-  valor: { color: tema.textoSecundario, fontFamily: tema.fuenteTexto, fontSize: 15 },
-  apuntar: { color: tema.acento, fontFamily: tema.fuenteBoton, fontSize: 15 },
-  circulo: {
-    width: 28,
-    height: 28,
-    borderRadius: 14,
-    borderWidth: 2,
-    borderColor: tema.bordeFuerte,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  circuloHecho: { borderColor: "transparent" },
-})
+const useEstilos = crearEstilos(({ tema }) =>
+  StyleSheet.create({
+    contenido: { gap: 14 },
+    titulo: { color: tema.texto, fontFamily: tema.fuenteBoton, fontSize: 20 },
+    tarjeta: { backgroundColor: tema.superficie, borderRadius: 20, paddingHorizontal: 16 },
+    fila: {
+      minHeight: 52,
+      flexDirection: "row",
+      alignItems: "center",
+      justifyContent: "space-between",
+      gap: 12,
+    },
+    separada: { borderTopWidth: 1, borderTopColor: tema.borde },
+    nombre: { color: tema.texto, fontFamily: tema.fuenteTexto, fontSize: 15 },
+    valor: { color: tema.textoSecundario, fontFamily: tema.fuenteTexto, fontSize: 15 },
+    apuntar: { color: tema.acento, fontFamily: tema.fuenteBoton, fontSize: 15 },
+    circulo: {
+      width: 28,
+      height: 28,
+      borderRadius: 14,
+      borderWidth: 2,
+      borderColor: tema.bordeFuerte,
+      alignItems: "center",
+      justifyContent: "center",
+    },
+    circuloHecho: { borderColor: "transparent" },
+  }),
+)

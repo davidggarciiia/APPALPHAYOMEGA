@@ -1068,3 +1068,15 @@ describe("salir con una foto sin confirmar (S-01)", () => {
     await waitFor(() => expect(cerrado).toHaveBeenCalledTimes(1))
   })
 })
+
+it("permite consultar el encuadre antes de elegir una foto sin activar la cámara", async () => {
+  jest.mocked(obtenerFoto).mockClear()
+  const falsa = api([solicitud()])
+  await render(
+    <SolicitudesFotos clienteId={CLIENTE} api={falsa} modo="cliente" nuevoId={nuevoId} />,
+  )
+  await fireEvent.press(await screen.findByRole("button", { name: "Cómo hacer las fotos" }))
+  expect(screen.getByRole("image", { name: /Ejemplo de encuadre/ })).toBeOnTheScreen()
+  expect(obtenerFoto).not.toHaveBeenCalled()
+  expect(falsa.solicitarSubida).not.toHaveBeenCalled()
+})

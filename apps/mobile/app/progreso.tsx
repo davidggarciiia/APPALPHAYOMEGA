@@ -8,13 +8,14 @@ import { useSeguimiento } from "../src/seguimiento/use-seguimiento"
 import { useMedios } from "../src/seguimiento/use-medios"
 import { useValoraciones } from "../src/seguimiento/use-valoraciones"
 import { useSesion } from "../src/sesion"
-import { tema } from "../src/tema"
+import { useTema } from "../src/tema"
 
 /**
  * `/progreso?abrir=fotos` abre las solicitudes de fotos y `?abrir=valoraciones`, las
  * valoraciones (enlaces de las notificaciones). Cualquier otro valor se ignora.
  */
 export default function Progreso(): React.JSX.Element {
+  const { tema } = useTema()
   const { estado } = useSesion()
   const seguimiento = useSeguimiento()
   const valoraciones = useValoraciones()

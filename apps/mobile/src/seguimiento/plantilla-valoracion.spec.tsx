@@ -582,3 +582,74 @@ it("Cerrar llama a cerrar", async () => {
   await pulsar("Cerrar")
   expect(cerrar).toHaveBeenCalledTimes(1)
 })
+
+it("prepara varios puntos en orden y guarda solo tras revisar la plantilla", async () => {
+  const { guardar } = await montar()
+  await pulsar("Añadir varios pliegues")
+  await escribir("Nombres de los pliegues", " Punto A, Punto B\n\n Punto C ")
+  await elegir("Derecha")
+  await escribir("Protocolo (opcional)", "Revisión A")
+  expect(screen.getByText("3 pliegues · mm")).toBeTruthy()
+  await pulsar("Añadir a la plantilla")
+  expect(guardar).not.toHaveBeenCalled()
+  await pulsar("Guardar plantilla")
+  expect(guardar).toHaveBeenCalledWith({
+    revision: 3,
+    pruebas: [],
+    corporales: [
+      peso,
+      cintura,
+      ...["Punto A", "Punto B", "Punto C"].map((nombre, i) => ({
+        id: "30000000-0000-4000-8000-00000000000" + (i + 1),
+        version: 1,
+        activa: true,
+        nombre,
+        zona: null,
+        instrumento: "Plicómetro",
+        lateralidad: "derecha",
+        protocolo: "Revisión A",
+        bloque: "pliegues",
+        magnitud: "pliegue",
+        unidad: "mm",
+      })),
+    ],
+  })
+})
+it("detecta repetidos al pegar y evita mezclar series existentes, incluso inactivas", async () => {
+  const { guardar } = await montar({
+    plantilla: { ...PLANTILLA, corporales: [{ ...cintura, activa: false }] },
+  })
+  await pulsar("Añadir varios perímetros")
+  await escribir("Nombres de los perímetros", "Zona A, ZONA   a")
+  expect(screen.getByText(/repetido/i)).toBeTruthy()
+  expect(screen.getByRole("button", { name: "Añadir a la plantilla" })).toBeDisabled()
+  await escribir("Nombres de los perímetros", "Cintura")
+  await escribir("Instrumento (opcional)", "Cinta A")
+  expect(screen.getByText(/inactivo/i)).toBeTruthy()
+  await elegir("Izquierda")
+  await pulsar("Añadir a la plantilla")
+  await pulsar("Guardar plantilla")
+  expect(guardar).toHaveBeenCalledWith(
+    expect.objectContaining({
+      corporales: [
+        { ...cintura, activa: false },
+        expect.objectContaining({ unidad: "cm", lateralidad: "izquierda", magnitud: "perimetro" }),
+      ],
+    }),
+  )
+})
+it("conserva los nombres al detectar el límite y permite cancelar sin guardar", async () => {
+  const { guardar } = await montar()
+  await pulsar("Añadir varios pliegues")
+  const pegado = Array.from({ length: 59 }, (_, i) => "Zona " + i).join("\n")
+  await escribir("Nombres de los pliegues", pegado)
+  expect(screen.getByText(/Quedan 58/)).toBeTruthy()
+  expect(screen.getByLabelText("Nombres de los pliegues")).toHaveDisplayValue(pegado)
+  await pulsar("Cancelar")
+  await pulsar("Seguir editando")
+  expect(screen.getByLabelText("Nombres de los pliegues")).toHaveDisplayValue(pegado)
+  await pulsar("Cancelar")
+  await pulsar("Salir sin guardar")
+  expect(screen.getByText("Plantilla de valoración")).toBeTruthy()
+  expect(guardar).not.toHaveBeenCalled()
+})

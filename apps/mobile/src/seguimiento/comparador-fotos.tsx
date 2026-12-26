@@ -10,12 +10,15 @@ import {
   View,
   type ImageURISource,
 } from "react-native"
-import type { EnlaceTemporal, EstadoMedio, MedioFoto, VistaFoto } from "@alpha-omega/shared"
+import type { EnlaceTemporal, MedioFoto } from "@alpha-omega/shared"
 
 import { fechaCorta } from "../entrenamiento/plan/modelo"
 import { Chips, Dialogo } from "../entrenamiento/sesion/controles"
-import { degradadoOro, tema } from "../tema"
+import { crearEstilos, useTema } from "../tema"
 import type { ApiMedios } from "./medios-api"
+import { agrupar, AVANCE, parejaInicial, VISTAS, VISTAS_ESTANDAR, type Grupo } from "./poses"
+import { ParDeFotos } from "./superposicion-fotos"
+import { Pulsable } from "../componentes/pulsable"
 
 type Api = Pick<ApiMedios, "acceso" | "borrar">
 type Hueco = "primera" | "segunda"
@@ -25,26 +28,7 @@ type Eleccion = { id: string; etiqueta: string }
 /** `fallo` se queda hasta que el servidor confirma la retirada. */
 type Retiro = { enCurso: boolean; fallo: boolean }
 
-type VistaEstandar = Exclude<VistaFoto, "otra">
-const VISTAS: Record<VistaEstandar, string> = {
-  frente: "Frente",
-  espalda: "Espalda",
-  perfilIzquierdo: "Perfil izquierdo",
-  perfilDerecho: "Perfil derecho",
-}
-const VISTAS_ESTANDAR = Object.keys(VISTAS) as VistaEstandar[]
-const ORDEN_VISTAS: VistaFoto[] = [...VISTAS_ESTANDAR, "otra"]
 const NOTA_ALMACEN = "El borrado del almacén aún no ha terminado."
-/** Dos columnas de al menos 140 px y la separación; si no caben, una debajo de otra. */
-const ANCHO_LADO_A_LADO = 2 * 140 + 12
-/** Un borrado no se deshace: entre la lista recibida y lo confirmado gana lo más avanzado. */
-const AVANCE: Record<EstadoMedio, number> = {
-  pendiente: 0,
-  disponible: 1,
-  eliminando: 2,
-  eliminado: 3,
-}
-
 /** «24 sep 2026»: entre fotos pasan meses, así que el año cuenta. */
 const fecha = (dia: string): string => `${fechaCorta(dia)} ${dia.slice(0, 4)}`
 const retirada = (foto: MedioFoto): boolean =>
@@ -52,98 +36,11 @@ const retirada = (foto: MedioFoto): boolean =>
 /** Con el reloj del móvil, que puede ir adelantado: solo sirve para renovar antes. */
 const caducado = (lectura: EnlaceTemporal): boolean => Date.parse(lectura.caducaEn) <= Date.now()
 
-/** Sin tildes, mayúsculas ni espacios de más: «perfil  Izquierdo» es «Perfil izquierdo». */
-const comparable = (texto: string): string =>
-  texto.normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/\s+/g, " ").trim().toLowerCase()
-const NOMBRES_ESTANDAR = new Set(Object.values(VISTAS).map(comparable))
-/** Una «otra» que se llama como una vista estándar no puede parecer esa vista. */
-const nombreDeOtra = (etiqueta: string): string =>
-  NOMBRES_ESTANDAR.has(comparable(etiqueta)) ? `Otra: ${etiqueta}` : etiqueta
-
 /** «a», «a ni b», «a, b ni c». */
 const enumerar = (nombres: string[]): string =>
   nombres.length < 2
     ? nombres.join("")
     : `${nombres.slice(0, -1).join(", ")} ni ${nombres[nombres.length - 1]}`
-
-/** Cómo se nombra una foto dentro de su vista. */
-type Rotulo = {
-  /** Opción de fecha: «24 sep 2026 · Clienta Demo». */
-  texto: string
-  /** Lo mismo para el lector: «24 sep 2026, subida por Clienta Demo». */
-  accesible: string
-  /** Título visible sobre la foto; quién la subió ya va debajo. */
-  titulo: string
-}
-
-/** Fotos comparables entre sí: misma vista y, en «otra», misma etiqueta. */
-type Grupo = {
-  clave: string
-  nombre: string
-  enFrase: string
-  /** De la más antigua a la más reciente. */
-  fotos: MedioFoto[]
-  rotulos: Map<string, Rotulo>
-}
-
-function agrupar(fotos: MedioFoto[]): Grupo[] {
-  const grupos = new Map<string, Grupo>()
-  for (const foto of fotos) {
-    // Una foto pendiente aún no existe para nadie: ni se compara ni se anuncia.
-    if (foto.estado === "pendiente") continue
-    const otra = foto.vista === "otra"
-    const clave = otra ? `otra:${foto.etiqueta ?? ""}` : foto.vista
-    const nombre = otra
-      ? nombreDeOtra(foto.etiqueta ?? "Otra")
-      : VISTAS[foto.vista as VistaEstandar]
-    const grupo: Grupo = grupos.get(clave) ?? {
-      clave,
-      nombre,
-      enFrase: otra ? `«${nombre}»` : nombre.toLowerCase(),
-      fotos: [],
-      rotulos: new Map(),
-    }
-    grupo.fotos.push(foto)
-    grupos.set(clave, grupo)
-  }
-  const lista = [...grupos.values()]
-  for (const grupo of lista) {
-    grupo.fotos.sort(
-      (a, b) => a.fechaToma.localeCompare(b.fechaToma) || a.creadoEn.localeCompare(b.creadoEn),
-    )
-    grupo.rotulos = rotulosDeFecha(grupo.fotos)
-  }
-  const posicion = (g: Grupo): number => ORDEN_VISTAS.indexOf(g.fotos[0]!.vista)
-  return lista.sort((a, b) => posicion(a) - posicion(b) || a.nombre.localeCompare(b.nombre, "es"))
-}
-
-/**
- * «24 sep 2026»; si el mismo día hay dos fotos de la vista, se añade quién la
- * subió, y si también coincide, un número.
- */
-function rotulosDeFecha(fotos: MedioFoto[]): Grupo["rotulos"] {
-  const veces = new Map<string, number>()
-  for (const f of fotos) veces.set(f.fechaToma, (veces.get(f.fechaToma) ?? 0) + 1)
-  const usados = new Map<string, number>()
-  const rotulos: Grupo["rotulos"] = new Map()
-  for (const f of fotos) {
-    const dia = fecha(f.fechaToma)
-    if ((veces.get(f.fechaToma) ?? 0) < 2) {
-      rotulos.set(f.id, { texto: dia, accesible: dia, titulo: dia })
-      continue
-    }
-    const clave = `${f.fechaToma} ${f.autor.nombre}`
-    const repetido = (usados.get(clave) ?? 0) + 1
-    usados.set(clave, repetido)
-    const orden = repetido > 1 ? ` (${repetido})` : ""
-    rotulos.set(f.id, {
-      texto: `${dia} · ${f.autor.nombre}${orden}`,
-      accesible: `${dia}, subida por ${f.autor.nombre}${orden}`,
-      titulo: `${dia}${orden}`,
-    })
-  }
-  return rotulos
-}
 
 /** Nombre completo de una foto en todas sus etiquetas: «Frente, 24 sep 2026». */
 const etiquetaDe = (grupo: Grupo, foto: MedioFoto): string =>
@@ -177,20 +74,22 @@ export function ComparadorFotos({
   api,
   puedeBorrar,
   alConfirmarBorrado,
+  desdeResumen = false,
 }: {
+  desdeResumen?: boolean
   fotos: MedioFoto[]
   api: Api
   puedeBorrar: (foto: MedioFoto) => boolean
   alConfirmarBorrado?: (foto: MedioFoto) => void
 }): React.JSX.Element {
+  const s = useEstilos()
   const [confirmadas, setConfirmadas] = useState<Record<string, MedioFoto>>({})
   const [retiros, setRetiros] = useState<Record<string, Retiro>>({})
   const [aBorrar, setABorrar] = useState<{ foto: MedioFoto; etiqueta: string } | null>(null)
-  const [vista, setVista] = useState<string | null>(null)
-  const [elegidas, setElegidas] = useState<Record<string, Partial<Record<Hueco, Eleccion>>>>({})
   /** Elecciones que dejaron de llegar en la lista, para avisar en su vista. */
   const [perdidas, setPerdidas] = useState<{ clave: string; etiquetas: string[] } | null>(null)
-  const [ancho, setAncho] = useState(0)
+  const [comparar, setComparar] = useState(false)
+  const [errores, setErrores] = useState<ReadonlySet<string>>(new Set())
 
   const grupos = useMemo(
     () =>
@@ -203,6 +102,20 @@ export function ComparadorFotos({
     [fotos, confirmadas],
   )
 
+  // Solo se toma en cuenta al abrir desde la tarjeta. Una foto retirada después conserva su hueco.
+  const inicial = useMemo(
+    () => (desdeResumen ? parejaInicial(grupos) : null),
+    [desdeResumen, grupos],
+  )
+  const [vista, setVista] = useState<string | null>(inicial?.grupo.clave ?? null)
+  const [elegidas, setElegidas] = useState<Record<string, Partial<Record<Hueco, Eleccion>>>>(() => {
+    if (!inicial) return {}
+    const { grupo, primera, ultima } = inicial
+    const elegir = (f: MedioFoto) => ({ id: f.id, etiqueta: etiquetaDe(grupo, f) })
+    return {
+      [grupo.clave]: { primera: elegir(primera), segunda: ultima ? elegir(ultima) : undefined },
+    }
+  })
   if (grupos.length === 0) {
     return <Text style={s.explicacion}>Aún no hay fotos para comparar.</Text>
   }
@@ -275,15 +188,28 @@ export function ComparadorFotos({
     )
   }
 
-  const lado = ancho >= ANCHO_LADO_A_LADO
+  const disponible = (f: MedioFoto | undefined) =>
+    f?.estado === "disponible" && !retiros[f.id] && !errores.has(f.id)
+  const sePuedeComparar = disponible(primera) && disponible(segunda)
+  const superponer = comparar && sePuedeComparar
   const panel = (hueco: Hueco, g: Grupo, foto: MedioFoto, otra?: MedioFoto): React.JSX.Element => (
     <PanelFoto
       key={hueco}
       hueco={hueco}
       grupo={g}
       foto={foto}
-      otra={otra}
-      lado={lado}
+      otra={desdeResumen && g.fotos.length === 2 ? undefined : otra}
+      superponer={superponer}
+      alCambiarError={(fallo) => {
+        if (fallo) setComparar(false)
+        setErrores((antes) => {
+          if (antes.has(foto.id) === fallo) return antes
+          const siguiente = new Set(antes)
+          if (fallo) siguiente.add(foto.id)
+          else siguiente.delete(foto.id)
+          return siguiente
+        })
+      }}
       elegir={(medioId) => elegir(hueco, medioId)}
       api={api}
       borrable={puedeBorrar(foto)}
@@ -302,6 +228,7 @@ export function ComparadorFotos({
         cambiar={([clave]) => {
           if (!clave) return
           setVista(clave)
+          setComparar(false)
           setPerdidas(null)
         }}
       />
@@ -334,15 +261,33 @@ export function ComparadorFotos({
         </Text>
       )}
 
-      {grupo && primera && (
-        <View
-          testID="fotos-comparadas"
-          onLayout={(e) => setAncho(e.nativeEvent.layout.width)}
-          style={[s.par, lado ? s.ladoALado : s.apiladas]}
-        >
-          {panel("primera", grupo, primera, segunda)}
-          {segunda && panel("segunda", grupo, segunda, primera)}
+      {sePuedeComparar && (
+        <View style={s.modos}>
+          {(["En paralelo", "Superponer"] as const).map((titulo, i) => {
+            const seleccionado = superponer === (i === 1)
+            return (
+              <Pulsable
+                key={titulo}
+                accessibilityState={{ selected: seleccionado }}
+                onPress={() => setComparar(i === 1)}
+                style={[s.modo, seleccionado && s.activo]}
+              >
+                <Text style={[s.textoModo, seleccionado && s.marcado]}>{titulo}</Text>
+              </Pulsable>
+            )
+          })}
         </View>
+      )}
+      {grupo && primera && (
+        <ParDeFotos
+          superponer={superponer}
+          fechas={[
+            grupo.rotulos.get(primera.id)!.texto,
+            segunda ? grupo.rotulos.get(segunda.id)!.texto : "",
+          ]}
+          primera={panel("primera", grupo, primera, segunda)}
+          segunda={segunda && panel("segunda", grupo, segunda, primera)}
+        />
       )}
 
       <Dialogo
@@ -368,7 +313,8 @@ function PanelFoto({
   grupo,
   foto,
   otra,
-  lado,
+  superponer,
+  alCambiarError,
   elegir,
   api,
   borrable,
@@ -380,7 +326,8 @@ function PanelFoto({
   grupo: Grupo
   foto: MedioFoto
   otra: MedioFoto | undefined
-  lado: boolean
+  superponer: boolean
+  alCambiarError: (fallo: boolean) => void
   elegir: (medioId: string) => void
   api: Api
   borrable: boolean
@@ -388,14 +335,16 @@ function PanelFoto({
   pedirBorrado: (etiqueta: string) => void
   reintentarBorrado: () => void
 }): React.JSX.Element {
+  const { degradadoOro } = useTema()
+  const s = useEstilos()
   const etiqueta = etiquetaDe(grupo, foto)
   // Un fallo al retirar solo cuenta mientras la foto sigue disponible: si la
   // lista llega con la foto ya retirada, manda la lista.
   const fallo = foto.estado === "disponible" && retiro?.fallo === true
   const enCurso = foto.estado !== "eliminado" && retiro?.enCurso === true
   return (
-    <View style={[s.panel, lado ? s.panelLado : s.panelApilado]}>
-      {otra && (
+    <View style={s.panel}>
+      {otra && !superponer && (
         <ScrollView
           horizontal
           showsHorizontalScrollIndicator={false}
@@ -433,10 +382,12 @@ function PanelFoto({
       )}
 
       {/* El lector lee la vista y la fecha en la propia imagen o en su hueco. */}
-      <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
-        <Text style={s.rotulo}>{`${grupo.nombre}, ${grupo.rotulos.get(foto.id)!.titulo}`}</Text>
-      </View>
-      <Text style={s.autor}>Subida por {foto.autor.nombre}</Text>
+      {!superponer && (
+        <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+          <Text style={s.rotulo}>{`${grupo.nombre}, ${grupo.rotulos.get(foto.id)!.titulo}`}</Text>
+        </View>
+      )}
+      {!superponer && <Text style={s.autor}>Subida por {foto.autor.nombre}</Text>}
 
       {retirada(foto) ? (
         <View
@@ -461,7 +412,13 @@ function PanelFoto({
           <Text style={s.textoRetirada}>Pendiente de retirar</Text>
         </View>
       ) : (
-        <ImagenPrivada key={foto.id} medioId={foto.id} etiqueta={etiqueta} acceso={api.acceso} />
+        <ImagenPrivada
+          key={foto.id}
+          medioId={foto.id}
+          etiqueta={etiqueta}
+          acceso={api.acceso}
+          alCambiarError={alCambiarError}
+        />
       )}
 
       {fallo && !enCurso && (
@@ -469,9 +426,9 @@ function PanelFoto({
           No se ha podido retirar la foto: sigue pendiente de retirar.
         </Text>
       )}
-      {borrable && foto.estado === "disponible" && !fallo && (
+      {!superponer && borrable && foto.estado === "disponible" && !fallo && (
         <Accion
-          texto={enCurso ? "Retirando…" : "Eliminar foto"}
+          texto={enCurso ? "Retirando…" : "Eliminar la foto"}
           etiqueta={
             enCurso ? `Retirando la foto de ${etiqueta}` : `Eliminar la foto de ${etiqueta}`
           }
@@ -482,7 +439,7 @@ function PanelFoto({
       )}
       {borrable && (fallo || foto.estado === "eliminando") && (
         <Accion
-          texto="Reintentar retirada"
+          texto="Reintentar la retirada"
           etiqueta={`Reintentar la retirada de ${etiqueta}`}
           ocupado={enCurso}
           peligro
@@ -559,14 +516,21 @@ export function ImagenPrivada({
   medioId,
   etiqueta,
   acceso,
+  alCambiarError,
 }: {
+  alCambiarError?: (fallo: boolean) => void
   medioId: string
   etiqueta: string
   acceso: Api["acceso"]
 }): React.JSX.Element {
+  const { tema } = useTema()
+  const s = useEstilos()
   // Cada objeto nuevo es una petición; `renovacion` indica si ya es la renovación.
   const [peticion, setPeticion] = useState({ renovacion: false })
   const [carga, setCarga] = useState<Carga>({ fase: "pidiendo" })
+  useEffect(() => {
+    if (carga.fase !== "pidiendo") alCambiarError?.(carga.fase === "fallo")
+  }, [alCambiarError, carga.fase])
 
   useEffect(() => {
     const controlador = new AbortController()
@@ -667,6 +631,7 @@ function Accion({
   ocupado?: boolean
   peligro?: boolean
 }): React.JSX.Element {
+  const s = useEstilos()
   return (
     <Pressable
       onPress={onPress}
@@ -685,63 +650,88 @@ function Accion({
   )
 }
 
-const s = StyleSheet.create({
-  comparador: { gap: 14 },
-  explicacion: {
-    color: tema.textoTenue,
-    fontFamily: tema.fuenteTexto,
-    fontSize: 15,
-    lineHeight: 21,
-  },
-  aviso: { color: tema.aviso, fontFamily: tema.fuenteSemi, fontSize: 15, lineHeight: 21 },
-  par: { gap: 12 },
-  ladoALado: { flexDirection: "row", alignItems: "flex-start" },
-  apiladas: { flexDirection: "column" },
-  panel: { gap: 8, maxWidth: 480 },
-  panelLado: { flex: 1, minWidth: 0 },
-  panelApilado: { width: "100%", alignSelf: "center" },
-  fechas: { flexDirection: "row", gap: 8 },
-  fecha: {
-    minHeight: 44,
-    paddingHorizontal: 14,
-    borderRadius: 999,
-    borderWidth: 1,
-    borderColor: tema.bordeFuerte,
-    justifyContent: "center",
-  },
-  fechaElegida: { borderColor: "transparent" },
-  fechaOcupada: { opacity: 0.45 },
-  textoFecha: { color: tema.texto, fontFamily: tema.fuenteSemi, fontSize: 14 },
-  textoFechaElegida: { color: tema.sobreAcento, fontFamily: tema.fuenteBoton },
-  rotulo: { color: tema.texto, fontFamily: tema.fuenteBoton, fontSize: 16 },
-  autor: { color: tema.textoTenue, fontFamily: tema.fuenteTexto, fontSize: 13 },
-  marco: {
-    width: "100%",
-    aspectRatio: 3 / 4,
-    borderRadius: 12,
-    backgroundColor: tema.hundido,
-    overflow: "hidden",
-  },
-  hueco: { alignItems: "center", justifyContent: "center", gap: 10, padding: 12 },
-  textoRetirada: {
-    color: tema.texto,
-    fontFamily: tema.fuenteSemi,
-    fontSize: 15,
-    textAlign: "center",
-  },
-  nota: { color: tema.textoTenue, fontFamily: tema.fuenteTexto, fontSize: 13, textAlign: "center" },
-  error: { color: tema.error, fontFamily: tema.fuenteSemi, fontSize: 14, textAlign: "center" },
-  accion: {
-    minHeight: 44,
-    paddingHorizontal: 16,
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: tema.bordeFuerte,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  accionPeligro: { borderColor: tema.error },
-  pulsada: { opacity: 0.7 },
-  textoAccion: { color: tema.texto, fontFamily: tema.fuenteSemi, fontSize: 15 },
-  textoPeligro: { color: tema.error },
-})
+const useEstilos = crearEstilos(({ tema }) =>
+  StyleSheet.create({
+    comparador: { gap: 14 },
+    explicacion: {
+      color: tema.textoTenue,
+      fontFamily: tema.fuenteTexto,
+      fontSize: 15,
+      lineHeight: 21,
+    },
+    aviso: { color: tema.aviso, fontFamily: tema.fuenteSemi, fontSize: 15, lineHeight: 21 },
+    modos: {
+      flexDirection: "row",
+      flexWrap: "wrap",
+      padding: 3,
+      borderRadius: 25,
+      backgroundColor: tema.superficieAlta,
+    },
+    modo: {
+      flexGrow: 1,
+      flexBasis: 120,
+      alignItems: "center",
+      justifyContent: "center",
+      borderRadius: 24,
+    },
+    activo: { backgroundColor: tema.texto },
+    textoModo: {
+      fontFamily: tema.fuenteSemi,
+      color: tema.textoSecundario,
+      fontSize: 14,
+      textAlign: "center",
+    },
+    marcado: { color: tema.fondo },
+    panel: { gap: 8, maxWidth: 480 },
+
+    fechas: { flexDirection: "row", gap: 8 },
+    fecha: {
+      minHeight: 44,
+      paddingHorizontal: 14,
+      borderRadius: 999,
+      borderWidth: 1,
+      borderColor: tema.bordeFuerte,
+      justifyContent: "center",
+    },
+    fechaElegida: { borderColor: "transparent" },
+    fechaOcupada: { opacity: 0.45 },
+    textoFecha: { color: tema.texto, fontFamily: tema.fuenteSemi, fontSize: 14 },
+    textoFechaElegida: { color: tema.sobreAcento, fontFamily: tema.fuenteBoton },
+    rotulo: { color: tema.texto, fontFamily: tema.fuenteBoton, fontSize: 16 },
+    autor: { color: tema.textoTenue, fontFamily: tema.fuenteTexto, fontSize: 13 },
+    marco: {
+      width: "100%",
+      aspectRatio: 3 / 4,
+      borderRadius: 12,
+      backgroundColor: tema.hundido,
+      overflow: "hidden",
+    },
+    hueco: { alignItems: "center", justifyContent: "center", gap: 10, padding: 12 },
+    textoRetirada: {
+      color: tema.texto,
+      fontFamily: tema.fuenteSemi,
+      fontSize: 15,
+      textAlign: "center",
+    },
+    nota: {
+      color: tema.textoTenue,
+      fontFamily: tema.fuenteTexto,
+      fontSize: 13,
+      textAlign: "center",
+    },
+    error: { color: tema.error, fontFamily: tema.fuenteSemi, fontSize: 14, textAlign: "center" },
+    accion: {
+      minHeight: 44,
+      paddingHorizontal: 16,
+      borderRadius: 12,
+      borderWidth: 1,
+      borderColor: tema.bordeFuerte,
+      alignItems: "center",
+      justifyContent: "center",
+    },
+    accionPeligro: { borderColor: tema.error },
+    pulsada: { opacity: 0.7 },
+    textoAccion: { color: tema.texto, fontFamily: tema.fuenteSemi, fontSize: 15 },
+    textoPeligro: { color: tema.error },
+  }),
+)

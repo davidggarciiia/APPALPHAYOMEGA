@@ -13,9 +13,11 @@ import { fechaCorta } from "../entrenamiento/plan/modelo"
 import { Fila, Titulo } from "../entrenamiento/plan/piezas"
 import { Chips, Enlace } from "../entrenamiento/sesion/controles"
 import { faltaDe, type Falta } from "../lib/errores"
-import { tema } from "../tema"
+import { crearEstilos } from "../tema"
 import { ComparadorFotos } from "./comparador-fotos"
+import { usePrivacidadFotos } from "./privacidad-fotos"
 import { Grafica } from "./grafica"
+import { ExploradorSerie } from "./explorador-serie"
 import type { ApiMedios } from "./medios-api"
 import { decimal } from "./valoracion-modelo"
 import type { ApiEvolucionAvisos } from "./valoraciones-api"
@@ -119,7 +121,13 @@ function notasDe(serie: SerieEvolucion, reciente: Visita | null): string[] {
  * último y deja elegir otras dos fechas de la misma serie. Nunca compara series
  * distintas, no convierte una ausencia en cero y no califica los cambios.
  */
-export function EvolucionValoraciones({
+export function EvolucionValoraciones(
+  props: React.ComponentProps<typeof EvolucionPorPerfil>,
+): React.JSX.Element {
+  return <EvolucionPorPerfil key={props.clienteId + ":" + props.modo} {...props} />
+}
+
+function EvolucionPorPerfil({
   clienteId,
   api,
   fotos,
@@ -132,6 +140,7 @@ export function EvolucionValoraciones({
   modo: Modo
   bloques?: readonly BloqueValoracion[]
 }): React.JSX.Element {
+  const s = useEstilos()
   const [series, setSeries] = useState<SerieEvolucion[] | null>(null)
   const [falta, setFalta] = useState<Falta | null>(null)
   const [intento, setIntento] = useState(0)
@@ -145,8 +154,10 @@ export function EvolucionValoraciones({
           if (vigente) setSeries(evolucion.series)
         },
         (fallo: unknown) => {
-          if (vigente)
-            setFalta(faltaDe(fallo, "No se pudo cargar la evolución. Revisa la conexión."))
+          if (!vigente) return
+          const error = faltaDe(fallo, "No se pudo cargar la evolución. Revisa la conexión.")
+          if (!error.reintentable) setSeries(null)
+          setFalta(error)
         },
       )
       return () => {
@@ -185,7 +196,9 @@ export function EvolucionValoraciones({
         <Text style={s.tenue}>
           Cada dato se compara solo con otras fechas de su misma serie: mismo dato, método y unidad.
         </Text>
-        {fotos && <FotosEvolucion clienteId={clienteId} fotos={fotos} />}
+        {fotos && (!falta || falta.reintentable) && (
+          <FotosEvolucion clienteId={clienteId} fotos={fotos} />
+        )}
       </View>
 
       {falta && (
@@ -231,6 +244,54 @@ export function EvolucionValoraciones({
   )
 }
 
+/** La ficha usa la serie que el cliente ha abierto, con el mismo método y versión. */
+export function DetalleSeriePublicada({
+  serie,
+  series,
+}: {
+  serie: SerieEvolucion
+  series: SerieEvolucion[]
+}): React.JSX.Element {
+  const s = useEstilos()
+  const { nombre, unidad, puntos } = serie
+  const rotulos = rotulosDeFecha(puntos)
+  const notas = notasDe(serie, visitaMasReciente(series))
+  const visitas = new Set(puntos.map((p) => p.valoracionId))
+  const comparable = !visitas.has(null) && visitas.size === puntos.length
+  return (
+    <View style={s.serie} testID={`serie ${nombre}`}>
+      <View style={s.textos}>
+        <Text style={s.nombre}>{nombre}</Text>
+        <Text style={s.tenue}>{serie.metodo ?? "Método sin indicar"} · Visita</Text>
+        {notas.map((nota) => (
+          <Text key={nota} style={s.tenue}>
+            {nota}
+          </Text>
+        ))}
+      </View>
+      {comparable && (
+        <ExploradorSerie
+          puntos={puntos}
+          unidad={unidad === "indice" ? "índice" : unidad}
+          descripcion={`Evolución de ${nombre}`}
+        />
+      )}
+      <Text style={s.nombre} accessibilityRole="header">
+        Historial completo
+      </Text>
+      {puntos.map((punto, i) => (
+        <Fila key={i} primera={i === 0}>
+          <View style={s.textos}>
+            <Text style={s.texto}>{rotulos[i]}</Text>
+            {punto.corregido && <Text style={s.marca}>Corregido</Text>}
+          </View>
+          <Text style={s.valor}>{conUnidad(punto.valor, unidad)}</Text>
+        </Fila>
+      ))}
+    </View>
+  )
+}
+
 function TarjetaSerie({
   serie,
   modo,
@@ -243,6 +304,7 @@ function TarjetaSerie({
   conMetodo: boolean
   notas: string[]
 }): React.JSX.Element {
+  const s = useEstilos()
   const [eleccion, setEleccion] = useState<[number, number] | null>(null)
   const [eligiendo, setEligiendo] = useState(false)
   const { nombre, unidad, puntos } = serie
@@ -396,7 +458,9 @@ function FotosEvolucion({
   clienteId: string
   fotos: FotosDeEvolucion
 }): React.JSX.Element {
-  const [abiertas, setAbiertas] = useState(false)
+  const s = useEstilos()
+  const privacidad = usePrivacidadFotos(true, true)
+  const abiertas = !privacidad.ocultas
   const [lista, setLista] = useState<MedioFoto[] | null>(null)
   const [falta, setFalta] = useState<Falta | null>(null)
   const [intento, setIntento] = useState(0)
@@ -421,7 +485,7 @@ function FotosEvolucion({
   const alternar = (): void => {
     setLista(null)
     setFalta(null)
-    setAbiertas((antes) => !antes)
+    privacidad.alternar()
   }
 
   return (
@@ -451,29 +515,31 @@ function FotosEvolucion({
   )
 }
 
-const s = StyleSheet.create({
-  contenido: { gap: 28 },
-  grupo: { gap: 14 },
-  serie: { backgroundColor: tema.superficie, borderRadius: 20, padding: 18, gap: 8 },
-  textos: { flex: 1, gap: 4 },
-  derecha: { alignItems: "flex-end", gap: 4, flexShrink: 1 },
-  selector: { gap: 8 },
-  nombre: { color: tema.texto, fontFamily: tema.fuenteBoton, fontSize: 17 },
-  etiqueta: { color: tema.texto, fontFamily: tema.fuenteSemi, fontSize: 15 },
-  texto: { color: tema.texto, fontFamily: tema.fuenteTexto, fontSize: 15 },
-  fuerte: { color: tema.texto, fontFamily: tema.fuenteBoton, fontSize: 15 },
-  valor: { color: tema.textoSecundario, fontFamily: tema.fuenteTexto, fontSize: 15 },
-  tenue: { color: tema.textoTenue, fontFamily: tema.fuenteTexto, fontSize: 14, lineHeight: 20 },
-  vacio: { color: tema.textoTenue, fontFamily: tema.fuenteTexto, fontSize: 15, lineHeight: 22 },
-  alerta: { color: tema.aviso, fontFamily: tema.fuenteSemi, fontSize: 14, lineHeight: 20 },
-  marca: {
-    color: tema.acento,
-    fontFamily: tema.fuenteSemi,
-    fontSize: 12,
-    borderWidth: 1,
-    borderColor: tema.bordeDestacado,
-    borderRadius: 999,
-    paddingHorizontal: 8,
-    paddingVertical: 2,
-  },
-})
+const useEstilos = crearEstilos(({ tema }) =>
+  StyleSheet.create({
+    contenido: { gap: 28 },
+    grupo: { gap: 14 },
+    serie: { backgroundColor: tema.superficie, borderRadius: 20, padding: 18, gap: 8 },
+    textos: { flex: 1, gap: 4 },
+    derecha: { alignItems: "flex-end", gap: 4, flexShrink: 1 },
+    selector: { gap: 8 },
+    nombre: { color: tema.texto, fontFamily: tema.fuenteBoton, fontSize: 17 },
+    etiqueta: { color: tema.texto, fontFamily: tema.fuenteSemi, fontSize: 15 },
+    texto: { color: tema.texto, fontFamily: tema.fuenteTexto, fontSize: 15 },
+    fuerte: { color: tema.texto, fontFamily: tema.fuenteBoton, fontSize: 15 },
+    valor: { color: tema.textoSecundario, fontFamily: tema.fuenteTexto, fontSize: 15 },
+    tenue: { color: tema.textoTenue, fontFamily: tema.fuenteTexto, fontSize: 14, lineHeight: 20 },
+    vacio: { color: tema.textoTenue, fontFamily: tema.fuenteTexto, fontSize: 15, lineHeight: 22 },
+    alerta: { color: tema.aviso, fontFamily: tema.fuenteSemi, fontSize: 14, lineHeight: 20 },
+    marca: {
+      color: tema.acento,
+      fontFamily: tema.fuenteSemi,
+      fontSize: 12,
+      borderWidth: 1,
+      borderColor: tema.bordeDestacado,
+      borderRadius: 999,
+      paddingHorizontal: 8,
+      paddingVertical: 2,
+    },
+  }),
+)

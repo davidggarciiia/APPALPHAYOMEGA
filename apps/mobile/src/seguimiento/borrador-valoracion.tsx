@@ -1,5 +1,9 @@
-import { useRef, useState } from "react"
+import { useContext, useEffect, useRef, useState } from "react"
 import { Pressable, StyleSheet, Text, View } from "react-native"
+import { PASOS_INICIALES } from "@alpha-omega/shared"
+import type { ApiMedios } from "./medios-api"
+import { FotosIniciales } from "./fotos-iniciales"
+import { PasosVisita, retomar, TITULO_PASO } from "./pasos-visita"
 import type {
   BloqueValoracion,
   CambiarValoracion,
@@ -9,13 +13,19 @@ import type {
   ValoracionProfesional,
 } from "@alpha-omega/shared"
 
-import { AvisoDeError, BotonPrincipal, BotonSecundario, Campo } from "../componentes/formulario"
+import {
+  SubirFormulario,
+  AvisoDeError,
+  BotonPrincipal,
+  BotonSecundario,
+  Campo,
+} from "../componentes/formulario"
 import { useSalidaProtegida } from "../componentes/salida-protegida"
 import { Fila, Tarjeta, Titulo } from "../entrenamiento/plan/piezas"
 import { Dialogo, Enlace } from "../entrenamiento/sesion/controles"
 import { faltaDe } from "../lib/errores"
 import { ErrorDePeticion } from "../lib/http"
-import { tema } from "../tema"
+import { crearEstilos } from "../tema"
 import { BloqueBioimpedancia } from "./bioimpedancia-valoracion"
 import { BloquePliegues } from "./pliegues-valoracion"
 import { BloquePruebas, type ReferenciaPrueba } from "./pruebas-valoracion"
@@ -25,6 +35,7 @@ import {
   edicionDe,
   type CampoCorporal,
   type EdicionValoracion,
+  type ReferenciaPliegue,
 } from "./valoracion-modelo"
 
 type Estado = "guardado" | "cambios" | "guardando" | "publicando" | "error" | "conflicto"
@@ -66,6 +77,7 @@ function BloqueMedidas({
   cambiarCampo: (id: string, cambio: Partial<CampoCorporal>) => void
   bloqueado: boolean
 }): React.JSX.Element {
+  const s = useEstilos()
   if (definiciones.length === 0)
     return <Text style={s.tenue}>Esta visita no tiene medidas en su plantilla.</Text>
   return (
@@ -85,12 +97,14 @@ function BloqueMedidas({
                 maxLength={8}
                 onChangeText={(texto) => cambiarCampo(d.id, { texto })}
               />
-              {d.instrumento && <Text style={s.tenue}>{d.instrumento}</Text>}
+              {d.instrumento && d.instrumento !== "Cinta métrica" && (
+                <Text style={s.tenue}>{d.instrumento}</Text>
+              )}
             </View>
             <Pressable
               accessibilityRole="checkbox"
               aria-checked={valor.noRealizado}
-              accessibilityLabel={`No realizado — ${d.nombre}`}
+              accessibilityLabel={`No realizado — ${nombre}`}
               accessibilityState={{ checked: valor.noRealizado, disabled: bloqueado }}
               disabled={bloqueado}
               onPress={() => cambiarCampo(d.id, { noRealizado: !valor.noRealizado })}
@@ -117,6 +131,7 @@ function Resumen({
   editar: (cambio: Partial<EdicionValoracion>) => void
   bloqueado: boolean
 }): React.JSX.Element {
+  const s = useEstilos()
   const documento = valoracion.borrador!.documento
   const anotadas = [
     ...documento.definiciones.corporales.filter((d) => {
@@ -161,18 +176,21 @@ function Resumen({
         <View style={s.chips}>
           {anotadas.map((d) => {
             const elegido = edicion.destacados.includes(d.id)
+            const etiqueta = [d.nombre, "variante" in d ? d.variante : d.lateralidad]
+              .filter(Boolean)
+              .join(" · ")
             return (
               <Pressable
                 key={d.id}
                 accessibilityRole="checkbox"
                 aria-checked={elegido}
-                accessibilityLabel={`Destacar ${d.nombre}`}
+                accessibilityLabel={`Destacar ${etiqueta}`}
                 accessibilityState={{ checked: elegido, disabled: bloqueado }}
                 disabled={bloqueado}
                 onPress={() => alternar(d.id)}
                 style={[s.chip, elegido && s.chipElegido]}
               >
-                <Text style={[s.textoChip, elegido && s.textoChipElegido]}>{d.nombre}</Text>
+                <Text style={[s.textoChip, elegido && s.textoChipElegido]}>{etiqueta}</Text>
               </Pressable>
             )
           })}
@@ -189,7 +207,9 @@ function Resumen({
  */
 export function BorradorValoracion({
   valoracion: inicial,
+  medios,
   referencias,
+  plieguesAnteriores,
   fechaNacimiento,
   cambiar,
   recargar,
@@ -199,7 +219,9 @@ export function BorradorValoracion({
   volver,
 }: {
   valoracion: ValoracionProfesional
+  medios?: ApiMedios
   referencias: ReferenciaPrueba[]
+  plieguesAnteriores?: Record<string, ReferenciaPliegue>
   fechaNacimiento?: string | null
   cambiar: (datos: CambiarValoracion) => Promise<ValoracionProfesional>
   recargar: () => Promise<ValoracionProfesional>
@@ -208,24 +230,51 @@ export function BorradorValoracion({
   publicada: (publicacion: PublicacionValoracion) => void
   volver: () => void
 }): React.JSX.Element {
+  const s = useEstilos()
   const [valoracion, setValoracion] = useState(inicial)
   const [edicion, setEdicion] = useState(() => edicionDe(inicial))
   const [estado, setEstado] = useState<Estado>("guardado")
   const [error, setError] = useState("")
   const [confirmandoPublicacion, setConfirmandoPublicacion] = useState(false)
-  const { proteger, permitir, proteccion } = useSalidaProtegida(estado !== "guardado")
-  const [abierta, setAbierta] = useState<Seccion>(
-    () => inicial.borrador!.documento.bloques.find((b) => CON_FORMULARIO.includes(b)) ?? "resumen",
+  const subir = useContext(SubirFormulario)
+  const [ocupadoFoto, bloquearFoto] = useState(false)
+  const [fotos, contarFotos] = useState<number | null>(null)
+  const [editarFecha, verFecha] = useState(false)
+  const guiada = !!medios && inicial.borrador!.documento.bloques.join() === PASOS_INICIALES.join()
+  const { proteger, permitir, proteccion } = useSalidaProtegida(
+    ocupadoFoto || estado !== "guardado",
+  )
+  const [abierta, setAbierta] = useState<Seccion>(() =>
+    guiada
+      ? retomar(inicial.borrador!.documento)
+      : (inicial.borrador!.documento.bloques.find((b) => CON_FORMULARIO.includes(b)) ?? "resumen"),
   )
   const enCurso = useRef(false)
   // La misma operación en cada reintento: una respuesta perdida no publica dos veces.
   const operacionPublicar = useRef<string | null>(null)
   const borrador = valoracion.borrador!
-  const bloqueado = estado === "guardando" || estado === "publicando"
-  const secciones: Seccion[] = [
-    ...borrador.documento.bloques.filter((b) => CON_FORMULARIO.includes(b)),
-    "resumen",
-  ]
+  const bloqueado = ocupadoFoto || estado === "guardando" || estado === "publicando"
+  useEffect(() => {
+    if (!guiada || !medios || abierta !== "resumen" || fotos !== null) return
+    let vivo = true
+    void medios
+      .fotosDeValoracion(valoracion.clienteId, valoracion.id)
+      .then(({ fotos: lista }) => {
+        if (vivo) contarFotos(lista.filter((f) => f.estado === "disponible").length)
+      })
+      .catch(() => undefined)
+    return () => {
+      vivo = false
+    }
+  }, [guiada, medios, abierta, fotos, valoracion.id, valoracion.clienteId])
+  const secciones: Seccion[] = guiada
+    ? [abierta]
+    : [
+        ...borrador.documento.bloques.filter(
+          (b) => CON_FORMULARIO.includes(b) || (b === "fotos" && !!medios),
+        ),
+        "resumen",
+      ]
 
   const editar = (cambio: Partial<EdicionValoracion>): void => {
     if (enCurso.current) return
@@ -248,7 +297,7 @@ export function BorradorValoracion({
     )
   }
 
-  const guardar = async (): Promise<void> => {
+  const guardar = async (despues?: () => void): Promise<void> => {
     if (enCurso.current) return
     const datos = cambioDe(valoracion, edicion)
     if ("error" in datos) {
@@ -263,6 +312,7 @@ export function BorradorValoracion({
       setValoracion(guardada)
       setEdicion(edicionDe(guardada))
       setEstado("guardado")
+      despues?.()
     } catch (fallo) {
       if (fallo instanceof ErrorDePeticion && fallo.detalle.codigo === "revision_obsoleta")
         conflicto()
@@ -275,6 +325,21 @@ export function BorradorValoracion({
     }
   }
 
+  const ir = (paso: Seccion): void => {
+    if (paso === abierta || bloqueado || estado === "conflicto") return
+    const mover = () => {
+      setAbierta(paso)
+      verFecha(false)
+      setError("")
+      subir?.()
+    }
+    if (estado === "guardado") mover()
+    else void guardar(mover)
+  }
+  const siguiente: Seccion =
+    abierta === "resumen"
+      ? "resumen"
+      : (PASOS_INICIALES[PASOS_INICIALES.indexOf(abierta) + 1] ?? "resumen")
   const publicarAhora = async (): Promise<void> => {
     if (enCurso.current || estado !== "guardado") return
     enCurso.current = true
@@ -353,25 +418,58 @@ export function BorradorValoracion({
         </View>
         <Enlace texto="Volver" onPress={() => proteger(volver)} />
       </View>
-      <Campo
-        etiqueta="Fecha de toma (AAAA-MM-DD)"
-        value={edicion.fechaToma}
-        editable={!bloqueado}
-        onChangeText={(fechaToma) => editar({ fechaToma })}
-        maxLength={10}
-      />
+      {guiada && (
+        <PasosVisita
+          actual={abierta}
+          ir={ir}
+          bloqueado={bloqueado || estado === "conflicto"}
+          documento={borrador.documento}
+          edicion={edicion}
+          fotos={fotos}
+        />
+      )}
+      {guiada && !editarFecha ? (
+        <Enlace
+          texto={"Fecha de toma · " + edicion.fechaToma.split("-").reverse().join("/")}
+          onPress={() => {
+            if (!bloqueado) verFecha(true)
+          }}
+        />
+      ) : (
+        <Campo
+          etiqueta="Fecha de toma (AAAA-MM-DD)"
+          value={edicion.fechaToma}
+          editable={!bloqueado}
+          onChangeText={(fechaToma) => editar({ fechaToma })}
+          maxLength={10}
+        />
+      )}
       {secciones.map((seccion) => (
         <View key={seccion} style={s.grupo}>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityState={{ expanded: abierta === seccion }}
-            accessibilityLabel={NOMBRE_DE_SECCION[seccion]}
-            onPress={() => setAbierta(seccion)}
-            style={s.encabezado}
-          >
-            <Titulo>{NOMBRE_DE_SECCION[seccion]}</Titulo>
-            <Text style={s.tenue}>{abierta === seccion ? "Abierto" : "Abrir"}</Text>
-          </Pressable>
+          {!guiada && (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityState={{ expanded: abierta === seccion }}
+              accessibilityLabel={NOMBRE_DE_SECCION[seccion]}
+              disabled={bloqueado}
+              onPress={() => setAbierta(seccion)}
+              style={s.encabezado}
+            >
+              <Titulo>{NOMBRE_DE_SECCION[seccion]}</Titulo>
+              <Text style={s.tenue}>{abierta === seccion ? "Abierto" : "Abrir"}</Text>
+            </Pressable>
+          )}
+          {abierta === seccion && seccion === "fotos" && medios && (
+            <FotosIniciales
+              api={medios}
+              clienteId={valoracion.clienteId}
+              valoracionId={valoracion.id}
+              fechaToma={edicion.fechaToma}
+              nuevoId={nuevoId}
+              alBloquear={bloquearFoto}
+              alContar={contarFotos}
+            />
+          )}
           {abierta === seccion && seccion === "medidas" && (
             <BloqueMedidas
               definiciones={corporalesDe(valoracion, "medidas")}
@@ -385,6 +483,7 @@ export function BorradorValoracion({
               definiciones={corporalesDe(valoracion, "pliegues")}
               campos={edicion.corporales}
               grasa={edicion.grasa}
+              anteriores={plieguesAnteriores}
               fechaNacimiento={fechaNacimiento}
               fechaToma={edicion.fechaToma}
               cambiarCampo={campo}
@@ -424,6 +523,27 @@ export function BorradorValoracion({
         <View style={s.grupo}>
           <BotonSecundario texto="Cargar versión guardada" onPress={() => void resolver(false)} />
           <BotonSecundario texto="Conservar mi edición" onPress={() => void resolver(true)} />
+        </View>
+      ) : guiada && abierta !== "resumen" ? (
+        <View style={s.grupo}>
+          <BotonPrincipal
+            flecha
+            texto={
+              siguiente === "resumen"
+                ? "Revisar y publicar"
+                : "Siguiente · " + TITULO_PASO[siguiente]
+            }
+            ocupado={estado === "guardando"}
+            deshabilitado={bloqueado}
+            onPress={() => ir(siguiente)}
+          />
+          <BotonSecundario
+            texto="Guardar y salir"
+            deshabilitado={bloqueado}
+            onPress={() =>
+              estado === "guardado" ? volver() : void guardar(() => permitir(volver))
+            }
+          />
         </View>
       ) : (
         <View style={s.grupo}>
@@ -466,43 +586,45 @@ export function BorradorValoracion({
   )
 }
 
-const s = StyleSheet.create({
-  contenido: { gap: 20 },
-  grupo: { gap: 12 },
-  cabecera: { flexDirection: "row", gap: 12, alignItems: "flex-start" },
-  encabezado: {
-    minHeight: 44,
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    gap: 12,
-  },
-  textos: { flex: 1, gap: 4 },
-  titulo: { color: tema.texto, fontFamily: tema.fuenteBoton, fontSize: 20 },
-  subtitulo: { color: tema.texto, fontFamily: tema.fuenteSemi, fontSize: 15 },
-  estado: { color: tema.textoTenue, fontFamily: tema.fuenteTexto, fontSize: 13 },
-  estadoAviso: { color: tema.aviso },
-  tenue: { color: tema.textoTenue, fontFamily: tema.fuenteTexto, fontSize: 13, lineHeight: 18 },
-  marca: {
-    minHeight: 44,
-    paddingHorizontal: 10,
-    borderRadius: 10,
-    borderWidth: 1,
-    borderColor: tema.bordeFuerte,
-    justifyContent: "center",
-  },
-  marcaActiva: { borderColor: tema.acento },
-  textoMarca: { color: tema.textoSecundario, fontFamily: tema.fuenteTexto, fontSize: 13 },
-  chips: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
-  chip: {
-    minHeight: 44,
-    paddingHorizontal: 14,
-    borderRadius: 22,
-    borderWidth: 1,
-    borderColor: tema.bordeFuerte,
-    justifyContent: "center",
-  },
-  chipElegido: { borderColor: tema.acento, backgroundColor: tema.acentoSuave },
-  textoChip: { color: tema.textoSecundario, fontFamily: tema.fuenteTexto, fontSize: 14 },
-  textoChipElegido: { color: tema.texto },
-})
+const useEstilos = crearEstilos(({ tema }) =>
+  StyleSheet.create({
+    contenido: { gap: 20 },
+    grupo: { gap: 12 },
+    cabecera: { flexDirection: "row", gap: 12, alignItems: "flex-start" },
+    encabezado: {
+      minHeight: 44,
+      flexDirection: "row",
+      alignItems: "center",
+      justifyContent: "space-between",
+      gap: 12,
+    },
+    textos: { flex: 1, gap: 4 },
+    titulo: { color: tema.texto, fontFamily: tema.fuenteBoton, fontSize: 20 },
+    subtitulo: { color: tema.texto, fontFamily: tema.fuenteSemi, fontSize: 15 },
+    estado: { color: tema.textoTenue, fontFamily: tema.fuenteTexto, fontSize: 13 },
+    estadoAviso: { color: tema.aviso },
+    tenue: { color: tema.textoTenue, fontFamily: tema.fuenteTexto, fontSize: 13, lineHeight: 18 },
+    marca: {
+      minHeight: 44,
+      paddingHorizontal: 10,
+      borderRadius: 10,
+      borderWidth: 1,
+      borderColor: tema.bordeFuerte,
+      justifyContent: "center",
+    },
+    marcaActiva: { borderColor: tema.acento },
+    textoMarca: { color: tema.textoSecundario, fontFamily: tema.fuenteTexto, fontSize: 13 },
+    chips: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
+    chip: {
+      minHeight: 44,
+      paddingHorizontal: 14,
+      borderRadius: 22,
+      borderWidth: 1,
+      borderColor: tema.bordeFuerte,
+      justifyContent: "center",
+    },
+    chipElegido: { borderColor: tema.acento, backgroundColor: tema.acentoSuave },
+    textoChip: { color: tema.textoSecundario, fontFamily: tema.fuenteTexto, fontSize: 14 },
+    textoChipElegido: { color: tema.texto },
+  }),
+)

@@ -13,7 +13,7 @@ import { fechaLegible } from "../entrenamiento/fechas"
 import { Enlace } from "../entrenamiento/sesion/controles"
 import { faltaDe } from "../lib/errores"
 import { ErrorDePeticion } from "../lib/http"
-import { tema } from "../tema"
+import { crearEstilos } from "../tema"
 
 const BLOQUES: Array<{ valor: BloqueValoracion; texto: string }> = [
   { valor: "medidas", texto: "Medidas" },
@@ -45,6 +45,7 @@ export function EditorPautaRevision({
   recargar: () => Promise<ProximaRevision>
   cerrar: () => void
 }): React.JSX.Element {
+  const s = useEstilos()
   const [proxima, setProxima] = useState(inicial)
   const pauta = proxima.pauta
   const [modo, setModo] = useState<"fecha" | "intervalo">(pauta?.fecha ? "fecha" : "intervalo")
@@ -174,21 +175,23 @@ export function EditorPautaRevision({
   )
 }
 
-const s = StyleSheet.create({
-  contenido: { gap: 16 },
-  cabecera: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
-  titulo: { color: tema.texto, fontFamily: tema.fuenteBoton, fontSize: 20 },
-  subtitulo: { color: tema.texto, fontFamily: tema.fuenteSemi, fontSize: 15 },
-  texto: { color: tema.texto, fontFamily: tema.fuenteTexto, fontSize: 15 },
-  fila: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
-  chip: {
-    minHeight: 44,
-    paddingHorizontal: 14,
-    borderRadius: 22,
-    borderWidth: 1,
-    borderColor: tema.bordeFuerte,
-    justifyContent: "center",
-  },
-  chipElegido: { borderColor: tema.acento, backgroundColor: tema.acentoSuave },
-  textoChip: { color: tema.texto, fontFamily: tema.fuenteTexto, fontSize: 14 },
-})
+const useEstilos = crearEstilos(({ tema }) =>
+  StyleSheet.create({
+    contenido: { gap: 16 },
+    cabecera: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
+    titulo: { color: tema.texto, fontFamily: tema.fuenteBoton, fontSize: 20 },
+    subtitulo: { color: tema.texto, fontFamily: tema.fuenteSemi, fontSize: 15 },
+    texto: { color: tema.texto, fontFamily: tema.fuenteTexto, fontSize: 15 },
+    fila: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
+    chip: {
+      minHeight: 44,
+      paddingHorizontal: 14,
+      borderRadius: 22,
+      borderWidth: 1,
+      borderColor: tema.bordeFuerte,
+      justifyContent: "center",
+    },
+    chipElegido: { borderColor: tema.acento, backgroundColor: tema.acentoSuave },
+    textoChip: { color: tema.texto, fontFamily: tema.fuenteTexto, fontSize: 14 },
+  }),
+)

@@ -1,10 +1,14 @@
 import {
+  FechaAgendaSchema,
   limitesDeDefinicion,
+  problemasDeResultadoPrueba,
   valorAdmisible,
+  versionarDefinicionCorporal,
   type CambiarValoracion,
   type DefinicionCorporal,
   type DefinicionPrueba,
   type DocumentoValoracion,
+  type MetricaDePrueba,
   type ResultadoCorporal,
   type ResultadoPrueba,
   type ValoracionProfesional,
@@ -77,12 +81,49 @@ function campoCorporal(r: ResultadoCorporal): CampoCorporal {
   return { ...CAMPO_CORPORAL_VACIO, lecturas }
 }
 
-function campoPrueba(r: ResultadoPrueba): CampoPrueba {
+/** La ficha con ritmo usa km y min:seg. Cooper anterior sigue en m y s. */
+export const cooperConRitmo = (d: DefinicionPrueba): boolean =>
+  d.tipo === "cooper" && d.metricas.some((m) => m.clave === "ritmoMedio" && m.unidad === "s")
+
+export function unidadDeFicha(d: DefinicionPrueba, m: MetricaDePrueba): string {
+  if (cooperConRitmo(d)) {
+    if (m.clave === "distancia" && m.unidad === "m") return "km"
+    if (m.clave === "duracion" && m.unidad === "s") return "min:seg"
+    if (m.clave === "ritmoMedio") return "min:seg/km"
+  }
+  if (d.nombre === "Course navette" && m.unidad === "puntos") return "palier"
+  return m.unidad
+}
+
+function valorDeFicha(d: DefinicionPrueba, m: MetricaDePrueba, valor: number): string {
+  const unidad = unidadDeFicha(d, m)
+  // El servidor admite centésimas de metro y de segundo. Evita perderlas al reeditar.
+  if (unidad === "km") return decimal(Number((valor / 1000).toFixed(5)))
+  if (unidad.startsWith("min:seg")) {
+    const segundos = Number((valor % 60).toFixed(2))
+    return `${Math.floor(valor / 60)}:${segundos < 10 ? "0" : ""}${decimal(segundos)}`
+  }
+  return decimal(valor)
+}
+
+export function marcaDePrueba(d: DefinicionPrueba, m: MetricaDePrueba, valor: number): string {
+  const texto = valorDeFicha(d, m, valor)
+  const unidad = unidadDeFicha(d, m)
+  if (unidad === "palier") return `Palier ${texto}`
+  return `${texto} ${unidad.replace("min:seg", "min")}`
+}
+
+function campoPrueba(r: ResultadoPrueba, d?: DefinicionPrueba): CampoPrueba {
   if (r.estado === "registrado")
     return {
       ...CAMPO_PRUEBA_VACIO,
       estado: "registrado",
-      valores: Object.fromEntries(Object.entries(r.valores).map(([k, v]) => [k, decimal(v)])),
+      valores: Object.fromEntries(
+        Object.entries(r.valores).map(([k, v]) => {
+          const m = d?.metricas.find((metrica) => metrica.clave === k)
+          return [k, d && m ? valorDeFicha(d, m, v) : decimal(v)]
+        }),
+      ),
       protocoloCompleto: r.protocoloCompleto,
       fecha: r.fecha ?? "",
       notas: r.notas ?? "",
@@ -99,7 +140,15 @@ export function edicionDe(valoracion: ValoracionProfesional): EdicionValoracion 
   return {
     fechaToma: borrador.fechaToma,
     corporales: Object.fromEntries(d.corporales.map((r) => [r.definicionId, campoCorporal(r)])),
-    pruebas: Object.fromEntries(d.pruebas.map((r) => [r.definicionId, campoPrueba(r)])),
+    pruebas: Object.fromEntries(
+      d.pruebas.map((r) => [
+        r.definicionId,
+        campoPrueba(
+          r,
+          d.definiciones.pruebas.find((p) => p.id === r.definicionId),
+        ),
+      ]),
+    ),
     grasa: d.grasaPorPliegues
       ? {
           texto: decimal(d.grasaPorPliegues.valorPct),
@@ -113,8 +162,7 @@ export function edicionDe(valoracion: ValoracionProfesional): EdicionValoracion 
   }
 }
 
-const esFecha = (texto: string): boolean =>
-  /^\d{4}-\d{2}-\d{2}$/.test(texto) && !Number.isNaN(Date.parse(texto))
+const esFecha = (texto: string): boolean => FechaAgendaSchema.safeParse(texto).success
 const textoONulo = (texto: string): string | null => (texto.trim() === "" ? null : texto.trim())
 
 type Fallo = { error: string }
@@ -123,10 +171,56 @@ function leerNumero(texto: string, nombre: string): number | null | Fallo {
   const valor = leerDecimal(texto)
   if (valor === null) return null
   if (Number.isNaN(valor)) return { error: `${nombre}: escribe un número, por ejemplo 12,5.` }
-  return Math.round(valor * 100) / 100
+  if (/[.,]\d{3,}/.test(texto)) return { error: `${nombre}: usa como máximo dos decimales.` }
+  return valor
 }
 
-function corporal(d: DefinicionCorporal, campo: CampoCorporal): ResultadoCorporal | Fallo {
+export type ReferenciaPliegue = { fecha: string; valor: number }
+
+/** Solo resultados publicados de la visita enlazada. Las lecturas originales y notas no se copian. */
+export function referenciasPliegues(
+  actual: ValoracionProfesional,
+  anterior: ValoracionProfesional | null,
+): Record<string, ReferenciaPliegue> {
+  const ref = anterior?.publicacion
+  if (
+    !ref ||
+    !actual.borrador ||
+    anterior?.clienteId !== actual.clienteId ||
+    anterior.id !== actual.anteriorId ||
+    ref.valoracionId !== anterior.id ||
+    actual.id === anterior.id
+  )
+    return {}
+  const previas = new Map(ref.documento.definiciones.corporales.map((d) => [d.id, d]))
+  const actuales = new Map(actual.borrador.documento.definiciones.corporales.map((d) => [d.id, d]))
+  const referencias: Record<string, ReferenciaPliegue> = {}
+  for (const punto of ref.documento.corporales) {
+    if (punto.estado !== "registrado") continue
+    const anterior = previas.get(punto.definicionId)
+    const actual = actuales.get(punto.definicionId)
+    if (
+      !anterior ||
+      !actual ||
+      actual.bloque !== "pliegues" ||
+      anterior.version !== actual.version ||
+      versionarDefinicionCorporal(anterior, actual).version !== actual.version
+    )
+      continue
+    referencias[actual.id] = { fecha: ref.fechaToma, valor: punto.valor }
+  }
+  return referencias
+}
+
+export function lecturaValida(d: DefinicionCorporal, texto: string): boolean {
+  const valor = leerNumero(texto, d.nombre)
+  return typeof valor === "number" && valorAdmisible(d, valor)
+}
+
+export function resultadoCorporal(
+  d: DefinicionCorporal,
+  campo: CampoCorporal,
+): ResultadoCorporal | Fallo {
   if (campo.noRealizado)
     return { definicionId: d.id, estado: "noRealizado", motivo: textoONulo(campo.motivo) }
   const { min, max, ceroValido } = limitesDeDefinicion(d)
@@ -153,13 +247,41 @@ function corporal(d: DefinicionCorporal, campo: CampoCorporal): ResultadoCorpora
     : { definicionId: d.id, estado: "registrado", valor, ...conLecturas }
 }
 
-function prueba(d: DefinicionPrueba, campo: CampoPrueba): ResultadoPrueba | Fallo {
+function leerMetrica(
+  d: DefinicionPrueba,
+  m: MetricaDePrueba,
+  texto: string,
+): number | null | Fallo {
+  const unidad = unidadDeFicha(d, m)
+  const nombre = `${d.nombre}, ${m.nombre}`
+  if (!texto) return null
+  if (unidad === "km") {
+    if (!/^\d+([.,]\d{1,5})?$/.test(texto))
+      return { error: `${nombre}: escribe los km, por ejemplo 2,475.` }
+    const metros = Number((Number(texto.replace(",", ".")) * 1000).toFixed(2))
+    if (metros > 20000) return { error: `${nombre}: indica hasta 20 km.` }
+    return metros
+  }
+  if (unidad.startsWith("min:seg")) {
+    const partes = /^(\d{1,3}):([0-5]\d(?:[.,]\d{1,2})?)$/.exec(texto)
+    if (!partes) return { error: `${nombre}: usa min:seg, por ejemplo 5:08.` }
+    const segundos = Number(partes[1]) * 60 + Number(partes[2]!.replace(",", "."))
+    if (segundos > 7200) return { error: `${nombre}: indica hasta 120:00.` }
+    // 1:08,04 debe llegar como 68,04 y no 68,03999999999999.
+    return Number(segundos.toFixed(2))
+  }
+  return leerNumero(texto, nombre)
+}
+
+export function resultadoPrueba(d: DefinicionPrueba, campo: CampoPrueba): ResultadoPrueba | Fallo {
   if (campo.estado === "pendiente") return { definicionId: d.id, estado: "pendiente" }
   if (campo.estado === "noRealizado")
     return { definicionId: d.id, estado: "noRealizado", motivo: textoONulo(campo.motivo) }
+  if (d.observacional && !campo.notas.trim())
+    return { error: `${d.nombre}: escribe una observación.` }
   const valores: Record<string, number> = {}
   for (const m of d.metricas) {
-    const valor = leerNumero(campo.valores[m.clave] ?? "", `${d.nombre}, ${m.nombre}`)
+    const valor = leerMetrica(d, m, campo.valores[m.clave]?.trim() ?? "")
     if (valor === null) {
       if (!m.opcional) return { error: `${d.nombre}: falta ${m.nombre.toLowerCase()}.` }
       continue
@@ -167,6 +289,8 @@ function prueba(d: DefinicionPrueba, campo: CampoPrueba): ResultadoPrueba | Fall
     if (typeof valor !== "number") return valor
     valores[m.clave] = valor
   }
+  const [problema] = problemasDeResultadoPrueba(d, valores)
+  if (problema) return { error: problema }
   if (campo.protocoloCompleto === null)
     return { error: `${d.nombre}: indica si se completó el protocolo.` }
   if (campo.fecha.trim() !== "" && !esFecha(campo.fecha.trim()))
@@ -204,7 +328,7 @@ export function cambioDe(
       corporales.push(r)
       continue
     }
-    const resultado = corporal(d, campo)
+    const resultado = resultadoCorporal(d, campo)
     if ("error" in resultado) return resultado
     corporales.push(resultado)
   }
@@ -216,7 +340,7 @@ export function cambioDe(
       pruebas.push(r)
       continue
     }
-    const resultado = prueba(d, campo)
+    const resultado = resultadoPrueba(d, campo)
     if ("error" in resultado) return resultado
     pruebas.push(resultado)
   }

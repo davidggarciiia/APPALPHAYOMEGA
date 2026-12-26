@@ -1,5 +1,5 @@
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react-native"
-import { crearPruebaEstandar } from "@alpha-omega/shared"
+import { crearPruebaEstandar, PASOS_INICIALES, protocoloInicial } from "@alpha-omega/shared"
 import type {
   CambiarValoracion,
   CrearValoracion,
@@ -629,7 +629,156 @@ it("una nueva revisión deja elegir los bloques y no crea nada sin ninguno", asy
   await render(<ValoracionesProfesional clienteId={CLIENTE} api={falsa} nuevoId={nuevoId} />)
   await fireEvent.press(await screen.findByRole("button", { name: "Nueva revisión" }))
   await fireEvent.press(screen.getByRole("checkbox", { name: "Medidas" }))
-  await fireEvent.press(screen.getByRole("button", { name: "Crear revisión" }))
-  expect(await screen.findByText(/Elige al menos un bloque/)).toBeTruthy()
+  expect(
+    screen.getByRole("button", { name: "Crear revisión" }).props.accessibilityState,
+  ).toMatchObject({ disabled: true })
+  expect(screen.getByText(/Elige al menos un bloque/)).toBeTruthy()
+  await fireEvent.press(screen.getByRole("checkbox", { name: "Medidas" }))
+  expect(screen.queryByText(/Elige al menos un bloque/)).toBeNull()
+  expect(
+    screen.getByRole("button", { name: "Crear revisión" }).props.accessibilityState,
+  ).toMatchObject({ disabled: false })
   expect(falsa.crear).not.toHaveBeenCalled()
 })
+
+it("una revisión muestra solo pliegues anteriores compatibles y jamás copia sus resultados", async () => {
+  const pliegue: DefinicionCorporal = {
+    ...peso,
+    id: nuevoId(),
+    nombre: "Tríceps",
+    bloque: "pliegues",
+    magnitud: "pliegue",
+    unidad: "mm",
+    instrumento: "Plicómetro",
+  }
+  const otro: DefinicionCorporal = { ...pliegue, id: nuevoId(), nombre: "Abdominal" }
+  const anterior = publicada()
+  const doc = anterior.publicacion!.documento
+  doc.definiciones.corporales = [pliegue, otro]
+  doc.bloques = ["pliegues"]
+  doc.corporales = [
+    { definicionId: pliegue.id, estado: "registrado", valor: 12.15 },
+    { definicionId: otro.id, estado: "registrado", valor: 34.5 },
+  ]
+  const actual = visita()
+  actual.id = nuevoId()
+  actual.tipo = "revision"
+  actual.anteriorId = anterior.id
+  actual.borrador!.fechaToma = "2026-10-24"
+  const borrador = actual.borrador!.documento
+  borrador.bloques = ["pliegues"]
+  borrador.definiciones.corporales = [
+    { ...pliegue, nombre: "Brazo" },
+    { ...otro, version: 2 },
+  ]
+  borrador.corporales = [
+    { definicionId: pliegue.id, estado: "pendiente" },
+    { definicionId: otro.id, estado: "pendiente" },
+  ]
+  const falsa = api({ corporales: borrador.definiciones.corporales, revision: 1, pruebas: [] })
+  falsa.listar.mockResolvedValue({
+    total: 1,
+    valoraciones: [
+      {
+        id: anterior.id,
+        estado: "publicada",
+        tipo: "inicial",
+        fechaToma: anterior.publicacion!.fechaToma,
+        publicadaEn: anterior.publicacion!.publicadaEn,
+        numeroPublicacion: 1,
+      },
+    ],
+  })
+  falsa.crear.mockResolvedValue(actual)
+  falsa.leer.mockResolvedValue(anterior)
+  await render(<ValoracionesProfesional clienteId={CLIENTE} api={falsa} nuevoId={nuevoId} />)
+  await fireEvent.press(await screen.findByRole("button", { name: "Nueva revisión" }))
+  await fireEvent.press(screen.getByRole("button", { name: "Crear revisión" }))
+  expect(await screen.findByText("24 sep 2026 · 12,15 mm")).toBeTruthy()
+  expect(screen.queryByText(/34,5/)).toBeNull()
+  const valor = screen.getByLabelText("Valor adoptado (mm) — Brazo")
+  expect(valor).toHaveProp("value", "")
+  await fireEvent.changeText(valor, "12,21")
+  expect(screen.getByText("+0,06 mm")).toBeTruthy()
+  expect(falsa.cambiar).not.toHaveBeenCalled()
+  expect(falsa.publicar).not.toHaveBeenCalled()
+})
+
+it("ofrece el plicómetro desde la primera visita sin crear medidas ni publicar por defecto", async () => {
+  const falsa = api({ revision: 0, corporales: [], pruebas: [] })
+  await render(<ValoracionesProfesional clienteId={CLIENTE} api={falsa} nuevoId={nuevoId} />)
+  await fireEvent.press(await screen.findByRole("button", { name: "Configurar plicómetro" }))
+  await fireEvent.changeText(screen.getByLabelText("Nombres de los pliegues"), "Punto A\nPunto B")
+  await fireEvent.press(screen.getByRole("button", { name: "Añadir a la plantilla" }))
+  expect(falsa.guardarPlantilla).not.toHaveBeenCalled()
+  await fireEvent.press(screen.getByRole("button", { name: "Guardar plantilla" }))
+  await waitFor(() => expect(falsa.guardarPlantilla).toHaveBeenCalledTimes(1))
+  expect(falsa.guardarPlantilla.mock.calls[0]![1].corporales.map((d) => d.nombre)).toEqual([
+    "Punto A",
+    "Punto B",
+  ])
+  expect(falsa.crear).not.toHaveBeenCalled()
+})
+
+it("alta guiada: espera el consentimiento, va a las seis fotos, guarda el peso y sigue con la cinta", async () => {
+  const falsa = api({ revision: 0, corporales: [], pruebas: [] })
+  let vigente = false
+  const consentimiento = jest.fn(async () => ({
+    vigente,
+    version: null,
+    aceptadoEn: null,
+    retiradoEn: null,
+    versionVigente: "test",
+  }))
+  const v = visita()
+  const doc = v.borrador!.documento
+  doc.bloques = [...PASOS_INICIALES]
+  doc.definiciones = protocoloInicial(nuevoId)
+  doc.corporales = doc.definiciones.corporales.map((d) => ({
+    definicionId: d.id,
+    estado: "pendiente",
+  }))
+  doc.pruebas = doc.definiciones.pruebas.map((d) => ({ definicionId: d.id, estado: "pendiente" }))
+  falsa.crear.mockResolvedValue(v)
+  falsa.cambiar.mockImplementation(async (_c, _id, datos) => ({
+    ...v,
+    borrador: { ...v.borrador!, revision: 2, documento: { ...doc, ...datos.contenido } },
+  }))
+  const medios = {
+    fotosDeValoracion: jest.fn(async () => ({ fotos: [] })),
+  } as unknown as import("./medios-api").ApiMedios
+  await render(
+    <ValoracionesProfesional
+      clienteId={CLIENTE}
+      api={falsa}
+      medios={medios}
+      nuevoId={nuevoId}
+      iniciarInicial
+      consentimiento={consentimiento}
+    />,
+  )
+  const comprobar = await screen.findByText("Comprobar ahora")
+  expect(falsa.crear).not.toHaveBeenCalled()
+  vigente = true
+  await fireEvent.press(comprobar)
+  await screen.findByText("0 de 6 poses guardadas")
+  expect(falsa.crear).toHaveBeenCalledTimes(1)
+  expect(falsa.crear).toHaveBeenCalledWith(
+    CLIENTE,
+    expect.objectContaining({ tipo: "inicial", protocoloInicial: true, bloques: PASOS_INICIALES }),
+  )
+  await fireEvent.press(screen.getByText("Siguiente · Peso en báscula"))
+  await fireEvent.changeText(screen.getByLabelText("Peso (kg), Báscula de bioimpedancia"), "72,3")
+  await fireEvent.press(screen.getByText("Siguiente · Perímetros"))
+  await screen.findByLabelText("Brazo · derecha (cm)")
+  expect(falsa.cambiar.mock.calls[0]![2].contenido.corporales[0]).toMatchObject({
+    estado: "registrado",
+    valor: 72.3,
+  })
+  await fireEvent.press(screen.getByText("Siguiente · Plicómetro"))
+  await screen.findByText("0 de 4 puntos revisados")
+  await fireEvent.press(screen.getByText("Siguiente · Pruebas físicas"))
+  await fireEvent.press(screen.getByText("Revisar y publicar"))
+  await screen.findByText("Resumen de la visita")
+  expect(falsa.publicar).not.toHaveBeenCalled()
+}, 30000)

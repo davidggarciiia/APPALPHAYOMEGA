@@ -11,7 +11,7 @@ import { AvisoDeError, Campo } from "../componentes/formulario"
 import { hoyAgenda } from "../entrenamiento/fechas"
 import { Dialogo } from "../entrenamiento/sesion/controles"
 import { faltaDe } from "../lib/errores"
-import { tema } from "../tema"
+import { crearEstilos } from "../tema"
 import { leerDecimal } from "./modelo"
 
 type Rango = { min: number; max: number; entero?: boolean }
@@ -87,6 +87,7 @@ export function AnadirMedida({
   registrar: (datos: RegistrarMedida) => Promise<unknown>
   indicadores?: ConfiguracionSeguimiento["indicadores"]
 }): React.JSX.Element {
+  const s = useEstilos()
   const [textos, setTextos] = useState(SIN_MEDIDAS)
   const { enviando, error, libre, guardar } = useGuardadoProtegido<
     Omit<RegistrarMedida, "operacionId">
@@ -195,6 +196,7 @@ export function AnadirPrueba({
   registrar: (datos: RegistrarPrueba) => Promise<unknown>
   pruebas: ConfiguracionSeguimiento["pruebasPrescritas"]
 }): React.JSX.Element {
+  const s = useEstilos()
   const [pruebaId, setPruebaId] = useState<string | null>(null)
   const [resultado, setResultado] = useState("")
   const { enviando, error, libre, guardar } = useGuardadoProtegido<PruebaPautada>(
@@ -263,9 +265,11 @@ export function AnadirPrueba({
   )
 }
 
-const s = StyleSheet.create({
-  campos: { gap: 4 },
-  opcion: { padding: 12, borderRadius: 10, borderWidth: 1, borderColor: tema.bordeFuerte },
-  elegida: { borderColor: tema.acento },
-  textoOpcion: { color: tema.texto, fontSize: 15 },
-})
+const useEstilos = crearEstilos(({ tema }) =>
+  StyleSheet.create({
+    campos: { gap: 4 },
+    opcion: { padding: 12, borderRadius: 10, borderWidth: 1, borderColor: tema.bordeFuerte },
+    elegida: { borderColor: tema.acento },
+    textoOpcion: { color: tema.texto, fontSize: 15 },
+  }),
+)

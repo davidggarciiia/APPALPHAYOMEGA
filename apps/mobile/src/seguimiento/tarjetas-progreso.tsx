@@ -1,7 +1,8 @@
-import { Pressable, StyleSheet, Text, View, type DimensionValue } from "react-native"
+import { Platform, Pressable, StyleSheet, Text, View, type DimensionValue } from "react-native"
 import Svg, { Circle } from "react-native-svg"
 
-import { espacio, radio, tema, tipo } from "../tema"
+import { Icono } from "../componentes/iconos"
+import { espacio, radio, crearEstilos, useTema } from "../tema"
 
 type Sentido = "favorable" | "desfavorable" | "neutral"
 type Posicion = "primera" | "intermedia" | "ultima" | "unica"
@@ -17,6 +18,7 @@ export type Comparativa = {
   sentido?: Sentido
   alPulsar?: () => void
   /** Contexto de fecha, método o alcance que completa la lectura accesible. */
+  periodo?: string
   descripcion?: string
   /** Anillos solo para porcentajes reales dentro de 0–100. */
   representacion?: "barras" | "anillos" | "tramo"
@@ -27,6 +29,8 @@ function Anillos({
   inicial,
   actual,
 }: Pick<Comparativa, "id" | "inicial" | "actual">): React.JSX.Element {
+  const { tema } = useTema()
+  const s = useEstilos()
   const dibujar = (valor: number, lado: "inicial" | "actual"): React.JSX.Element => {
     const circunferencia = 2 * Math.PI * 25
     return (
@@ -53,7 +57,12 @@ function Anillos({
     )
   }
   return (
-    <View accessible={false} importantForAccessibility="no-hide-descendants" style={s.anillos}>
+    <View
+      aria-hidden
+      accessible={false}
+      importantForAccessibility="no-hide-descendants"
+      style={s.anillos}
+    >
       {inicial !== null && (
         <>
           {dibujar(inicial, "inicial")}
@@ -84,6 +93,7 @@ function Barras({
   inicial,
   actual,
 }: Pick<Comparativa, "id" | "inicial" | "actual">): React.JSX.Element {
+  const s = useEstilos()
   const [antes, ahora] = anchos(inicial, actual)
   return (
     <View accessible={false} importantForAccessibility="no-hide-descendants" style={s.barras}>
@@ -109,6 +119,7 @@ function Tramo({
   inicial: number
   actual: number
 }): React.JSX.Element {
+  const s = useEstilos()
   const base = (inicial / actual) * 100
   return (
     <View
@@ -129,6 +140,7 @@ function ColorCambio({
   sentido: Sentido
   children: React.ReactNode
 }): React.JSX.Element {
+  const s = useEstilos()
   return (
     <Text
       style={[
@@ -175,9 +187,14 @@ export function TarjetaPeso({
   alPulsar?: () => void
   descripcion?: string
 }): React.JSX.Element {
+  const s = useEstilos()
+  const { tema } = useTema()
   const contenido = (
     <>
-      <Text style={s.etiquetaPeso}>{etiqueta}</Text>
+      <View style={s.lineaEtiqueta}>
+        <Text style={s.etiquetaPeso}>{etiqueta}</Text>
+        {alPulsar && <Icono nombre="adelante" color={tema.textoTenue} tamano={18} />}
+      </View>
       <View style={s.numerosPeso}>
         {inicial !== null && (
           <>
@@ -188,7 +205,10 @@ export function TarjetaPeso({
         <Text style={s.pesoActual}>{numero(actual)}</Text>
         <Text style={s.unidadPeso}> {unidad}</Text>
       </View>
-      <Barras id="peso" inicial={inicial} actual={actual} />
+      {inicial !== null && <Barras id="peso" inicial={inicial} actual={actual} />}
+      {descripcion && (
+        <Text style={s.contexto}>{descripcion.charAt(0).toUpperCase() + descripcion.slice(1)}</Text>
+      )}
       {inicial !== null && (
         <View style={s.lineaCambio}>
           <ColorCambio sentido={sentido}>{`${diferencia(inicial, actual)} ${unidad}`}</ColorCambio>
@@ -206,7 +226,7 @@ export function TarjetaPeso({
   return alPulsar ? (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={etiquetaCompleta}
+      accessibilityLabel={Platform.OS === "web" ? undefined : etiquetaCompleta}
       onPress={alPulsar}
       style={s.peso}
     >
@@ -227,6 +247,7 @@ export function FilaComparativa({
   fila: Comparativa
   posicion?: Posicion
 }): React.JSX.Element {
+  const s = useEstilos()
   const contenido = (
     <>
       <View style={s.encabezadoFila}>
@@ -249,6 +270,7 @@ export function FilaComparativa({
           )}
         </View>
       </View>
+      {fila.periodo && <Text style={s.contexto}>{fila.periodo}</Text>}
       {fila.representacion === "anillos" &&
       fila.unidad === "%" &&
       fila.actual >= 0 &&
@@ -274,7 +296,8 @@ export function FilaComparativa({
     <Pressable
       testID={`comparativa-${fila.id}`}
       accessibilityRole="button"
-      accessibilityLabel={etiquetaAccesible(fila)}
+      accessibilityLabel={Platform.OS === "web" ? undefined : etiquetaAccesible(fila)}
+      accessibilityHint={Platform.OS === "web" ? fila.descripcion : undefined}
       onPress={fila.alPulsar}
       style={[s.fila, ...bordes]}
     >
@@ -319,76 +342,94 @@ export function TarjetaComparativas({
   )
 }
 
-const s = StyleSheet.create({
-  peso: {
-    backgroundColor: tema.superficie,
-    borderRadius: radio.tarjeta,
-    padding: espacio[20],
-    gap: espacio[12],
-  },
-  etiquetaPeso: { ...tipo.micro, color: tema.textoTenue },
-  numerosPeso: { flexDirection: "row", flexWrap: "wrap", alignItems: "baseline" },
-  pesoInicial: { ...tipo.heroCompacto, color: tema.textoTenue },
-  pesoActual: { ...tipo.heroCompacto, color: tema.acento },
-  flechaPeso: { ...tipo.cuerpo, color: tema.textoTenue },
-  unidadPeso: { ...tipo.titulo, color: tema.acento },
-  barras: { gap: espacio[4] },
-  tramo: { flexDirection: "row" },
-  pista: {
-    height: 10,
-    backgroundColor: tema.superficieAlta,
-    borderRadius: radio.pastilla,
-    overflow: "hidden",
-  },
-  barraInicial: { height: "100%", backgroundColor: tema.bordeFuerte, borderRadius: radio.pastilla },
-  barraActual: { height: "100%", backgroundColor: tema.acento, borderRadius: radio.pastilla },
-  lineaCambio: { flexDirection: "row" },
-  cambio: {
-    ...tipo.secundario,
-    color: tema.textoSecundario,
-    backgroundColor: tema.superficieAlta,
-    overflow: "hidden",
-    borderRadius: radio.pastilla,
-    paddingHorizontal: espacio[8],
-    paddingVertical: espacio[2],
-  },
-  favorable: { color: tema.exito, backgroundColor: tema.exitoSuave },
-  desfavorable: { color: tema.aviso },
-  fila: {
-    backgroundColor: tema.superficie,
-    paddingHorizontal: espacio[20],
-    paddingVertical: espacio[12],
-    gap: espacio[8],
-    minHeight: 76,
-  },
-  bordeSuperior: {
-    borderTopLeftRadius: radio.tarjeta,
-    borderTopRightRadius: radio.tarjeta,
-    paddingTop: espacio[20],
-  },
-  bordeInferior: {
-    borderBottomLeftRadius: radio.tarjeta,
-    borderBottomRightRadius: radio.tarjeta,
-    paddingBottom: espacio[20],
-  },
-  encabezadoFila: {
-    flexDirection: "row",
-    alignItems: "flex-start",
-    justifyContent: "space-between",
-    gap: espacio[8],
-  },
-  nombre: { ...tipo.fila, color: tema.texto, flex: 1 },
-  valores: { alignItems: "flex-end", gap: espacio[4], flexShrink: 1 },
-  cifrasFila: {
-    flexDirection: "row",
-    flexWrap: "wrap",
-    justifyContent: "flex-end",
-    alignItems: "baseline",
-  },
-  inicial: { ...tipo.secundario },
-  actual: { ...tipo.fila, color: tema.texto },
-  anillos: { flexDirection: "row", alignItems: "center", gap: espacio[8] },
-  anillo: { width: 60, height: 60, alignItems: "center", justifyContent: "center" },
-  textoAnillo: { ...tipo.secundario, position: "absolute", color: tema.textoSecundario },
-  textoAnilloActual: { color: tema.acento },
-})
+const useEstilos = crearEstilos(({ tema, tipo }) =>
+  StyleSheet.create({
+    peso: {
+      backgroundColor: tema.superficie,
+      borderRadius: radio.tarjeta,
+      padding: espacio[20],
+      gap: espacio[12],
+    },
+    contexto: { ...tipo.secundario },
+    lineaEtiqueta: { flexDirection: "row", alignItems: "center", gap: 12 },
+    etiquetaPeso: { ...tipo.micro, color: tema.textoTenue, flex: 1 },
+    numerosPeso: { flexDirection: "row", flexWrap: "wrap", alignItems: "baseline" },
+    pesoInicial: {
+      ...tipo.heroCompacto,
+      fontFamily: tema.fuentePortada,
+      lineHeight: 56,
+      color: tema.textoTenue,
+    },
+    pesoActual: {
+      ...tipo.heroCompacto,
+      fontFamily: tema.fuentePortada,
+      lineHeight: 56,
+      color: tema.acento,
+    },
+    flechaPeso: { ...tipo.cuerpo, color: tema.textoTenue },
+    unidadPeso: { ...tipo.titulo, color: tema.acento },
+    barras: { gap: espacio[4] },
+    tramo: { flexDirection: "row" },
+    pista: {
+      height: 6,
+      backgroundColor: tema.superficieAlta,
+      borderRadius: radio.pastilla,
+      overflow: "hidden",
+    },
+    barraInicial: {
+      height: "100%",
+      backgroundColor: tema.bordeFuerte,
+      borderRadius: radio.pastilla,
+    },
+    barraActual: { height: "100%", backgroundColor: tema.acento, borderRadius: radio.pastilla },
+    lineaCambio: { flexDirection: "row" },
+    cambio: {
+      ...tipo.secundario,
+      color: tema.textoSecundario,
+      backgroundColor: tema.superficieAlta,
+      overflow: "hidden",
+      borderRadius: radio.pastilla,
+      paddingHorizontal: espacio[8],
+      paddingVertical: espacio[2],
+    },
+    favorable: { color: tema.exito, backgroundColor: tema.exitoSuave },
+    desfavorable: { color: tema.aviso },
+    fila: {
+      backgroundColor: tema.superficie,
+      paddingHorizontal: espacio[20],
+      paddingVertical: espacio[12],
+      gap: espacio[8],
+      minHeight: 76,
+    },
+    bordeSuperior: {
+      borderTopLeftRadius: radio.tarjeta,
+      borderTopRightRadius: radio.tarjeta,
+      paddingTop: espacio[20],
+    },
+    bordeInferior: {
+      borderBottomLeftRadius: radio.tarjeta,
+      borderBottomRightRadius: radio.tarjeta,
+      paddingBottom: espacio[20],
+    },
+    encabezadoFila: {
+      flexDirection: "row",
+      alignItems: "flex-start",
+      justifyContent: "space-between",
+      gap: espacio[8],
+    },
+    nombre: { ...tipo.fila, color: tema.texto, flex: 1 },
+    valores: { alignItems: "flex-end", gap: espacio[4], flexShrink: 1 },
+    cifrasFila: {
+      flexDirection: "row",
+      flexWrap: "wrap",
+      justifyContent: "flex-end",
+      alignItems: "baseline",
+    },
+    inicial: { ...tipo.secundario },
+    actual: { ...tipo.fila, color: tema.texto },
+    anillos: { flexDirection: "row", alignItems: "center", gap: espacio[8] },
+    anillo: { width: 60, height: 60, alignItems: "center", justifyContent: "center" },
+    textoAnillo: { ...tipo.secundario, position: "absolute", color: tema.textoSecundario },
+    textoAnilloActual: { color: tema.acento },
+  }),
+)

@@ -4,6 +4,7 @@ import { useFocusEffect } from "expo-router"
 import {
   FlatList,
   Modal,
+  Platform,
   Pressable,
   ScrollView,
   SectionList,
@@ -24,12 +25,14 @@ import type {
   PruebaFisica,
   SolicitudFotos,
 } from "@alpha-omega/shared"
+import salida from "../../assets/salida.webp"
+import { FotoPortada } from "../componentes/foto-portada"
 import { Dialogo } from "../componentes/dialogo"
 import { Esqueleto, GrupoEsqueletos } from "../componentes/esqueleto"
 import { AvisoDeError, BotonSecundario } from "../componentes/formulario"
 import { hoyAgenda, lunesDeSemana, sumarDias } from "../entrenamiento/fechas"
 import { fechaCorta } from "../entrenamiento/plan/modelo"
-import { tema, tipo } from "../tema"
+import { crearEstilos } from "../tema"
 import { faltaDe } from "../lib/errores"
 import { ErrorDelServidor } from "../lib/http"
 import type { ApiSeguimiento } from "./api"
@@ -37,10 +40,13 @@ import type { ApiMedios } from "./medios-api"
 import type { ApiEvolucionAvisos, ApiValoracionesCliente } from "./valoraciones-api"
 import { crearResumenProgreso, type FilaResumenProgreso } from "./resumen-progreso"
 import { resumenDeSemana, miles, suenoLegible } from "./modelo"
-import { Grafica } from "./grafica"
-import { EvolucionValoraciones } from "./evolucion-valoraciones"
+import { ExploradorSerie } from "./explorador-serie"
+import { FechasDeComposicion, type FechasComposicion } from "./fechas-composicion"
+import { DetalleSeriePublicada } from "./evolucion-valoraciones"
 import { ComparadorFotos, ImagenPrivada } from "./comparador-fotos"
-import { FotosProgreso, nombreDePose } from "./fotos-progreso"
+import { nombreDePose } from "./poses"
+import { CabeceraFotos, usePrivacidadFotos } from "./privacidad-fotos"
+import { FotosProgreso } from "./fotos-progreso"
 import { FilaComparativa, TarjetaPeso, type Comparativa } from "./tarjetas-progreso"
 import { SolicitudesFotos } from "./solicitudes-fotos"
 import { AnadirMedida, AnadirPrueba } from "./formularios"
@@ -63,7 +69,7 @@ type Detalle = {
   /** Unidad de los puntos: rotula el eje y la descripción accesible de la gráfica. */
   unidad?: string
   historial?: LineaHistorial[]
-  evolucion?: boolean
+  serie?: Evolucion["series"][number]
   fotos?: boolean
   solicitudes?: boolean
   valoraciones?: boolean
@@ -80,7 +86,7 @@ type Fila = {
   fotosCompactas?: boolean
   fechaActual?: string
 }
-type Seccion = { titulo: string; data: Fila[] }
+type Seccion = { titulo: string; data: Fila[]; fechas?: FechasComposicion[] }
 /** Qué detalle está abierto: una fila (se relee de los datos vivos) o una pantalla propia. */
 type Abierto = { clave: string } | { especial: Detalle }
 
@@ -105,20 +111,6 @@ const fechaOrden = (
 
 /** «30 oct 2026»: entre registros pasan meses, así que el año cuenta. */
 const fechaLarga = (fecha: string): string => `${fechaCorta(fecha)} ${fecha.slice(0, 4)}`
-
-const cambioLegible = (n: number, unidad: string): string =>
-  `${n > 0 ? "+" : n < 0 ? "−" : ""}${numero(Math.abs(n))} ${unidad}`
-
-/** La gráfica es una imagen para el lector de pantalla: se lee con sus cifras. */
-function etiquetaGrafica(
-  base: string,
-  puntos: { fecha: string; valor: number }[],
-  unidad: string,
-): string {
-  const primero = puntos[0]!
-  const ultimo = puntos[puntos.length - 1]!
-  return `${base}. Primero: ${numero(primero.valor)} ${unidad} el ${fechaLarga(primero.fecha)}. Último: ${numero(ultimo.valor)} ${unidad} el ${fechaLarga(ultimo.fecha)}. Cambio: ${cambioLegible(Number((ultimo.valor - primero.valor).toPrecision(12)), unidad)}.`
-}
 
 /** Todo lo que lleva una medida: borrarla quita todos sus datos, no solo el que se ve. */
 function resumenMedida(m: Medida): string {
@@ -155,6 +147,7 @@ type Propiedades = {
 }
 
 function Confirmacion({ texto }: { texto: string }): React.JSX.Element {
+  const s = useEstilos()
   return (
     <View style={s.confirmacion}>
       <Text accessibilityRole="alert" accessibilityLiveRegion="polite" style={s.textoConfirmacion}>
@@ -176,16 +169,19 @@ function ProgresoPorCuenta({
   abrir,
   alAbrir,
 }: Propiedades): React.JSX.Element {
+  const s = useEstilos()
   const [datos, setDatos] = useState<Datos | null>(null)
   const [proxima, setProxima] = useState<ProximaRevision | null>(null)
   const [evolucion, setEvolucion] = useState<Evolucion | null>(null)
   const [fotos, setFotos] = useState<MedioFoto[]>([])
+  const privacidad = usePrivacidadFotos(fotos.some((f) => f.estado === "disponible"))
   const [solicitudes, setSolicitudes] = useState<SolicitudFotos[]>([])
   const [error, setError] = useState("")
   const [reintentable, setReintentable] = useState(true)
   const [erroresAdicionales, setErroresAdicionales] = useState<string[]>([])
   const [cargasAdicionales, setCargasAdicionales] = useState(0)
   const [intento, setIntento] = useState(0)
+  const [anterior, compararAnterior] = useState(false)
   const [abierto, setAbierto] = useState<Abierto | null>(null)
   const [aBorrar, setABorrar] = useState<RegistroBorrable | null>(null)
   const [borrando, setBorrando] = useState(false)
@@ -231,9 +227,31 @@ function ProgresoPorCuenta({
       const terminarAdicional = (): void => {
         if (vigente && inicial) setCargasAdicionales((n) => n - 1)
       }
-      // Un fallo al renovar no borra lo ya cargado; un acierto retira su aviso.
-      const fallo = (texto: string): void => {
-        if (vigente && inicial) setErroresAdicionales((e) => [...e, texto])
+      // La pérdida de red permite seguir leyendo. Un permiso retirado invalida
+      // también los detalles abiertos y las respuestas que lleguen después.
+      const sinAcceso = (causa: unknown): boolean => {
+        if (!vigente) return true
+        const falta = faltaDe(causa, "")
+        if (falta.reintentable) return false
+        vigente = false
+        cargado.current = false
+        setDatos(null)
+        setAbierto(null)
+        setEvolucion(null)
+        setProxima(null)
+        setFotos([])
+        setSolicitudes([])
+        setSolicitudesMontadas(false)
+        setFormulario(null)
+        setABorrar(null)
+        setConfirmacion(null)
+        setErroresAdicionales([])
+        setReintentable(false)
+        setError(falta.texto)
+        return true
+      }
+      const fallo = (causa: unknown, texto: string): void => {
+        if (!sinAcceso(causa) && inicial) setErroresAdicionales((e) => [...e, texto])
       }
       const acierto = (texto: string): void => {
         if (vigente) setErroresAdicionales((e) => e.filter((aviso) => aviso !== texto))
@@ -250,7 +268,7 @@ function ProgresoPorCuenta({
               setEvolucion(valor)
               acierto(AVISO_COMPOSICION)
             },
-            () => fallo(AVISO_COMPOSICION),
+            (causa: unknown) => fallo(causa, AVISO_COMPOSICION),
           )
           .finally(terminarAdicional)
         // No es imprescindible: si falla, simplemente no se enseña la próxima revisión.
@@ -260,7 +278,9 @@ function ProgresoPorCuenta({
             (valor) => {
               if (vigente) setProxima(valor)
             },
-            () => undefined,
+            (causa: unknown) => {
+              sinAcceso(causa)
+            },
           )
       }
       if (medios) {
@@ -272,7 +292,7 @@ function ProgresoPorCuenta({
               setFotos(valor.fotos)
               acierto(AVISO_FOTOS)
             },
-            () => fallo(AVISO_FOTOS),
+            (causa: unknown) => fallo(causa, AVISO_FOTOS),
           )
           .finally(terminarAdicional)
         void medios
@@ -283,19 +303,22 @@ function ProgresoPorCuenta({
               setSolicitudes(valor.solicitudes)
               acierto(AVISO_SOLICITUDES)
             },
-            () => fallo(AVISO_SOLICITUDES),
+            (causa: unknown) => fallo(causa, AVISO_SOLICITUDES),
           )
           .finally(terminarAdicional)
       }
       void (async () => {
         try {
-          const [configuracion, dias, medidas, fuerza, pruebas] = await Promise.all([
+          const lecturas = [
             seguimiento.configuracion(clienteId),
             seguimiento.dias(clienteId, sumarDias(lunes, -7), hoy),
             seguimiento.medidas(clienteId),
             seguimiento.fuerza(clienteId),
             seguimiento.pruebas(clienteId),
-          ])
+          ] as const
+          // Un error de red previo no debe silenciar una retirada de permisos posterior.
+          for (const lectura of lecturas) void lectura.catch(sinAcceso)
+          const [configuracion, dias, medidas, fuerza, pruebas] = await Promise.all(lecturas)
           if (!vigente) return
           cargado.current = true
           setError("")
@@ -307,8 +330,7 @@ function ProgresoPorCuenta({
             pruebas: pruebas.pruebas,
           })
         } catch (causa) {
-          // Con datos en pantalla, un fallo al renovar no los sustituye por un error.
-          if (vigente && inicial) {
+          if (!sinAcceso(causa) && inicial) {
             const falta = faltaDe(causa, "No se pudo cargar tu progreso. Revisa la conexión.")
             setError(falta.texto)
             setReintentable(falta.reintentable)
@@ -432,6 +454,8 @@ function ProgresoPorCuenta({
         texto: `${ultimaAltura.alturaCm} cm · ${fechaLarga(ultimaAltura.fecha)}`,
         detalle: {
           titulo: "Altura",
+          unidad: "cm",
+          puntos: conAltura.map((m) => ({ fecha: m.fecha, valor: m.alturaCm! })),
           historial: conAltura.map((m) =>
             lineaDeMedida(m, `${fechaLarga(m.fecha)}: ${m.alturaCm} cm`),
           ),
@@ -439,16 +463,15 @@ function ProgresoPorCuenta({
       })
     // El contrato no distingue otros perímetros en la configuración: las medidas
     // publicadas en cm siguen el mismo control conservador que cintura.
-    const publicadas = activos.has("cintura")
-      ? (evolucion?.series ?? []).filter(
-          (serie) =>
-            serie.bloque === "medidas" &&
-            serie.origen === "valoracion" &&
-            serie.clasificada &&
-            serie.unidad === "cm" &&
-            serie.puntos.length > 0,
-        )
-      : []
+    const publicadas = (evolucion?.series ?? []).filter(
+      (serie) =>
+        serie.bloque === "medidas" &&
+        serie.origen === "valoracion" &&
+        serie.clasificada &&
+        ((serie.unidad === "cm" && activos.has("cintura")) ||
+          (serie.unidad === "kg" && activos.has("peso"))) &&
+        serie.puntos.length > 0,
+    )
     const esCintura = (nombre: string): boolean => nombre.trim().toLowerCase() === "cintura"
     const cinturaLegacy = medidas.find((fila) => fila.clave === "cintura")
     const ultimaCinturaPublicada = publicadas
@@ -475,7 +498,8 @@ function ProgresoPorCuenta({
         new Set(puntos.map((punto) => punto.valoracionId)).size === puntos.length
       const repetido = (nombresPublicados.get(serie.nombre.trim().toLowerCase()) ?? 0) > 1
       const metodo = serie.metodo ?? "Método no especificado"
-      const nombre = repetido ? `${serie.nombre} · ${metodo}` : serie.nombre
+      const titulo = serie.unidad === "kg" ? `${serie.nombre} · visita` : serie.nombre
+      const nombre = repetido ? `${titulo} · ${metodo}` : titulo
       medidas.push({
         clave: serie.clave,
         nombre,
@@ -492,11 +516,14 @@ function ProgresoPorCuenta({
         },
         detalle: {
           titulo: `${serie.nombre} · ${metodo}`,
-          puntos: puntos.map(({ fecha, valor }) => ({ fecha, valor })),
+          puntos:
+            comparable || puntos.length === 1
+              ? puntos.map(({ fecha, valor }) => ({ fecha, valor }))
+              : undefined,
           unidad: serie.unidad,
           descripcionGrafica: `Evolución de ${serie.nombre}: ${serie.unidad}, ${metodo}`,
           historial: puntos.map((punto) => ({
-            texto: `${fechaLarga(punto.fecha)}: ${numero(punto.valor)} ${serie.unidad}`,
+            texto: `${fechaLarga(punto.fecha)}: ${numero(punto.valor)} ${serie.unidad}${punto.corregido ? " · Corregido" : ""}`,
           })),
         },
       })
@@ -588,6 +615,7 @@ function ProgresoPorCuenta({
     }
     const otrasMedidas = medidas.filter((fila) => fila !== elegidaPeso)
     if (otrasMedidas.length) secciones.push({ titulo: "Medidas", data: otrasMedidas })
+    const fechas: FechasComposicion[] = []
     const corporal: Fila[] = (evolucion?.series ?? []).flatMap((serie) => {
       if (
         (serie.bloque !== "bioimpedancia" && serie.bloque !== "pliegues") ||
@@ -604,26 +632,44 @@ function ProgresoPorCuenta({
         primero.valoracionId !== null &&
         ultimo.valoracionId !== null &&
         primero.valoracionId !== ultimo.valoracionId &&
-        new Set(puntos.map((p) => p.valoracionId)).size === puntos.length
+        new Set(puntos.map((p) => p.valoracionId)).size === puntos.length &&
+        puntos.every((p) => p.valoracionId !== null)
+      const referencia = anterior && puntos.length > 2 ? puntos[puntos.length - 2]! : primero
+      const desde = comparable ? fechaLarga(referencia.fecha) : undefined
+      const hasta = fechaLarga(ultimo.fecha)
+      fechas.push({
+        desde,
+        hasta,
+        aislada: puntos.length === 1,
+        varias: comparable && puntos.length > 2,
+      })
+      const periodo = desde
+        ? desde + " → " + hasta
+        : hasta + (puntos.length === 1 ? " · Una toma" : " · Última toma")
       return [
         {
           clave: serie.clave,
           nombre: serie.nombre,
-          texto: `${numero(ultimo.valor)} ${serie.unidad}${comparable ? delta(ultimo.valor - primero.valor, serie.unidad) : ""}${serie.metodo ? ` · ${serie.metodo}` : ""}`,
+          texto: `${numero(ultimo.valor)} ${serie.unidad}${comparable ? delta(ultimo.valor - referencia.valor, serie.unidad) : ""}${serie.metodo ? ` · ${serie.metodo}` : ""}`,
           comparativa: {
             id: serie.clave,
             nombre: serie.nombre,
-            inicial: comparable ? primero.valor : null,
+            inicial: comparable ? referencia.valor : null,
             actual: ultimo.valor,
             unidad: serie.unidad,
-            descripcion: serie.metodo ?? undefined,
+            periodo,
+            descripcion: [serie.metodo, periodo].filter(Boolean).join(" · "),
             representacion: serie.unidad === "%" ? "anillos" : "barras",
           },
-          detalle: { titulo: "Evolución corporal", evolucion: true },
+          detalle: { titulo: "Evolución corporal", serie: { ...serie, puntos } },
         },
       ]
     })
-    if (corporal.length) secciones.push({ titulo: "Composición", data: corporal })
+    if (corporal.length) {
+      if (fechas.every((f) => f.desde === fechas[0]!.desde && f.hasta === fechas[0]!.hasta))
+        for (const fila of corporal) if (fila.comparativa) delete fila.comparativa.periodo
+      secciones.push({ titulo: "Composición", data: corporal, fechas })
+    }
     if (ejercicios.length) secciones.push({ titulo: "Fuerza", data: ejercicios })
     const pruebas: Fila[] = []
     if (activos.has("pruebas")) {
@@ -650,6 +696,8 @@ function ProgresoPorCuenta({
           },
           detalle: {
             titulo: ultimo.nombre,
+            unidad: ultimo.unidad,
+            puntos: grupo.map(({ fecha, valor }) => ({ fecha, valor })),
             historial: grupo.map((p) => ({
               texto: `${fechaLarga(p.fecha)}: ${numero(p.valor)} ${p.unidad}`,
               borrar:
@@ -881,9 +929,17 @@ function ProgresoPorCuenta({
             erroresAdicionales.length === 0 &&
             cargasAdicionales === 0 &&
             pendientes.length === 0 ? (
-              <Text style={s.texto}>
-                Tu entrenador registrará tu punto de partida en la primera valoración
-              </Text>
+              <View style={s.inicio}>
+                <FotoPortada fuente={salida} />
+                <View style={s.mensajeInicial}>
+                  <Text style={s.primera} accessibilityRole="header">
+                    Tu punto de partida
+                  </Text>
+                  <Text style={s.instruccion}>
+                    Tu entrenador registrará tu punto de partida en la primera valoración
+                  </Text>
+                </View>
+              </View>
             ) : undefined
           }
           ListFooterComponent={
@@ -903,7 +959,13 @@ function ProgresoPorCuenta({
             </View>
           }
           renderSectionHeader={({ section }) =>
-            section.titulo ? (
+            section.fechas ? (
+              <FechasDeComposicion
+                fechas={section.fechas}
+                anterior={anterior}
+                cambiar={compararAnterior}
+              />
+            ) : section.titulo ? (
               <View style={s.encabezadoSeccion}>
                 <Text accessibilityRole="header" style={s.titulo}>
                   {section.titulo}
@@ -926,7 +988,8 @@ function ProgresoPorCuenta({
           renderItem={({ item, index, section }) =>
             item.fotosCompactas && medios ? (
               <View style={s.espacioIntro}>
-                {fotos.some((foto) => foto.estado === "disponible") ? (
+                <CabeceraFotos titulo="Tus fotos" {...privacidad} />
+                {privacidad.ocultas ? null : fotos.some((foto) => foto.estado === "disponible") ? (
                   <FotosProgreso
                     fotos={fotos}
                     acceso={medios.acceso}
@@ -988,19 +1051,28 @@ function ProgresoPorCuenta({
         />
       )}
       {detalle && (
-        <Modal visible animationType="none" onRequestClose={atras}>
+        <Modal
+          visible
+          animationType="none"
+          onRequestClose={atras}
+          {...(Platform.OS === "web" ? { "aria-label": detalle.titulo } : {})}
+        >
           <SafeAreaView style={s.pantalla}>
             {detalle.fotos && medios ? (
               <FlatList
                 testID="galeria-fotos"
-                data={[...fotos]
-                  .filter((foto) => foto.estado === "disponible")
-                  .sort(
-                    (a, b) =>
-                      a.fechaToma.localeCompare(b.fechaToma) ||
-                      a.creadoEn.localeCompare(b.creadoEn) ||
-                      a.id.localeCompare(b.id),
-                  )}
+                data={
+                  privacidad.ocultas
+                    ? []
+                    : [...fotos]
+                        .filter((foto) => foto.estado === "disponible")
+                        .sort(
+                          (a, b) =>
+                            a.fechaToma.localeCompare(b.fechaToma) ||
+                            a.creadoEn.localeCompare(b.creadoEn) ||
+                            a.id.localeCompare(b.id),
+                        )
+                }
                 keyExtractor={(foto) => foto.id}
                 initialNumToRender={3}
                 windowSize={5}
@@ -1015,21 +1087,24 @@ function ProgresoPorCuenta({
                     >
                       <Text style={s.nombre}>Volver</Text>
                     </Pressable>
-                    <Text accessibilityRole="header" style={s.titulo}>
-                      Galería por fecha
-                    </Text>
-                    <ComparadorFotos
-                      fotos={fotos}
-                      api={medios}
-                      puedeBorrar={(foto) =>
-                        foto.origen === "cliente" && foto.autor.id === clienteId
-                      }
-                      alConfirmarBorrado={(foto) =>
-                        setFotos((anteriores) =>
-                          anteriores.map((anterior) => (anterior.id === foto.id ? foto : anterior)),
-                        )
-                      }
-                    />
+                    <CabeceraFotos titulo="Galería por fecha" {...privacidad} />
+                    {!privacidad.ocultas && (
+                      <ComparadorFotos
+                        desdeResumen
+                        fotos={fotos}
+                        api={medios}
+                        puedeBorrar={(foto) =>
+                          foto.origen === "cliente" && foto.autor.id === clienteId
+                        }
+                        alConfirmarBorrado={(foto) =>
+                          setFotos((anteriores) =>
+                            anteriores.map((anterior) =>
+                              anterior.id === foto.id ? foto : anterior,
+                            ),
+                          )
+                        }
+                      />
+                    )}
                   </View>
                 }
                 renderItem={({ item: foto }) => (
@@ -1059,23 +1134,18 @@ function ProgresoPorCuenta({
                 <Text accessibilityRole="header" style={s.titulo}>
                   {detalle.titulo}
                 </Text>
-                {detalle.puntos && detalle.puntos.length > 1 && (
-                  <Grafica
+                {detalle.puntos && detalle.unidad && (
+                  <ExploradorSerie
+                    key={abierto && "clave" in abierto ? abierto.clave : detalle.titulo}
                     puntos={detalle.puntos}
-                    tendencia={detalle.puntos}
                     unidad={detalle.unidad}
-                    descripcion={
-                      detalle.unidad
-                        ? etiquetaGrafica(
-                            detalle.descripcionGrafica ?? `Evolución de ${detalle.titulo}`,
-                            detalle.puntos,
-                            detalle.unidad,
-                          )
-                        : (detalle.descripcionGrafica ?? `Evolución de ${detalle.titulo}`)
-                    }
-                    izquierda={fechaLarga(detalle.puntos[0]!.fecha)}
-                    derecha={fechaLarga(detalle.puntos[detalle.puntos.length - 1]!.fecha)}
+                    descripcion={detalle.descripcionGrafica ?? `Evolución de ${detalle.titulo}`}
                   />
+                )}
+                {!!detalle.historial?.length && (
+                  <Text style={s.nombre} accessibilityRole="header">
+                    Historial completo
+                  </Text>
                 )}
                 {detalle.historial?.map((h, i) => (
                   <View key={`${i}-${h.texto}`} style={s.lineaHistorial}>
@@ -1095,12 +1165,11 @@ function ProgresoPorCuenta({
                     )}
                   </View>
                 ))}
-                {detalle.evolucion && valoraciones && (
-                  <EvolucionValoraciones
-                    clienteId={clienteId}
-                    api={valoraciones}
-                    modo="cliente"
-                    bloques={["bioimpedancia", "pliegues"]}
+                {detalle.serie && evolucion && (
+                  <DetalleSeriePublicada
+                    key={detalle.serie.clave}
+                    serie={detalle.serie}
+                    series={evolucion.series}
                   />
                 )}
                 {detalle.valoraciones && valoraciones && (
@@ -1129,7 +1198,12 @@ function ProgresoPorCuenta({
         </Modal>
       )}
       {solicitudesMontadas && medios && (
-        <Modal visible animationType="none" onRequestClose={cerrarSolicitudes}>
+        <Modal
+          visible
+          animationType="none"
+          onRequestClose={cerrarSolicitudes}
+          {...(Platform.OS === "web" ? { "aria-label": "Solicitudes de fotos" } : {})}
+        >
           <SafeAreaView style={s.pantalla}>
             <ScrollView contentContainerStyle={s.lista}>
               <Pressable
@@ -1196,42 +1270,60 @@ function ProgresoPorCuenta({
   )
 }
 
-const s = StyleSheet.create({
-  pantalla: { flex: 1, backgroundColor: tema.fondo },
-  lista: { gap: 12, padding: 20 },
-  listaPrincipal: { padding: 20 },
-  espacioIntro: { marginBottom: 24 },
-  encabezadoSeccion: {
-    marginTop: 24,
-    marginBottom: 12,
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-  },
-  anadir: { minHeight: 44, justifyContent: "center" },
-  textoAnadir: { ...tipo.secundario, color: tema.acento, fontFamily: tema.fuenteBoton },
-  aviso: { gap: 8, padding: 20 },
-  esqueleto: { gap: 12, padding: 20 },
-  esqueletoTitulo: { marginTop: 12 },
-  confirmacion: {
-    marginHorizontal: 20,
-    marginTop: 8,
-    padding: 12,
-    borderRadius: 14,
-    backgroundColor: tema.exitoFila,
-    borderWidth: 1,
-    borderColor: tema.exitoBorde,
-  },
-  textoConfirmacion: { ...tipo.cuerpo, color: tema.exito },
-  etiquetaDato: { ...tipo.micro, color: tema.textoTenue },
-  lineaHistorial: { flexDirection: "row", alignItems: "center", gap: 12 },
-  textoHistorial: { flex: 1 },
-  eliminar: { minHeight: 44, minWidth: 44, justifyContent: "center", alignItems: "flex-end" },
-  textoEliminar: { ...tipo.secundario, color: tema.error, fontFamily: tema.fuenteBoton },
-  titulo: { ...tipo.titulo, color: tema.texto },
-  fila: { minHeight: 52, paddingVertical: 12, borderBottomWidth: 1, borderBottomColor: tema.borde },
-  nombre: { ...tipo.fila, color: tema.texto },
-  texto: { ...tipo.cuerpo, color: tema.textoSecundario },
-  favorable: { color: tema.exito },
-  desfavorable: { color: tema.aviso },
-})
+const useEstilos = crearEstilos(({ tema, tipo }) =>
+  StyleSheet.create({
+    pantalla: { flex: 1, backgroundColor: tema.fondo },
+    lista: { width: "100%", maxWidth: 680, alignSelf: "center", gap: 12, padding: 20 },
+    listaPrincipal: { width: "100%", maxWidth: 700, alignSelf: "center", padding: 20 },
+    espacioIntro: { marginBottom: 24 },
+    encabezadoSeccion: {
+      marginTop: 24,
+      marginBottom: 12,
+      flexDirection: "row",
+      alignItems: "center",
+      justifyContent: "space-between",
+    },
+    anadir: { minHeight: 44, justifyContent: "center" },
+    textoAnadir: { ...tipo.secundario, color: tema.acento, fontFamily: tema.fuenteBoton },
+    inicio: {
+      minHeight: 255,
+      justifyContent: "flex-end",
+      borderRadius: 20,
+      overflow: "hidden",
+      backgroundColor: "#101113",
+      marginHorizontal: 20,
+    },
+    mensajeInicial: { padding: 20, gap: 8, backgroundColor: "rgba(0,0,0,0.42)" },
+    primera: { ...tipo.tituloPantalla, color: "#fff" },
+    instruccion: { ...tipo.cuerpo, color: "#fff" },
+    aviso: { gap: 8, padding: 20 },
+    esqueleto: { gap: 12, padding: 20 },
+    esqueletoTitulo: { marginTop: 12 },
+    confirmacion: {
+      marginHorizontal: 20,
+      marginTop: 8,
+      padding: 12,
+      borderRadius: 14,
+      backgroundColor: tema.exitoFila,
+      borderWidth: 1,
+      borderColor: tema.exitoBorde,
+    },
+    textoConfirmacion: { ...tipo.cuerpo, color: tema.exito },
+    etiquetaDato: { ...tipo.micro, color: tema.textoTenue },
+    lineaHistorial: { flexDirection: "row", alignItems: "center", gap: 12 },
+    textoHistorial: { flex: 1 },
+    eliminar: { minHeight: 44, minWidth: 44, justifyContent: "center", alignItems: "flex-end" },
+    textoEliminar: { ...tipo.secundario, color: tema.error, fontFamily: tema.fuenteBoton },
+    titulo: { ...tipo.titulo, color: tema.texto },
+    fila: {
+      minHeight: 52,
+      paddingVertical: 12,
+      borderBottomWidth: 1,
+      borderBottomColor: tema.borde,
+    },
+    nombre: { ...tipo.fila, color: tema.texto },
+    texto: { ...tipo.cuerpo, color: tema.textoSecundario },
+    favorable: { color: tema.exito },
+    desfavorable: { color: tema.aviso },
+  }),
+)

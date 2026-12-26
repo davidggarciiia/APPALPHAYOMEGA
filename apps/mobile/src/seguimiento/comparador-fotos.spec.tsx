@@ -963,3 +963,90 @@ describe("uso en pantallas estrechas", () => {
     }
   })
 })
+
+it("al venir del resumen fija las dos fotos disponibles, incluso con retiradas y una vista anterior", async () => {
+  const api = apiFalsa()
+  const fotos = [
+    frenteEnero,
+    foto(11, { vista: "espalda", fechaToma: "2025-01-03", estado: "eliminado" }),
+    foto(10, { vista: "espalda", fechaToma: "2026-03-04" }),
+    espaldaSeptiembre,
+  ]
+  await render(<ComparadorFotos fotos={fotos} api={api} puedeBorrar={nadie} desdeResumen />)
+  await screen.findByLabelText("Espalda, 4 mar 2026")
+  expect(api.acceso.mock.calls.map(([id]) => id).sort()).toEqual([id(4), id(10)].sort())
+  expect(screen.queryByText("Foto retirada")).toBeNull()
+})
+
+it("el resumen y la galería desempatan por identificador y excluyen medios duplicados", async () => {
+  const api = apiFalsa()
+  const primero = foto(5, {})
+  const ultimo = foto(7, {})
+  await render(
+    <ComparadorFotos
+      fotos={[ultimo, primero, primero, foto(6, {})]}
+      api={api}
+      puedeBorrar={nadie}
+      desdeResumen
+    />,
+  )
+  await waitFor(() => expect(api.acceso).toHaveBeenCalledTimes(2))
+  expect(api.acceso.mock.calls.map(([id]) => id)).toEqual([id(5), id(7)])
+})
+
+it("si se retira la primera elegida en el resumen mantiene su hueco en la galería", async () => {
+  const api = apiFalsa()
+  const lista = [frenteEnero, frenteMayo, frenteSeptiembre]
+  const vista = (fotos: MedioFoto[]) => (
+    <ComparadorFotos fotos={fotos} api={api} puedeBorrar={nadie} desdeResumen />
+  )
+  const { rerender } = await render(vista(lista))
+  await rerender(vista([{ ...frenteEnero, estado: "eliminado" }, frenteMayo, frenteSeptiembre]))
+  expect(screen.getByLabelText("Frente, 10 ene 2026: foto retirada")).toBeTruthy()
+  expect(pedidasPara(api, frenteMayo)).toBe(0)
+})
+
+describe("superposición de dos vistas", () => {
+  it("compara sin arrastrar, vuelve al selector y conserva los mismos enlaces en memoria", async () => {
+    const api = apiFalsa()
+    await render(
+      <ComparadorFotos fotos={[frenteEnero, frenteSeptiembre]} api={api} puedeBorrar={nadie} />,
+    )
+    await screen.findByLabelText("Frente, 24 sep 2026")
+    await fireEvent(screen.getByTestId("fotos-comparadas"), "layout", {
+      nativeEvent: { layout: { width: 320 } },
+    })
+    await fireEvent.press(screen.getByRole("button", { name: "Superponer" }))
+    const valor = () =>
+      screen.getByLabelText("Parte visible de la primera foto").props.accessibilityValue.now
+    expect(valor()).toBe(50)
+    await fireEvent.press(screen.getByRole("button", { name: "Primera" }))
+    expect(valor()).toBe(100)
+    await fireEvent.press(screen.getByRole("button", { name: "Segunda" }))
+    expect(valor()).toBe(0)
+    await fireEvent.press(screen.getByRole("button", { name: "Mitad" }))
+    expect(valor()).toBe(50)
+    await fireEvent.press(screen.getByRole("button", { name: "En paralelo" }))
+    expect(screen.getByLabelText("Fecha de la primera foto")).toBeTruthy()
+    expect(api.acceso).toHaveBeenCalledTimes(2)
+  })
+
+  it("al retirar una de las elegidas sale de la superposición y muestra el hueco correcto", async () => {
+    const api = apiFalsa()
+    const vista = (estado: MedioFoto["estado"]) => (
+      <ComparadorFotos
+        fotos={[frenteEnero, { ...frenteSeptiembre, estado }]}
+        api={api}
+        puedeBorrar={nadie}
+      />
+    )
+    const { rerender } = await render(vista("disponible"))
+    await fireEvent(screen.getByTestId("fotos-comparadas"), "layout", {
+      nativeEvent: { layout: { width: 320 } },
+    })
+    await fireEvent.press(screen.getByRole("button", { name: "Superponer" }))
+    await rerender(vista("eliminado"))
+    expect(screen.queryByRole("button", { name: "Superponer" })).toBeNull()
+    expect(screen.getByLabelText("Frente, 24 sep 2026: foto retirada")).toBeTruthy()
+  })
+})

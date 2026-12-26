@@ -67,3 +67,22 @@ it("conserva la edición y desbloquea los controles si el guardado falla", async
   expect(screen.getByRole("button", { name: "Guardar seguimiento" })).toBeEnabled()
   expect(screen.getByLabelText("Rango mínimo (kg)")).toBeEnabled()
 })
+
+it("una actualización de la misma revisión conserva los cambios e informa al salir", async () => {
+  const alEditar = jest.fn()
+  const vista = () => (
+    <EditorConfiguracionSeguimiento
+      valor={{ ...inicial }}
+      alEditar={alEditar}
+      guardar={jest.fn()}
+      recargar={jest.fn()}
+    />
+  )
+  const arbol = await render(vista())
+  await fireEvent.changeText(screen.getByLabelText("Rango mínimo (kg)"), "71,5")
+  expect(alEditar).toHaveBeenLastCalledWith(true)
+  await arbol.rerender(vista())
+  expect(screen.getByDisplayValue("71,5")).toBeTruthy()
+  await arbol.unmount()
+  expect(alEditar).toHaveBeenLastCalledWith(false)
+})

@@ -3,7 +3,7 @@ import type { DefinicionCorporal, UnidadCorporal } from "@alpha-omega/shared"
 
 import { Campo } from "../componentes/formulario"
 import { Fila, Tarjeta, Titulo } from "../entrenamiento/plan/piezas"
-import { tema } from "../tema"
+import { crearEstilos } from "../tema"
 import { CAMPO_CORPORAL_VACIO, type CampoCorporal } from "./valoracion-modelo"
 
 type CambiarCampo = (id: string, cambio: Partial<CampoCorporal>) => void
@@ -41,6 +41,7 @@ function CampoBascula({
   cambiar: (cambio: Partial<CampoCorporal>) => void
   bloqueado: boolean
 }): React.JSX.Element {
+  const s = useEstilos()
   const nombre = [d.nombre, d.zona, d.lateralidad].filter(Boolean).join(" · ")
   const etiqueta = `${nombre} (${unidadVisible(d.unidad)})`
   const contexto = `${nombre}, ${bascula}`
@@ -103,6 +104,7 @@ export function BloqueBioimpedancia({
   cambiarCampo: CambiarCampo
   bloqueado: boolean
 }): React.JSX.Element {
+  const s = useEstilos()
   return (
     <View style={s.bloque}>
       <Titulo>Bioimpedancia</Titulo>
@@ -142,22 +144,24 @@ export function BloqueBioimpedancia({
   )
 }
 
-const s = StyleSheet.create({
-  bloque: { gap: 12 },
-  grupo: { gap: 8 },
-  textos: { flex: 1, gap: 4 },
-  bascula: { color: tema.acento, fontFamily: tema.fuenteSemi, fontSize: 15 },
-  tenue: { color: tema.textoTenue, fontFamily: tema.fuenteTexto, fontSize: 13, lineHeight: 18 },
-  marca: {
-    minHeight: 44,
-    minWidth: 44,
-    paddingHorizontal: 10,
-    borderRadius: 10,
-    borderWidth: 1,
-    borderColor: tema.bordeFuerte,
-    justifyContent: "center",
-  },
-  marcaActiva: { borderColor: tema.acento, backgroundColor: tema.acentoSuave },
-  apagada: { opacity: 0.5 },
-  textoMarca: { color: tema.textoSecundario, fontFamily: tema.fuenteTexto, fontSize: 13 },
-})
+const useEstilos = crearEstilos(({ tema }) =>
+  StyleSheet.create({
+    bloque: { gap: 12 },
+    grupo: { gap: 8 },
+    textos: { flex: 1, gap: 4 },
+    bascula: { color: tema.acento, fontFamily: tema.fuenteSemi, fontSize: 15 },
+    tenue: { color: tema.textoTenue, fontFamily: tema.fuenteTexto, fontSize: 13, lineHeight: 18 },
+    marca: {
+      minHeight: 44,
+      minWidth: 44,
+      paddingHorizontal: 10,
+      borderRadius: 10,
+      borderWidth: 1,
+      borderColor: tema.bordeFuerte,
+      justifyContent: "center",
+    },
+    marcaActiva: { borderColor: tema.acento, backgroundColor: tema.acentoSuave },
+    apagada: { opacity: 0.5 },
+    textoMarca: { color: tema.textoSecundario, fontFamily: tema.fuenteTexto, fontSize: 13 },
+  }),
+)

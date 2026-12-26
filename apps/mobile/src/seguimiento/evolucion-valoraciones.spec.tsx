@@ -507,6 +507,25 @@ describe("fotos desde la evolución", () => {
     }
   }
 
+  it("al cambiar de ficha descarta la imagen anterior y espera otra petición explícita", async () => {
+    const medios = apiFotos({ fotos: [propia] }, { fotos: [] })
+    const visitas = api({ series: [] }, { series: [] })
+    const vista = (id: string) => (
+      <EvolucionValoraciones
+        clienteId={id}
+        api={visitas}
+        modo="entrenador"
+        fotos={{ api: medios, puedeBorrar: () => true }}
+      />
+    )
+    const arbol = await render(vista(CLIENTE))
+    await fireEvent.press(screen.getByText("Comparar fotos"))
+    expect(await screen.findByLabelText("Frente, 10 ene 2026")).toBeTruthy()
+    await arbol.rerender(vista("otro"))
+    expect(screen.queryByLabelText("Frente, 10 ene 2026")).toBeNull()
+    expect(screen.getByText("Comparar fotos")).toBeTruthy()
+    expect(medios.fotosDeCliente).toHaveBeenCalledTimes(1)
+  })
   it("sin fotos no ofrece el comparador", async () => {
     await render(
       <EvolucionValoraciones clienteId={CLIENTE} api={api({ series: [] })} modo="cliente" />,

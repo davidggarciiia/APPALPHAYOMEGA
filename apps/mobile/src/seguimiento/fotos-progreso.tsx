@@ -1,34 +1,12 @@
 import { Pressable, StyleSheet, Text, View } from "react-native"
-import type { MedioFoto, VistaFoto } from "@alpha-omega/shared"
+import type { MedioFoto } from "@alpha-omega/shared"
 
 import { fechaCorta } from "../entrenamiento/plan/modelo"
-import { espacio, tema, tipo } from "../tema"
+import { espacio, crearEstilos } from "../tema"
 import { ImagenPrivada } from "./comparador-fotos"
 import type { ApiMedios } from "./medios-api"
 
-const VISTAS: Record<Exclude<VistaFoto, "otra">, string> = {
-  frente: "Frente",
-  espalda: "Espalda",
-  perfilIzquierdo: "Perfil izquierdo",
-  perfilDerecho: "Perfil derecho",
-}
-const ORDEN: VistaFoto[] = ["frente", "espalda", "perfilIzquierdo", "perfilDerecho", "otra"]
-
-/** Nombre legible de la pose; una personalizada solo se compara con la misma etiqueta. */
-export function nombreDePose(foto: MedioFoto): string {
-  if (foto.vista !== "otra") return VISTAS[foto.vista]
-  const etiqueta = foto.etiqueta ?? "Otra"
-  const comparable = (valor: string): string =>
-    valor
-      .normalize("NFD")
-      .replace(/[\u0300-\u036f]/g, "")
-      .replace(/\s+/g, " ")
-      .trim()
-      .toLowerCase()
-  return Object.values(VISTAS).some((vista) => comparable(vista) === comparable(etiqueta))
-    ? `Otra: ${etiqueta}`
-    : etiqueta
-}
+import { agrupar, nombreDePose, parejaInicial } from "./poses"
 
 function fecha(foto: MedioFoto): string {
   return `${fechaCorta(foto.fechaToma)} ${foto.fechaToma.slice(0, 4)}`
@@ -43,29 +21,10 @@ export function FotosProgreso({
   acceso: ApiMedios["acceso"]
   abrirGaleria: () => void
 }): React.JSX.Element | null {
-  const grupos = new Map<string, MedioFoto[]>()
-  const vistos = new Set<string>()
-  for (const foto of fotos) {
-    if (foto.estado !== "disponible" || vistos.has(foto.id)) continue
-    vistos.add(foto.id)
-    const clave = foto.vista === "otra" ? `otra:${foto.etiqueta ?? ""}` : foto.vista
-    const grupo = grupos.get(clave) ?? []
-    grupo.push(foto)
-    grupos.set(clave, grupo)
-  }
-  const ordenados = [...grupos.values()].sort(
-    (a, b) => ORDEN.indexOf(a[0]!.vista) - ORDEN.indexOf(b[0]!.vista),
-  )
-  const grupo = ordenados.find((fotosDePose) => fotosDePose.length > 1) ?? ordenados[0]
-  if (!grupo) return null
-  grupo.sort(
-    (a, b) =>
-      a.fechaToma.localeCompare(b.fechaToma) ||
-      a.creadoEn.localeCompare(b.creadoEn) ||
-      a.id.localeCompare(b.id),
-  )
-  const primera = grupo[0]!
-  const ultima = grupo.length > 1 ? grupo[grupo.length - 1] : undefined
+  const s = useEstilos()
+  const pareja = parejaInicial(agrupar(fotos))
+  if (!pareja) return null
+  const { primera, ultima } = pareja
   const pose = nombreDePose(primera)
   return (
     <View style={s.contenido}>
@@ -118,15 +77,31 @@ export function FotosProgreso({
   )
 }
 
-const s = StyleSheet.create({
-  contenido: { gap: espacio[8] },
-  par: { flexDirection: "row", gap: espacio[8] },
-  panel: { flex: 1, minWidth: 0, gap: espacio[8] },
-  rotulo: { flexDirection: "row", justifyContent: "space-between", gap: espacio[8] },
-  etiqueta: { ...tipo.micro, color: tema.textoTenue },
-  ahora: { color: tema.acento },
-  fecha: { ...tipo.secundario },
-  aviso: { ...tipo.secundario },
-  abrir: { minHeight: 44, justifyContent: "center", alignSelf: "flex-start" },
-  textoAbrir: { ...tipo.fila, color: tema.acento },
-})
+const useEstilos = crearEstilos(({ tipo, tema }) =>
+  StyleSheet.create({
+    contenido: { gap: espacio[8] },
+    par: { flexDirection: "row", gap: espacio[8] },
+    panel: { flex: 1, minWidth: 0, gap: espacio[8] },
+    rotulo: {
+      flexDirection: "row",
+      flexWrap: "wrap",
+      alignItems: "center",
+      justifyContent: "space-between",
+      columnGap: espacio[8],
+      rowGap: 4,
+    },
+    etiqueta: { ...tipo.micro, color: tema.textoTenue },
+    ahora: { color: tema.acento },
+    fecha: { ...tipo.secundario },
+    aviso: { ...tipo.secundario },
+    abrir: {
+      minHeight: 46,
+      justifyContent: "center",
+      alignItems: "center",
+      marginTop: 6,
+      backgroundColor: tema.superficieAlta,
+      borderRadius: 24,
+    },
+    textoAbrir: { ...tipo.secundario, fontFamily: tema.fuenteBoton, color: tema.texto },
+  }),
+)
