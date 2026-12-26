@@ -1,5 +1,6 @@
 import { z } from "zod"
-import { RevisionSchema, SemanaSchema, SesionProgramadaSchema } from "./agenda"
+import { FechaAgendaSchema, RevisionSchema, SemanaSchema, SesionProgramadaSchema } from "./agenda"
+import { GrupoMuscularSchema } from "./catalogo-ejercicios"
 
 const NombreSchema = z.string().trim().min(1).max(120)
 const NotasSchema = z.string().trim().max(2000).nullable()
@@ -547,7 +548,11 @@ const CamposSesionPublica = {
   /** Se marca únicamente mediante la acción explícita del entrenador. */
   revisadaEn: z.iso.datetime().nullable().optional(),
 }
-export const SesionEntrenadorSchema = z.strictObject(CamposSesionPublica)
+export const SesionEntrenadorSchema = z.strictObject({
+  ...CamposSesionPublica,
+  /** Solo para la lectura identificada del entrenador. La respuesta anterior sigue siendo válida. */
+  nombreCliente: z.string().trim().min(1).optional(),
+})
 export type SesionEntrenador = z.infer<typeof SesionEntrenadorSchema>
 export const SesionClienteSchema = z.strictObject({
   ...CamposSesionPublica,
@@ -675,6 +680,35 @@ export const ListadoAnterioresSchema = z.strictObject({
   anteriores: z.array(AnteriorSchema).max(40),
 })
 export type ListadoAnteriores = z.infer<typeof ListadoAnterioresSchema>
+
+/** Ayudas de lectura para el cliente. No se incluyen notas, otros ejercicios ni borradores. */
+const ApoyoDeEjercicioSchema = z
+  .strictObject({
+    ejercicioPrescritoId: z.uuid(),
+    ejercicioId: z.uuid(),
+    grupoPrincipal: GrupoMuscularSchema.optional(),
+    anterior: AnteriorSchema.optional(),
+    incrementoKg: z.number().positive().max(50).optional(),
+  })
+  .refine(
+    (e) => !e.anterior || e.anterior.ejercicioId === e.ejercicioId,
+    "La marca corresponde a otro ejercicio",
+  )
+
+export const ApoyoRegistroSchema = z.strictObject({
+  sesionId: z.uuid(),
+  revisionPrescripcion: RevisionSchema,
+  fechaActual: FechaAgendaSchema,
+  ejercicios: z
+    .array(ApoyoDeEjercicioSchema)
+    .min(1)
+    .max(40)
+    .refine(
+      (filas) => new Set(filas.map((e) => e.ejercicioPrescritoId)).size === filas.length,
+      "Ejercicio prescrito duplicado",
+    ),
+})
+export type ApoyoRegistro = z.infer<typeof ApoyoRegistroSchema>
 
 /** Las últimas sesiones enviadas de un cliente, con su resultado, para su ficha. */
 export const ConsultarResultadosSchema = z.strictObject({

@@ -374,3 +374,21 @@ describe("SesionesService: ejecuciones anteriores", () => {
     expect(resultado.anteriores).toEqual([])
   })
 })
+
+it("no carga borradores de cliente ni resultados duplicados para semana, histórico o fuerza", async () => {
+  const findMany = jest.fn(async (_lectura: Prisma.SesionEntrenamientoFindManyArgs) => [])
+  const servicio = new SesionesService({
+    usuario: { findFirst: async () => ({ id: clienteId }) },
+    sesionEntrenamiento: { findMany },
+  } as unknown as PrismaService)
+  await servicio.semana(actor, clienteId, "2026-09-28")
+  await servicio.resultados(actor, clienteId, 60)
+  await servicio.fuerza(actor, clienteId)
+  const historial = { agenda: true, resultado: true, version: true }
+  expect(findMany.mock.calls.map(([q]) => q.select)).toEqual([
+    { agenda: true, prescripcion: true, version: true, enviadoEn: true },
+    historial,
+    historial,
+  ])
+  expect(findMany.mock.calls.every(([q]) => !q.include)).toBe(true)
+})

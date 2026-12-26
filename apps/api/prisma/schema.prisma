@@ -996,7 +996,11 @@ model MedioFoto {
   /// Solicitud del entrenador a la que respondió el cliente.
   solicitudId    String?
   solicitud      SolicitudFotos? @relation(fields: [solicitudId], references: [id], onDelete: Restrict)
-  /// Visible para el cliente desde que se publicó la visita que la incluye.
+  /// Progreso compartido al confirmar, sin requerir visita ni solicitud. Persiste al vincular.
+  progresoDirecto Boolean @default(false)
+  /// Solo aportaciones directas de la persona. Una revisión no altera la publicación.
+  revisadaDirectaEn DateTime?
+  /// Visible al publicar la visita o confirmar una toma directa del entrenador.
   publicadaEn    DateTime?
   creadoEn       DateTime        @default(now())
   confirmadoEn   DateTime?

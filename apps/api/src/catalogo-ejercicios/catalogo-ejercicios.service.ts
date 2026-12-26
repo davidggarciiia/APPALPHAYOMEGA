@@ -13,6 +13,7 @@ import type {
   Ejercicio,
   ErrorDeApi,
   Figura,
+  IndiceEjercicios,
   ListadoEjercicios,
   ListadoMedios,
   Rol,
@@ -29,6 +30,7 @@ import {
   rutaDelPoster,
   rutaDelVideo,
 } from "./almacen-medios.js"
+import { ejerciciosFrecuentes } from "./ejercicios-frecuentes.js"
 import { medioDelIndice } from "./medios.js"
 import { tutorialDe } from "./tutoriales.js"
 
@@ -119,8 +121,8 @@ const FILA_INEXISTENTE = "P2025"
  * El catalogo unico de ejercicios.
  *
  * No hay ningun metodo que borre: un ejercicio se retira, y el historico de
- * entrenos sigue apuntando a su fila. Tampoco hay ninguna referencia a un
- * usuario: quien autoriza es el rol, no la pertenencia a un cliente.
+ * entrenos sigue apuntando a su fila. El rol da acceso al catálogo. La lista
+ * de frecuentes usa además la identidad del entrenador que hace la consulta.
  */
 @Injectable()
 export class CatalogoEjerciciosService {
@@ -131,6 +133,59 @@ export class CatalogoEjerciciosService {
    * app pueda decir "mostrando 30 de 140" en lugar de cortar en silencio.
    */
   async buscar(rol: Rol, filtros: BuscarEjercicios): Promise<ListadoEjercicios> {
+    const { filas, total } = await this.pagina(rol, filtros, (args) =>
+      this.prisma.ejercicio.findMany({ ...args, include: CON_SECUNDARIOS }),
+    )
+    return { ejercicios: await Promise.all(filas.map(aEjercicio)), total }
+  }
+
+  /** No se leen instrucciones, archivos ni contenido multimedia al desplazarse. */
+  async indice(rol: Rol, filtros: BuscarEjercicios): Promise<IndiceEjercicios> {
+    const { filas, total } = await this.pagina(rol, filtros, (args) =>
+      this.prisma.ejercicio.findMany({
+        ...args,
+        select: {
+          id: true,
+          nombre: true,
+          grupoPrincipal: true,
+          estado: true,
+          gruposSecundarios: CON_SECUNDARIOS.gruposSecundarios,
+        },
+      }),
+    )
+    const ejercicios = filas.map(({ gruposSecundarios, ...fila }) => ({
+      ...fila,
+      gruposSecundarios: gruposSecundarios.map((secundario) => secundario.grupo),
+    }))
+    return { ejercicios, total }
+  }
+
+  frecuentes(entrenadorId: string): Promise<IndiceEjercicios> {
+    return ejerciciosFrecuentes(this.prisma, entrenadorId)
+  }
+
+  /** Una rutina guardada puede contener retirados. O se resuelve el lote entero o se avisa. */
+  async fichas(ids: string[]): Promise<ListadoEjercicios> {
+    const filas = await this.prisma.ejercicio.findMany({
+      where: { id: { in: ids } },
+      include: CON_SECUNDARIOS,
+    })
+    const porId = new Map(filas.map((fila) => [fila.id, fila]))
+    const ordenadas = ids.map((id) => {
+      const fila = porId.get(id)
+      if (!fila) throw new NotFoundException("Falta un ejercicio de la rutina")
+      return fila
+    })
+    return { ejercicios: await Promise.all(ordenadas.map(aEjercicio)), total: filas.length }
+  }
+
+  private async pagina<T extends { id: string }>(
+    rol: Rol,
+    filtros: BuscarEjercicios,
+    leer: (
+      args: Pick<Prisma.EjercicioFindManyArgs, "where" | "orderBy" | "skip" | "take">,
+    ) => Promise<T[]>,
+  ): Promise<{ filas: T[]; total: number }> {
     if (rol === "cliente" && filtros.estado !== "publicado") {
       // Ver los retirados es del entrenador. Se deniega en voz alta en lugar de
       // devolver los publicados: una lista que ignora el filtro parece correcta.
@@ -156,25 +211,21 @@ export class CatalogoEjerciciosService {
       const [pagina] = await this.prisma.$queryRaw<{ ids: string[]; total: number }[]>(
         paginaPorNombre(filtros, filtros.buscar),
       )
-      if (!pagina?.ids.length) return { ejercicios: [], total: pagina?.total ?? 0 }
+      if (!pagina?.ids.length) return { filas: [], total: pagina?.total ?? 0 }
       // Mantener los permisos en la lectura final, incluso si el entrenador retira
       // una ficha entre ambas consultas. El orden es el de la página, no el del IN.
-      const filas = await this.prisma.ejercicio.findMany({
-        where: { ...donde, id: { in: pagina.ids } },
-        include: CON_SECUNDARIOS,
-      })
+      const filas = await leer({ where: { ...donde, id: { in: pagina.ids } } })
       const porId = new Map(filas.map((fila) => [fila.id, fila]))
-      const ejercicios = pagina.ids.flatMap((id) => {
+      const ordenadas = pagina.ids.flatMap((id) => {
         const fila = porId.get(id)
-        return fila ? [aEjercicio(fila)] : []
+        return fila ? [fila] : []
       })
-      return { ejercicios: await Promise.all(ejercicios), total: pagina.total }
+      return { filas: ordenadas, total: pagina.total }
     }
 
     const [filas, total] = await Promise.all([
-      this.prisma.ejercicio.findMany({
+      leer({
         where: donde,
-        include: CON_SECUNDARIOS,
         // El id desempata para que paginar no repita ni se salte filas.
         orderBy: [{ nombreNormalizado: "asc" }, { id: "asc" }],
         skip: filtros.desplazamiento,
@@ -183,7 +234,7 @@ export class CatalogoEjerciciosService {
       this.prisma.ejercicio.count({ where: donde }),
     ])
 
-    return { ejercicios: await Promise.all(filas.map(aEjercicio)), total }
+    return { filas, total }
   }
 
   /** La ficha por su id. Un retirado se sigue abriendo: su `estado` lo dice. */

@@ -2,6 +2,8 @@ import {
   Body,
   Controller,
   Get,
+  Header,
+  UnauthorizedException,
   HttpCode,
   HttpStatus,
   Param,
@@ -17,11 +19,14 @@ import {
   BuscarEjerciciosSchema,
   CrearEjercicioSchema,
   EditarEjercicioSchema,
+  LoteDeFichasSchema,
   type AsignarFigura,
   type BuscarEjercicios,
   type CrearEjercicio,
   type EditarEjercicio,
   type Ejercicio,
+  type IndiceEjercicios,
+  type LoteDeFichas,
   type ListadoEjercicios,
   type ListadoMedios,
 } from "@alpha-omega/shared"
@@ -71,6 +76,31 @@ export class CatalogoEjerciciosController {
     // El guard de roles ya ha exigido un usuario. Si faltara, se trata como el
     // rol que menos ve.
     return this.catalogo.buscar(peticion.usuario?.rol ?? "cliente", filtros)
+  }
+
+  @Roles("cliente", "entrenador")
+  @Get("indice/pagina")
+  indice(
+    @Req() peticion: PeticionAutenticada,
+    @Query(new EntradaApiPipe(BuscarEjerciciosSchema)) filtros: BuscarEjercicios,
+  ): Promise<IndiceEjercicios> {
+    return this.catalogo.indice(peticion.usuario?.rol ?? "cliente", filtros)
+  }
+
+  @Roles("entrenador")
+  @Get("indice/frecuentes")
+  @Header("Cache-Control", "private, no-store")
+  frecuentes(@Req() peticion: PeticionAutenticada): Promise<IndiceEjercicios> {
+    if (!peticion.usuario) throw new UnauthorizedException()
+    return this.catalogo.frecuentes(peticion.usuario.sub)
+  }
+
+  @Roles("entrenador")
+  @Get("fichas/lote")
+  fichas(
+    @Query(new EntradaApiPipe(LoteDeFichasSchema)) lote: LoteDeFichas,
+  ): Promise<ListadoEjercicios> {
+    return this.catalogo.fichas(lote.ids)
   }
 
   @Roles("entrenador")

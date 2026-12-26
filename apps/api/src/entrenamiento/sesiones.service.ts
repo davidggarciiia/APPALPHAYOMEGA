@@ -1,6 +1,9 @@
 import { ForbiddenException, Injectable, NotFoundException } from "@nestjs/common"
 import {
   BorradorSchema,
+  comparacionDeRevision,
+  ComparacionRevisionSchema,
+  type ComparacionRevision,
   estimar1RM,
   mejorSerieDeSesion,
   PrescripcionSchema,
@@ -11,9 +14,8 @@ import {
   type ListadoResultados,
   type ProgresionFuerza,
   type ListadoSesiones,
-  type ValoresEjecutados,
+  type ApoyoRegistro,
   type SerieRegistrada,
-  type ValoresEjecutadosDistancia,
   type SesionCliente,
   type SesionEntrenador,
 } from "@alpha-omega/shared"
@@ -22,39 +24,13 @@ import { agendaPublica, fechaSql, sumarDias } from "../agenda/fechas.js"
 import type { IdentidadVerificada } from "../identity/peticion.js"
 import { PrismaService } from "../prisma/prisma.service.js"
 import { leerDocumento } from "./documentos.js"
+import { marcaAnterior } from "./marcas-anteriores.js"
+import { apoyoRegistro } from "./apoyo-registro.js"
+export { mejorSerie } from "./marcas-anteriores.js"
 
 export type FilaSesion = Prisma.SesionEntrenamientoGetPayload<{ include: { agenda: true } }>
 
 const DbNull = Prisma.DbNull
-
-/** D01 · Lo hecho en cualquiera de las tres unidades; los metros se publican en D01.g. */
-type ValoresEnUnidad = ValoresEjecutados | ValoresEjecutadosDistancia
-
-/** Repeticiones, segundos o metros: la cantidad en la unidad de la serie. */
-function cantidad(v: ValoresEnUnidad): number {
-  switch (v.tipoMedicion) {
-    case "repeticiones":
-      return v.repeticiones
-    case "tiempo":
-      return v.segundos
-    case "distancia":
-      return v.metros
-  }
-}
-
-/**
- * Más carga; a igual carga, más cantidad, como siempre entre repeticiones y
- * segundos (40 s ganan a 6). Los metros solo se comparan con metros: 20 m no
- * superan 10 repeticiones ni 60 s, y entonces se queda la primera.
- */
-export function mejorSerie<T extends ValoresEnUnidad>(a: T, b: T): T {
-  const cargaA = a.pesoKg ?? 0
-  const cargaB = b.pesoKg ?? 0
-  if (cargaA !== cargaB) return cargaA > cargaB ? a : b
-  const conMetros = a.tipoMedicion === "distancia" || b.tipoMedicion === "distancia"
-  if (conMetros && a.tipoMedicion !== b.tipoMedicion) return a
-  return cantidad(b) > cantidad(a) ? b : a
-}
 
 @Injectable()
 export class SesionesService {
@@ -97,8 +73,21 @@ export class SesionesService {
     return this.fila(tx, identidad, id, soloCliente)
   }
 
-  publica(fila: FilaSesion): SesionEntrenador {
+  publica(
+    fila: Pick<
+      FilaSesion,
+      | "agenda"
+      | "prescripcion"
+      | "version"
+      | "revisionPrescripcion"
+      | "iniciada"
+      | "enviadoEn"
+      | "revisadaEn"
+    >,
+    nombreCliente?: string,
+  ): SesionEntrenador {
     return SesionEntrenadorSchema.parse({
+      ...(nombreCliente && { nombreCliente }),
       agenda: agendaPublica(fila.agenda),
       prescripcion: leerDocumento(fila.prescripcion, PrescripcionSchema, fila.version),
       revisionPrescripcion: fila.revisionPrescripcion,
@@ -111,7 +100,30 @@ export class SesionesService {
   async leer(
     identidad: IdentidadVerificada,
     id: string,
+    identificar = false,
   ): Promise<SesionCliente | SesionEntrenador> {
+    if (identificar) {
+      if (identidad.rol !== "entrenador")
+        throw new ForbiddenException("Solo el entrenador puede identificar al cliente de la sesión")
+      // La agenda vincula la sesión a su cliente. Se proyecta únicamente la identidad
+      // que verá el entrenador. Ni el borrador ni el resultado se leen para la cabecera.
+      const fila = await this.prisma.sesionEntrenamiento.findUnique({
+        where: { id },
+        select: {
+          agenda: { include: { cliente: { select: { nombre: true, apellidos: true } } } },
+          prescripcion: true,
+          version: true,
+          revisionPrescripcion: true,
+          iniciada: true,
+          enviadoEn: true,
+          revisadaEn: true,
+        },
+      })
+      if (!fila) throw new NotFoundException("Entrenamiento no disponible")
+      this.comprobarAcceso(identidad, fila.agenda.clienteId)
+      const { nombre, apellidos } = fila.agenda.cliente
+      return this.publica(fila, [nombre, apellidos].filter(Boolean).join(" ").trim())
+    }
     const fila = await this.fila(this.prisma, identidad, id)
     const publica = this.publica(fila)
     return identidad.rol === "cliente"
@@ -163,39 +175,70 @@ export class SesionesService {
         ResultadoEntrenamientoSchema,
         enviada.version,
       )
-      const hechas = new Map(
-        resultado.series.flatMap((s) => (s.hecha ? [[s.serieId, s.valores] as const] : [])),
-      )
       for (const ejercicioId of enviada.ejercicioIds) {
-        const porNumero = new Map<number, ValoresEjecutados>()
-        let mejor: ValoresEjecutados | undefined
-        for (const ejercicio of resultado.prescripcion.ejercicios) {
-          if (ejercicio.ejercicioId !== ejercicioId) continue
-          let mejorDeOcurrencia: ValoresEjecutados | undefined
-          for (const [indice, serie] of ejercicio.series.entries()) {
-            const valores = hechas.get(serie.id)
-            if (!valores) continue
-            mejorDeOcurrencia = mejorDeOcurrencia ? mejorSerie(mejorDeOcurrencia, valores) : valores
-            // Si el ejercicio se repite en varias secciones, conserva la mejor por número.
-            const numero = indice + 1
-            const anterior = porNumero.get(numero)
-            porNumero.set(numero, anterior ? mejorSerie(anterior, valores) : valores)
-          }
-          if (mejorDeOcurrencia)
-            mejor = mejor ? mejorSerie(mejor, mejorDeOcurrencia) : mejorDeOcurrencia
-        }
-        if (!mejor) continue
-        anteriores.push({
-          ejercicioId,
-          fecha: resultado.enviadoEn,
-          valores: mejor,
-          series: [...porNumero]
-            .sort(([a], [b]) => a - b)
-            .map(([numero, valores]) => ({ numero, valores })),
-        })
+        const marca = marcaAnterior(resultado, ejercicioId)
+        if (marca) anteriores.push(marca)
       }
     }
     return { anteriores }
+  }
+
+  async apoyo(identidad: IdentidadVerificada, id: string): Promise<ApoyoRegistro> {
+    const fila = await this.fila(this.prisma, identidad, id, true)
+    const pauta = leerDocumento(fila.prescripcion, PrescripcionSchema, fila.version)
+    return apoyoRegistro(this.prisma, fila, pauta)
+  }
+
+  /** La revisión parte de la fecha de la sesión abierta. Una posterior nunca
+   * debe explicar la evolución de una sesión antigua, ni siquiera el mismo día. */
+  async comparacion(identidad: IdentidadVerificada, id: string): Promise<ComparacionRevision> {
+    if (identidad.rol !== "entrenador")
+      throw new ForbiddenException("Solo el entrenador puede consultar esta comparación")
+    const seleccion = {
+      agenda: { select: { fechaActual: true } },
+      resultado: true,
+      version: true,
+    } as const
+    const actual = await this.prisma.sesionEntrenamiento.findFirst({
+      where: { id, enviadoEn: { not: null }, resultado: { not: DbNull } },
+      select: { ...seleccion, clienteId: true, enviadoEn: true },
+    })
+    if (!actual?.enviadoEn) throw new NotFoundException("Sesión enviada no disponible")
+    const entrada = (fila: Pick<typeof actual, "agenda" | "resultado" | "version">) => ({
+      agenda: { fechaActual: fila.agenda.fechaActual.toISOString().slice(0, 10) },
+      resultado: leerDocumento(fila.resultado, ResultadoEntrenamientoSchema, fila.version),
+    })
+    const origen = entrada(actual)
+    const ids = [
+      ...new Set(
+        origen.resultado.prescripcion.ejercicios
+          .filter((e) => (e.seccion ?? "principal") === "principal")
+          .map((e) => e.ejercicioId),
+      ),
+    ]
+    const fechaActual = actual.agenda.fechaActual
+    const enviadoEn = actual.enviadoEn
+    const anteriores = ids.length
+      ? await this.prisma.sesionEntrenamiento.findMany({
+          where: {
+            clienteId: actual.clienteId,
+            enviadoEn: { not: null },
+            resultado: { not: DbNull },
+            referencias: { some: { ejercicioId: { in: ids } } },
+            OR: [
+              { agenda: { fechaActual: { lt: fechaActual } } },
+              { agenda: { fechaActual }, enviadoEn: { lt: enviadoEn } },
+              { agenda: { fechaActual }, enviadoEn, id: { lt: id } },
+            ],
+          },
+          select: seleccion,
+          orderBy: [{ agenda: { fechaActual: "desc" } }, { enviadoEn: "desc" }, { id: "desc" }],
+          take: 59,
+        })
+      : []
+    return ComparacionRevisionSchema.parse(
+      comparacionDeRevision(id, [origen, ...anteriores.map(entrada)]),
+    )
   }
 
   /** Las últimas sesiones enviadas, con su resultado, para la ficha del cliente. */
@@ -212,7 +255,7 @@ export class SesionesService {
     if (!cliente) throw new NotFoundException("Cliente no disponible")
     const filas = await this.prisma.sesionEntrenamiento.findMany({
       where: { clienteId, resultado: { not: DbNull } },
-      include: { agenda: true },
+      select: { agenda: true, resultado: true, version: true },
       orderBy: [{ enviadoEn: "desc" }, { id: "asc" }],
       take: limite,
     })
@@ -237,7 +280,7 @@ export class SesionesService {
     if (!cliente) throw new NotFoundException("Cliente no disponible")
     const enviadas = await this.prisma.sesionEntrenamiento.findMany({
       where: { clienteId, resultado: { not: DbNull } },
-      include: { agenda: true },
+      select: { agenda: true, resultado: true, version: true },
       orderBy: [{ agenda: { fechaActual: "desc" } }, { id: "asc" }],
       take: 200,
     })
@@ -251,6 +294,7 @@ export class SesionesService {
         ResultadoEntrenamientoSchema,
         enviada.version,
       )
+      const fecha = agendaPublica(enviada.agenda).fechaActual
       const hechas = new Map(
         resultado.series.flatMap((s) => (s.hecha ? [[s.serieId, s.valores] as const] : [])),
       )
@@ -277,7 +321,7 @@ export class SesionesService {
         }
         entrada.nombre = nombre
         entrada.puntos.push({
-          fecha: agendaPublica(enviada.agenda).fechaActual,
+          fecha,
           pesoKg: mejor.pesoKg!,
           repeticiones: mejor.repeticiones!,
           estimado,
@@ -307,7 +351,7 @@ export class SesionesService {
         clienteId,
         agenda: { fechaActual: { gte: fechaSql(semana), lt: fechaSql(sumarDias(semana, 7)) } },
       },
-      include: { agenda: true },
+      select: { agenda: true, prescripcion: true, version: true, enviadoEn: true },
       orderBy: [{ agenda: { fechaActual: "asc" } }, { id: "asc" }],
     })
     const sesiones = filas.map((fila) => ({

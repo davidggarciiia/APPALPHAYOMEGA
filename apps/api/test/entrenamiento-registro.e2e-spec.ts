@@ -219,6 +219,31 @@ describe("Borrador privado y envío atómico", () => {
     await request(app.getHttpServer()).get(`${base}/borrador`).set(como("otro")).expect(404)
     await request(app.getHttpServer()).get(`${base}/resultado`).set(como("entrenador")).expect(404)
   })
+  it("identifica al titular de la agenda solo si lo pide el entrenador y mantiene privado el borrador", async () => {
+    const { base, borrador } = await preparar()
+    const { app, como } = entorno
+    const servidor = app.getHttpServer()
+    await request(servidor)
+      .put(base + "/borrador")
+      .set(como("cliente"))
+      .send(borrador)
+      .expect(200)
+    const normal = await request(servidor).get(base).set(como("entrenador")).expect(200)
+    expect(normal.body).not.toHaveProperty("nombreCliente")
+    const ruta = base + "?identificar=1"
+    const detalle = await request(servidor).get(ruta).set(como("entrenador")).expect(200)
+    expect(detalle.body).toEqual({ ...normal.body, nombreCliente: "cliente" })
+    expect(detalle.body).not.toHaveProperty("borrador")
+    expect(JSON.stringify(detalle.body)).not.toContain("Nota privada")
+    await request(servidor)
+      .get(base + "?identificar=0")
+      .set(como("entrenador"))
+      .expect(400)
+    for (const rol of ["cliente", "otro", "nutricionista", "empleado"]) {
+      await request(servidor).get(ruta).set(como(rol)).expect(403)
+    }
+  })
+
   it("dos dispositivos no se pisan y una operación no acepta un cuerpo distinto", async () => {
     const { base, borrador } = await preparar()
     const { app, como } = entorno

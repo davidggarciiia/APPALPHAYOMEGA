@@ -3,6 +3,7 @@ import { Test } from "@nestjs/testing"
 import {
   EjercicioSchema,
   ErrorDeApiSchema,
+  IndiceEjerciciosSchema,
   ListadoEjerciciosSchema,
   ROLES,
   type CrearEjercicio,
@@ -365,6 +366,84 @@ describe("Catalogo de ejercicios", () => {
         .set(como("entrenador"))
         .send(ficha("fantasma"))
         .expect(404)
+    })
+  })
+
+  describe("índice y fichas por lote", () => {
+    const indice = (rol: Rol, filtros: Record<string, string | number> = {}) =>
+      request(app.getHttpServer())
+        .get("/ejercicios/indice/pagina")
+        .query({ buscar: PREFIJO, ...filtros })
+        .set(como(rol))
+    const lote = (rol: Rol, ids: string[]) =>
+      request(app.getHttpServer())
+        .get("/ejercicios/fichas/lote")
+        .query({ ids: ids.join(",") })
+        .set(como(rol))
+
+    it("devuelve los mismos identificadores, filtros y orden, sin los datos de técnica", async () => {
+      await crear(ficha("Press de banca", { gruposSecundarios: ["triceps"] }))
+      await crear(ficha("Press inclinado", { gruposSecundarios: ["triceps"] }))
+      await crear(ficha("Fondos", { grupoPrincipal: "triceps" }))
+      const casos: Array<Record<string, string | number>> = [
+        { grupo: "triceps", limite: 1, desplazamiento: 1 },
+        { buscar: PREFIJO + " press", limite: 2, desplazamiento: 0 },
+        { grupoPrincipal: "pecho", limite: 1, desplazamiento: 5 },
+      ]
+      for (const filtros of casos) {
+        const normal = await request(app.getHttpServer())
+          .get("/ejercicios")
+          .query({ buscar: PREFIJO, ...filtros })
+          .set(como("cliente"))
+          .expect(200)
+        const datos = IndiceEjerciciosSchema.parse(
+          (await indice("cliente", filtros).expect(200)).body,
+        )
+        const completo = ListadoEjerciciosSchema.parse(normal.body)
+        expect(datos.total).toBe(completo.total)
+        expect(datos.ejercicios).toEqual(
+          completo.ejercicios.map(({ id, nombre, grupoPrincipal, gruposSecundarios, estado }) => ({
+            id,
+            nombre,
+            grupoPrincipal,
+            gruposSecundarios,
+            estado,
+          })),
+        )
+      }
+      const sinTexto = IndiceEjerciciosSchema.parse(
+        (await indice("entrenador", { buscar: "", limite: 2 }).expect(200)).body,
+      )
+      expect(sinTexto.ejercicios).toHaveLength(2)
+      await indice("cliente", { estado: "retirado" }).expect(403)
+      await indice("nutricionista").expect(403)
+      await indice("entrenador", { limite: 101 }).expect(400)
+    })
+
+    it("el lote conserva el orden pedido y distingue los retirados de una plantilla", async () => {
+      const a = await crear(ficha("Press de banca"))
+      const b = await crear(ficha("Sentadilla"))
+      await request(app.getHttpServer())
+        .post(`/ejercicios/${a.id}/retirar`)
+        .set(como("entrenador"))
+        .expect(200)
+      const respuesta = ListadoEjerciciosSchema.parse(
+        (await lote("entrenador", [b.id, a.id]).expect(200)).body,
+      )
+      expect(respuesta).toEqual({ total: 2, ejercicios: [b, { ...a, estado: "retirado" }] })
+      await lote("cliente", [b.id]).expect(403)
+      await lote("nutricionista", [b.id]).expect(403)
+      await lote("entrenador", [a.id, ID_QUE_NO_EXISTE]).expect(404)
+      await lote("entrenador", [a.id, a.id]).expect(400)
+      await lote("entrenador", []).expect(400)
+      await lote("entrenador", ["x"]).expect(400)
+      await lote(
+        "entrenador",
+        Array.from(
+          { length: 41 },
+          (_, i) => `10000000-0000-4000-8000-${String(i).padStart(12, "0")}`,
+        ),
+      ).expect(400)
     })
   })
 

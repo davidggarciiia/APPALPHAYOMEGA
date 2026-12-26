@@ -2,6 +2,9 @@ import {
   Body,
   Controller,
   Get,
+  Header,
+  Query,
+  ForbiddenException,
   HttpCode,
   Param,
   Post,
@@ -15,6 +18,7 @@ import {
   type CrearSolicitudFotos,
   type ListadoSolicitudesFotos,
   type RevisarSolicitudFotos,
+  type RevisionFotoDirecta,
   type SolicitudFotos,
 } from "@alpha-omega/shared"
 import { z } from "zod"
@@ -53,10 +57,26 @@ export class SolicitudesFotosController {
 
   @Roles("cliente", "entrenador")
   @Get()
+  @Header("Cache-Control", "private, no-store")
   listar(
+    @Req() peticion: PeticionAutenticada,
     @Param("clienteId", new EntradaApiPipe(IdSchema)) clienteId: string,
+    @Query("directas", new EntradaApiPipe(z.literal("1").optional())) directas?: "1",
   ): Promise<ListadoSolicitudesFotos> {
-    return this.solicitudes.listar(clienteId)
+    if (directas && this.actor(peticion).rol !== "entrenador")
+      throw new ForbiddenException("La revisión de fotos corresponde al entrenador")
+    return this.solicitudes.listar(clienteId, directas === "1")
+  }
+
+  @Roles("entrenador")
+  @Post("directas/:medioId/revision")
+  @HttpCode(200)
+  @Header("Cache-Control", "private, no-store")
+  revisarDirecta(
+    @Param("clienteId", new EntradaApiPipe(IdSchema)) clienteId: string,
+    @Param("medioId", new EntradaApiPipe(IdSchema)) medioId: string,
+  ): Promise<RevisionFotoDirecta> {
+    return this.solicitudes.revisarDirecta(clienteId, medioId)
   }
 
   @Roles("entrenador")

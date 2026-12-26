@@ -1,4 +1,10 @@
-import type { EjercicioPrescrito, SerieRegistrada, ValoresEjecutados } from "./entrenamiento"
+import type {
+  EjercicioPrescrito,
+  Prescripcion,
+  ResultadoEntrenamiento,
+  SerieRegistrada,
+  ValoresEjecutados,
+} from "./entrenamiento"
 import type { GrupoMuscular } from "./catalogo-ejercicios"
 import { SemanaSchema } from "./agenda"
 
@@ -117,6 +123,39 @@ export function estadoDeProgresion(
   if (actual.direccion === "igual" && anterior?.direccion === "igual") return "Estancado"
   if (actual.direccion === "baja" && anterior?.direccion === "baja") return "Baja"
   return null
+}
+
+/** La app anterior y el apoyo agrupado usan las mismas reglas de progresión. */
+export function aceptaProgresion(ejercicio: EjercicioPrescrito, pauta: Prescripcion): boolean {
+  return (
+    (pauta.fase?.ajustes.factorCarga ?? 1) >= 1 &&
+    (ejercicio.seccion ?? "principal") === "principal" &&
+    ejercicio.tipoCarga !== "sinCarga" &&
+    !ejercicio.calibrar &&
+    ejercicio.series.every((s) => s.tipoMedicion === "repeticiones") &&
+    pauta.ejercicios.filter((e) => e.ejercicioId === ejercicio.ejercicioId).length === 1
+  )
+}
+
+/** El rango y el RIR son históricos. El incremento se toma de la pauta actual. */
+export function incrementoDesdeResultado(
+  ejercicio: EjercicioPrescrito,
+  resultado: ResultadoEntrenamiento,
+  grupo?: GrupoMuscular,
+): number | undefined {
+  const aparecidas = resultado.prescripcion.ejercicios.filter(
+    (e) => e.ejercicioId === ejercicio.ejercicioId,
+  )
+  if (
+    aparecidas.length !== 1 ||
+    (aparecidas[0]!.seccion ?? "principal") !== (ejercicio.seccion ?? "principal")
+  )
+    return undefined
+  const series = resultado.series.flatMap((s) =>
+    s.hecha ? [{ ...s.valores, serieId: s.serieId, hecha: true }] : [],
+  )
+  return sugerenciaDeProgresion({ ...aparecidas[0]!, subidaKg: ejercicio.subidaKg }, series, grupo)
+    ?.incrementoKg
 }
 
 /** Sugerencia del cliente: cada serie prescrita debe acreditar su tope y su RIR. */

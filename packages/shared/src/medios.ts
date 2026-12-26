@@ -46,7 +46,7 @@ const EtiquetaSchema = z
 export const EstadoMedioSchema = z.enum(["pendiente", "disponible", "eliminando", "eliminado"])
 export type EstadoMedio = z.infer<typeof EstadoMedioSchema>
 
-/** Quién la aportó: el entrenador en una visita o el cliente en una solicitud. */
+/** Autoría comprobada por el servidor, también en las fotos directas de progreso. */
 export const OrigenMedioSchema = z.enum(["profesional", "cliente"])
 export type OrigenMedio = z.infer<typeof OrigenMedioSchema>
 
@@ -54,6 +54,8 @@ const DestinoSchema = z.discriminatedUnion("tipo", [
   z.strictObject({ tipo: z.literal("valoracion"), valoracionId: z.uuid() }),
   /** Una solicitud propia puede recibir fotos aunque aún no exista la visita. */
   z.strictObject({ tipo: z.literal("solicitud"), solicitudId: z.uuid() }),
+  /** Se comparte con cliente y entrenador al confirmar. No cierra ninguna solicitud. */
+  z.strictObject({ tipo: z.literal("progreso") }),
 ])
 export type DestinoMedio = z.infer<typeof DestinoSchema>
 
@@ -174,8 +176,31 @@ export const SolicitudFotosSchema = z.strictObject({
 })
 export type SolicitudFotos = z.infer<typeof SolicitudFotosSchema>
 
+export const MAX_DIRECTAS_POR_REVISION = 20
+
+/** Datos mínimos del visor. Las imágenes se autorizan por separado al abrirlas. */
+const FotoParaRevisionSchema = z
+  .strictObject({
+    id: z.uuid(),
+    vista: VistaFotoSchema,
+    fechaToma: FechaAgendaSchema,
+    etiqueta: EtiquetaSchema.nullable(),
+  })
+  .refine(conEtiquetaCoherente)
+export type FotoParaRevision = z.infer<typeof FotoParaRevisionSchema>
+
+export const RevisionFotoDirectaSchema = z.strictObject({ medioId: z.uuid() })
+export type RevisionFotoDirecta = z.infer<typeof RevisionFotoDirectaSchema>
+
 export const ListadoSolicitudesFotosSchema = z.strictObject({
   solicitudes: z.array(SolicitudFotosSchema),
+  directas: z
+    .strictObject({
+      clienteId: z.uuid(),
+      fotos: z.array(FotoParaRevisionSchema).max(MAX_DIRECTAS_POR_REVISION),
+      hayMas: z.boolean(),
+    })
+    .optional(),
 })
 export type ListadoSolicitudesFotos = z.infer<typeof ListadoSolicitudesFotosSchema>
 
@@ -192,7 +217,7 @@ export function vistasPendientes<V extends VistaFoto>(
   return vistas.filter((vista) => !recibidas.has(vista))
 }
 
-/** GET /seguimiento/bandeja-fotos. Solo recuentos de vistas en solicitudes abiertas. */
+/** GET /seguimiento/bandeja-fotos. Solicitudes y tomas directas pendientes, con recuentos separados. */
 export const BandejaFotosSchema = z.strictObject({
   clientes: z.array(
     z.strictObject({
@@ -200,6 +225,7 @@ export const BandejaFotosSchema = z.strictObject({
       nombre: z.string(),
       apellidos: z.string().nullable(),
       recibidas: z.number().int().nonnegative(),
+      directas: z.number().int().positive().optional(),
       pendientes: z.number().int().nonnegative(),
       fechaLimite: FechaAgendaSchema.nullable(),
       ultimaToma: FechaAgendaSchema.nullable(),

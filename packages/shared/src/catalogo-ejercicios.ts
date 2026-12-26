@@ -143,3 +143,32 @@ export const ListadoEjerciciosSchema = z.strictObject({
   total: z.number().int().nonnegative(),
 })
 export type ListadoEjercicios = z.infer<typeof ListadoEjerciciosSchema>
+
+/** Índice virtualizado. La técnica completa se lee al abrir la ficha. */
+export const FilaDeCatalogoSchema = z
+  .strictObject({
+    id: z.uuid(),
+    nombre: CamposEjercicio.nombre,
+    grupoPrincipal: CamposEjercicio.grupoPrincipal,
+    gruposSecundarios: CamposEjercicio.gruposSecundarios,
+    estado: EjercicioSchema.shape.estado,
+  })
+  .refine(gruposValidos)
+export type FilaDeCatalogo = z.infer<typeof FilaDeCatalogoSchema>
+export const IndiceEjerciciosSchema = z.strictObject({
+  ejercicios: z.array(FilaDeCatalogoSchema).max(100),
+  total: z.number().int().nonnegative(),
+})
+export type IndiceEjercicios = z.infer<typeof IndiceEjerciciosSchema>
+
+/** Cuarenta UUID caben en la URL aun con las comas codificadas. */
+export const MAX_FICHAS_POR_LOTE = 40
+export const LoteDeFichasSchema = z.strictObject({
+  ids: z
+    .string()
+    .max(37 * MAX_FICHAS_POR_LOTE - 1)
+    .transform((valor) => valor.split(","))
+    .pipe(z.array(z.uuid()).min(1).max(MAX_FICHAS_POR_LOTE))
+    .refine((ids) => new Set(ids).size === ids.length, "Los identificadores deben ser únicos"),
+})
+export type LoteDeFichas = z.infer<typeof LoteDeFichasSchema>

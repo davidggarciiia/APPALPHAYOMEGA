@@ -3,6 +3,8 @@ import { randomUUID } from "node:crypto"
 import request from "supertest"
 import {
   AccesoMedioSchema,
+  BandejaFotosSchema,
+  RevisionFotoDirectaSchema,
   ErrorDeApiSchema,
   IntencionSubidaSchema,
   ListadoFotosSchema,
@@ -355,6 +357,163 @@ describe("Fotos privadas: subida, confirmación y acceso (F02b)", () => {
       .set(entorno.como("entrenador"))
       .expect(200)
     expect(MedioFotoSchema.parse(confirmada.body).estado).toBe("disponible")
+  })
+
+  it.each([
+    ["entrenador", "profesional", "cliente"],
+    ["cliente", "cliente", "entrenador"],
+  ] as const)(
+    "permite al %s confirmar una foto de progreso sin solicitud ni visita",
+    async (rol, origen, otro) => {
+      const operacionId = randomUUID()
+      const datos = { operacionId, destino: { tipo: "progreso" } }
+      const { medio, subida } = IntencionSubidaSchema.parse(
+        (await intencion(datos, rol).expect(201)).body,
+      )
+      const fotos = async (usuario: string) =>
+        ListadoFotosSchema.parse(
+          (
+            await request(http())
+              .get(`/seguimiento/clientes/${entorno.ids.cliente!}/fotos`)
+              .set(entorno.como(usuario))
+              .expect(200)
+          ).body,
+        ).fotos.filter((f) => f.id === medio.id)
+      expect(medio).toMatchObject({
+        clienteId: entorno.ids.cliente!,
+        origen,
+        autor: { id: entorno.ids[rol] },
+        estado: "pendiente",
+        solicitudId: null,
+        valoracionId: null,
+      })
+      await subir(subida!, jpeg).expect(204)
+      expect(await fotos(otro)).toHaveLength(0)
+      await request(http())
+        .post(`/medios/${medio.id}/confirmacion`)
+        .set(entorno.como(otro))
+        .expect(403)
+      await request(http())
+        .post(`/medios/${medio.id}/confirmacion`)
+        .set(entorno.como(rol))
+        .expect(200)
+      const reintento = IntencionSubidaSchema.parse((await intencion(datos, rol).expect(201)).body)
+      expect(reintento.subida).toBeNull()
+      expect(reintento.medio.id).toBe(medio.id)
+      for (const usuario of [rol, otro]) {
+        expect(await fotos(usuario)).toEqual([reintento.medio])
+        await request(http())
+          .get(`/medios/${medio.id}/acceso`)
+          .set(entorno.como(usuario))
+          .expect(200)
+      }
+      await request(http()).get(`/medios/${medio.id}/acceso`).set(entorno.como("otro")).expect(404)
+      if (rol === "entrenador") {
+        await intencion({ operacionId }).expect(409)
+        await request(http()).delete(`/medios/${medio.id}`).set(entorno.como("cliente")).expect(403)
+      }
+      await request(http()).delete(`/medios/${medio.id}`).set(entorno.como(rol)).expect(200)
+      await request(http()).get(`/medios/${medio.id}/acceso`).set(entorno.como(otro)).expect(404)
+    },
+  )
+
+  it("solo las tomas directas de cliente llegan a revisión y se cierran individualmente", async () => {
+    const clienteId = entorno.ids.cliente!
+    const entrenador = entorno.como("entrenador")
+    const ruta = `/seguimiento/clientes/${clienteId}/solicitudes-fotos`
+    const pendientes = async () => {
+      const r = await request(http())
+        .get(ruta + "?directas=1")
+        .set(entrenador)
+        .expect(200)
+      expect(r.headers["cache-control"]).toContain("no-store")
+      return ListadoSolicitudesFotosSchema.parse(r.body).directas!
+    }
+    const cantidad = async () => {
+      const r = await request(http()).get("/seguimiento/bandeja-fotos").set(entrenador).expect(200)
+      const clientes = BandejaFotosSchema.parse(r.body).clientes
+      return clientes.find((c) => c.clienteId === clienteId)?.directas ?? 0
+    }
+    const crear = async (rol: string) => {
+      const r = await intencion({ destino: { tipo: "progreso" } }, rol).expect(201)
+      const { medio, subida } = IntencionSubidaSchema.parse(r.body)
+      await subir(subida!, jpeg).expect(204)
+      return medio.id
+    }
+    const confirmar = (id: string, rol: string) =>
+      request(http()).post(`/medios/${id}/confirmacion`).set(entorno.como(rol)).expect(200)
+    const revisar = (id: string, rol = "entrenador", persona = clienteId) =>
+      request(http())
+        .post(`/seguimiento/clientes/${persona}/solicitudes-fotos/directas/${id}/revision`)
+        .set(entorno.como(rol))
+    const inicial = await cantidad()
+    const primera = await crear("cliente")
+    const segunda = await crear("cliente")
+    const propia = await crear("entrenador")
+    await confirmar(propia, "entrenador")
+    expect(await cantidad()).toBe(inicial)
+    await revisar(primera).expect(404)
+    await revisar(propia).expect(404)
+    await confirmar(primera, "cliente")
+    await confirmar(segunda, "cliente")
+    expect(await cantidad()).toBe(inicial + 2)
+    const normal = await request(http()).get(ruta).set(entrenador).expect(200)
+    expect(normal.body).not.toHaveProperty("directas")
+    await request(http())
+      .get(ruta + "?directas=1")
+      .set(entorno.como("cliente"))
+      .expect(403)
+    await request(http())
+      .get(ruta + "?directas=2")
+      .set(entrenador)
+      .expect(400)
+    const lista = await pendientes()
+    expect(lista.clienteId).toBe(clienteId)
+    expect(lista.fotos.find((f) => f.id === primera)).toEqual({
+      id: primera,
+      vista: "frente",
+      etiqueta: null,
+      fechaToma: "2026-09-24",
+    })
+    expect(lista.fotos.some((f) => f.id === propia)).toBe(false)
+    for (const rol of ["cliente", "otro", "nutricionista", "empleado"])
+      await revisar(primera, rol).expect(403)
+    await revisar(primera, "entrenador", entorno.ids.otro!).expect(404)
+    const respuestas = await Promise.all([
+      revisar(primera).expect(200),
+      revisar(primera).expect(200),
+    ])
+    for (const r of respuestas)
+      expect(RevisionFotoDirectaSchema.parse(r.body)).toEqual({ medioId: primera })
+    const leida = async () =>
+      entorno.prisma.medioFoto.findUniqueOrThrow({
+        where: { id: primera },
+        select: { revisadaDirectaEn: true },
+      })
+    const cerrada = await leida()
+    expect(cerrada.revisadaDirectaEn).toBeInstanceOf(Date)
+    await revisar(primera).expect(200)
+    expect(await leida()).toEqual(cerrada)
+    expect(await cantidad()).toBe(inicial + 1)
+    const despues = await pendientes()
+    expect(despues.fotos.some((f) => f.id === primera)).toBe(false)
+    expect(despues.fotos.some((f) => f.id === segunda)).toBe(true)
+    await request(http()).get(`/medios/${primera}/acceso`).set(entorno.como("cliente")).expect(200)
+    await request(http()).delete(`/medios/${segunda}`).set(entorno.como("cliente")).expect(200)
+    await revisar(segunda).expect(404)
+    expect(await cantidad()).toBe(inicial)
+    await request(http()).delete(`/medios/${primera}`).set(entorno.como("cliente")).expect(200)
+    await request(http()).delete(`/medios/${propia}`).set(entrenador).expect(200)
+  })
+
+  it("la toma directa no permite aportaciones ajenas ni suplantar al autor", async () => {
+    const destino = { tipo: "progreso" }
+    await intencion({ destino }, "otro").expect(404)
+    await intencion({ destino }, "nutricionista").expect(403)
+    const sinConsentimiento = await intencion({ destino, clienteId: randomUUID() }).expect(409)
+    expect(ErrorDeApiSchema.parse(sinConsentimiento.body).codigo).toBe("consentimiento_pendiente")
+    await intencion({ destino, origen: "profesional" }, "cliente").expect(400)
+    await intencion({ destino: { ...destino, valoracionId } }).expect(400)
   })
 
   it("una intención de otro cliente o de una visita ajena no se crea", async () => {

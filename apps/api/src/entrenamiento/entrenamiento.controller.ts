@@ -5,6 +5,7 @@ import {
   Put,
   Patch,
   HttpCode,
+  Header,
   Param,
   Post,
   Query,
@@ -34,6 +35,8 @@ import {
   type AsignarPlan,
   type ConsultarSemana,
   type ListadoAnteriores,
+  type ApoyoRegistro,
+  type ComparacionRevision,
   type ListadoSesiones,
   type PlanAsignado,
   type SesionCliente,
@@ -152,6 +155,25 @@ export class EntrenamientoController {
     return this.registros.enviar(this.actor(peticion), id, datos)
   }
 
+  @Roles("cliente")
+  @Get("sesiones/:id/apoyo")
+  apoyo(
+    @Req() peticion: PeticionAutenticada,
+    @Param("id", new EntradaApiPipe(z.uuid())) id: string,
+  ): Promise<ApoyoRegistro> {
+    return this.sesiones.apoyo(this.actor(peticion), id)
+  }
+
+  @Roles("entrenador")
+  @Header("Cache-Control", "private, no-store")
+  @Get("sesiones/:id/comparacion")
+  comparacion(
+    @Req() peticion: PeticionAutenticada,
+    @Param("id", new EntradaApiPipe(z.uuid())) id: string,
+  ): Promise<ComparacionRevision> {
+    return this.sesiones.comparacion(this.actor(peticion), id)
+  }
+
   @Roles("cliente", "entrenador")
   @Get("sesiones/:id/anteriores")
   anteriores(
@@ -234,7 +256,8 @@ export class EntrenamientoController {
   leer(
     @Req() peticion: PeticionAutenticada,
     @Param("id", new EntradaApiPipe(z.uuid())) id: string,
+    @Query("identificar", new EntradaApiPipe(z.literal("1").optional())) identificar?: "1",
   ): Promise<SesionCliente | SesionEntrenador> {
-    return this.sesiones.leer(this.actor(peticion), id)
+    return this.sesiones.leer(this.actor(peticion), id, identificar === "1")
   }
 }

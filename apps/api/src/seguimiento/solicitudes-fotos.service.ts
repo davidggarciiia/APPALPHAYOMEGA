@@ -1,6 +1,9 @@
 import { Injectable, NotFoundException } from "@nestjs/common"
 import {
   BandejaFotosSchema,
+  MAX_DIRECTAS_POR_REVISION,
+  ListadoSolicitudesFotosSchema,
+  type RevisionFotoDirecta,
   SolicitudFotosSchema,
   vistasPendientes,
   type BandejaFotos,
@@ -16,6 +19,8 @@ import type { IdentidadVerificada } from "../identity/peticion.js"
 import { medioPublico } from "../medios/medios.service.js"
 import { PrismaService } from "../prisma/prisma.service.js"
 
+const APORTADA = { progresoDirecto: true, origen: "cliente", estado: "disponible" } as const
+const SIN_REVISAR = { ...APORTADA, revisadaDirectaEn: null } as const
 const AUTOR = { select: { id: true, nombre: true, apellidos: true } } as const
 const INCLUIR = {
   autor: AUTOR,
@@ -123,6 +128,7 @@ export class SolicitudesFotosService {
           id: true,
           nombre: true,
           apellidos: true,
+          _count: { select: { fotos: { where: SIN_REVISAR } } },
           solicitudesFotos: {
             where: { estado: { not: "revisada" } },
             select: {
@@ -144,7 +150,7 @@ export class SolicitudesFotosService {
     ])
     const toma = new Map(ultimas.map((f) => [f.clienteId, f._max.fechaToma]))
     return BandejaFotosSchema.parse({
-      clientes: clientes.map(({ id, nombre, apellidos, solicitudesFotos }) => {
+      clientes: clientes.map(({ id, nombre, apellidos, solicitudesFotos, _count }) => {
         let recibidas = 0
         let pendientes = 0
         let limite: Date | null = null
@@ -159,6 +165,7 @@ export class SolicitudesFotosService {
           nombre,
           apellidos,
           recibidas,
+          ...(_count.fotos > 0 && { directas: _count.fotos }),
           pendientes,
           fechaLimite: limite?.toISOString().slice(0, 10) ?? null,
           ultimaToma: toma.get(id)?.toISOString().slice(0, 10) ?? null,
@@ -167,7 +174,54 @@ export class SolicitudesFotosService {
     })
   }
 
-  async listar(clienteId: string): Promise<ListadoSolicitudesFotos> {
+  async listar(clienteId: string, conDirectas = false): Promise<ListadoSolicitudesFotos> {
+    const [solicitudes, directas] = await Promise.all([
+      this.solicitudesDe(clienteId),
+      conDirectas ? this.fotosSinRevisar(clienteId) : undefined,
+    ])
+    return ListadoSolicitudesFotosSchema.parse({ solicitudes, ...(directas && { directas }) })
+  }
+
+  private async fotosSinRevisar(clienteId: string): Promise<ListadoSolicitudesFotos["directas"]> {
+    const fotos = await this.prisma.medioFoto.findMany({
+      where: { ...SIN_REVISAR, clienteId, cliente: { rol: "cliente", estado: "activo" } },
+      select: { id: true, vista: true, fechaToma: true, etiqueta: true },
+      orderBy: [{ confirmadoEn: "asc" }, { id: "asc" }],
+      take: MAX_DIRECTAS_POR_REVISION + 1,
+    })
+    return {
+      clienteId,
+      fotos: fotos
+        .slice(0, MAX_DIRECTAS_POR_REVISION)
+        .map((f) => ({ ...f, fechaToma: f.fechaToma.toISOString().slice(0, 10) })),
+      hayMas: fotos.length > MAX_DIRECTAS_POR_REVISION,
+    }
+  }
+
+  /** Un doble toque o dos entrenadores solo registran una vez la revisión de esta foto.
+   * Las demás fotos del cliente y sus solicitudes quedan intactas. */
+  async revisarDirecta(clienteId: string, medioId: string): Promise<RevisionFotoDirecta> {
+    const destino = {
+      id: medioId,
+      clienteId,
+      ...APORTADA,
+      cliente: { rol: "cliente", estado: "activo" },
+    } as const
+    const cambio = await this.prisma.medioFoto.updateMany({
+      where: { ...destino, revisadaDirectaEn: null },
+      data: { revisadaDirectaEn: new Date() },
+    })
+    if (!cambio.count) {
+      const revisada = await this.prisma.medioFoto.findFirst({
+        where: { ...destino, revisadaDirectaEn: { not: null } },
+        select: { id: true },
+      })
+      if (!revisada) throw new NotFoundException("Foto no disponible")
+    }
+    return { medioId }
+  }
+
+  private async solicitudesDe(clienteId: string): Promise<SolicitudFotos[]> {
     // El límite del historial nunca debe esconder una petición todavía abierta.
     const revisadas = await this.prisma.solicitudFotos.findMany({
       where: { clienteId, estado: "revisada" },
@@ -183,7 +237,7 @@ export class SolicitudesFotosService {
       include: INCLUIR,
       orderBy: [{ creadaEn: "desc" }, { id: "desc" }],
     })
-    return { solicitudes: filas.map(solicitud) }
+    return filas.map(solicitud)
   }
 
   /** «Revisada» solo por acción explícita, y solo si hay algo recibido. */

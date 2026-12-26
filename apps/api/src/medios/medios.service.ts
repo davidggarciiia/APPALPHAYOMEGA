@@ -116,7 +116,7 @@ export class MediosService {
         select: { id: true },
       })
       if (!visita) throw new NotFoundException("Valoración no disponible")
-    } else {
+    } else if (destino.tipo === "solicitud") {
       if (actor.rol !== "cliente" || actor.sub !== datos.clienteId)
         throw new ForbiddenException("Solo el cliente aporta las fotos que se le piden")
       const solicitud = await this.prisma.solicitudFotos.findFirst({
@@ -128,6 +128,14 @@ export class MediosService {
         throw conflicto("estado_incompatible", "Esa solicitud ya está revisada")
       if (datos.vista === "otra" || !solicitud.vistas.includes(datos.vista))
         throw invalida("Esa vista no se ha pedido en la solicitud")
+    } else {
+      // Una toma directa carece de visita o solicitud cuya propiedad se pueda comprobar.
+      // El rol, la autoría y el cliente de destino se resuelven aquí, nunca en el móvil.
+      const cliente = await this.prisma.usuario.findFirst({
+        where: { id: datos.clienteId, rol: "cliente", estado: "activo" },
+        select: { id: true },
+      })
+      if (!cliente) throw new NotFoundException("Cliente no disponible")
     }
 
     const previa = await this.prisma.medioFoto.findUnique({
@@ -149,7 +157,8 @@ export class MediosService {
           clienteId: datos.clienteId,
           autorId: actor.sub,
           operacionId: datos.operacionId,
-          origen: destino.tipo === "valoracion" ? "profesional" : "cliente",
+          origen: actor.rol === "entrenador" ? "profesional" : "cliente",
+          progresoDirecto: destino.tipo === "progreso",
           vista: datos.vista,
           etiqueta: datos.etiqueta,
           fechaToma: fechaSql(datos.fechaToma),
@@ -207,9 +216,13 @@ export class MediosService {
       fila.etiqueta === datos.etiqueta &&
       fecha(fila.fechaToma) === datos.fechaToma &&
       fila.tipoMime === datos.tipoMime &&
-      (destino.tipo === "valoracion"
-        ? fila.origen === "profesional" && fila.valoracionId === destino.valoracionId
-        : fila.solicitudId === destino.solicitudId)
+      (destino.tipo === "progreso"
+        ? fila.progresoDirecto
+        : destino.tipo === "valoracion"
+          ? !fila.progresoDirecto &&
+            fila.origen === "profesional" &&
+            fila.valoracionId === destino.valoracionId
+          : fila.solicitudId === destino.solicitudId)
     if (!igual)
       throw conflicto("operacion_incompatible", "Esta operación ya se utilizó con otro contenido")
     if (fila.estado !== "pendiente") return { medio: medioPublico(fila), subida: null }
@@ -319,6 +332,9 @@ export class MediosService {
           data: {
             estado: "disponible",
             confirmadoEn: ahora,
+            // Confirmar una toma directa la comparte con ambos perfiles. Una foto
+            // privada de valoración sigue esperando la publicación de esa visita.
+            ...(fila.progresoDirecto && fila.origen === "profesional" && { publicadaEn: ahora }),
             bytes: limpio.length,
             clave: claveFinal,
           },
