@@ -31,7 +31,7 @@ afterEach(() => jest.restoreAllMocks())
 it("centra el reloj y expone el recorrido sin repetir el nombre ni las cifras", async () => {
   await render(<CabeceraSesion nombre="Empuje" hechas={2} total={8} segundos={65} />)
   expect(
-    screen.getByRole("timer", { name: "Tiempo de sesión: 1 minutos 5 segundos" }),
+    screen.getByRole("timer", { name: "Tiempo de sesión: 1 minuto 5 segundos" }),
   ).toHaveTextContent("1:05")
   expect(screen.getByRole("progressbar", { name: "Progreso de la sesión" })).toHaveProp(
     "accessibilityValue",

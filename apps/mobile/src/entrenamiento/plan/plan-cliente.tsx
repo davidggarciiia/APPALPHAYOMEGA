@@ -14,7 +14,7 @@ import { useCatalogo } from "../../catalogo-ejercicios/use-catalogo"
 import { AvisoDeError, BotonSecundario } from "../../componentes/formulario"
 import { faltaDe } from "../../lib/errores"
 import { ErrorDePermiso, ErrorDeSesion } from "../../lib/http"
-import { tema } from "../../tema"
+import { crearEstilos } from "../../tema"
 import { almacenDispositivo } from "../almacen-dispositivo"
 import type { ApiEntrenamiento } from "../api"
 import { hoyAgenda, lunesDeSemana, sumarDias } from "../fechas"
@@ -57,6 +57,7 @@ export function PlanCliente({
   semanaElegida?: string
   elegirSemana?: (lunes: string) => void
 }): React.JSX.Element {
+  const s = useEstilos()
   const [interna, setPestana] = useState<Pestana>("rutina")
   const pestana = controlada ?? interna
   const [semanaInterna, setSemanaInterna] = useState(lunesDeSemana)
@@ -242,15 +243,17 @@ export function PlanCliente({
   )
 }
 
-const s = StyleSheet.create({
-  contenido: { gap: 24 },
-  error: { gap: 8 },
-  indicaciones: { gap: 4, marginBottom: 24 },
-  filaIndicaciones: {
-    minHeight: 52,
-    justifyContent: "center",
-    borderBottomWidth: 1,
-    borderBottomColor: tema.borde,
-  },
-  indicacion: { color: tema.texto, fontFamily: tema.fuenteTexto, fontSize: 15, lineHeight: 21 },
-})
+const useEstilos = crearEstilos(({ tema }) =>
+  StyleSheet.create({
+    contenido: { gap: 24 },
+    error: { gap: 8 },
+    indicaciones: { gap: 4, marginBottom: 24 },
+    filaIndicaciones: {
+      minHeight: 52,
+      justifyContent: "center",
+      borderBottomWidth: 1,
+      borderBottomColor: tema.borde,
+    },
+    indicacion: { color: tema.texto, fontFamily: tema.fuenteTexto, fontSize: 15, lineHeight: 21 },
+  }),
+)

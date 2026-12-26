@@ -987,6 +987,22 @@ it("en el inicio distingue sin plan, sin saberlo y descanso", async () => {
     expect(plan).toHaveBeenCalledWith("cliente", "2026-10-12")
     await vista.unmount()
 
+    // El panel de inicio necesita el mismo plan para pautas y para el estado vacío.
+    plan.mockClear()
+    const recibirBloque = jest.fn()
+    vista = await render(
+      <SemanaEntrenamiento
+        clienteId="cliente"
+        api={api}
+        abrir={jest.fn()}
+        resumenHoy
+        recibirBloque={recibirBloque}
+      />,
+    )
+    expect(await screen.findByText("Aún no tienes plan")).toBeOnTheScreen()
+    expect(plan).toHaveBeenCalledTimes(1)
+    expect(recibirBloque).toHaveBeenCalledWith(null)
+    await vista.unmount()
     // Sin respuesta del plan no se afirma nada.
     plan.mockRejectedValue(new ErrorDelServidor(503))
     vista = await render(

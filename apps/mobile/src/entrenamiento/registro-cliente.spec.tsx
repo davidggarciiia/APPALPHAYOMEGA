@@ -261,6 +261,29 @@ describe("RegistroCliente · sesión y envío en un toque", () => {
     expect(screen.getAllByRole("button", { name: "Terminar" })[0]!).toBeEnabled()
   })
 
+  it("ofrece volver directamente al valor incompleto aunque esté en otro bloque", async () => {
+    const pauta = sesionPorBloques()
+    const base = pauta.prescripcion.ejercicios[0]!
+    base.tipoCarga = "conCargaExterna"
+    base.series[0]!.pesoKg = 10
+    const { api, comoApi } = crearApi()
+    api.leerCliente.mockResolvedValue(pauta)
+    await render(<RegistroCliente cuenta={CUENTA} id={ID} api={comoApi} />)
+    await fireEvent.press(await screen.findByRole("button", { name: /^Peso — Movilidad/ }))
+    await fireEvent.press(screen.getByRole("button", { name: /^Escribir KG:/ }))
+    await fireEvent.changeText(screen.getByLabelText("Valor manual KG"), "1,2,3")
+    await fireEvent.press(screen.getByRole("button", { name: "Siguiente" }))
+    await fireEvent.press(screen.getByRole("button", { name: "Siguiente" }))
+    expect(screen.getByRole("button", { name: "Pausar entrenamiento" })).toBeDisabled()
+    await fireEvent.press(screen.getByRole("button", { name: "Corregir Movilidad · serie 1" }))
+    expect(screen.getByLabelText("Valor manual KG")).toHaveProp("value", "1,2,3")
+    await fireEvent.changeText(screen.getByLabelText("Valor manual KG"), "12,5")
+    await fireEvent.press(screen.getByRole("button", { name: "Listo" }))
+    expect(screen.queryByRole("button", { name: /Corregir Movilidad/ })).toBeNull()
+    expect(screen.getByRole("button", { name: "Pausar entrenamiento" })).toBeEnabled()
+    await waitFor(() => expect(copiaGuardada().edicion.series[0].peso).toBe("12,5"))
+  })
+
   it("conserva el bloque y el texto manual inválido al llegar un borrador remoto tardío", async () => {
     const pauta = sesionPorBloques()
     pauta.prescripcion.ejercicios[0]!.tipoCarga = "conCargaExterna"
@@ -654,7 +677,7 @@ describe("RegistroCliente · sesión y envío en un toque", () => {
       tabla.mockClear()
       await act(async () => jest.advanceTimersByTime(1000))
       expect(
-        screen.getByRole("timer", { name: "Tiempo de sesión: 0 minutos 1 segundos" }),
+        screen.getByRole("timer", { name: "Tiempo de sesión: 0 minutos 1 segundo" }),
       ).toBeTruthy()
       expect(screen.getByLabelText("Quedan 89 segundos de descanso")).toBeTruthy()
       expect(screen.getByRole("button", { name: "Escribir KG: 42,5" })).toBeTruthy()
@@ -662,6 +685,39 @@ describe("RegistroCliente · sesión y envío en un toque", () => {
       await vista.unmount()
     } finally {
       tabla.mockRestore()
+      jest.useRealTimers()
+    }
+  })
+
+  it("al desbloquear el móvil sincroniza ambos relojes sin esperar otro tic", async () => {
+    jest.useFakeTimers()
+    const llamadas = jest.mocked(AppState.addEventListener).mock.calls
+    const primera = llamadas.length
+    const cambiar = (estado: "active" | "background") => {
+      for (const [evento, funcion] of llamadas.slice(primera)) {
+        if (evento === "change") (funcion as (estado: string) => void)(estado)
+      }
+    }
+    try {
+      const { comoApi } = crearApi()
+      const copia = nuevoDocumento(sesion)
+      copia.edicion.inicio = new Date().toISOString()
+      copia.edicion.tiempoActivoSegundos = 0
+      copia.edicion.tramoActivoDesde = copia.edicion.inicio
+      copia.descansoHasta = new Date(Date.now() + 90_000).toISOString()
+      copia.descansoTotal = 90
+      await almacenDispositivo.guardar(CUENTA, claveSesion(ID), copia)
+      const vista = await render(<RegistroCliente cuenta={CUENTA} id={ID} api={comoApi} />)
+      await screen.findByRole("timer", { name: /de descanso/ })
+      await act(() => cambiar("background"))
+      jest.setSystemTime(Date.now() + 61_000)
+      await act(() => cambiar("active"))
+      expect(screen.getByRole("timer", { name: /Tiempo de sesión/ })).toHaveTextContent("1:01")
+      expect(
+        screen.getByRole("timer", { name: "Quedan 29 segundos de descanso" }),
+      ).toHaveTextContent("0:29")
+      await vista.unmount()
+    } finally {
       jest.useRealTimers()
     }
   })
@@ -719,6 +775,19 @@ describe("RegistroCliente · sesión y envío en un toque", () => {
       await screen.findByRole("checkbox", { name: "Hecha — Press banca, serie 1" }),
     ).toBeTruthy()
     expect(screen.getByRole("checkbox", { name: "Hecha — Remo, serie 1" })).toBeTruthy()
+    await fireEvent.press(screen.getByRole("button", { name: "Enfocar · Press banca" }))
+    await fireEvent.press(screen.getByRole("button", { name: "Volver al bloque" }))
+    expect(screen.getAllByTestId("series-del-ejercicio")).toHaveLength(2)
+    await fireEvent.press(screen.getByRole("button", { name: "Enfocar Press banca" }))
+    expect(screen.getByRole("progressbar")).toHaveAccessibilityValue({ now: 0 })
+    await fireEvent.press(screen.getByRole("checkbox", { name: "Hecha — Press banca, serie 1" }))
+    expect(screen.getByRole("progressbar")).toHaveAccessibilityValue({ now: 1 })
+    expect(screen.queryByRole("checkbox", { name: "Hecha — Remo, serie 1" })).toBeNull()
+    await fireEvent.press(screen.getByRole("button", { name: "Siguiente ejercicio" }))
+    expect(screen.getByRole("checkbox", { name: "Hecha — Remo, serie 1" })).toBeTruthy()
+    expect(screen.queryByRole("checkbox", { name: "Hecha — Press banca, serie 1" })).toBeNull()
+    await fireEvent.press(screen.getByRole("button", { name: "Ver todo el bloque" }))
+    expect(screen.getAllByTestId("series-del-ejercicio")).toHaveLength(2)
     await fireEvent.press(screen.getByRole("button", { name: "Tengo una molestia — Remo" }))
     expect(screen.getByRole("header", { name: /MOLESTIA/i })).toBeTruthy()
     expect(screen.getByText("Remo · serie 1")).toBeTruthy()
@@ -1359,6 +1428,7 @@ describe("RegistroCliente · sesión y envío en un toque", () => {
         } as KeyboardEvent),
       )
       const barra = screen.getByTestId("barra-ajuste")
+      expect(within(barra).getByText("Press banca · serie 1")).toBeOnTheScreen()
       expect(barra).not.toHaveStyle({ bottom: 20 })
       expect(within(barra).getByRole("button", { name: "Deshacer" })).toBeEnabled()
       await vista.unmount()
@@ -1597,6 +1667,100 @@ describe("RegistroCliente · sesión y envío en un toque", () => {
       expect(activar).not.toHaveBeenCalled()
       expect(soltar).toHaveBeenCalled()
     })
+  })
+
+  it("pausa desde la cabecera y reanuda sin sumar la interrupción ni perder la nota", async () => {
+    jest.useFakeTimers()
+    try {
+      const { api, comoApi } = crearApi()
+      api.leerCliente.mockResolvedValue({ ...sesion, borrador: null })
+      const vista = await render(<RegistroCliente cuenta={CUENTA} id={ID} api={comoApi} />)
+      await waitFor(() => expect(copiaGuardada().edicion.tramoActivoDesde).toBeTruthy())
+      await fireEvent.press(screen.getByRole("button", { name: "Añadir nota" }))
+      await fireEvent.changeText(screen.getByLabelText("Nota para tu entrenador"), "Buena técnica")
+      await act(async () => jest.advanceTimersByTime(23_000))
+      await fireEvent.press(screen.getByRole("button", { name: "Pausar entrenamiento" }))
+      await waitFor(() =>
+        expect(copiaGuardada().edicion).toMatchObject({
+          notas: "Buena técnica",
+          tiempoActivoSegundos: 23,
+          tramoActivoDesde: null,
+        }),
+      )
+      expect(screen.getAllByRole("button", { name: "Terminar" })[0]).toBeDisabled()
+      await act(async () => jest.advanceTimersByTime(50_000))
+      expect(screen.getByRole("timer", { name: /Tiempo de sesión/ })).toHaveTextContent("0:23")
+      await fireEvent.press(screen.getByRole("button", { name: "Reanudar entrenamiento" }))
+      await act(async () => jest.advanceTimersByTime(3_000))
+      expect(screen.getByRole("timer", { name: /Tiempo de sesión/ })).toHaveTextContent("0:26")
+      expect(screen.getByRole("button", { name: "Pausar entrenamiento" })).toBeEnabled()
+      expect(api.enviar).not.toHaveBeenCalled()
+      await vista.unmount()
+    } finally {
+      jest.useRealTimers()
+    }
+  })
+
+  it("recupera el ejercicio enfocado si sigue pendiente y permite volver a la lista completa", async () => {
+    const { api, comoApi } = crearApi()
+    const base = sesion.prescripcion.ejercicios[0]!
+    const segundo = {
+      ...base,
+      id: "40000000-0000-4000-8000-000000000002",
+      nombre: "Remo",
+      series: [{ ...base.series[0]!, id: "30000000-0000-4000-8000-000000000002" }],
+    }
+    const pauta = {
+      ...sesion,
+      borrador: null,
+      prescripcion: { ...sesion.prescripcion, ejercicios: [base, segundo] },
+    }
+    api.leerCliente.mockResolvedValue(pauta)
+    const vista = await render(<RegistroCliente cuenta={CUENTA} id={ID} api={comoApi} />)
+    await fireEvent.press(await screen.findByRole("button", { name: "Enfocar Remo" }))
+    await waitFor(() => expect(copiaGuardada().ejercicioElegidoId).toBe(segundo.id))
+    await vista.unmount()
+    await waitFor(() => expect(copiaGuardada().edicion.tramoActivoDesde).toBeNull())
+    await render(<RegistroCliente cuenta={CUENTA} id={ID} api={comoApi} />)
+    expect(await screen.findByRole("button", { name: "Volver al bloque" })).toBeOnTheScreen()
+    expect(screen.queryByRole("checkbox", { name: "Hecha — Press banca, serie 1" })).toBeNull()
+    await fireEvent.press(screen.getByRole("button", { name: "Volver al bloque" }))
+    await waitFor(() => expect(copiaGuardada().ejercicioElegidoId).toBeNull())
+    expect(screen.getAllByTestId("series-del-ejercicio")).toHaveLength(2)
+  })
+
+  it("al reabrir cancela el descanso al desmarcar la serie que lo inició", async () => {
+    const { api, comoApi } = crearApi()
+    const pauta = {
+      ...sesion,
+      borrador: null,
+      prescripcion: {
+        ...sesion.prescripcion,
+        ejercicios: [{ ...sesion.prescripcion.ejercicios[0]!, descanso: "1 min 30 s" }],
+      },
+    }
+    api.leerCliente.mockResolvedValue(pauta)
+    const vista = await render(<RegistroCliente cuenta={CUENTA} id={ID} api={comoApi} />)
+    await fireEvent.press(
+      await screen.findByRole("checkbox", { name: "Hecha — Press banca, serie 1" }),
+    )
+    await waitFor(() =>
+      expect(copiaGuardada()).toMatchObject({ descansoSerieId: SERIE, descansoTotal: 90 }),
+    )
+    await vista.unmount()
+    await waitFor(() => expect(copiaGuardada().edicion.tramoActivoDesde).toBeNull())
+    await render(<RegistroCliente cuenta={CUENTA} id={ID} api={comoApi} />)
+    await fireEvent.press(await screen.findByRole("button", { name: "Continuar entrenamiento" }))
+    expect(await screen.findByRole("timer", { name: /de descanso/ })).toBeOnTheScreen()
+    await fireEvent.press(screen.getByRole("checkbox", { name: "Hecha — Press banca, serie 1" }))
+    await waitFor(() =>
+      expect(copiaGuardada()).toMatchObject({
+        descansoSerieId: null,
+        descansoTotal: null,
+        descansoHasta: null,
+      }),
+    )
+    expect(screen.queryByRole("timer", { name: /de descanso/ })).toBeNull()
   })
 
   it("en pausa avisa, apaga las series y tocar una pide continuar sin anotar nada", async () => {

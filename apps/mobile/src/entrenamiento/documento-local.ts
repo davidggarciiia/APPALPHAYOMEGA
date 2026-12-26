@@ -26,6 +26,8 @@ export const DocumentoSesionSchema = z.strictObject({
   ejercicioElegidoId: z.uuid().nullable().optional(),
   descansoHasta: z.iso.datetime().nullable().optional(),
   descansoTotal: z.number().int().nonnegative().nullable().optional(),
+  /** Solo esta serie puede cancelar su propio descanso al desmarcarla tras reabrir. */
+  descansoSerieId: z.uuid().nullable().optional(),
   /** Envío confirmado por el cliente y guardado antes de necesitar red. */
   intencionEnvio: z
     .strictObject({
@@ -58,6 +60,7 @@ export function nuevoDocumento(sesion: SesionCliente): DocumentoSesion {
     ejercicioElegidoId: null,
     descansoHasta: null,
     descansoTotal: null,
+    descansoSerieId: null,
     intencionEnvio: null,
     pendiente: null,
     envioPendiente: null,

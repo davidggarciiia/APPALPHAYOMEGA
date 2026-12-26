@@ -9,7 +9,7 @@ import {
 } from "react-native"
 
 import { Icono } from "../../componentes/iconos"
-import { degradadoOro, tema } from "../../tema"
+import { crearEstilos, useTema } from "../../tema"
 
 /** Pregunta del formulario, en negrita como en el diseño. */
 export function Pregunta({
@@ -19,6 +19,7 @@ export function Pregunta({
   children: string
   valor?: string
 }): React.JSX.Element {
+  const s = useEstilos()
   return (
     <View style={s.pregunta}>
       <Text style={s.textoPregunta} accessibilityRole="header">
@@ -46,6 +47,7 @@ export function Opciones<T extends string | number>({
   extremos?: [string, string]
   deshabilitado?: boolean
 }): React.JSX.Element {
+  const s = useEstilos()
   return (
     <View style={s.bloque}>
       <View style={s.opciones} accessibilityRole="radiogroup" accessibilityLabel={etiqueta}>
@@ -91,6 +93,7 @@ export function Chips<T extends string>({
   etiqueta: string
   varias?: boolean
 }): React.JSX.Element {
+  const s = useEstilos()
   return (
     <View
       style={s.chips}
@@ -140,6 +143,7 @@ export function Deslizador({
   maximo: number
   etiqueta: string
 }): React.JSX.Element {
+  const s = useEstilos()
   const [ancho, setAncho] = useState(0)
   const gesto = useRef<{ x: number; y: number; movido: boolean } | null>(null)
   const desde = (evento: GestureResponderEvent): void => {
@@ -216,6 +220,7 @@ export function Enlace({
   onPress: () => void
   etiqueta?: string
 }): React.JSX.Element {
+  const s = useEstilos()
   return (
     <Pressable
       onPress={onPress}
@@ -237,6 +242,8 @@ export function BotonAtras({
   onPress: () => void
   etiqueta: string
 }): React.JSX.Element {
+  const { tema } = useTema()
+  const s = useEstilos()
   return (
     <Pressable
       style={s.atras}
@@ -259,6 +266,7 @@ export function BotonDorado({
   onPress: () => void
   ocupado?: boolean
 }): React.JSX.Element {
+  const s = useEstilos()
   return (
     <Pressable
       style={({ pressed }) => [s.dorado, (pressed || ocupado) && s.pulsado]}
@@ -275,67 +283,69 @@ export function BotonDorado({
 
 export { Dialogo } from "../../componentes/dialogo"
 
-const s = StyleSheet.create({
-  pregunta: { flexDirection: "row", justifyContent: "space-between", alignItems: "baseline" },
-  textoPregunta: { color: tema.texto, fontFamily: tema.fuenteBoton, fontSize: 16, flex: 1 },
-  valorPregunta: { color: tema.texto, fontFamily: tema.fuenteBoton, fontSize: 16 },
-  bloque: { gap: 8 },
-  opciones: { flexDirection: "row", gap: 8 },
-  opcion: {
-    flex: 1,
-    minWidth: 0,
-    height: 48,
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: tema.bordeFuerte,
-    backgroundColor: tema.superficie,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  opcionElegida: { borderColor: tema.acento, backgroundColor: tema.acentoSuave },
-  textoOpcion: { color: tema.texto, fontFamily: tema.fuenteSemi, fontSize: 16 },
-  textoElegido: { color: tema.acento, fontFamily: tema.fuenteBoton },
-  extremos: { flexDirection: "row", justifyContent: "space-between" },
-  extremo: { color: tema.textoTenue, fontFamily: tema.fuenteTexto, fontSize: 13 },
-  chips: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
-  chip: {
-    minHeight: 44,
-    paddingHorizontal: 16,
-    borderRadius: 999,
-    borderWidth: 1,
-    borderColor: tema.bordeFuerte,
-    justifyContent: "center",
-  },
-  textoChip: { color: tema.texto, fontFamily: tema.fuenteSemi, fontSize: 15 },
-  deslizador: { height: 44, justifyContent: "center" },
-  pista: { height: 8, borderRadius: 4, backgroundColor: tema.superficieAlta, overflow: "hidden" },
-  relleno: { height: 8, backgroundColor: tema.acento },
-  tirador: {
-    position: "absolute",
-    width: 8,
-    height: 28,
-    borderRadius: 3,
-    backgroundColor: tema.acento,
-    top: 8,
-  },
-  enlace: { minWidth: 44, minHeight: 44, justifyContent: "center" },
-  textoEnlace: { color: tema.acento, fontFamily: tema.fuenteBoton, fontSize: 15 },
-  atras: {
-    width: 44,
-    height: 44,
-    borderRadius: 12,
-    backgroundColor: tema.superficie,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  dorado: {
-    ...degradadoOro,
-    minHeight: 52,
-    borderRadius: 14,
-    alignItems: "center",
-    justifyContent: "center",
-    paddingHorizontal: 16,
-  },
-  pulsado: { opacity: 0.8 },
-  textoDorado: { color: tema.sobreAcento, fontFamily: tema.fuenteBoton, fontSize: 16 },
-})
+const useEstilos = crearEstilos(({ tema, degradadoOro }) =>
+  StyleSheet.create({
+    pregunta: { flexDirection: "row", justifyContent: "space-between", alignItems: "baseline" },
+    textoPregunta: { color: tema.texto, fontFamily: tema.fuenteBoton, fontSize: 16, flex: 1 },
+    valorPregunta: { color: tema.texto, fontFamily: tema.fuenteBoton, fontSize: 16 },
+    bloque: { gap: 8 },
+    opciones: { flexDirection: "row", gap: 8 },
+    opcion: {
+      flex: 1,
+      minWidth: 0,
+      height: 48,
+      borderRadius: 12,
+      borderWidth: 1,
+      borderColor: tema.bordeFuerte,
+      backgroundColor: tema.superficie,
+      alignItems: "center",
+      justifyContent: "center",
+    },
+    opcionElegida: { borderColor: tema.acento, backgroundColor: tema.acentoSuave },
+    textoOpcion: { color: tema.texto, fontFamily: tema.fuenteSemi, fontSize: 16 },
+    textoElegido: { color: tema.acento, fontFamily: tema.fuenteBoton },
+    extremos: { flexDirection: "row", justifyContent: "space-between" },
+    extremo: { color: tema.textoTenue, fontFamily: tema.fuenteTexto, fontSize: 13 },
+    chips: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
+    chip: {
+      minHeight: 44,
+      paddingHorizontal: 16,
+      borderRadius: 999,
+      borderWidth: 1,
+      borderColor: tema.bordeFuerte,
+      justifyContent: "center",
+    },
+    textoChip: { color: tema.texto, fontFamily: tema.fuenteSemi, fontSize: 15 },
+    deslizador: { height: 44, justifyContent: "center" },
+    pista: { height: 8, borderRadius: 4, backgroundColor: tema.superficieAlta, overflow: "hidden" },
+    relleno: { height: 8, backgroundColor: tema.acento },
+    tirador: {
+      position: "absolute",
+      width: 8,
+      height: 28,
+      borderRadius: 3,
+      backgroundColor: tema.acento,
+      top: 8,
+    },
+    enlace: { minWidth: 44, minHeight: 44, justifyContent: "center" },
+    textoEnlace: { color: tema.acento, fontFamily: tema.fuenteBoton, fontSize: 15 },
+    atras: {
+      width: 44,
+      height: 44,
+      borderRadius: 12,
+      backgroundColor: tema.superficie,
+      alignItems: "center",
+      justifyContent: "center",
+    },
+    dorado: {
+      ...degradadoOro,
+      minHeight: 52,
+      borderRadius: 14,
+      alignItems: "center",
+      justifyContent: "center",
+      paddingHorizontal: 16,
+    },
+    pulsado: { opacity: 0.8 },
+    textoDorado: { color: tema.sobreAcento, fontFamily: tema.fuenteBoton, fontSize: 16 },
+  }),
+)

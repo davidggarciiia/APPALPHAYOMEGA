@@ -13,7 +13,7 @@ import {
 import { AvisoDeError } from "../../componentes/formulario"
 import { BotonPrincipal } from "../../componentes/botones"
 import { faltaDe } from "../../lib/errores"
-import { espacio, tema, tipo } from "../../tema"
+import { espacio, crearEstilos } from "../../tema"
 import { BotonAtras, Chips, Deslizador, Dialogo } from "./controles"
 
 const ZONAS = ZONAS_DE_MOLESTIA.map((valor) => ({ valor, texto: ETIQUETA_DE_ZONA[valor] }))
@@ -41,6 +41,7 @@ export function RegistrarMolestiaPantalla({
   volver: () => void
   registrarSalida?: (preparar: ((salir: () => void) => void) | null) => void
 }): React.JSX.Element {
+  const s = useEstilos()
   const [zona, setZona] = useState<ZonaDeMolestia | null>(null)
   const [intensidad, setIntensidad] = useState(0)
   const [sintomas, setSintomas] = useState<SintomaDeMolestia[]>([])
@@ -208,22 +209,24 @@ export function RegistrarMolestiaPantalla({
   )
 }
 
-const s = StyleSheet.create({
-  contenido: { gap: espacio[28], paddingBottom: espacio[24] },
-  barra: { minHeight: 44, flexDirection: "row", alignItems: "center" },
-  titulos: { gap: espacio[4] },
-  titulo: {
-    color: tema.texto,
-    ...tipo.tituloPantalla,
-  },
-  subtitulo: tipo.secundario,
-  grupo: { gap: espacio[12] },
-  intensidad: {
-    ...tipo.cifras,
-    fontFamily: tema.fuenteTitulo,
-    fontSize: 22,
-    lineHeight: 26,
-    color: tema.texto,
-  },
-  confirmacion: { ...tipo.cuerpo, color: tema.texto },
-})
+const useEstilos = crearEstilos(({ tema, tipo }) =>
+  StyleSheet.create({
+    contenido: { gap: espacio[28], paddingBottom: espacio[24] },
+    barra: { minHeight: 44, flexDirection: "row", alignItems: "center" },
+    titulos: { gap: espacio[4] },
+    titulo: {
+      color: tema.texto,
+      ...tipo.tituloPantalla,
+    },
+    subtitulo: tipo.secundario,
+    grupo: { gap: espacio[12] },
+    intensidad: {
+      ...tipo.cifras,
+      fontFamily: tema.fuenteTitulo,
+      fontSize: 22,
+      lineHeight: 26,
+      color: tema.texto,
+    },
+    confirmacion: { ...tipo.cuerpo, color: tema.texto },
+  }),
+)

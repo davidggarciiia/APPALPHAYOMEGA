@@ -3,7 +3,7 @@ import { ScrollView, StyleSheet, Text, View } from "react-native"
 import type { Checkin } from "@alpha-omega/shared"
 
 import { BotonPrincipal } from "../../componentes/botones"
-import { tema } from "../../tema"
+import { crearEstilos } from "../../tema"
 import { BotonAtras, Chips, Opciones, Pregunta } from "./controles"
 
 const SENSACIONES = [1, 2, 3, 4, 5].map((valor) => ({ valor, texto: String(valor) }))
@@ -23,6 +23,7 @@ export function CheckIn({
   empezar: (checkin: Checkin) => void
   volver: () => void
 }): React.JSX.Element {
+  const s = useEstilos()
   const [sensacion, setSensacion] = useState<number | null>(null)
   const [molestia, setMolestia] = useState<Checkin["molestia"] | null>(null)
   const listo = sensacion !== null && molestia !== null
@@ -79,18 +80,20 @@ export function CheckIn({
   )
 }
 
-const s = StyleSheet.create({
-  contenido: { gap: 28, paddingBottom: 24 },
-  titulos: { gap: 6 },
-  titulo: {
-    color: tema.texto,
-    fontFamily: tema.fuenteTitulo,
-    fontSize: 34,
-    lineHeight: 38,
-    textTransform: "uppercase",
-  },
-  subtitulo: { color: tema.textoTenue, fontFamily: tema.fuenteTexto, fontSize: 15 },
-  grupo: { gap: 12 },
-  aviso: { color: tema.aviso, fontFamily: tema.fuenteSemi, fontSize: 13, lineHeight: 19 },
-  ayuda: { color: tema.textoTenue, fontFamily: tema.fuenteTexto, fontSize: 13 },
-})
+const useEstilos = crearEstilos(({ tema }) =>
+  StyleSheet.create({
+    contenido: { gap: 28, paddingBottom: 24 },
+    titulos: { gap: 6 },
+    titulo: {
+      color: tema.texto,
+      fontFamily: tema.fuenteTitulo,
+      fontSize: 34,
+      lineHeight: 38,
+      textTransform: "uppercase",
+    },
+    subtitulo: { color: tema.textoTenue, fontFamily: tema.fuenteTexto, fontSize: 15 },
+    grupo: { gap: 12 },
+    aviso: { color: tema.aviso, fontFamily: tema.fuenteSemi, fontSize: 13, lineHeight: 19 },
+    ayuda: { color: tema.textoTenue, fontFamily: tema.fuenteTexto, fontSize: 13 },
+  }),
+)

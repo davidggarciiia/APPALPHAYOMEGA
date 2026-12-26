@@ -19,14 +19,37 @@ export function kg(valor: number): string {
  * Sin unidad, los valores menores de diez son minutos; el resto, segundos.
  */
 export function segundosDeDescanso(texto: string | undefined): number | null {
-  if (texto === undefined) return null
-  const reloj = texto.match(/(\d+):(\d{2})/)
-  if (reloj) return Number(reloj[1]) * 60 + Number(reloj[2])
-  const cifra = texto.match(/\d+(?:[.,]\d+)?/)
-  if (!cifra) return null
-  const valor = Number(cifra[0].replace(",", "."))
-  const minutos = /min/i.test(texto) || (valor < 10 && /^\d+(?:[.,]\d+)?$/.test(texto.trim()))
-  return Math.round(minutos ? valor * 60 : valor)
+  if (!texto) return null
+  const pauta = texto
+    .trim()
+    .toLowerCase()
+    .replace(/^descanso:?\s*/, "")
+    .replace(/[’′]/g, "'")
+    .replace(/''|[″”]/g, '"')
+  const reloj = pauta.match(/^(\d+):(\d{2})$/)
+  const mixto = pauta.match(
+    /^(\d+)\s*(?:min(?:utos?)?\.?|')\s*(?:y\s*)?(\d+)\s*(?:s|seg(?:undos?)?\.?|")?$/,
+  )
+  const compuesto = reloj ?? mixto
+  if (compuesto) {
+    const segundos = Number(compuesto[2])
+    if (segundos >= 60) return null
+    return validarSegundos(Number(compuesto[1]) * 60 + segundos)
+  }
+  // Para los intervalos se conserva el extremo inferior, como en «90–120 s».
+  const simple = pauta.match(
+    /^(\d+(?:[.,]\d+)?)(?:\s*(?:[–—-]|a)\s*\d+(?:[.,]\d+)?)?\s*(min(?:utos?)?\.?|seg(?:undos?)?\.?|s|'|")?(?:\s+entre (?:series|vueltas|ejercicios))?$/,
+  )
+  if (!simple) return null
+  const valor = Number(simple[1]!.replace(",", "."))
+  const unidad = simple[2]
+  const minutos = unidad ? unidad.startsWith("min") || unidad === "'" : valor < 10
+  return validarSegundos(Math.round(minutos ? valor * 60 : valor))
+}
+
+/** El tiempo del animador se expresa en milisegundos con signo de 32 bits. */
+function validarSegundos(segundos: number): number | null {
+  return segundos > 0 && segundos * 1000 <= 2_147_483_647 ? segundos : null
 }
 
 /** «34:12» o, pasada la hora, «1:02:05». */

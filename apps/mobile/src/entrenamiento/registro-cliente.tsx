@@ -7,9 +7,11 @@ import {
   AppState,
   FlatList,
   Keyboard,
+  Pressable,
   ScrollView,
   StyleSheet,
   Text,
+  useWindowDimensions,
   View,
 } from "react-native"
 import { ZodError } from "zod"
@@ -17,7 +19,7 @@ import type { Anterior, EjercicioPrescrito, SesionCliente } from "@alpha-omega/s
 import type { ApiEntrenamiento } from "./api"
 import { almacenDispositivo } from "./almacen-dispositivo"
 import { ErrorDeCopiaLocal } from "./almacen-local"
-import { RegistroControl } from "./registro-control"
+import { RegistroControl, type VistaSesion } from "./registro-control"
 import {
   mejoraPersonal,
   registroParaEnviar,
@@ -40,19 +42,24 @@ import {
   ejercicioParaRirFinal,
   porSecciones,
   segundosDeDescanso,
-  seriesDeTrabajo,
   tituloDeSeccion,
 } from "./sesion/modelo"
 import { usePantallaEncendida } from "./sesion/pantalla-encendida"
 import { fechaLegible } from "./fechas"
 import { RegistrarMolestiaPantalla, type LugarDeMolestia } from "./sesion/molestia"
 import { CabeceraSesion, Descanso } from "./sesion/partes"
-import { duracionDeSesion, iniciarTramo } from "./sesion/tiempo"
+import {
+  ajustarDescanso,
+  duracionDeSesion,
+  iniciarTramo,
+  segundosRestantes,
+  SIN_DESCANSO,
+} from "./sesion/tiempo"
 import { RespuestasDelEntrenador } from "./sesion/respuestas"
 import { useAccesoAFiguras } from "../catalogo-ejercicios/figura-ejercicio"
 import { useCatalogo } from "../catalogo-ejercicios/use-catalogo"
 import { AvisoDeError, BotonPrincipal, BotonSecundario, Campo } from "../componentes/formulario"
-import { tema, tipo } from "../tema"
+import { crearEstilos } from "../tema"
 import { SafeAreaView } from "react-native-safe-area-context"
 import { Aviso } from "../componentes/aviso"
 import { AvisoDeshacer } from "../componentes/aviso-deshacer"
@@ -126,12 +133,30 @@ function magnitudes(prescripcion: PrescripcionConDistancia | undefined): string 
 }
 
 /** El tic solo repinta el reloj o el descanso, sin interrumpir los campos de las series. */
-function useAhora(): number {
+function useAhora(activo: boolean, hasta?: string): number {
   const [ahora, setAhora] = useState(() => Date.now())
   useEffect(() => {
-    const tic = setInterval(() => setAhora(Date.now()), 1000)
-    return () => clearInterval(tic)
-  }, [])
+    if (!activo) return
+    let tic: ReturnType<typeof setTimeout> | undefined
+    const fin = hasta ? Date.parse(hasta) : undefined
+    const actualizar = (): void => {
+      const instante = Date.now()
+      setAhora(instante)
+      if (fin !== undefined && instante >= fin) return
+      // Mantener los cambios de segundo alineados con el final real del descanso.
+      const demora = fin === undefined ? 1000 : ((fin - instante - 1) % 1000) + 1
+      tic = setTimeout(actualizar, demora)
+    }
+    actualizar()
+    const actividad = AppState.addEventListener("change", (estado) => {
+      clearTimeout(tic)
+      if (estado === "active") actualizar()
+    })
+    return () => {
+      clearTimeout(tic)
+      actividad.remove()
+    }
+  }, [activo, hasta])
   return ahora
 }
 
@@ -142,7 +167,11 @@ function RelojDeSesion({
   edicion: EdicionRegistro
   children: (duracion: ReturnType<typeof duracionDeSesion>) => React.JSX.Element
 }): React.JSX.Element {
-  const ahora = useAhora()
+  const ahora = useAhora(
+    Boolean(
+      edicion.tramoActivoDesde || (edicion.inicio && edicion.tiempoActivoSegundos === undefined),
+    ),
+  )
   return children(duracionDeSesion(edicion, ahora))
 }
 
@@ -159,8 +188,8 @@ function DescansoVivo({
   ajustar: (segundos: -15 | 15) => void
   animar: boolean
 }): React.JSX.Element | null {
-  const ahora = useAhora()
-  const restante = Math.max(0, Math.round((Date.parse(hasta) - ahora) / 1000))
+  const ahora = useAhora(true, hasta)
+  const restante = segundosRestantes(hasta, ahora)
   return (
     <Descanso
       restante={restante}
@@ -171,6 +200,9 @@ function DescansoVivo({
     />
   )
 }
+
+type FocoDeSesion = FocoSerie & { ejercicioId: string }
+type BorradorDeSesion = BorradorManual & { foco: FocoDeSesion }
 
 export function RegistroCliente({
   cuenta,
@@ -186,7 +218,10 @@ export function RegistroCliente({
   salir?: () => void
   listo?: () => void
 }): React.JSX.Element {
+  const e = useEstilos()
+  const { height } = useWindowDimensions()
   const [control, setControl] = useState<RegistroControl | null>(null)
+  const [aislado, setAislado] = useState<string | null>(null)
   const [bloque, setBloque] = useState<number | null>(null)
   const lista = useRef<FlatList<EjercicioPrescrito>>(null)
   const interaccionBloques = useRef(false)
@@ -224,20 +259,18 @@ export function RegistroCliente({
   }, [recordPersonal])
   const [nota, setNota] = useState(false)
   const [ajusteValido, setAjusteValido] = useState(true)
-  const [borradoresManuales, setBorradoresManuales] = useState<Record<string, BorradorManual>>({})
+  const [borradoresManuales, setBorradoresManuales] = useState<Record<string, BorradorDeSesion>>({})
   useEffect(() => setBorradoresManuales({}), [cuenta, id])
   const [lugarMolestia, setLugarMolestia] = useState<LugarDeMolestia>({
     ejercicioPrescritoId: null,
     ejercicio: null,
     serie: null,
   })
-  const [foco, setFoco] = useState<(FocoSerie & { ejercicioId: string }) | null>(null)
+  const [foco, setFoco] = useState<FocoDeSesion | null>(null)
   const [deshacer, setDeshacer] = useState<
     (DeshacerSerie & { id: number; iniciadoEn: number }) | null
   >(null)
   const avisoId = useRef(0)
-  // La serie cuyo «Hecha» arrancó el descanso en curso: deshacerla lo cancela.
-  const descansoDe = useRef<string | null>(null)
   const intentoSerie = useRef(0)
   const reducido = useMovimientoReducido()
   const [pausaMovimiento, setPausaMovimiento] = useState(false)
@@ -307,6 +340,16 @@ export function RegistroCliente({
           )
           sesionDeBloque = local.sesion
           setBloque(pendiente < 0 ? Math.max(0, grupos.length - 1) : pendiente)
+          const lista = grupos[pendiente]?.ejercicios
+          // No saltes un bloque pendiente al recuperar el ejercicio elegido.
+          const elegido =
+            lista && lista.length > 1
+              ? lista.find(
+                  (e) =>
+                    e.id === local.ejercicioElegidoId && e.series.some((s) => !cerradas.has(s.id)),
+                )
+              : undefined
+          setAislado(elegido?.id ?? null)
         }
         if (recuperando && c.documento && sesionDeRecords !== c.documento.sesion) {
           // Recuperar cambia la sesión; editar conserva su identidad, incluso con disco lento.
@@ -516,9 +559,8 @@ export function RegistroCliente({
     )
 
   const { prescripcion } = documento.sesion
-  const hayBorradoresInvalidos = Object.values(borradoresManuales).some(
-    (borrador) => borrador.invalido,
-  )
+  const incompleto = Object.values(borradoresManuales).find((borrador) => borrador.invalido)?.foco
+  const hayBorradoresInvalidos = Boolean(incompleto)
   const pausaDeNavegacion = (
     <PausaDeNavegacion
       solicitar={(seguir) => {
@@ -556,14 +598,18 @@ export function RegistroCliente({
     void accion(() =>
       control.editar(iniciarTramo(control.documento!.edicion, new Date().toISOString())),
     )
-  const cambiar = (
-    nueva: EdicionRegistro,
-    vista: {
-      descansoHasta?: string | null
-      descansoTotal?: number | null
-      ejercicioElegidoId?: string | null
-    } = {},
-  ): void => {
+  const pausar = (): void => {
+    Keyboard.dismiss()
+    setFoco(null)
+    setDeshacer(null)
+    void accion(() => control.pausar(new Date().toISOString()))
+  }
+  const guardarVista = (vista: Partial<VistaSesion>): void => {
+    void control
+      .guardarVista(vista)
+      .catch(() => setError("No se pudo guardar la vista de esta sesión. Reintenta el guardado."))
+  }
+  const cambiar = (nueva: EdicionRegistro, vista: Partial<VistaSesion> = {}): void => {
     interaccionBloques.current = true
     setError("")
     // Una copia antigua sin inicio también arranca al anotar.
@@ -585,7 +631,7 @@ export function RegistroCliente({
       ...actual,
       series: actual.series.map((s) => (s.serieId === serieId ? { ...s, ...cambio } : s)),
     }
-    let nuevoDescanso: { descansoHasta: string; descansoTotal: number } | undefined
+    let nuevoDescanso: Partial<VistaSesion> | undefined
     let mejora: string | null = null
     if (cambio.hecha) {
       try {
@@ -614,14 +660,15 @@ export function RegistroCliente({
         nuevoDescanso = {
           descansoHasta: new Date(Date.now() + segundos * 1000).toISOString(),
           descansoTotal: segundos,
+          descansoSerieId: serieId,
         }
-        descansoDe.current = serieId
       }
     }
     // Deshacer una serie hecha cancela el descanso que esa misma serie arrancó.
     const sinDescanso =
-      cambio.hecha === false && anterior?.hecha === true && descansoDe.current === serieId
-    if (sinDescanso) descansoDe.current = null
+      cambio.hecha === false &&
+      anterior?.hecha === true &&
+      control.documento!.descansoSerieId === serieId
     if (cambio.hecha !== undefined || cambio.omitida) {
       if (mejora) recordsCelebrados.current.add(serieId)
       setRecordPersonal(mejora ? { serieId, mejora } : null)
@@ -642,7 +689,7 @@ export function RegistroCliente({
     }
     cambiar(nueva, {
       ...nuevoDescanso,
-      ...(sinDescanso && { descansoHasta: null, descansoTotal: null }),
+      ...(sinDescanso && SIN_DESCANSO),
       ...(retener && { ejercicioElegidoId: retener }),
     })
     if (cambio.hecha || cambio.omitida) {
@@ -651,7 +698,6 @@ export function RegistroCliente({
     }
     return true
   }
-  const trabajo = seriesDeTrabajo(prescripcion)
   if (fase === "molestia") {
     return (
       <SafeAreaView edges={["bottom"]} style={e.pantalla}>
@@ -682,6 +728,7 @@ export function RegistroCliente({
       await control.enviar()
     })
   }
+  const hechas = edicion.series.filter((serie) => serie.hecha).length
   const pendientes = edicion.series.filter((s) => !s.hecha && !s.omitida).length
   const terminar = (): void => {
     if (!ajusteValido || hayBorradoresInvalidos) return
@@ -838,6 +885,32 @@ export function RegistroCliente({
   const realEnFoco = foco && edicion.series.find((s) => s.serieId === foco.serieId)
   const indiceBloque = Math.min(bloque ?? 0, Math.max(0, grupos.length - 1))
   const grupo = grupos[indiceBloque]
+  const ejercicios = grupo?.ejercicios ?? []
+  const indiceAislado = aislado === null ? -1 : ejercicios.findIndex((e) => e.id === aislado)
+  const individual = ejercicios[indiceAislado]
+  // En la lista, la acción inferior lleva a la primera serie pendiente.
+  // Se mantiene la navegación entre bloques y la salida de la cabecera.
+  const enLista = !individual && ejercicios.length > 1 && grupos.length === 1
+  const pendientesIds = enLista
+    ? new Set(edicion.series.filter((s) => !s.hecha && !s.omitida).map((s) => s.serieId))
+    : null
+  const siguienteEjercicio = individual
+    ? ejercicios[indiceAislado + 1]
+    : pendientesIds
+      ? ejercicios.find((ejercicio) =>
+          ejercicio.series.some((serie) => pendientesIds.has(serie.id)),
+        )
+      : undefined
+  const enfocarEjercicio = (ejercicio?: EjercicioPrescrito): void => {
+    interaccionBloques.current = true
+    Keyboard.dismiss()
+    setFoco(null)
+    const elegido = ejercicio?.id ?? null
+    setAislado(elegido)
+    if (elegido !== documento.ejercicioElegidoId) guardarVista({ ejercicioElegidoId: elegido })
+    lista.current?.scrollToOffset({ offset: 0, animated: false })
+    AccessibilityInfo.announceForAccessibility(ejercicio?.nombre ?? "Vista de bloque")
+  }
   const tituloGrupo = grupo ? tituloDeSeccion(grupo.seccion, prescripcion.circuito) : ""
   const detalleGrupo =
     grupo?.seccion === "circuito" ? detalleDeCircuito(prescripcion.circuito) : null
@@ -846,6 +919,8 @@ export function RegistroCliente({
     Keyboard.dismiss()
     setFoco(null)
     setErrorSerie(null)
+    setAislado(null)
+    if (documento.ejercicioElegidoId) guardarVista({ ejercicioElegidoId: null })
     setBloque(indice)
     lista.current?.scrollToOffset({ offset: 0, animated: false })
     const destino = grupos[indice]
@@ -854,6 +929,11 @@ export function RegistroCliente({
         `Bloque ${indice + 1} de ${grupos.length}, ${tituloDeSeccion(destino.seccion, prescripcion.circuito)}${destino.seccion === "circuito" && detalleDeCircuito(prescripcion.circuito) ? `, ${detalleDeCircuito(prescripcion.circuito)}` : ""}`,
       )
   }
+  const porCorregir =
+    incompleto && (foco?.serieId !== incompleto.serieId || foco.celda !== incompleto.celda)
+      ? prescripcion.ejercicios.find((e) => e.id === incompleto.ejercicioId)
+      : null
+  const posCorregir = porCorregir?.series.findIndex((s) => s.id === incompleto?.serieId) ?? -1
   const ajuste =
     ejercicioEnFoco && realEnFoco && foco
       ? ajusteDeSerie(
@@ -909,15 +989,19 @@ export function RegistroCliente({
         <RelojDeSesion edicion={edicion}>
           {({ segundos }) => (
             <CabeceraSesion
-              hechas={0}
-              total={trabajo.length}
+              hechas={hechas}
+              total={edicion.series.length}
               segundos={segundos}
-              salir={salir && salirGuardando}
+              enPausa={pausado}
+              alternarPausa={pausado ? reanudar : edicion.tramoActivoDesde ? pausar : undefined}
+              bloquearPausa={bloqueadoPorEnvio || !ajusteValido || hayBorradoresInvalidos}
+              salir={individual ? () => enfocarEjercicio() : salir && salirGuardando}
+              etiquetaVolver={individual ? "Volver al bloque" : undefined}
               terminar={terminar}
               ocupado={ocupado}
               deshabilitado={seriesBloqueadas || hayBorradoresInvalidos}
               demoraProgreso={420}
-              mostrarProgreso={false}
+              mostrarProgreso={grupos.length === 1}
             />
           )}
         </RelojDeSesion>
@@ -930,44 +1014,53 @@ export function RegistroCliente({
           >
             <Text style={e.nombreBloque}>{tituloGrupo}</Text>
             {detalleGrupo && <Text style={e.detalleBloque}>{detalleGrupo}</Text>}
-            <View style={e.pasos}>
-              {grupos.map((g, i) => (
-                <View key={g.seccion} style={[e.paso, i === indiceBloque && e.pasoActual]} />
-              ))}
-            </View>
+            {grupos.length > 1 && (
+              <View style={e.pasos}>
+                {grupos.map((g, i) => (
+                  <View key={g.seccion} style={[e.paso, i === indiceBloque && e.pasoActual]} />
+                ))}
+              </View>
+            )}
           </View>
         )}
         {error !== "" && <AvisoDeError mensaje={error} />}
+        {incompleto && porCorregir && posCorregir >= 0 && (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityHint="Vuelve al valor incompleto para poder terminar la sesión"
+            style={e.correccion}
+            onPress={() => {
+              const indice = grupos.findIndex((g) =>
+                g.ejercicios.some((e) => e.id === porCorregir.id),
+              )
+              if (indice < 0) return
+              cambiarBloque(indice)
+              if (grupos[indice]!.ejercicios.length > 1) setAislado(porCorregir.id)
+              setError("")
+              setFoco(incompleto)
+            }}
+          >
+            <Text
+              style={e.accionModo}
+            >{`Corregir ${porCorregir.nombre} · serie ${posCorregir + 1}`}</Text>
+          </Pressable>
+        )}
         {documento.descansoHasta && (
           <DescansoVivo
             hasta={documento.descansoHasta}
             total={documento.descansoTotal}
             animar={!pausaMovimiento}
-            saltar={() =>
-              void accion(() => control.guardarVista({ descansoHasta: null, descansoTotal: null }))
+            saltar={() => guardarVista(SIN_DESCANSO)}
+            ajustar={(delta) =>
+              guardarVista(ajustarDescanso(control.documento!, delta, Date.now()))
             }
-            ajustar={(delta) => {
-              const restante = Math.max(
-                0,
-                Math.round((Date.parse(control.documento!.descansoHasta!) - Date.now()) / 1000),
-              )
-              const total = Math.max(0, (control.documento!.descansoTotal ?? restante) + delta)
-              void accion(() =>
-                control.guardarVista({
-                  descansoHasta: new Date(
-                    Date.now() + Math.max(0, restante + delta) * 1000,
-                  ).toISOString(),
-                  descansoTotal: total,
-                }),
-              )
-            }}
           />
         )}
       </View>
       <FlatList
         ref={lista}
         testID="lista-sesion"
-        data={grupo?.ejercicios ?? []}
+        data={individual ? [individual] : ejercicios}
         keyExtractor={(ejercicio) => ejercicio.id}
         initialNumToRender={4}
         maxToRenderPerBatch={3}
@@ -976,6 +1069,7 @@ export function RegistroCliente({
         contentContainerStyle={[e.contenido, e.lista]}
         keyboardShouldPersistTaps="handled"
         keyboardDismissMode="on-drag"
+        automaticallyAdjustKeyboardInsets
         ListHeaderComponent={
           <View
             style={[
@@ -1019,7 +1113,7 @@ export function RegistroCliente({
                 <Text style={e.textoNota}>{prescripcion.nota}</Text>
               </View>
             )}
-            {pendientes > 0 && !edicion.series.some((serie) => serie.omitida) && (
+            {!individual && pendientes > 0 && !edicion.series.some((serie) => serie.omitida) && (
               <Text style={e.pista}>Para omitir una serie, mantén pulsada su casilla.</Text>
             )}
             {prescripcion.fase && textoDeAjustes(prescripcion.fase.ajustes) && (
@@ -1029,7 +1123,7 @@ export function RegistroCliente({
             )}
           </View>
         }
-        renderItem={({ item: ejercicio }) => {
+        renderItem={({ item: ejercicio, index }) => {
           const enCurso =
             ejercicio.series.find((s) => {
               const real = edicion.series.find((r) => r.serieId === s.id)
@@ -1037,7 +1131,27 @@ export function RegistroCliente({
             })?.id ?? null
           return (
             <View key={ejercicio.id} testID="series-del-ejercicio" style={e.finBloque}>
+              {ejercicios.length > 1 && (
+                <View style={e.modo}>
+                  <Text style={e.indice}>
+                    EJERCICIO {(individual ? indiceAislado : index) + 1} / {ejercicios.length}
+                  </Text>
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel={
+                      individual ? "Ver todo el bloque" : "Enfocar " + ejercicio.nombre
+                    }
+                    onPress={() => enfocarEjercicio(individual ? undefined : ejercicio)}
+                    style={e.alternar}
+                  >
+                    <Text style={e.accionModo}>
+                      {individual ? "Ver todo el bloque" : "Enfocar"}
+                    </Text>
+                  </Pressable>
+                </View>
+              )}
               <TablaSeries
+                individual={!!individual}
                 ejercicio={ejercicio}
                 series={edicion.series}
                 bloqueado={bloqueadoPorEnvio || !ajusteValido}
@@ -1082,29 +1196,19 @@ export function RegistroCliente({
           </View>
         }
       />
-      <View style={e.pie}>
-        {indiceBloque > 0 && (
-          <Enlace texto="Anterior" onPress={() => cambiarBloque(indiceBloque - 1)} />
-        )}
-        <View style={e.accionPie}>
-          <BotonPrincipal
-            texto={indiceBloque < grupos.length - 1 ? "Siguiente" : "Terminar"}
-            onPress={() =>
-              indiceBloque < grupos.length - 1 ? cambiarBloque(indiceBloque + 1) : terminar()
-            }
-            deshabilitado={
-              indiceBloque === grupos.length - 1 && (seriesBloqueadas || hayBorradoresInvalidos)
-            }
-            ocupado={ocupado}
-            sinMargen
-          />
-        </View>
-      </View>
-      {avisoDeshacer && !ajuste && <View style={e.deshacer}>{avisoDeshacer}</View>}
       {ajuste && foco && (
         <BarraAjuste
           key={`${foco.serieId}-${foco.celda}`}
           {...ajuste}
+          integrada
+          margenInferior={8}
+          encabezado={
+            ejercicioEnFoco && (
+              <Text style={e.contextoAjuste} numberOfLines={2}>
+                {`${ejercicioEnFoco.nombre} · serie ${ejercicioEnFoco.series.findIndex((s) => s.id === foco.serieId) + 1}`}
+              </Text>
+            )
+          }
           encima={avisoDeshacer}
           deshabilitado={bloqueado}
           alCambiarValidez={setAjusteValido}
@@ -1121,7 +1225,7 @@ export function RegistroCliente({
                 return anteriores
               if (!borrador && !anteriores[clave]) return anteriores
               const nuevos = { ...anteriores }
-              if (borrador) nuevos[clave] = borrador
+              if (borrador) nuevos[clave] = { ...borrador, foco }
               else delete nuevos[clave]
               return nuevos
             })
@@ -1139,6 +1243,48 @@ export function RegistroCliente({
           }
         />
       )}
+      {(!ajuste || height >= 550) && (
+        <View style={e.pie}>
+          {individual && indiceAislado > 0 ? (
+            <Enlace
+              texto="Anterior"
+              onPress={() => enfocarEjercicio(ejercicios[indiceAislado - 1])}
+            />
+          ) : (
+            indiceBloque > 0 && (
+              <Enlace texto="Anterior" onPress={() => cambiarBloque(indiceBloque - 1)} />
+            )
+          )}
+          <View style={e.accionPie}>
+            <BotonPrincipal
+              texto={
+                siguienteEjercicio
+                  ? enLista
+                    ? "Enfocar · " + siguienteEjercicio.nombre
+                    : "Siguiente ejercicio"
+                  : indiceBloque < grupos.length - 1
+                    ? "Siguiente"
+                    : "Terminar"
+              }
+              onPress={() =>
+                siguienteEjercicio
+                  ? enfocarEjercicio(siguienteEjercicio)
+                  : indiceBloque < grupos.length - 1
+                    ? cambiarBloque(indiceBloque + 1)
+                    : terminar()
+              }
+              deshabilitado={
+                !siguienteEjercicio &&
+                indiceBloque === grupos.length - 1 &&
+                (seriesBloqueadas || hayBorradoresInvalidos)
+              }
+              ocupado={ocupado}
+              sinMargen
+            />
+          </View>
+        </View>
+      )}
+      {avisoDeshacer && !ajuste && <View style={e.deshacer}>{avisoDeshacer}</View>}
       {tecnica && (
         <VerTecnica
           cuenta={cuenta}
@@ -1164,42 +1310,70 @@ export function RegistroCliente({
   )
 }
 
-const e = StyleSheet.create({
-  pantalla: { flex: 1 },
-  cabecera: { paddingHorizontal: 20 },
-  tituloBloque: { gap: 8, paddingVertical: 12 },
-  nombreBloque: { ...tipo.titulo, color: tema.texto },
-  detalleBloque: { ...tipo.secundario, marginTop: -4 },
-  pasos: { flexDirection: "row", gap: 6 },
-  paso: { width: 24, height: 3, backgroundColor: tema.bordeFuerte },
-  pasoActual: { backgroundColor: tema.acento },
-  pie: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 16,
-    paddingHorizontal: 20,
-    paddingVertical: 12,
-  },
-  accionPie: { flex: 1 },
-  contenido: { paddingHorizontal: 20, paddingTop: 8, paddingBottom: 24, gap: 24 },
-  lista: { paddingBottom: 230, gap: 0 },
-  bloques: { gap: 26 },
-  finBloque: { marginBottom: 26 },
-  esqueleto: { gap: 8, marginBottom: 26 },
-  estadoOculto: { height: 0, opacity: 0, position: "absolute" },
-  deshacer: { marginHorizontal: 20, marginBottom: 20 },
-  texto: { color: tema.texto, fontFamily: tema.fuenteTexto, fontSize: 15, lineHeight: 21 },
-  titulo: { color: tema.acento, fontFamily: tema.fuenteTitulo, fontSize: 34, lineHeight: 38 },
-  pausa: { gap: 12 },
-  textoPausa: { color: tema.aviso, fontFamily: tema.fuenteSemi, fontSize: 14, lineHeight: 20 },
-  notaEntrenador: { gap: 4, paddingLeft: 12, borderLeftWidth: 2, borderLeftColor: tema.acento },
-  etiquetaNota: { ...tipo.micro, color: tema.textoTenue },
-  textoNota: {
-    color: tema.textoSecundario,
-    fontFamily: tema.fuenteTexto,
-    fontSize: 14,
-    lineHeight: 20,
-  },
-  pista: { color: tema.textoTenue, fontFamily: tema.fuenteTexto, fontSize: 12, lineHeight: 16 },
-  nota: { color: tema.textoTenue, fontFamily: tema.fuenteTexto, fontSize: 14, lineHeight: 20 },
-})
+const useEstilos = crearEstilos(({ tipo, tema }) =>
+  StyleSheet.create({
+    pantalla: { flex: 1 },
+    modo: {
+      flexDirection: "row",
+      alignItems: "center",
+      justifyContent: "space-between",
+      gap: 8,
+      flexWrap: "wrap",
+      borderTopColor: tema.borde,
+      borderTopWidth: 1,
+      paddingTop: 6,
+      marginBottom: 6,
+    },
+    indice: { ...tipo.micro, color: tema.textoTenue },
+    correccion: {
+      minHeight: 44,
+      backgroundColor: tema.acentoSuave,
+      borderRadius: 12,
+      paddingHorizontal: 12,
+      paddingVertical: 8,
+      justifyContent: "center",
+    },
+    accionModo: { ...tipo.fila, fontSize: 14, color: tema.acento },
+    alternar: { minHeight: 44, justifyContent: "center", paddingHorizontal: 10 },
+    cabecera: { paddingHorizontal: 20 },
+    tituloBloque: { gap: 8, paddingVertical: 6 },
+    nombreBloque: { ...tipo.titulo, color: tema.texto },
+    detalleBloque: { ...tipo.secundario, marginTop: -4 },
+    pasos: { flexDirection: "row", gap: 6 },
+    paso: { flex: 1, height: 4, borderRadius: 2, backgroundColor: tema.borde },
+    pasoActual: { backgroundColor: tema.acento },
+    pie: {
+      backgroundColor: tema.cabecera,
+      borderTopWidth: 1,
+      borderTopColor: tema.borde,
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 16,
+      paddingHorizontal: 20,
+      paddingVertical: 12,
+    },
+    accionPie: { flex: 1 },
+    contenido: { paddingHorizontal: 20, paddingTop: 8, paddingBottom: 24, gap: 24 },
+    lista: { gap: 0 },
+    contextoAjuste: { ...tipo.secundario, color: tema.textoSecundario, textAlign: "center" },
+    bloques: { gap: 26 },
+    finBloque: { marginBottom: 26 },
+    esqueleto: { gap: 8, marginBottom: 26 },
+    estadoOculto: { height: 0, opacity: 0, position: "absolute" },
+    deshacer: { marginHorizontal: 20, marginBottom: 20 },
+    texto: { color: tema.texto, fontFamily: tema.fuenteTexto, fontSize: 15, lineHeight: 21 },
+    titulo: { color: tema.acento, fontFamily: tema.fuenteTitulo, fontSize: 34, lineHeight: 38 },
+    pausa: { gap: 12 },
+    textoPausa: { color: tema.aviso, fontFamily: tema.fuenteSemi, fontSize: 14, lineHeight: 20 },
+    notaEntrenador: { gap: 4, paddingLeft: 12, borderLeftWidth: 2, borderLeftColor: tema.acento },
+    etiquetaNota: { ...tipo.micro, color: tema.textoTenue },
+    textoNota: {
+      color: tema.textoSecundario,
+      fontFamily: tema.fuenteTexto,
+      fontSize: 14,
+      lineHeight: 20,
+    },
+    pista: { color: tema.textoTenue, fontFamily: tema.fuenteTexto, fontSize: 12, lineHeight: 16 },
+    nota: { color: tema.textoTenue, fontFamily: tema.fuenteTexto, fontSize: 14, lineHeight: 20 },
+  }),
+)

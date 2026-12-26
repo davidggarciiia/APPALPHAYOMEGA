@@ -13,17 +13,16 @@ export function EsqueletoEntrenamiento({ hoy = false }: { hoy?: boolean }): Reac
         {hoy ? (
           <>
             <View style={{ gap: 12 }}>
-              <Esqueleto alto={176} radio={20} />
-              <Esqueleto alto={44} ancho="70%" />
-              <Esqueleto alto={52} ancho="85%" />
-              <Esqueleto alto={52} />
+              <View style={{ marginHorizontal: -20 }}>
+                <Esqueleto alto={330} radio={0} />
+              </View>
+              <Esqueleto alto={36} ancho="42%" />
             </View>
             <View style={{ flexDirection: "row", gap: 4 }}>
               {Array.from({ length: 7 }, (_, i) => (
                 <Esqueleto key={i} alto={68} estilo={{ flex: 1 }} />
               ))}
             </View>
-            <Esqueleto alto={168} radio={20} />
           </>
         ) : (
           Array.from({ length: 5 }, (_, i) => <Esqueleto key={i} alto={72} radio={14} />)

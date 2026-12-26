@@ -1,4 +1,4 @@
-﻿import { useEffect } from "react"
+import { useEffect } from "react"
 import { Pressable, StyleSheet, Text, View, useWindowDimensions } from "react-native"
 import Animated, {
   cancelAnimation,
@@ -11,11 +11,12 @@ import Svg, { Path } from "react-native-svg"
 import type { Anterior, ValoresEjecutados } from "@alpha-omega/shared"
 
 import type { BarraAjusteProps } from "../componentes/barra-ajuste"
+import { Anillo } from "../componentes/anillo"
 import { ChipsRir } from "../componentes/chips-rir"
 import { FilaSerie, type CeldaSerie } from "../componentes/fila-serie"
 import { Icono } from "../componentes/iconos"
 import { useMovimientoReducido } from "../componentes/movimiento"
-import { tema } from "../tema"
+import { crearEstilos, useTema } from "../tema"
 import type { EdicionRegistro, EjercicioConDistancia, SerieConDistancia } from "./registro-modelo"
 import { resumenPrescrito } from "./sesion/modelo"
 import { cargaSugeridaDeFase, decimalDeFase } from "./plan/ajustes-fase"
@@ -142,6 +143,7 @@ function anteriorLegible(valores: ValoresEjecutados): string {
 
 /** Todas las series visibles; el contenedor conserva foco, barra y deshacer comunes. */
 export function TablaSeries({
+  individual = false,
   ejercicio,
   series,
   bloqueado,
@@ -162,6 +164,7 @@ export function TablaSeries({
   error,
   intentoError = 0,
 }: {
+  individual?: boolean
   ejercicio: EjercicioConDistancia
   series: SerieReal[]
   bloqueado: boolean
@@ -185,6 +188,8 @@ export function TablaSeries({
   error?: string
   intentoError?: number
 }): React.JSX.Element {
+  const { tema } = useTema()
+  const s = useEstilos()
   const { width, fontScale } = useWindowDimensions()
   const reducido = useMovimientoReducido()
   const sacudida = useSharedValue(0)
@@ -244,73 +249,93 @@ export function TablaSeries({
   }
   return (
     <View style={s.bloque}>
-      <View style={s.cabecera}>
-        <View style={s.titulos}>
-          <Text accessibilityRole="header" style={s.nombre}>
-            {ejercicio.nombre.toUpperCase()}
-          </Text>
-          <Text style={s.resumen}>{resumenPrescrito(ejercicio)}</Text>
-          {ejercicio.dosis && <Text style={s.resumen}>{`Dosis · ${ejercicio.dosis}`}</Text>}
-          {ejercicio.calibrar === true && (
-            <Text style={[s.resumen, s.progresion]}>
-              Carga por calibrar: encuentra tu peso en las primeras sesiones.
+      <View style={!individual && s.cabecera}>
+        <View style={[s.cabecera, individual ? s.cabeceraFoco : s.cabeceraLista]}>
+          <View style={s.titulos}>
+            <Text accessibilityRole="header" style={[s.nombre, individual && s.nombreGrande]}>
+              {ejercicio.nombre.toUpperCase()}
             </Text>
-          )}
-          {ejercicio.indicaciones && <Text style={s.resumen}>{ejercicio.indicaciones}</Text>}
-          {ejercicio.nota && (
-            <Text accessibilityLabel={`Nota del entrenador: ${ejercicio.nota}`} style={s.nota}>
-              {ejercicio.nota}
-            </Text>
-          )}
-          {ejercicio.alternativas !== undefined && ejercicio.alternativas.length > 0 && (
-            <Text style={s.resumen}>{`Alternativas · ${ejercicio.alternativas.join(", ")}`}</Text>
-          )}
-          {mostrarPeso && incrementoSugerido !== undefined && (
-            <Text style={[s.resumen, s.progresion]}>
-              {`Sube carga la próxima vez · +${decimal(incrementoSugerido)} kg`}
-            </Text>
-          )}
-          {mostrarSugerencia && (
-            <Text style={[s.resumen, s.aviso]}>
-              {sugerenciaCarga === null
-                ? `Sugerencia · ${porcentaje} % de tu carga habitual`
-                : `Sugerencia · ${decimalDeFase(sugerenciaCarga)} kg (${porcentaje} % de la anterior)`}
-            </Text>
+            <Text style={s.resumen}>{resumenPrescrito(ejercicio)}</Text>
+            {ejercicio.dosis && <Text style={s.resumen}>{`Dosis · ${ejercicio.dosis}`}</Text>}
+            {ejercicio.calibrar === true && (
+              <Text style={[s.resumen, s.progresion]}>
+                Carga por calibrar: encuentra tu peso en las primeras sesiones.
+              </Text>
+            )}
+            {ejercicio.indicaciones && <Text style={s.resumen}>{ejercicio.indicaciones}</Text>}
+            {ejercicio.nota && (
+              <Text accessibilityLabel={`Nota del entrenador: ${ejercicio.nota}`} style={s.nota}>
+                {ejercicio.nota}
+              </Text>
+            )}
+            {ejercicio.alternativas !== undefined && ejercicio.alternativas.length > 0 && (
+              <Text style={s.resumen}>{`Alternativas · ${ejercicio.alternativas.join(", ")}`}</Text>
+            )}
+            {mostrarPeso && incrementoSugerido !== undefined && (
+              <Text style={[s.resumen, s.progresion]}>
+                {`Sube carga la próxima vez · +${decimal(incrementoSugerido)} kg`}
+              </Text>
+            )}
+            {mostrarSugerencia && (
+              <Text style={[s.resumen, s.aviso]}>
+                {sugerenciaCarga === null
+                  ? `Sugerencia · ${porcentaje} % de tu carga habitual`
+                  : `Sugerencia · ${decimalDeFase(sugerenciaCarga)} kg (${porcentaje} % de la anterior)`}
+              </Text>
+            )}
+          </View>
+          {individual && (
+            <Anillo
+              total={ejercicio.series.length}
+              hechas={ejercicio.series.length - pendientes.length}
+              unidad="Series"
+              etiqueta={
+                ejercicio.series.length -
+                pendientes.length +
+                " de " +
+                ejercicio.series.length +
+                " series resueltas"
+              }
+            />
           )}
         </View>
-        {verTecnica && (
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel={`Ver técnica — ${ejercicio.nombre}`}
-            onPress={verTecnica}
-            style={s.icono}
-          >
-            <Icono nombre="reproducir" color={tema.acento} tamano={22} />
-          </Pressable>
-        )}
-        {verMolestia && (
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel={`Tengo una molestia — ${ejercicio.nombre}`}
-            accessibilityState={{ disabled: bloqueado }}
-            disabled={bloqueado}
-            onPress={verMolestia}
-            style={s.icono}
-          >
-            <View aria-hidden>
-              <Svg width={24} height={24} viewBox="0 0 24 24">
-                <Path
-                  d="M12 3L2 21h20L12 3zM12 9v5M12 17v1"
-                  fill="none"
-                  stroke={tema.aviso}
-                  strokeWidth={2}
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                />
-              </Svg>
-            </View>
-          </Pressable>
-        )}
+        <View style={[s.acciones, individual && s.accionesFoco]}>
+          {verTecnica && (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={`Ver técnica — ${ejercicio.nombre}`}
+              onPress={verTecnica}
+              style={[s.icono, individual && s.enlaceFoco]}
+            >
+              <Icono nombre="reproducir" color={tema.acento} tamano={22} />
+              {individual && <Text style={s.accionTexto}>Ver técnica</Text>}
+            </Pressable>
+          )}
+          {verMolestia && (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={`Tengo una molestia — ${ejercicio.nombre}`}
+              accessibilityState={{ disabled: bloqueado }}
+              disabled={bloqueado}
+              onPress={verMolestia}
+              style={[s.icono, individual && s.enlaceFoco]}
+            >
+              <View aria-hidden>
+                <Svg width={24} height={24} viewBox="0 0 24 24">
+                  <Path
+                    d="M12 3L2 21h20L12 3zM12 9v5M12 17v1"
+                    fill="none"
+                    stroke={tema.aviso}
+                    strokeWidth={2}
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  />
+                </Svg>
+              </View>
+              {individual && <Text style={s.accionTexto}>Molestia</Text>}
+            </Pressable>
+          )}
+        </View>
       </View>
       <View style={s.columnas} accessible={false}>
         <Text accessibilityLabel="Serie" numberOfLines={1} style={[s.etiqueta, s.numero]}>
@@ -437,28 +462,60 @@ export function TablaSeries({
   )
 }
 
-const s = StyleSheet.create({
-  bloque: { gap: 8 },
-  cabecera: { flexDirection: "row", alignItems: "flex-start", gap: 4 },
-  titulos: { flex: 1, gap: 4 },
-  nombre: { fontFamily: tema.fuenteTitulo, fontSize: 20, lineHeight: 24, color: tema.texto },
-  resumen: { fontFamily: tema.fuenteTexto, fontSize: 13, lineHeight: 18, color: tema.textoTenue },
-  nota: { fontFamily: tema.fuenteTexto, fontSize: 13, lineHeight: 18, color: tema.textoSecundario },
-  aviso: { color: tema.aviso },
-  progresion: { color: tema.acento },
-  icono: { width: 44, minHeight: 44, alignItems: "center", justifyContent: "center" },
-  columnas: { flexDirection: "row", gap: 6, alignItems: "center", paddingHorizontal: 8 },
-  etiqueta: {
-    fontFamily: tema.fuenteSemi,
-    fontSize: 11,
-    letterSpacing: 1.2,
-    color: tema.textoTenue,
-    textAlign: "center",
-  },
-  numero: { width: 22, minWidth: 22 },
-  anterior: { width: 52 },
-  valor: { flex: 1, minWidth: 52 },
-  marca: { width: 44 },
-  enlace: { minHeight: 44, alignSelf: "flex-end", justifyContent: "center" },
-  rirFinal: { gap: 8 },
-})
+const useEstilos = crearEstilos(({ tema }) =>
+  StyleSheet.create({
+    cabeceraLista: { flex: 1 },
+    cabeceraFoco: { alignItems: "center", gap: 12 },
+    acciones: { flexDirection: "row", gap: 4 },
+    accionesFoco: { gap: 10, marginVertical: 16 },
+    enlaceFoco: { flex: 1, flexDirection: "row", gap: 6, paddingHorizontal: 6, borderRadius: 14 },
+    accionTexto: { fontFamily: tema.fuenteSemi, color: tema.texto, fontSize: 14, flexShrink: 1 },
+    bloque: { gap: 8 },
+    cabecera: { flexDirection: "row", alignItems: "flex-start", gap: 4 },
+    titulos: { flex: 1, gap: 4 },
+    nombre: {
+      fontFamily: tema.fuentePortada,
+      fontSize: 24,
+      lineHeight: 31,
+      letterSpacing: -0.5,
+      color: tema.texto,
+    },
+    nombreGrande: {
+      fontFamily: tema.fuentePortada,
+      fontSize: 37,
+      lineHeight: 48,
+      letterSpacing: -0.7,
+    },
+    resumen: { fontFamily: tema.fuenteTexto, fontSize: 13, lineHeight: 18, color: tema.textoTenue },
+    nota: {
+      fontFamily: tema.fuenteTexto,
+      fontSize: 13,
+      lineHeight: 18,
+      color: tema.textoSecundario,
+    },
+    aviso: { color: tema.aviso },
+    progresion: { color: tema.acento },
+    icono: {
+      backgroundColor: tema.superficie,
+      borderRadius: 22,
+      width: 44,
+      minHeight: 44,
+      alignItems: "center",
+      justifyContent: "center",
+    },
+    columnas: { flexDirection: "row", gap: 6, alignItems: "center", paddingHorizontal: 8 },
+    etiqueta: {
+      fontFamily: tema.fuenteSemi,
+      fontSize: 11,
+      letterSpacing: 1.2,
+      color: tema.textoTenue,
+      textAlign: "center",
+    },
+    numero: { width: 22, minWidth: 22 },
+    anterior: { width: 52 },
+    valor: { flex: 1, minWidth: 52 },
+    marca: { width: 44 },
+    enlace: { minHeight: 44, alignSelf: "flex-end", justifyContent: "center" },
+    rirFinal: { gap: 8 },
+  }),
+)

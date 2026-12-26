@@ -3,7 +3,7 @@ import { ScrollView, StyleSheet, Text, TextInput, View } from "react-native"
 import type { Cierre } from "@alpha-omega/shared"
 
 import { AvisoDeError } from "../../componentes/formulario"
-import { tema } from "../../tema"
+import { crearEstilos, useTema } from "../../tema"
 import {
   BotonAtras,
   BotonDorado,
@@ -57,6 +57,8 @@ export function CierreDeSesion({
   guardar?: (cierre: Cierre | null, notas: string) => Promise<void>
   registrarSalida?: (preparar: ((salir: () => void) => void) | null) => void
 }): React.JSX.Element {
+  const { tema } = useTema()
+  const s = useEstilos()
   const [esfuerzo, setEsfuerzo] = useState(cierreInicial?.esfuerzo ?? 5)
   const [energia, setEnergia] = useState<number | null>(cierreInicial?.energia ?? null)
   const [contar, setContar] = useState<"bien" | "incomodo" | null>(
@@ -228,6 +230,7 @@ function CierreEnviado({
   nota: string
   pendiente: boolean
 }): React.JSX.Element {
+  const s = useEstilos()
   return (
     <View style={s.grupo}>
       <Text style={s.seccion} accessibilityRole="header">
@@ -259,40 +262,42 @@ function CierreEnviado({
   )
 }
 
-const s = StyleSheet.create({
-  contenido: { gap: 28, paddingBottom: 24 },
-  titulos: { gap: 6 },
-  titulo: {
-    color: tema.texto,
-    fontFamily: tema.fuenteTitulo,
-    fontSize: 34,
-    lineHeight: 38,
-    textTransform: "uppercase",
-  },
-  subtitulo: { color: tema.textoTenue, fontFamily: tema.fuenteTexto, fontSize: 15 },
-  grupo: { gap: 12 },
-  seccion: { color: tema.texto, fontFamily: tema.fuenteBoton, fontSize: 20 },
-  resumen: { color: tema.textoTenue, fontFamily: tema.fuenteTexto, fontSize: 15 },
-  nota: {
-    minHeight: 88,
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: tema.bordeFuerte,
-    backgroundColor: tema.superficie,
-    color: tema.texto,
-    fontFamily: tema.fuenteTexto,
-    fontSize: 15,
-    padding: 12,
-    textAlignVertical: "top",
-  },
-  notaEnviada: {
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: tema.borde,
-    backgroundColor: tema.superficie,
-    padding: 12,
-    gap: 4,
-  },
-  etiqueta: { color: tema.textoTenue, fontFamily: tema.fuenteTexto, fontSize: 13 },
-  textoNota: { color: tema.texto, fontFamily: tema.fuenteTexto, fontSize: 15, lineHeight: 21 },
-})
+const useEstilos = crearEstilos(({ tema }) =>
+  StyleSheet.create({
+    contenido: { gap: 28, paddingBottom: 24 },
+    titulos: { gap: 6 },
+    titulo: {
+      color: tema.texto,
+      fontFamily: tema.fuenteTitulo,
+      fontSize: 34,
+      lineHeight: 38,
+      textTransform: "uppercase",
+    },
+    subtitulo: { color: tema.textoTenue, fontFamily: tema.fuenteTexto, fontSize: 15 },
+    grupo: { gap: 12 },
+    seccion: { color: tema.texto, fontFamily: tema.fuenteBoton, fontSize: 20 },
+    resumen: { color: tema.textoTenue, fontFamily: tema.fuenteTexto, fontSize: 15 },
+    nota: {
+      minHeight: 88,
+      borderRadius: 12,
+      borderWidth: 1,
+      borderColor: tema.bordeFuerte,
+      backgroundColor: tema.superficie,
+      color: tema.texto,
+      fontFamily: tema.fuenteTexto,
+      fontSize: 15,
+      padding: 12,
+      textAlignVertical: "top",
+    },
+    notaEnviada: {
+      borderRadius: 12,
+      borderWidth: 1,
+      borderColor: tema.borde,
+      backgroundColor: tema.superficie,
+      padding: 12,
+      gap: 4,
+    },
+    etiqueta: { color: tema.textoTenue, fontFamily: tema.fuenteTexto, fontSize: 13 },
+    textoNota: { color: tema.texto, fontFamily: tema.fuenteTexto, fontSize: 15, lineHeight: 21 },
+  }),
+)

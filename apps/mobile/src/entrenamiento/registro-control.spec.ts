@@ -700,6 +700,25 @@ it("recupera ejercicio elegido y descanso tras reabrir sin alterar el borrador",
   })
   expect(nueva.documento?.secuencia).toBe(0)
 })
+it("una prescripción nueva no hereda el foco ni el descanso de la anterior", async () => {
+  const { control, api } = preparar()
+  await control.abrir()
+  await control.guardarVista({
+    ejercicioElegidoId: sesion.prescripcion.ejercicios[0]!.id,
+    descansoHasta: new Date(Date.now() + 90_000).toISOString(),
+    descansoTotal: 90,
+    descansoSerieId: serieId,
+  })
+  jest.mocked(api.leerCliente).mockResolvedValue({ ...sesion, revisionPrescripcion: 1 })
+  await control.actualizar()
+  expect(control.documento).toMatchObject({
+    ejercicioElegidoId: null,
+    descansoHasta: null,
+    descansoTotal: null,
+    descansoSerieId: null,
+  })
+})
+
 it("corregir o quitar el RIR de una serie hecha persiste al reabrir sin tocar lo demás", async () => {
   const { control, api, almacen } = preparar()
   await control.abrir()

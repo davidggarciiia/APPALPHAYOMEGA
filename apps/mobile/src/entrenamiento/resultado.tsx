@@ -7,7 +7,7 @@ import type {
   SerieConDistancia,
 } from "./registro-modelo"
 import { ejerciciosOrdenados, kg, resumenPrescrito } from "./sesion/modelo"
-import { alto, espacio, radio, tema, tipo } from "../tema"
+import { alto, espacio, radio, crearEstilos } from "../tema"
 
 export { ConfirmacionSesion } from "./confirmacion-sesion"
 
@@ -81,6 +81,7 @@ export function PrescripcionVisible({
     pie?: (ejercicio: EjercicioConDistancia) => ReactNode
   }
 }): React.JSX.Element {
+  const estilos = useEstilos()
   const receta = resultado?.prescripcion ?? prescripcion
   const reales = new Map(resultado?.series.map((serie) => [serie.serieId, serie]))
   const comprometidas = new Map(
@@ -216,41 +217,43 @@ export function PrescripcionVisible({
   )
 }
 
-const estilos = StyleSheet.create({
-  contenedor: { gap: espacio[24] },
-  ejercicio: { gap: espacio[8] },
-  cabecera: { flexDirection: "row", alignItems: "flex-start", gap: espacio[8] },
-  textos: { flex: 1, minWidth: 0, gap: espacio[4] },
-  nombre: { ...tipo.titulo, color: tema.texto, fontSize: 18, lineHeight: 22 },
-  nombreRevision: { ...tipo.titulo },
-  indicaciones: { ...tipo.secundario, ...tipo.cifras },
-  lista: { gap: espacio[4] },
-  columnas: {
-    flexDirection: "row",
-    gap: espacio[8],
-    paddingHorizontal: espacio[8],
-    paddingVertical: espacio[4],
-  },
-  micro: { ...tipo.micro, color: tema.textoTenue },
-  renglon: {
-    minHeight: alto.tactil,
-    flexDirection: "row",
-    alignItems: "center",
-    gap: espacio[8],
-    padding: espacio[8],
-    borderRadius: radio.celda,
-  },
-  numero: { width: 22 },
-  numeroRevision: { width: 44 },
-  hecho: { flex: 1, minWidth: 0 },
-  objetivo: { flex: 1, minWidth: 0 },
-  rir: { width: 32, textAlign: "center" },
-  valor: { ...tipo.cuerpo, ...tipo.cifras, color: tema.texto, fontFamily: tema.fuenteBoton },
-  filaHecha: { backgroundColor: tema.exitoFila },
-  filaBaja: { backgroundColor: tema.acentoSuave },
-  delta: { ...tipo.secundario, ...tipo.cifras, color: tema.acento, fontSize: 12 },
-  omitida: { opacity: 0.5 },
-  aviso: { color: tema.aviso },
-  notas: { gap: espacio[8] },
-  texto: { ...tipo.cuerpo, color: tema.texto },
-})
+const useEstilos = crearEstilos(({ tipo, tema }) =>
+  StyleSheet.create({
+    contenedor: { gap: espacio[24] },
+    ejercicio: { gap: espacio[8] },
+    cabecera: { flexDirection: "row", alignItems: "flex-start", gap: espacio[8] },
+    textos: { flex: 1, minWidth: 0, gap: espacio[4] },
+    nombre: { ...tipo.titulo, color: tema.texto, fontSize: 18, lineHeight: 22 },
+    nombreRevision: { ...tipo.titulo },
+    indicaciones: { ...tipo.secundario, ...tipo.cifras },
+    lista: { gap: espacio[4] },
+    columnas: {
+      flexDirection: "row",
+      gap: espacio[8],
+      paddingHorizontal: espacio[8],
+      paddingVertical: espacio[4],
+    },
+    micro: { ...tipo.micro, color: tema.textoTenue },
+    renglon: {
+      minHeight: alto.tactil,
+      flexDirection: "row",
+      alignItems: "center",
+      gap: espacio[8],
+      padding: espacio[8],
+      borderRadius: radio.celda,
+    },
+    numero: { width: 22 },
+    numeroRevision: { width: 44 },
+    hecho: { flex: 1, minWidth: 0 },
+    objetivo: { flex: 1, minWidth: 0 },
+    rir: { width: 32, textAlign: "center" },
+    valor: { ...tipo.cuerpo, ...tipo.cifras, color: tema.texto, fontFamily: tema.fuenteBoton },
+    filaHecha: { backgroundColor: tema.exitoFila },
+    filaBaja: { backgroundColor: tema.acentoSuave },
+    delta: { ...tipo.secundario, ...tipo.cifras, color: tema.acento, fontSize: 12 },
+    omitida: { opacity: 0.5 },
+    aviso: { color: tema.aviso },
+    notas: { gap: espacio[8] },
+    texto: { ...tipo.cuerpo, color: tema.texto },
+  }),
+)

@@ -7,7 +7,7 @@ import { lunesDeSemana } from "../../src/entrenamiento/fechas"
 import { SemanaEntrenamiento } from "../../src/entrenamiento/semana"
 import { useEntrenamiento } from "../../src/entrenamiento/use-entrenamiento"
 import { useSesion } from "../../src/sesion"
-import { tema } from "../../src/tema"
+import { useTema } from "../../src/tema"
 import { Pestanas } from "../../src/componentes/piezas"
 
 const VISTAS = [
@@ -17,6 +17,7 @@ const VISTAS = [
 ] as const
 
 export default function MiEntrenamiento(): React.JSX.Element {
+  const { tema } = useTema()
   const { estado, salir, reintentar } = useSesion()
   const api = useEntrenamiento()
   const router = useRouter()
@@ -30,6 +31,12 @@ export default function MiEntrenamiento(): React.JSX.Element {
       {"usuario" in estado && estado.usuario.rol === "cliente" ? (
         <View style={{ gap: 16 }}>
           <Pestanas opciones={VISTAS} activa={vista} cambiar={setVista} variante="pil" />
+          {estado.fase === "dentro" && vista === "semana" && (
+            <BotonSecundario
+              texto="Citas de esta semana"
+              onPress={() => router.push({ pathname: "/reservas", params: { fecha: semana } })}
+            />
+          )}
           {vista === "semana" ? (
             <SemanaEntrenamiento
               clienteId={estado.usuario.id}

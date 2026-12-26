@@ -16,7 +16,10 @@ import {
 import { pausarTramo } from "./sesion/tiempo"
 import { ErrorDePeticion, ErrorDelServidor } from "../lib/http"
 
-type VistaSesion = Pick<DocumentoSesion, "ejercicioElegidoId" | "descansoHasta" | "descansoTotal">
+export type VistaSesion = Pick<
+  DocumentoSesion,
+  "ejercicioElegidoId" | "descansoHasta" | "descansoTotal" | "descansoSerieId"
+>
 type CopiaLocal = NonNullable<DocumentoSesion["respaldo"]>
 
 function copiasUnicas(copias: CopiaLocal[], excluir: CopiaLocal[]): CopiaLocal[] {
@@ -241,9 +244,13 @@ export class RegistroControl {
         respaldo: local?.respaldo ?? null,
         ...(local?.respaldosLocales && { respaldosLocales: local.respaldosLocales }),
         ...(local?.conflictoLocal && { conflictoLocal: true }),
-        ejercicioElegidoId: local?.ejercicioElegidoId ?? null,
-        descansoHasta: local?.descansoHasta ?? null,
-        descansoTotal: local?.descansoTotal ?? null,
+        // Los identificadores y el descanso pertenecen al borrador de este dispositivo.
+        ...(mismoBorrador && {
+          ejercicioElegidoId: local.ejercicioElegidoId ?? null,
+          descansoHasta: local.descansoHasta ?? null,
+          descansoTotal: local.descansoTotal ?? null,
+          descansoSerieId: local.descansoSerieId ?? null,
+        }),
       }
     }
     if (!this.errorLocal && JSON.stringify(this.documento) === JSON.stringify(local)) {

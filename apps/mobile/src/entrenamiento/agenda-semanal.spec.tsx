@@ -283,3 +283,76 @@ describe("Inicio sin sesión de hoy", () => {
     expect(screen.queryByText(/Pendiente desde/)).toBeNull()
   })
 })
+
+describe("Citas presenciales en Hoy", () => {
+  const manana = sumarDias(hoy, 1)
+  const cita = {
+    id: "reserva-a",
+    fecha: hoy,
+    servicio: "seguimiento" as const,
+    horaInicio: "16:30",
+    estado: "confirmada" as const,
+    asistio: null,
+    duracionMinutos: 60,
+    inicioEn: new Date().toISOString(),
+    finEn: new Date(Date.now() + 3600000).toISOString(),
+  }
+  const citas = (abrir: jest.Mock) => ({
+    citas: [cita],
+    abrir,
+    verProgreso: jest.fn(),
+    leerMes: jest.fn().mockResolvedValue([{ ...cita, fecha: manana }]),
+  })
+  const base = {
+    semana: lunesDeSemana(),
+    cambiarSemana: jest.fn(),
+    abrir: jest.fn(),
+    resumenHoy: true,
+  }
+  it("si tiene cita pero no plan destaca la cita y se puede abrir desde el calendario", async () => {
+    const abrir = jest.fn()
+    await render(
+      <AgendaSemanal
+        {...base}
+        listado={{ total: 0, sesiones: [] }}
+        tienePlan={false}
+        agendaCliente={citas(abrir)}
+      />,
+    )
+    expect(screen.getByText("Seguimiento")).toBeTruthy()
+    expect(screen.queryByText("Aún no tienes plan")).toBeNull()
+    await fireEvent.press(screen.getByRole("button", { name: "Ver cita" }))
+    expect(abrir).toHaveBeenCalledWith(cita)
+    await fireEvent.press(screen.getByRole("button", { name: /cita de seguimiento a las 16:30/ }))
+    expect(abrir).toHaveBeenCalledTimes(2)
+  })
+  it("mantiene la sesión y la cita cuando coinciden y permite elegir", async () => {
+    const abrir = jest.fn()
+    await render(<AgendaSemanal {...base} listado={listado} agendaCliente={citas(abrir)} />)
+    expect(screen.getByRole("button", { name: "Empezar Fuerza" })).toBeTruthy()
+    await fireEvent.press(screen.getByRole("button", { name: /cita de seguimiento a las 16:30/ }))
+    expect(base.abrir).not.toHaveBeenCalled()
+    await fireEvent.press(screen.getByRole("button", { name: "Abrir Fuerza" }))
+    expect(base.abrir).toHaveBeenCalledWith("sesion")
+  })
+  it("no presenta como próximas las citas canceladas o ya terminadas", async () => {
+    const agenda = citas(jest.fn())
+    await render(
+      <AgendaSemanal
+        {...base}
+        listado={{ total: 0, sesiones: [] }}
+        tienePlan={false}
+        agendaCliente={{
+          ...agenda,
+          citas: [
+            { ...cita, estado: "cancelada" },
+            { ...cita, id: "anterior", finEn: "2025-01-01T10:00:00Z" },
+          ],
+        }}
+      />,
+    )
+    expect(screen.queryByRole("button", { name: "Ver cita" })).toBeNull()
+    await fireEvent.press(screen.getByRole("button", { name: "Ver mi progreso" }))
+    expect(agenda.verProgreso).toHaveBeenCalled()
+  })
+})

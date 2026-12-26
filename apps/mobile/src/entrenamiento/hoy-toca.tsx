@@ -1,7 +1,11 @@
-import { StyleSheet, Text, View } from "react-native"
+import { Platform, StyleSheet, Text, useWindowDimensions, View } from "react-native"
 import type { ResumenSesion } from "@alpha-omega/shared"
 
-import { tema, tipo } from "../tema"
+import fuerza from "../../assets/fuerza.webp"
+import potencia from "../../assets/potencia.webp"
+import { FotoPortada } from "../componentes/foto-portada"
+import { useAccionHoy } from "../componentes/accion-hoy"
+import { crearEstilos, oscuro, ContextoTema, marca } from "../tema"
 import { BotonPrincipal } from "../componentes/botones"
 import { Pulsable } from "../componentes/pulsable"
 import { fechaLegible } from "./fechas"
@@ -9,6 +13,7 @@ import { fechaLegible } from "./fechas"
 /** La sesión de hoy y su acción principal. */
 export function TarjetaHoy({
   sesion,
+  semana,
   sinSesion,
   hoy,
   abrir,
@@ -16,6 +21,7 @@ export function TarjetaHoy({
   siguiente,
   pendienteDesde,
 }: {
+  semana?: { hechas: number; total: number }
   sesion: ResumenSesion | undefined
   /** Qué decir si hoy no hay nada pendiente. */
   sinSesion: string
@@ -27,32 +33,76 @@ export function TarjetaHoy({
   /** Fecha en la que tocaba, si la sesión ofrecida se quedó atrasada. */
   pendienteDesde?: string
 }): React.JSX.Element {
+  const s = useEstilos()
+  const { width } = useWindowDimensions()
+  const portada = Boolean(sesion && semana)
   const nombre = sesion?.nombre ?? sinSesion
+  const accion = sesion?.enviadoEn ? "Ver resumen" : empezada ? "Continuar" : "Empezar"
+  useAccionHoy(
+    sesion?.agenda.id,
+    (sesion?.enviadoEn ? "Resumen de " : "Sesión · ") + nombre,
+    sesion?.enviadoEn ? "Resumen" : "Sesión",
+  )
+  const estado = sesion?.enviadoEn
+    ? "Sesión completada"
+    : sesion && empezada
+      ? "En curso"
+      : pendienteDesde
+        ? "Pendiente"
+        : sesion
+          ? "Tu entrenamiento"
+          : "Tu agenda"
   return (
-    <View style={s.destacado}>
-      <View style={s.cuerpo}>
+    <View style={[s.destacado, portada && s.portada]}>
+      {portada && <FotoPortada fuente={empezada || sesion?.enviadoEn ? potencia : fuerza} />}
+      <View style={[s.cuerpo, portada && s.conFoto, portada && width >= 720 && s.panoramica]}>
         <View style={s.bloque}>
-          <Text accessibilityRole="header" style={s.nombre}>
+          <Text style={[s.etiqueta, portada && s.oro]}>{estado}</Text>
+          <Text
+            accessibilityRole="header"
+            style={[s.nombre, portada && s.tituloFoto, portada && width < 365 && s.tituloEstrecho]}
+          >
             {nombre}
           </Text>
           {!sesion && <Text style={s.detalle}>{siguiente ?? fechaLegible(hoy)}</Text>}
           {sesion && pendienteDesde && (
-            <Text style={s.detalle}>Pendiente desde el {fechaLegible(pendienteDesde)}</Text>
+            <Text style={[s.detalle, portada && s.blanco]}>
+              Pendiente desde el {fechaLegible(pendienteDesde)}
+            </Text>
           )}
         </View>
-        {sesion && (
-          <BotonPrincipal
-            etiquetaAccesible={`${sesion.enviadoEn ? "Ver resumen" : empezada ? "Continuar" : "Empezar"} ${sesion.nombre}`}
-            texto={sesion.enviadoEn ? "Ver resumen" : empezada ? "Continuar" : "Empezar"}
-            onPress={() => abrir(sesion.agenda.id)}
-            sinMargen
-          />
+        {(sesion || (semana && semana.total > 0)) && (
+          <View style={s.acciones}>
+            {sesion && (
+              <ContextoTema.Provider value={oscuro}>
+                <View style={portada && s.accion}>
+                  <BotonPrincipal
+                    flecha
+                    acabado={portada ? "marfil" : undefined}
+                    etiquetaAccesible={accion + " " + nombre}
+                    texto={accion}
+                    onPress={() => abrir(sesion.agenda.id)}
+                    sinMargen
+                  />
+                </View>
+              </ContextoTema.Provider>
+            )}
+            {semana && semana.total > 0 && (
+              <Text
+                style={[s.progreso, portada && s.blanco]}
+                accessibilityLabel={
+                  semana.hechas + " de " + semana.total + " sesiones completadas esta semana"
+                }
+              >
+                {semana.hechas} / {semana.total} esta semana
+              </Text>
+            )}
+          </View>
         )}
       </View>
     </View>
   )
 }
-
 /** Una sesión de días anteriores que sigue sin hacerse: se ofrece, no se esconde. */
 export function SesionAtrasada({
   sesion,
@@ -61,11 +111,14 @@ export function SesionAtrasada({
   sesion: ResumenSesion
   abrir: (id: string) => void
 }): React.JSX.Element {
+  const s = useEstilos()
   const desde = fechaLegible(sesion.agenda.fechaActual)
   return (
     <Pulsable
       accessibilityRole="button"
-      accessibilityLabel={`Empezar ${sesion.nombre}, pendiente desde el ${desde}`}
+      accessibilityLabel={
+        Platform.OS === "web" ? undefined : `Empezar ${sesion.nombre}, pendiente desde el ${desde}`
+      }
       onPress={() => abrir(sesion.agenda.id)}
       style={s.atrasada}
     >
@@ -80,33 +133,52 @@ export function SesionAtrasada({
   )
 }
 
-const s = StyleSheet.create({
-  destacado: {
-    borderRadius: 20,
-    backgroundColor: tema.superficie,
-    borderWidth: 1,
-    borderColor: tema.bordeDestacado,
-    padding: 12,
-    gap: 20,
-  },
-  cuerpo: { paddingHorizontal: 8, paddingBottom: 8, gap: 20 },
-  bloque: { gap: 6 },
-  nombre: { ...tipo.tituloPantalla, color: tema.acento },
-  detalle: { color: tema.textoTenue, fontFamily: tema.fuenteTexto, fontSize: 16 },
-  atrasada: {
-    minHeight: 64,
-    borderRadius: 16,
-    borderWidth: 1,
-    borderColor: tema.avisoBorde,
-    backgroundColor: tema.superficie,
-    paddingHorizontal: 16,
-    paddingVertical: 8,
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 12,
-  },
-  textosAtrasada: { flex: 1, gap: 2 },
-  nombreAtrasada: { ...tipo.fila, color: tema.texto },
-  detalleAtrasada: { ...tipo.secundario, color: tema.aviso },
-  accionAtrasada: { ...tipo.fila, color: tema.acento },
-})
+const useEstilos = crearEstilos(({ tema, tipo }) =>
+  StyleSheet.create({
+    portada: { backgroundColor: oscuro.tema.fondo, marginHorizontal: -20, borderRadius: 0 },
+    conFoto: { minHeight: 290, justifyContent: "flex-end", gap: 24 },
+    panoramica: { minHeight: 350 },
+    tituloFoto: {
+      color: oscuro.tema.texto,
+      fontFamily: tema.fuentePortada,
+      fontSize: 52,
+      lineHeight: 57,
+      maxWidth: "79%",
+      letterSpacing: -0.6,
+    },
+    tituloEstrecho: { fontSize: 43, lineHeight: 48 },
+    blanco: { color: oscuro.tema.texto },
+    oro: { color: marca.marfil },
+    destacado: { borderRadius: 16, backgroundColor: tema.superficie, padding: 20 },
+    cuerpo: { gap: 18 },
+    acciones: {
+      flexDirection: "row",
+      alignItems: "center",
+      justifyContent: "space-between",
+      gap: 12,
+      flexWrap: "wrap",
+    },
+    accion: { minWidth: 164, maxWidth: "100%" },
+    bloque: { gap: 10 },
+    etiqueta: { ...tipo.micro, color: tema.acento },
+    progreso: { ...tipo.secundario, ...tipo.cifras, fontFamily: tema.fuenteSemi },
+    nombre: { ...tipo.tituloPantalla, color: tema.texto },
+    detalle: { color: tema.textoTenue, fontFamily: tema.fuenteTexto, fontSize: 16 },
+    atrasada: {
+      minHeight: 64,
+      borderRadius: 16,
+      borderWidth: 1,
+      borderColor: tema.avisoBorde,
+      backgroundColor: tema.superficie,
+      paddingHorizontal: 16,
+      paddingVertical: 8,
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 12,
+    },
+    textosAtrasada: { flex: 1, gap: 2 },
+    nombreAtrasada: { ...tipo.fila, color: tema.texto },
+    detalleAtrasada: { ...tipo.secundario, color: tema.aviso },
+    accionAtrasada: { ...tipo.fila, color: tema.acento },
+  }),
+)

@@ -5,6 +5,7 @@ import type { ResumenSesion } from "@alpha-omega/shared"
 import { fechaLegible } from "./fechas"
 import { SesionAtrasada, TarjetaHoy } from "./hoy-toca"
 import { tipo } from "../tema"
+import { AccionHoy } from "../componentes/accion-hoy"
 
 jest.mock("expo-router", () => ({
   useFocusEffect: (efecto: () => void) =>
@@ -25,6 +26,29 @@ const agenda = {
 }
 const resumen: ResumenSesion = { agenda, nombre: "Empuje y pierna", enviadoEn: null }
 describe("Hoy toca", () => {
+  it("distingue la acción de la portada del atajo de sesión y conserva el progreso", async () => {
+    const publicar = jest.fn()
+    const abrir = jest.fn()
+    await render(
+      <AccionHoy.Provider value={publicar}>
+        <TarjetaHoy
+          sesion={resumen}
+          semana={{ hechas: 1, total: 3 }}
+          sinSesion="Descanso"
+          hoy={HOY}
+          abrir={abrir}
+        />
+      </AccionHoy.Provider>,
+    )
+    expect(publicar).toHaveBeenCalledWith({
+      id: agenda.id,
+      nombre: "Sesión · Empuje y pierna",
+      etiqueta: "Sesión",
+    })
+    expect(screen.getByLabelText("1 de 3 sesiones completadas esta semana")).toBeOnTheScreen()
+    await fireEvent.press(screen.getByRole("button", { name: "Empezar Empuje y pierna" }))
+    expect(abrir).toHaveBeenCalledWith(agenda.id)
+  })
   it("usa el mismo tamaño para nombres cortos y largos", async () => {
     const vista = await render(
       <TarjetaHoy

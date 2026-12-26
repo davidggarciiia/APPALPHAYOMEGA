@@ -13,7 +13,7 @@ import { vibrar } from "../../componentes/botones"
 import { Icono } from "../../componentes/iconos"
 import { useMovimientoReducido } from "../../componentes/movimiento"
 import { RecorridoSesion } from "../../componentes/recorrido-sesion"
-import { alto, espacio, radio, tema, tipo } from "../../tema"
+import { alto, espacio, radio, crearEstilos, useTema } from "../../tema"
 import type { EdicionRegistro, EjercicioConDistancia } from "../registro-modelo"
 import { cantidadObjetivo } from "../tabla-series"
 import { BotonAtras, Enlace } from "./controles"
@@ -24,36 +24,71 @@ export function CabeceraSesion({
   hechas,
   total,
   segundos,
+  enPausa = false,
+  alternarPausa,
+  bloquearPausa = false,
   salir,
   terminar,
   ocupado = false,
   deshabilitado = false,
   demoraProgreso = 0,
   mostrarProgreso = true,
+  etiquetaVolver = "Salir de la sesión",
 }: {
   nombre?: string
   hechas: number
   total: number
   /** Segundos desde el inicio; `null` si aún no ha empezado. */
   segundos: number | null
+  enPausa?: boolean
+  alternarPausa?: (() => void) | undefined
+  bloquearPausa?: boolean
   salir?: () => void
   terminar?: () => void
   ocupado?: boolean
   deshabilitado?: boolean
   demoraProgreso?: number
   mostrarProgreso?: boolean
+  etiquetaVolver?: string
 }): React.JSX.Element {
+  const s = useEstilos()
+  const { tema } = useTema()
   const minutos = segundos === null ? 0 : Math.floor(segundos / 60)
+  const resto = (segundos ?? 0) % 60
   return (
     <View style={s.cabecera}>
       <View style={s.barra}>
-        <View style={s.lado}>
-          {salir && <BotonAtras etiqueta="Salir de la sesión" onPress={salir} />}
+        <View style={[s.lado, s.izquierda]}>
+          {salir && <BotonAtras etiqueta={etiquetaVolver} onPress={salir} />}
+          {alternarPausa && (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={enPausa ? "Reanudar entrenamiento" : "Pausar entrenamiento"}
+              accessibilityHint={
+                enPausa
+                  ? "Continúa el cronómetro y permite anotar series"
+                  : "El descanso sigue contando durante la pausa"
+              }
+              accessibilityState={{ disabled: bloquearPausa }}
+              disabled={bloquearPausa}
+              onPress={alternarPausa}
+              style={({ pressed }) => [s.pausa, pressed && s.pulsado, bloquearPausa && s.inactiva]}
+            >
+              <View style={[s.disco, enPausa && s.reanudar]}>
+                <Icono
+                  nombre={enPausa ? "reproducir" : "pausa"}
+                  color={enPausa ? tema.sobreAcento : tema.acento}
+                  tamano={20}
+                />
+              </View>
+            </Pressable>
+          )}
         </View>
         <Text
           style={s.reloj}
           accessibilityRole="timer"
-          accessibilityLabel={`Tiempo de sesión: ${minutos} minutos ${(segundos ?? 0) % 60} segundos`}
+          accessibilityLabel={`Tiempo de sesión: ${minutos} ${minutos === 1 ? "minuto" : "minutos"} ${resto} ${resto === 1 ? "segundo" : "segundos"}`}
+          numberOfLines={1}
         >
           {reloj(segundos ?? 0)}
         </Text>
@@ -91,6 +126,7 @@ export function Descanso({
   ajustar: (segundos: -15 | 15) => void
   animar?: boolean
 }): React.JSX.Element | null {
+  const s = useEstilos()
   const reducido = useMovimientoReducido()
   const estatico = reducido || !animar
   const proporcion = total > 0 ? Math.min(1, Math.max(0, restante / total)) : 0
@@ -129,20 +165,25 @@ export function Descanso({
   return (
     <View style={s.descanso}>
       <View style={s.medidaDescanso}>
+        <Text style={s.rotuloDescanso}>Descanso</Text>
         <Animated.Text
           style={[s.cuenta, cuenta]}
           accessibilityRole="timer"
-          accessibilityLabel={`Quedan ${restante} segundos de descanso`}
+          accessibilityLabel={
+            restante === 1
+              ? "Queda 1 segundo de descanso"
+              : `Quedan ${restante} segundos de descanso`
+          }
         >
           {reloj(restante)}
         </Animated.Text>
-        <View style={s.pistaDescanso}>
-          <Animated.View style={[s.rellenoDescanso, relleno]} />
-        </View>
       </View>
       <Enlace texto="−15" etiqueta="Restar 15 segundos de descanso" onPress={() => ajustar(-15)} />
       <Enlace texto="+15" etiqueta="Añadir 15 segundos de descanso" onPress={() => ajustar(15)} />
       <Enlace texto="Saltar" etiqueta="Saltar descanso" onPress={saltar} />
+      <View style={s.pistaDescanso}>
+        <Animated.View style={[s.rellenoDescanso, relleno]} />
+      </View>
     </View>
   )
 }
@@ -190,6 +231,8 @@ export function ListaMarcable({
   marcar: (ejercicio: EjercicioConDistancia, hecho: boolean) => void
   cambiarPeso: (serieId: string, peso: string) => void
 }): React.JSX.Element {
+  const { tema } = useTema()
+  const s = useEstilos()
   const hecho = (e: EjercicioConDistancia): boolean =>
     e.series.every((p) => series.find((r) => r.serieId === p.id)?.hecha === true)
   const hechos = ejercicios.filter(hecho).length
@@ -269,106 +312,131 @@ export function ListaMarcable({
   )
 }
 
-const s = StyleSheet.create({
-  cabecera: { gap: espacio[8] },
-  barra: { minHeight: alto.barraSuperior, flexDirection: "row", alignItems: "center" },
-  lado: { flex: 1, minWidth: 88 },
-  derecha: { alignItems: "flex-end" },
-  reloj: {
-    ...tipo.reloj,
-    textAlign: "center",
-    color: tema.acento,
-  },
-  terminar: {
-    backgroundColor: tema.acentoSuave,
-    borderColor: tema.acento,
-    borderWidth: 1,
-    minHeight: alto.tactil,
-    paddingHorizontal: espacio[12],
-    borderRadius: radio.pastilla,
-    justifyContent: "center",
-  },
-  pulsado: { opacity: 0.8 },
-  textoTerminar: {
-    color: tema.acento,
-    fontFamily: tema.fuenteSemi,
-    fontSize: 12,
-    textTransform: "uppercase",
-  },
-  tenue: tipo.secundario,
-  tarjeta: {
-    backgroundColor: tema.superficie,
-    borderRadius: radio.tarjeta,
-    padding: espacio[16],
-    gap: espacio[12],
-  },
-  descanso: {
-    backgroundColor: tema.barraAjuste,
-    minHeight: alto.filaSerie,
-    borderRadius: radio.campo,
-    flexDirection: "row",
-    alignItems: "center",
-    gap: espacio[12],
-    paddingHorizontal: espacio[12],
-    marginVertical: espacio[8],
-  },
-  medidaDescanso: { flex: 1, minWidth: 64, gap: espacio[4] },
-  tituloTarjeta: { ...tipo.titulo, flex: 1, color: tema.texto },
-  cuenta: {
-    ...tipo.cifras,
-    color: tema.acento,
-    fontFamily: tema.fuenteTitulo,
-    fontSize: 26,
-    lineHeight: 30,
-  },
-  pistaDescanso: {
-    height: 4,
-    borderRadius: 2,
-    backgroundColor: tema.superficieAlta,
-    overflow: "hidden",
-  },
-  rellenoDescanso: {
-    height: 4,
-    backgroundColor: tema.acento,
-    transformOrigin: "0% 50%",
-  },
-  filaLista: { flexDirection: "row", alignItems: "center", gap: 12, minHeight: 44 },
-  casilla: {
-    width: 28,
-    height: 28,
-    borderRadius: 8,
-    borderWidth: 1.5,
-    borderColor: tema.bordeFuerte,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  casillaHecha: { borderColor: tema.exito, backgroundColor: tema.exito },
-  bloqueLista: { gap: 8, borderTopWidth: 1, borderTopColor: tema.borde, paddingTop: 10 },
-  elemento: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 12,
-    minHeight: 48,
-  },
-  primero: { marginTop: 2 },
-  textos: { flex: 1, gap: 2 },
-  nombreElemento: { color: tema.texto, fontFamily: tema.fuenteSemi, fontSize: 15 },
-  filaPeso: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    gap: 12,
-  },
-  campoPeso: {
-    width: 112,
-    height: 44,
-    borderRadius: 10,
-    borderWidth: 1,
-    borderColor: tema.bordeFuerte,
-    backgroundColor: tema.superficie,
-    color: tema.texto,
-    fontFamily: tema.fuenteBoton,
-    fontSize: 16,
-    textAlign: "center",
-  },
-})
+const useEstilos = crearEstilos(({ tipo, tema }) =>
+  StyleSheet.create({
+    cabecera: { gap: espacio[8] },
+    barra: { minHeight: alto.barraSuperior, flexDirection: "row", alignItems: "center" },
+    lado: { flex: 1, minWidth: 88 },
+    derecha: { alignItems: "flex-end" },
+    izquierda: { flexDirection: "row", alignItems: "center" },
+    pausa: {
+      width: alto.tactil,
+      height: alto.tactil,
+      alignItems: "center",
+      justifyContent: "center",
+    },
+    disco: {
+      width: 34,
+      height: 34,
+      borderRadius: 17,
+      backgroundColor: tema.superficie,
+      alignItems: "center",
+      justifyContent: "center",
+    },
+    reanudar: { backgroundColor: tema.boton },
+    inactiva: { opacity: 0.6 },
+    reloj: {
+      ...tipo.reloj,
+      flexShrink: 1,
+      textAlign: "center",
+      color: tema.acento,
+    },
+    terminar: {
+      minHeight: alto.tactil,
+      paddingHorizontal: espacio[12],
+      borderRadius: radio.pastilla,
+      justifyContent: "center",
+    },
+    pulsado: { opacity: 0.8 },
+    textoTerminar: {
+      color: tema.acento,
+      fontFamily: tema.fuenteSemi,
+      fontSize: 12,
+      textTransform: "uppercase",
+    },
+    tenue: tipo.secundario,
+    tarjeta: {
+      backgroundColor: tema.superficie,
+      borderRadius: radio.tarjeta,
+      padding: espacio[16],
+      gap: espacio[12],
+    },
+    descanso: {
+      backgroundColor: tema.barraAjuste,
+      minHeight: 68,
+      paddingTop: 6,
+      paddingBottom: 14,
+      flexWrap: "wrap",
+      borderRadius: radio.campo,
+      flexDirection: "row",
+      alignItems: "center",
+      gap: espacio[12],
+      paddingHorizontal: espacio[12],
+      marginVertical: espacio[8],
+    },
+    medidaDescanso: { flex: 1, minWidth: 76 },
+    rotuloDescanso: { ...tipo.micro, fontSize: 10, color: tema.textoTenue },
+    tituloTarjeta: { ...tipo.titulo, flex: 1, color: tema.texto },
+    cuenta: {
+      ...tipo.cifras,
+      color: tema.acento,
+      fontFamily: tema.fuentePortada,
+      fontSize: 25,
+      lineHeight: 32,
+    },
+    pistaDescanso: {
+      position: "absolute",
+      left: 12,
+      right: 12,
+      bottom: 8,
+      height: 3,
+      borderRadius: 2,
+      backgroundColor: tema.superficieAlta,
+      overflow: "hidden",
+    },
+    rellenoDescanso: {
+      height: 4,
+      backgroundColor: tema.acento,
+      transformOrigin: "0% 50%",
+    },
+    filaLista: { flexDirection: "row", alignItems: "center", gap: 12, minHeight: 44 },
+    casilla: {
+      width: 28,
+      height: 28,
+      borderRadius: 8,
+      borderWidth: 1.5,
+      borderColor: tema.bordeFuerte,
+      alignItems: "center",
+      justifyContent: "center",
+    },
+    casillaHecha: { borderColor: tema.exito, backgroundColor: tema.exito },
+    bloqueLista: { gap: 8, borderTopWidth: 1, borderTopColor: tema.borde, paddingTop: 10 },
+    elemento: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 12,
+      minHeight: 48,
+    },
+    primero: { marginTop: 2 },
+    textos: { flex: 1, gap: 2 },
+    nombreElemento: { color: tema.texto, fontFamily: tema.fuenteSemi, fontSize: 15 },
+    filaPeso: {
+      flexDirection: "row",
+      alignItems: "center",
+      justifyContent: "space-between",
+      gap: 12,
+    },
+    campoPeso: {
+      width: 112,
+      height: 44,
+      borderRadius: 10,
+      borderWidth: 1,
+      borderColor: tema.bordeFuerte,
+      backgroundColor: tema.superficie,
+      color: tema.texto,
+      fontFamily: tema.fuenteBoton,
+      fontSize: 16,
+      textAlign: "center",
+    },
+  }),
+)

@@ -1,3 +1,4 @@
+import type { AgendaPersonal } from "../reservas/cliente"
 import { AgendaSemanal } from "./agenda-semanal"
 import type { ResultadoMes } from "./calendario-hoy"
 import { useCallback, useRef, useState } from "react"
@@ -5,6 +6,7 @@ import { useFocusEffect } from "expo-router"
 import { AppState, View } from "react-native"
 import {
   ListadoSesionesSchema,
+  type Bloque,
   type DeporteDelPlan,
   type ListadoSesiones,
   type SesionProgramada,
@@ -53,8 +55,10 @@ export function SemanaEntrenamiento({
   api,
   abrir,
   copiaLocal = false,
+  agendaCliente,
   resumenHoy = false,
   detectarEmpezadas = false,
+  recibirBloque,
   deportes,
   semanaElegida,
   elegirSemana,
@@ -63,8 +67,10 @@ export function SemanaEntrenamiento({
   api: ApiEntrenamiento
   abrir: (id: string) => void
   copiaLocal?: boolean
+  agendaCliente?: AgendaPersonal
   resumenHoy?: boolean
   detectarEmpezadas?: boolean
+  recibirBloque?: (bloque: Bloque | null) => void
   deportes?: DeporteDelPlan[]
   /** Si la pantalla que lo contiene guarda la semana, para compartirla con otras vistas. */
   semanaElegida?: string
@@ -289,17 +295,22 @@ export function SemanaEntrenamiento({
       setSemana,
     ]),
   )
-  // Una semana sin sesiones puede ser descanso o que aún no hay plan: se
-  // pregunta solo entonces, para no decir «Descanso» a quien no tiene plan.
-  const semanaSinSesiones = resumenHoy && listado?.total === 0
+  // En Inicio la misma lectura aporta deportes, pasos y la distinción entre
+  // descanso y ausencia de plan. Otras vistas solo consultan si faltan sesiones.
+  const consultarPlan = resumenHoy && (recibirBloque !== undefined || listado?.total === 0)
   useFocusEffect(
     useCallback(() => {
-      if (!semanaSinSesiones) return
+      if (!consultarPlan) return
+      setTienePlan(undefined)
+      recibirBloque?.(null)
       let vigente = true
       const consultar = async (): Promise<void> => {
         try {
           const { plan } = await api.plan(clienteId, semana)
-          if (vigente) setTienePlan(plan !== null)
+          if (vigente) {
+            setTienePlan(plan !== null)
+            recibirBloque?.(plan?.bloque ?? null)
+          }
         } catch {
           // Sin respuesta no se afirma nada: la tarjeta no dice «sin plan».
         }
@@ -308,7 +319,7 @@ export function SemanaEntrenamiento({
       return () => {
         vigente = false
       }
-    }, [api, clienteId, semana, semanaSinSesiones, intento]),
+    }, [api, clienteId, semana, consultarPlan, recibirBloque, intento]),
   )
   const actualizar = async (agenda?: SesionProgramada): Promise<void> => {
     if (agenda && listado) {
@@ -427,6 +438,7 @@ export function SemanaEntrenamiento({
         cargando={listado === null && error === ""}
         tienePlan={tienePlan}
         abrir={abrir}
+        agendaCliente={agendaCliente}
         resumenHoy={resumenHoy}
         cargarMes={cargarMes}
         deportes={deportes}

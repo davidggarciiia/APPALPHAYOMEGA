@@ -2,7 +2,7 @@ import { useState } from "react"
 import { Pressable, StyleSheet, Text, View } from "react-native"
 
 import { Icono } from "../../componentes/iconos"
-import { tema } from "../../tema"
+import { crearEstilos, useTema } from "../../tema"
 import type { SerieConDistancia } from "../registro-modelo"
 import { objetivoDeSerie } from "../sesion/modelo"
 import { Fila, Tarjeta, Titulo } from "./piezas"
@@ -16,10 +16,14 @@ const RIR = [
 ]
 
 const SEMAFORO = [
-  { color: tema.exito, titulo: "Verde · sigue", texto: "Esfuerzo normal, sin dolor" },
-  { color: tema.aviso, titulo: "Ámbar · para y avisa", texto: "Va a más: regístrala y avisa" },
+  { color: "exito" as const, titulo: "Verde · sigue", texto: "Esfuerzo normal, sin dolor" },
   {
-    color: tema.error,
+    color: "aviso" as const,
+    titulo: "Ámbar · para y avisa",
+    texto: "Va a más: regístrala y avisa",
+  },
+  {
+    color: "error" as const,
     titulo: "Rojo · termina y avisa",
     texto: "Dolor agudo, mareo o falta de aire",
   },
@@ -105,6 +109,8 @@ export const TEMAS_DE_LA_GUIA = [
 
 /** Pestaña «Guía»: la escala de RIR, el semáforo de molestias y los temas. */
 export function Guia(): React.JSX.Element {
+  const { tema } = useTema()
+  const s = useEstilos()
   const [abierto, setAbierto] = useState<string | null>(null)
   return (
     <View style={s.contenido}>
@@ -124,7 +130,7 @@ export function Guia(): React.JSX.Element {
         <Tarjeta>
           {SEMAFORO.map((fila, n) => (
             <Fila key={fila.titulo} primera={n === 0}>
-              <View style={[s.punto, { backgroundColor: fila.color }]} />
+              <View style={[s.punto, { backgroundColor: tema[fila.color] }]} />
               <View style={s.textos}>
                 <Text style={s.fuerte}>{fila.titulo}</Text>
                 <Text style={s.tenue}>{fila.texto}</Text>
@@ -161,24 +167,26 @@ export function Guia(): React.JSX.Element {
   )
 }
 
-const s = StyleSheet.create({
-  contenido: { gap: 28 },
-  grupo: { gap: 14 },
-  valor: { width: 64, color: tema.texto, fontFamily: tema.fuenteBoton, fontSize: 15 },
-  valorDorado: { color: tema.acento },
-  texto: { flex: 1, color: tema.textoSecundario, fontFamily: tema.fuenteTexto, fontSize: 15 },
-  punto: { width: 8, height: 8, borderRadius: 2, marginTop: 7 },
-  textos: { flex: 1, gap: 2 },
-  fuerte: { color: tema.texto, fontFamily: tema.fuenteBoton, fontSize: 15 },
-  tenue: { color: tema.textoTenue, fontFamily: tema.fuenteTexto, fontSize: 14 },
-  separado: { borderTopWidth: 1, borderTopColor: tema.borde },
-  tema: { minHeight: 52, flexDirection: "row", alignItems: "center", gap: 12 },
-  girado: { transform: [{ rotate: "90deg" }] },
-  explicacion: {
-    color: tema.textoSecundario,
-    fontFamily: tema.fuenteTexto,
-    fontSize: 14,
-    lineHeight: 21,
-    paddingBottom: 16,
-  },
-})
+const useEstilos = crearEstilos(({ tema }) =>
+  StyleSheet.create({
+    contenido: { gap: 28 },
+    grupo: { gap: 14 },
+    valor: { width: 64, color: tema.texto, fontFamily: tema.fuenteBoton, fontSize: 15 },
+    valorDorado: { color: tema.acento },
+    texto: { flex: 1, color: tema.textoSecundario, fontFamily: tema.fuenteTexto, fontSize: 15 },
+    punto: { width: 8, height: 8, borderRadius: 2, marginTop: 7 },
+    textos: { flex: 1, gap: 2 },
+    fuerte: { color: tema.texto, fontFamily: tema.fuenteBoton, fontSize: 15 },
+    tenue: { color: tema.textoTenue, fontFamily: tema.fuenteTexto, fontSize: 14 },
+    separado: { borderTopWidth: 1, borderTopColor: tema.borde },
+    tema: { minHeight: 52, flexDirection: "row", alignItems: "center", gap: 12 },
+    girado: { transform: [{ rotate: "90deg" }] },
+    explicacion: {
+      color: tema.textoSecundario,
+      fontFamily: tema.fuenteTexto,
+      fontSize: 14,
+      lineHeight: 21,
+      paddingBottom: 16,
+    },
+  }),
+)

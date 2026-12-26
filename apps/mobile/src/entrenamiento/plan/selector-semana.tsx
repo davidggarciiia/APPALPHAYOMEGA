@@ -1,7 +1,7 @@
 import { Pressable, StyleSheet, Text, View } from "react-native"
 
 import { Icono } from "../../componentes/iconos"
-import { tema } from "../../tema"
+import { crearEstilos, useTema } from "../../tema"
 import { sumarDias } from "../fechas"
 import { fechaCorta } from "./modelo"
 
@@ -13,11 +13,10 @@ export function SelectorDeSemana({
   semana: string
   cambiarSemana: (dias: number) => void
 }): React.JSX.Element {
+  const { tema } = useTema()
+  const s = useEstilos()
   return (
     <View style={s.fila}>
-      <Text style={s.intervalo}>
-        {fechaCorta(semana)} — {fechaCorta(sumarDias(semana, 6))}
-      </Text>
       <Pressable
         style={s.flecha}
         accessibilityRole="button"
@@ -26,6 +25,9 @@ export function SelectorDeSemana({
       >
         <Icono nombre="atras" color={tema.texto} tamano={20} />
       </Pressable>
+      <Text style={s.intervalo}>
+        {fechaCorta(semana)} — {fechaCorta(sumarDias(semana, 6))}
+      </Text>
       <Pressable
         style={s.flecha}
         accessibilityRole="button"
@@ -38,14 +40,29 @@ export function SelectorDeSemana({
   )
 }
 
-const s = StyleSheet.create({
-  fila: { flexDirection: "row", alignItems: "center", gap: 8 },
-  intervalo: { flex: 1, color: tema.texto, fontFamily: tema.fuenteSemi, fontSize: 16 },
-  flecha: {
-    width: 44,
-    height: 44,
-    alignItems: "center",
-    justifyContent: "center",
-    borderRadius: 12,
-  },
-})
+const useEstilos = crearEstilos(({ tema }) =>
+  StyleSheet.create({
+    fila: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 8,
+      backgroundColor: tema.superficie,
+      borderRadius: 14,
+      minHeight: 48,
+    },
+    intervalo: {
+      flex: 1,
+      textAlign: "center",
+      color: tema.texto,
+      fontFamily: tema.fuenteBoton,
+      fontSize: 17,
+    },
+    flecha: {
+      width: 44,
+      height: 44,
+      alignItems: "center",
+      justifyContent: "center",
+      borderRadius: 12,
+    },
+  }),
+)

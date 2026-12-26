@@ -1,6 +1,12 @@
 import { desdePrescripcion } from "../registro-modelo"
 import { PrescripcionSchema } from "@alpha-omega/shared"
-import { iniciarTramo, pausarTramo, duracionDeSesion } from "./tiempo"
+import {
+  ajustarDescanso,
+  segundosRestantes,
+  iniciarTramo,
+  pausarTramo,
+  duracionDeSesion,
+} from "./tiempo"
 
 const base = desdePrescripcion(
   PrescripcionSchema.parse({
@@ -75,4 +81,36 @@ it("reanudar tras un tramo limitado permite acumular el nuevo tramo", () => {
     legado: false,
   })
   expect(pausarTramo(reanudada, "2026-09-24T21:00:30.000Z").tiempoActivoSegundos).toBe(14_550)
+})
+
+describe("reloj de descanso por hora absoluta", () => {
+  const ahora = Date.parse(t0)
+  const descanso = {
+    descansoHasta: new Date(ahora + 90_000).toISOString(),
+    descansoTotal: 90,
+    descansoSerieId: "origen",
+  }
+
+  it("se agota al llegar a la hora, sin perder el último medio segundo", () => {
+    expect(segundosRestantes(descanso.descansoHasta, ahora + 89_890)).toBe(1)
+    expect(segundosRestantes(descanso.descansoHasta, ahora + 90_000)).toBe(0)
+    expect(segundosRestantes(descanso.descansoHasta, ahora + 94_000)).toBe(0)
+  })
+
+  it("sumar y restar conserva la hora exacta, incluidos los milisegundos", () => {
+    const mas = ajustarDescanso(descanso, 15, ahora + 496)
+    expect(mas).toEqual({
+      ...descanso,
+      descansoTotal: 105,
+      descansoHasta: new Date(ahora + 105_000).toISOString(),
+    })
+    expect(ajustarDescanso(mas, -15, ahora + 1_876)).toEqual(descanso)
+  })
+
+  it("restar más de lo que queda o intentar extender uno caducado lo retira", () => {
+    const sin = { descansoHasta: null, descansoTotal: null, descansoSerieId: null }
+    expect(ajustarDescanso(descanso, -15, ahora + 84_900)).toEqual(sin)
+    expect(ajustarDescanso(descanso, 15, ahora + 91_800)).toEqual(sin)
+    expect(ajustarDescanso(sin, 15, ahora)).toEqual(sin)
+  })
 })

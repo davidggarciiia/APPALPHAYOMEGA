@@ -4,7 +4,7 @@ import { BotonEnlace, BotonPrincipal } from "../componentes/botones"
 import { useEstadoMovimiento } from "../componentes/movimiento"
 import { NumeroGiro } from "../componentes/numero-giro"
 import { TrazoLogo } from "../componentes/trazo-logo"
-import { espacio, tema, tipo } from "../tema"
+import { espacio, crearEstilos } from "../tema"
 
 export type PropsConfirmacionSesion = {
   estado: "enviado" | "guardado"
@@ -35,6 +35,7 @@ export function ConfirmacionSesion({
   reintentar,
   ocupado = false,
 }: PropsConfirmacionSesion): React.JSX.Element {
+  const estilos = useEstilos()
   const { reducido, listo } = useEstadoMovimiento()
   const animar = listo && !reducido && estado === "enviado" && celebrar
   const sesion = [nombre, fecha].filter(Boolean).join(" · ")
@@ -86,11 +87,13 @@ export function ConfirmacionSesion({
   )
 }
 
-const estilos = StyleSheet.create({
-  raiz: { gap: espacio[12], paddingVertical: espacio[16] },
-  titulo: { ...tipo.heroGrande, fontSize: 64, lineHeight: 68 },
-  sesion: { ...tipo.cuerpo, color: tema.texto },
-  resumen: { flexDirection: "row", flexWrap: "wrap", alignItems: "center" },
-  resumenTexto: { ...tipo.cuerpo, ...tipo.cifras, color: tema.textoSecundario },
-  pendiente: { ...tipo.cuerpo, color: tema.textoTenue },
-})
+const useEstilos = crearEstilos(({ tipo, tema }) =>
+  StyleSheet.create({
+    raiz: { gap: espacio[12], paddingVertical: espacio[16] },
+    titulo: { ...tipo.heroGrande, fontSize: 64, lineHeight: 68 },
+    sesion: { ...tipo.cuerpo, color: tema.texto },
+    resumen: { flexDirection: "row", flexWrap: "wrap", alignItems: "center" },
+    resumenTexto: { ...tipo.cuerpo, ...tipo.cifras, color: tema.textoSecundario },
+    pendiente: { ...tipo.cuerpo, color: tema.textoTenue },
+  }),
+)

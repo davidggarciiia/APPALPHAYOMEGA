@@ -1,13 +1,23 @@
 import { useCallback, useState } from "react"
 import { useFocusEffect } from "expo-router"
-import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native"
+import {
+  Platform,
+  useWindowDimensions,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
+} from "react-native"
 import type { DeporteDelPlan, ListadoSesiones } from "@alpha-omega/shared"
 
+import { EnlaceCita, type AgendaPersonal, type CitaBreve } from "../reservas/cliente"
+import { Hoja } from "../componentes/hoja"
 import { Aviso } from "../componentes/aviso"
 import { AvisoDeError, BotonSecundario } from "../componentes/formulario"
 import { Esqueleto, GrupoEsqueletos } from "../componentes/esqueleto"
 import { Icono } from "../componentes/iconos"
-import { tema } from "../tema"
+import { crearEstilos, useTema } from "../tema"
 import { faltaDe, type Falta } from "../lib/errores"
 import { fechaLegible, lunesDeSemana, sumarDias } from "./fechas"
 
@@ -32,6 +42,7 @@ export function CalendarioHoy({
   abrir,
   empezadas,
   cargarMes,
+  agendaCliente,
 }: {
   semana: string
   hoy: string
@@ -40,7 +51,11 @@ export function CalendarioHoy({
   abrir: (id: string) => void
   empezadas: Record<string, string>
   cargarMes?: CargarMes
+  agendaCliente?: AgendaPersonal
 }): React.JSX.Element {
+  const { tema } = useTema()
+  const s = useEstilos()
+  const { width } = useWindowDimensions()
   const [expandido, setExpandido] = useState(false)
   const [mes, setMes] = useState(hoy.slice(0, 7))
   const [cargado, setCargado] = useState<{
@@ -51,6 +66,13 @@ export function CalendarioHoy({
   } | null>(null)
   const [error, setError] = useState<Falta | null>(null)
   const [intento, setIntento] = useState(0)
+  const [elegirDia, setElegirDia] = useState<string | null>(null)
+  const [delCalendario, guardarCitas] = useState<{
+    mes: string
+    filas: CitaBreve[]
+    fallo: boolean
+  } | null>(null)
+  const leerMes = agendaCliente?.leerMes
   const [sinSesion, setSinSesion] = useState("")
   useFocusEffect(
     useCallback(() => {
@@ -79,6 +101,31 @@ export function CalendarioHoy({
       }
     }, [expandido, mes, cargarMes, intento]),
   )
+  useFocusEffect(
+    useCallback(() => {
+      if (!expandido || !leerMes) return
+      let vigente = true
+      guardarCitas(null)
+      void leerMes(mes).then(
+        (filas) => {
+          if (vigente) guardarCitas({ mes, filas, fallo: false })
+        },
+        () => {
+          if (vigente) guardarCitas({ mes, filas: [], fallo: true })
+        },
+      )
+      return () => {
+        vigente = false
+      }
+    }, [expandido, mes, leerMes, intento]),
+  )
+  const citas = (
+    expandido
+      ? delCalendario?.mes === mes
+        ? delCalendario.filas
+        : []
+      : (agendaCliente?.citas ?? [])
+  ).filter((c) => c.estado === "confirmada")
   const inicio = `${mes}-01`
   const siguiente = new Date(`${inicio}T00:00:00Z`)
   siguiente.setUTCMonth(siguiente.getUTCMonth() + 1)
@@ -101,6 +148,7 @@ export function CalendarioHoy({
   const dia = (fecha: string): React.JSX.Element => {
     const n = (new Date(`${fecha}T00:00:00Z`).getUTCDay() + 6) % 7
     const delDia = (visibles ?? []).filter((s) => s.agenda.fechaActual === fecha)
+    const citasDia = citas.filter((c) => c.fecha === fecha)
     const otros = deportes.filter((d) => d.dias.includes(n + 1))
     const destino =
       delDia
@@ -112,30 +160,46 @@ export function CalendarioHoy({
         (s) => `${s.nombre}${s.enviadoEn ? ", hecha" : inicioDe(s) ? ", en curso" : ", pendiente"}`,
       ),
       ...otros.map((d) => d.nombre),
+      ...citasDia.map(
+        (c) =>
+          "cita de " +
+          (c.servicio === "entrenoPersonal" ? "entreno personal" : "seguimiento") +
+          " a las " +
+          c.horaInicio,
+      ),
     ]
     return (
       <Pressable
         key={fecha}
         style={[
           s.dia,
+          width < 372 && { minWidth: 36 },
           expandido && s.diaMes,
-          fecha === hoy && s.diaMarcado,
           sinCargar && s.sinCargar,
         ]}
         accessibilityRole="button"
-        accessibilityLabel={`${fechaLegible(fecha)}${fecha === hoy ? ", hoy" : ""}: ${sinCargar ? "sin cargar" : que.length ? que.join(", ") : "descanso"}`}
+        accessibilityLabel={`${Platform.OS === "web" && !expandido ? DIAS[n] + "" + Number(fecha.slice(-2)) + ", " : ""}${fechaLegible(fecha)}${fecha === hoy ? ", hoy" : ""}: ${sinCargar ? "sin cargar" : que.length ? que.join(", ") : "descanso"}`}
         accessibilityHint={
           sinCargar ? undefined : `${delDia.length} ${delDia.length === 1 ? "sesión" : "sesiones"}`
         }
         onPress={() => {
-          if (sinCargar) setSinSesion("Esa semana no se ha podido cargar. Reintenta el mes.")
+          if (citasDia.length > 1 || (citasDia.length > 0 && destino)) setElegirDia(fecha)
+          else if (agendaCliente && citasDia[0]) agendaCliente.abrir(citasDia[0])
+          else if (sinCargar) setSinSesion("Esa semana no se ha podido cargar. Reintenta el mes.")
           else if (destino) abrir(destino.agenda.id)
           else setSinSesion(`Sin sesión el ${fechaLegible(fecha)}`)
         }}
       >
-        {!expandido && <Text style={s.letra}>{DIAS[n]}</Text>}
-        <Text style={[s.numero, fecha === hoy && s.acento]}>{Number(fecha.slice(-2))}</Text>
+        {!expandido && (
+          <Text aria-hidden style={s.letra}>
+            {DIAS[n]}
+          </Text>
+        )}
+        <View style={[s.fecha, fecha === hoy && s.diaMarcado]}>
+          <Text style={[s.numero, fecha === hoy && s.acento]}>{Number(fecha.slice(-2))}</Text>
+        </View>
         <View style={s.marcas}>
+          {citasDia.length > 0 && <View style={s.cita} />}
           {delDia.slice(0, 2).map((sesion) => (
             <MarcaDeSesion
               key={sesion.agenda.id}
@@ -152,6 +216,11 @@ export function CalendarioHoy({
   return (
     <View style={s.calendario}>
       <View style={s.cabecera}>
+        {!expandido && (
+          <Text style={s.semanaTitulo} accessibilityRole="header">
+            Tu semana
+          </Text>
+        )}
         {expandido && (
           <Text style={s.mes} accessibilityRole="header">
             {new Intl.DateTimeFormat("es-ES", {
@@ -252,6 +321,40 @@ export function CalendarioHoy({
           {dias.map(dia)}
         </ScrollView>
       )}
+      {expandido && delCalendario?.mes === mes && delCalendario.fallo && (
+        <Text style={s.letra}>No se pudieron consultar las citas de este mes.</Text>
+      )}
+      {elegirDia && (
+        <Hoja visible titulo={fechaLegible(elegirDia)} alCerrar={() => setElegirDia(null)}>
+          <View style={s.opcionesDia}>
+            {agendaCliente &&
+              citas
+                .filter((c) => c.fecha === elegirDia)
+                .map((c) => (
+                  <EnlaceCita
+                    key={c.id}
+                    cita={c}
+                    abrir={(cita) => {
+                      setElegirDia(null)
+                      agendaCliente.abrir(cita)
+                    }}
+                  />
+                ))}
+            {(visibles ?? [])
+              .filter((s) => s.agenda.fechaActual === elegirDia)
+              .map((sesion) => (
+                <BotonSecundario
+                  key={sesion.agenda.id}
+                  texto={"Abrir " + sesion.nombre}
+                  onPress={() => {
+                    setElegirDia(null)
+                    abrir(sesion.agenda.id)
+                  }}
+                />
+              ))}
+          </View>
+        </Hoja>
+      )}
       {sinSesion !== "" && (
         <Text style={s.letra} accessibilityLiveRegion="polite">
           {sinSesion}
@@ -269,6 +372,8 @@ type EstadoMarca = "hecha" | "enCurso" | "pendiente"
  * un círculo vacío.
  */
 function MarcaDeSesion({ estado }: { estado: EstadoMarca }): React.JSX.Element {
+  const { tema } = useTema()
+  const s = useEstilos()
   return (
     <View
       testID={`marca-${estado === "enCurso" ? "en-curso" : estado}`}
@@ -286,60 +391,82 @@ function MarcaDeSesion({ estado }: { estado: EstadoMarca }): React.JSX.Element {
   )
 }
 
-const s = StyleSheet.create({
-  calendario: { gap: 8 },
-  cabecera: { flexDirection: "row", alignItems: "center", justifyContent: "flex-end" },
-  mes: {
-    flex: 1,
-    color: tema.texto,
-    fontFamily: tema.fuenteSemi,
-    fontSize: 17,
-    textTransform: "capitalize",
-  },
-  control: {
-    minHeight: 44,
-    paddingHorizontal: 8,
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 8,
-  },
-  enlace: { color: tema.textoTenue, fontFamily: tema.fuenteSemi, fontSize: 13 },
-  navegacion: { flexDirection: "row", justifyContent: "space-between" },
-  flecha: { width: 44, height: 44, alignItems: "center", justifyContent: "center" },
-  dias: { flexGrow: 1, gap: 4 },
-  dia: {
-    flex: 1,
-    minWidth: 44,
-    minHeight: 68,
-    borderRadius: 14,
-    alignItems: "center",
-    justifyContent: "center",
-    gap: 8,
-  },
-  diaMes: { flex: 0, width: "14.285714%", minHeight: 52, borderRadius: 10 },
-  diaMarcado: { backgroundColor: tema.superficieAlta },
-  letra: { fontSize: 13, color: tema.textoTenue, fontFamily: tema.fuenteTexto },
-  numero: {
-    fontSize: 16,
-    color: tema.texto,
-    fontFamily: tema.fuenteSemi,
-    fontVariant: ["tabular-nums"],
-  },
-  marcas: { height: 12, flexDirection: "row", alignItems: "center", gap: 4 },
-  marcaSesion: { width: 14, height: 12, alignItems: "center", justifyContent: "center" },
-  circuloPendiente: {
-    width: 9,
-    height: 9,
-    borderRadius: 5,
-    borderWidth: 2,
-    borderColor: tema.naranja,
-  },
-  sinCargar: { opacity: 0.45 },
-  marca: { width: 14, height: 4, borderRadius: 2 },
-  marcaHueca: { borderWidth: 1.5, borderColor: tema.naranja },
-  acento: { color: tema.acento },
-  semana: { flexDirection: "row", paddingVertical: 8 },
-  celdaLetra: { width: "14.285714%", textAlign: "center" },
-  cuadricula: { flexDirection: "row", flexWrap: "wrap" },
-  hueco: { width: "14.285714%", minHeight: 52 },
-})
+const useEstilos = crearEstilos(({ tema, tipo }) =>
+  StyleSheet.create({
+    semanaTitulo: {
+      flex: 1,
+      ...tipo.seccion,
+      color: tema.texto,
+    },
+    calendario: { gap: 8 },
+    cabecera: { flexDirection: "row", alignItems: "center", justifyContent: "flex-end" },
+    mes: {
+      flex: 1,
+      color: tema.texto,
+      fontFamily: tema.fuenteSemi,
+      fontSize: 17,
+      textTransform: "capitalize",
+    },
+    control: {
+      minHeight: 44,
+      paddingHorizontal: 8,
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 8,
+    },
+    enlace: { color: tema.textoTenue, fontFamily: tema.fuenteSemi, fontSize: 13 },
+    navegacion: { flexDirection: "row", justifyContent: "space-between" },
+    flecha: { width: 44, height: 44, alignItems: "center", justifyContent: "center" },
+    dias: { flexGrow: 1, gap: 4 },
+    dia: {
+      flex: 1,
+      minWidth: 44,
+      minHeight: 72,
+      borderRadius: 14,
+      alignItems: "center",
+      justifyContent: "center",
+      gap: 4,
+    },
+    diaMes: { flex: 0, width: "14.285714%", minHeight: 52, borderRadius: 10 },
+    fecha: {
+      minWidth: 36,
+      minHeight: 36,
+      borderRadius: 24,
+      justifyContent: "center",
+      alignItems: "center",
+    },
+    diaMarcado: { backgroundColor: tema.boton },
+    letra: { fontSize: 13, color: tema.textoTenue, fontFamily: tema.fuenteTexto },
+    numero: {
+      fontSize: 16,
+      color: tema.texto,
+      fontFamily: tema.fuenteSemi,
+      fontVariant: ["tabular-nums"],
+    },
+    marcas: { height: 12, flexDirection: "row", alignItems: "center", gap: 4 },
+    marcaSesion: { width: 14, height: 12, alignItems: "center", justifyContent: "center" },
+    circuloPendiente: {
+      width: 9,
+      height: 9,
+      borderRadius: 5,
+      borderWidth: 2,
+      borderColor: tema.acento,
+    },
+    sinCargar: { opacity: 0.45 },
+    marca: { width: 14, height: 4, borderRadius: 2 },
+    cita: {
+      width: 7,
+      height: 7,
+      borderWidth: 1.5,
+      borderColor: tema.acento,
+      transform: [{ rotate: "45deg" }],
+    },
+    opcionesDia: { gap: 10 },
+    marcaHueca: { borderWidth: 1.5, borderColor: tema.naranja },
+    acento: { color: tema.sobreAcento },
+    semana: { flexDirection: "row", paddingVertical: 8 },
+    celdaLetra: { width: "14.285714%", textAlign: "center" },
+    cuadricula: { flexDirection: "row", flexWrap: "wrap" },
+    hueco: { width: "14.285714%", minHeight: 52 },
+  }),
+)

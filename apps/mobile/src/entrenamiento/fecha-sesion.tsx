@@ -4,7 +4,7 @@ import type { SesionProgramada, CambioDeFecha } from "@alpha-omega/shared"
 import type { ApiEntrenamiento } from "./api"
 import { fechaLegible, lunesDeSemana, sumarDias } from "./fechas"
 import { AvisoDeError, BotonSecundario } from "../componentes/formulario"
-import { tema } from "../tema"
+import { useTema } from "../tema"
 
 export function FechaSesion({
   agenda,
@@ -21,6 +21,7 @@ export function FechaSesion({
   onTerminar?: () => void
   enHoja?: boolean
 }): React.JSX.Element {
+  const { tema } = useTema()
   const [eligiendo, setEligiendo] = useState(iniciarAbierta)
   const [ocupado, setOcupado] = useState(false)
   const [error, setError] = useState("")

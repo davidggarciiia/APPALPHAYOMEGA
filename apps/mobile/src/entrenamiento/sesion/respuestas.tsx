@@ -2,7 +2,7 @@ import { useEffect, useState } from "react"
 import { StyleSheet, Text, View } from "react-native"
 import type { ComentarioSesion, Molestia } from "@alpha-omega/shared"
 
-import { tema } from "../../tema"
+import { crearEstilos } from "../../tema"
 import type { ApiEntrenamiento } from "../api"
 
 /**
@@ -18,6 +18,7 @@ export function RespuestasDelEntrenador({
   sesionId: string
   api: ApiEntrenamiento
 }): React.JSX.Element | null {
+  const s = useEstilos()
   const [comentarios, setComentarios] = useState<ComentarioSesion[]>([])
   const [molestias, setMolestias] = useState<Molestia[]>([])
   useEffect(() => {
@@ -62,17 +63,19 @@ export function RespuestasDelEntrenador({
   )
 }
 
-const s = StyleSheet.create({
-  grupo: { gap: 10 },
-  titulo: { color: tema.texto, fontFamily: tema.fuenteBoton, fontSize: 20 },
-  tarjeta: {
-    backgroundColor: tema.superficie,
-    borderRadius: 16,
-    padding: 14,
-    gap: 4,
-    borderLeftWidth: 3,
-    borderLeftColor: tema.acento,
-  },
-  tenue: { color: tema.textoTenue, fontFamily: tema.fuenteTexto, fontSize: 13 },
-  texto: { color: tema.texto, fontFamily: tema.fuenteTexto, fontSize: 15, lineHeight: 21 },
-})
+const useEstilos = crearEstilos(({ tema }) =>
+  StyleSheet.create({
+    grupo: { gap: 10 },
+    titulo: { color: tema.texto, fontFamily: tema.fuenteBoton, fontSize: 20 },
+    tarjeta: {
+      backgroundColor: tema.superficie,
+      borderRadius: 16,
+      padding: 14,
+      gap: 4,
+      borderLeftWidth: 3,
+      borderLeftColor: tema.acento,
+    },
+    tenue: { color: tema.textoTenue, fontFamily: tema.fuenteTexto, fontSize: 13 },
+    texto: { color: tema.texto, fontFamily: tema.fuenteTexto, fontSize: 15, lineHeight: 21 },
+  }),
+)

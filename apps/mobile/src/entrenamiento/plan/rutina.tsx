@@ -3,7 +3,7 @@ import { SafeAreaView } from "react-native-safe-area-context"
 import type { ReactNode } from "react"
 import type { EjercicioPrescrito, Prescripcion, ResumenSesion } from "@alpha-omega/shared"
 
-import { tema, tipo } from "../../tema"
+import { crearEstilos } from "../../tema"
 import { porSecciones } from "../sesion/modelo"
 import { NOMBRES_DE_DIA, detalleDeEjercicio, dosisDeEjercicio, minutosDeFinal } from "./modelo"
 import { Fila, Titulo } from "./piezas"
@@ -47,6 +47,7 @@ export function RutinaDeLaSemana({
   empezadas?: Record<string, boolean>
   vistaPrevia?: boolean
 }): React.JSX.Element {
+  const s = useEstilos()
   const dia =
     dias.find((d) => d.resumen.agenda.id === elegido) ?? (vistaPrevia ? dias[0] : undefined)
   if (dias.length === 0) return <Text style={s.vacio}>No tienes sesiones esta semana.</Text>
@@ -120,6 +121,7 @@ function DetalleSesion({
   empezada: boolean
   vistaPrevia: boolean
 }): React.JSX.Element {
+  const s = useEstilos()
   const { resumen, prescripcion } = dia
   const accion = resumen.enviadoEn !== null ? "Ver resumen" : empezada ? "Continuar" : "Empezar"
   const numero = diaDeLaSemana(resumen.agenda.fechaActual)
@@ -258,89 +260,96 @@ function DetalleSesion({
   )
 }
 
-const s = StyleSheet.create({
-  contenido: { gap: 24 },
-  pantallaDetalle: { flex: 1, backgroundColor: tema.fondo },
-  contenidoDetalle: { gap: 24, padding: 20 },
-  cerrarDetalle: { minHeight: 44, justifyContent: "center", alignSelf: "flex-start" },
-  vacio: { color: tema.textoTenue, fontFamily: tema.fuenteTexto, fontSize: 15, lineHeight: 22 },
-  dias: { gap: 20 },
-  grupoDia: { gap: 4 },
-  tituloDia: { ...tipo.titulo, color: tema.texto },
-  dia: {
-    height: 52,
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    borderBottomWidth: 1,
-    borderBottomColor: tema.borde,
-  },
-  diaActivo: { borderBottomColor: tema.acento },
-  textoDia: { ...tipo.fila, color: tema.texto, flex: 1 },
-  textoDiaActivo: { color: tema.acento },
-  hecho: {
-    width: 4,
-    height: 4,
-    borderRadius: 2,
-    backgroundColor: tema.exito,
-  },
-  cabecera: { gap: 2 },
-  nombreDia: {
-    color: tema.textoTenue,
-    fontFamily: tema.fuenteSemi,
-    fontSize: 13,
-    textTransform: "uppercase",
-    letterSpacing: 0.6,
-  },
-  nombre: { ...tipo.titulo, color: tema.acento },
-  partes: { flexDirection: "row", gap: 8 },
-  parte: {
-    flex: 1,
-    paddingVertical: 10,
-    alignItems: "center",
-    gap: 2,
-  },
-  minutos: { color: tema.acento, fontFamily: tema.fuenteBoton, fontSize: 17 },
-  min: { fontSize: 12 },
-  etiquetaParte: { color: tema.textoTenue, fontFamily: tema.fuenteTexto, fontSize: 12 },
-  nota: { color: tema.textoTenue, fontFamily: tema.fuenteTexto, fontSize: 13, lineHeight: 18 },
-  seccion: { gap: 12 },
-  numero: {
-    width: 18,
-    color: tema.acento,
-    fontFamily: tema.fuenteBoton,
-    fontSize: 13,
-    marginTop: 2,
-  },
-  textosEjercicio: { flex: 1, gap: 2 },
-  ejercicio: {
-    color: tema.texto,
-    fontFamily: tema.fuenteTexto,
-    fontSize: 15,
-    lineHeight: 21,
-  },
-  notaEjercicio: {
-    color: tema.textoTenue,
-    fontFamily: tema.fuenteTexto,
-    fontSize: 13,
-    lineHeight: 18,
-  },
-  dosis: { alignItems: "flex-end", gap: 2, maxWidth: "45%" },
-  textoDosis: { color: tema.texto, fontFamily: tema.fuenteBoton, fontSize: 15, textAlign: "right" },
-  detalle: {
-    color: tema.textoTenue,
-    fontFamily: tema.fuenteTexto,
-    fontSize: 12,
-    textAlign: "right",
-  },
-  abrir: {
-    minHeight: 48,
-    borderRadius: 14,
-    borderWidth: 1,
-    borderColor: tema.bordeFuerte,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  pulsado: { opacity: 0.8 },
-  textoAbrir: { color: tema.texto, fontFamily: tema.fuenteBoton, fontSize: 15 },
-})
+const useEstilos = crearEstilos(({ tema, tipo }) =>
+  StyleSheet.create({
+    contenido: { gap: 24 },
+    pantallaDetalle: { flex: 1, backgroundColor: tema.fondo },
+    contenidoDetalle: { gap: 24, padding: 20 },
+    cerrarDetalle: { minHeight: 44, justifyContent: "center", alignSelf: "flex-start" },
+    vacio: { color: tema.textoTenue, fontFamily: tema.fuenteTexto, fontSize: 15, lineHeight: 22 },
+    dias: { gap: 20 },
+    grupoDia: { gap: 4 },
+    tituloDia: { ...tipo.titulo, color: tema.texto },
+    dia: {
+      height: 52,
+      flexDirection: "row",
+      alignItems: "center",
+      justifyContent: "space-between",
+      borderBottomWidth: 1,
+      borderBottomColor: tema.borde,
+    },
+    diaActivo: { borderBottomColor: tema.acento },
+    textoDia: { ...tipo.fila, color: tema.texto, flex: 1 },
+    textoDiaActivo: { color: tema.acento },
+    hecho: {
+      width: 4,
+      height: 4,
+      borderRadius: 2,
+      backgroundColor: tema.exito,
+    },
+    cabecera: { gap: 2 },
+    nombreDia: {
+      color: tema.textoTenue,
+      fontFamily: tema.fuenteSemi,
+      fontSize: 13,
+      textTransform: "uppercase",
+      letterSpacing: 0.6,
+    },
+    nombre: { ...tipo.titulo, color: tema.acento },
+    partes: { flexDirection: "row", gap: 8 },
+    parte: {
+      flex: 1,
+      paddingVertical: 10,
+      alignItems: "center",
+      gap: 2,
+    },
+    minutos: { color: tema.acento, fontFamily: tema.fuenteBoton, fontSize: 17 },
+    min: { fontSize: 12 },
+    etiquetaParte: { color: tema.textoTenue, fontFamily: tema.fuenteTexto, fontSize: 12 },
+    nota: { color: tema.textoTenue, fontFamily: tema.fuenteTexto, fontSize: 13, lineHeight: 18 },
+    seccion: { gap: 12 },
+    numero: {
+      width: 18,
+      color: tema.acento,
+      fontFamily: tema.fuenteBoton,
+      fontSize: 13,
+      marginTop: 2,
+    },
+    textosEjercicio: { flex: 1, gap: 2 },
+    ejercicio: {
+      color: tema.texto,
+      fontFamily: tema.fuenteTexto,
+      fontSize: 15,
+      lineHeight: 21,
+    },
+    notaEjercicio: {
+      color: tema.textoTenue,
+      fontFamily: tema.fuenteTexto,
+      fontSize: 13,
+      lineHeight: 18,
+    },
+    dosis: { alignItems: "flex-end", gap: 2, maxWidth: "45%" },
+    textoDosis: {
+      color: tema.texto,
+      fontFamily: tema.fuenteBoton,
+      fontSize: 15,
+      textAlign: "right",
+    },
+    detalle: {
+      color: tema.textoTenue,
+      fontFamily: tema.fuenteTexto,
+      fontSize: 12,
+      textAlign: "right",
+    },
+    abrir: {
+      minHeight: 48,
+      borderRadius: 14,
+      borderWidth: 1,
+      borderColor: tema.bordeFuerte,
+      alignItems: "center",
+      justifyContent: "center",
+    },
+    pulsado: { opacity: 0.8 },
+    textoAbrir: { color: tema.texto, fontFamily: tema.fuenteBoton, fontSize: 15 },
+  }),
+)

@@ -1,3 +1,4 @@
+import { tema } from "../../tema"
 import { fireEvent, render, screen, within } from "@testing-library/react-native"
 import { TextInput } from "react-native"
 
@@ -49,7 +50,7 @@ it("centra el diálogo y bloquea confirmar, cancelar y Android mientras guarda",
     padding: 20,
   })
   expect(screen.getByRole("header", { name: "¿Terminar ya?" })).toHaveStyle({
-    fontFamily: "Anton",
+    fontFamily: tema.fuenteTitulo,
     fontSize: 24,
   })
   await fireEvent.press(screen.getByRole("button", { name: "Terminar y enviar" }))

@@ -1,12 +1,13 @@
 import { useCallback, useRef, useState } from "react"
 import { useFocusEffect } from "expo-router"
-import { Pressable, StyleSheet, Text, View } from "react-native"
+import { Platform, Pressable, StyleSheet, Text, View } from "react-native"
 import type { DeporteDelPlan, ListadoSesiones, SesionProgramada } from "@alpha-omega/shared"
 
+import { EnlaceCita, PrimeraSemana, type AgendaPersonal } from "../reservas/cliente"
 import { Hoja } from "../componentes/hoja"
 import { Icono } from "../componentes/iconos"
 import { Pulsable } from "../componentes/pulsable"
-import { tema } from "../tema"
+import { crearEstilos, useTema } from "../tema"
 import { fechaLegible, hoyAgenda, lunesDeSemana, sumarDias } from "./fechas"
 import { fechaCorta } from "./plan/modelo"
 import { SesionAtrasada, TarjetaHoy } from "./hoy-toca"
@@ -29,6 +30,7 @@ export function AgendaSemanal({
   actualizado,
   cargando = false,
   tienePlan,
+  agendaCliente,
 }: {
   semana: string
   listado: ListadoSesiones | null
@@ -43,7 +45,10 @@ export function AgendaSemanal({
   cargando?: boolean
   /** Si el cliente tiene plan vigente; sin saberlo (undefined) no se afirma nada. */
   tienePlan?: boolean
+  agendaCliente?: AgendaPersonal
 }): React.JSX.Element {
+  const { tema } = useTema()
+  const s = useEstilos()
   const [moviendoId, setMoviendoId] = useState<string | null>(null)
   const abriendo = useRef(false)
   useFocusEffect(
@@ -94,32 +99,54 @@ export function AgendaSemanal({
         : { titulo: "Descanso", detalle: undefined }
   const moviendo = sesiones.find((sesion) => sesion.agenda.id === moviendoId)
 
+  const siguienteCita = agendaCliente?.citas
+    .filter(
+      (c) => c.estado === "confirmada" && c.asistio === null && Date.parse(c.finEn) > Date.now(),
+    )
+    .sort((a, b) => a.inicioEn.localeCompare(b.inicioEn))[0]
+  const mostrarCita =
+    !sesionHoy && (siguienteCita?.fecha === hoy || (semanaVacia && tienePlan === false))
   if (resumenHoy && estaSemana)
     return (
       <View style={s.contenedor}>
         {cargando && <EsqueletoEntrenamiento hoy />}
         {listado && (
           <>
-            <TarjetaHoy
-              sesion={sesionHoy}
-              sinSesion={vacio.titulo}
-              hoy={hoy}
-              abrir={abrirSesion}
-              empezada={sesionHoy?.agenda.id === empezada?.agenda.id}
-              pendienteDesde={
-                sesionHoy && sesionHoy.enviadoEn === null && sesionHoy.agenda.fechaActual < hoy
-                  ? sesionHoy.agenda.fechaActual
-                  : undefined
-              }
-              siguiente={
-                vacio.detalle ??
-                (siguiente
-                  ? `${siguiente.agenda.fechaActual === sumarDias(hoy, 1) ? "Mañana" : fechaCorta(siguiente.agenda.fechaActual)} · ${siguiente.nombre}`
-                  : undefined)
-              }
-            />
+            {agendaCliente && mostrarCita ? (
+              <PrimeraSemana cita={siguienteCita} agenda={agendaCliente} />
+            ) : (
+              <TarjetaHoy
+                sesion={sesionHoy}
+                semana={{
+                  hechas: sesiones.filter((s) => s.enviadoEn !== null).length,
+                  total: sesiones.length,
+                }}
+                sinSesion={vacio.titulo}
+                hoy={hoy}
+                abrir={abrirSesion}
+                empezada={sesionHoy?.agenda.id === empezada?.agenda.id}
+                pendienteDesde={
+                  sesionHoy && sesionHoy.enviadoEn === null && sesionHoy.agenda.fechaActual < hoy
+                    ? sesionHoy.agenda.fechaActual
+                    : undefined
+                }
+                siguiente={
+                  vacio.detalle ??
+                  (siguiente
+                    ? `${siguiente.agenda.fechaActual === sumarDias(hoy, 1) ? "Mañana" : fechaCorta(siguiente.agenda.fechaActual)} · ${siguiente.nombre}`
+                    : undefined)
+                }
+              />
+            )}
+            {agendaCliente && siguienteCita && !mostrarCita && (
+              <EnlaceCita cita={siguienteCita} abrir={agendaCliente.abrir} />
+            )}
+            {agendaCliente?.fallo && (
+              <Text style={s.secundario}>No se pudieron consultar tus citas.</Text>
+            )}
             {otraAtrasada && <SesionAtrasada sesion={otraAtrasada} abrir={abrirSesion} />}
             <CalendarioHoy
+              agendaCliente={agendaCliente}
               semana={semana}
               hoy={hoy}
               sesiones={sesiones}
@@ -149,7 +176,11 @@ export function AgendaSemanal({
                 <View key={sesion.agenda.id} style={[s.fila, n > 0 && s.separado]}>
                   <Pulsable
                     accessibilityRole="button"
-                    accessibilityLabel={`${enviada ? "Ver resumen de" : enCurso ? "Continuar" : "Empezar"} ${sesion.nombre}, ${fechaLegible(fecha)}, ${enviada ? "enviado" : enCurso ? "en curso" : "pendiente"}`}
+                    accessibilityLabel={
+                      Platform.OS === "web"
+                        ? undefined
+                        : `${enviada ? "Ver resumen de" : enCurso ? "Continuar" : "Empezar"} ${sesion.nombre}, ${fechaLegible(fecha)}, ${enviada ? "enviado" : enCurso ? "en curso" : "pendiente"}`
+                    }
                     onPress={() => abrirSesion(sesion.agenda.id)}
                     style={[s.renglon, enviada && s.enviada]}
                   >
@@ -185,9 +216,7 @@ export function AgendaSemanal({
                       accessibilityLabel={`Cambiar día de ${sesion.nombre}`}
                       onPress={() => setMoviendoId(sesion.agenda.id)}
                     >
-                      <Text style={s.puntos} aria-hidden>
-                        ···
-                      </Text>
+                      <Icono nombre="plan" color={tema.textoTenue} tamano={20} />
                     </Pressable>
                   )}
                 </View>
@@ -215,43 +244,44 @@ export function AgendaSemanal({
   )
 }
 
-const s = StyleSheet.create({
-  contenedor: { gap: 24 },
-  fila: { flexDirection: "row", alignItems: "center", gap: 8 },
-  secundario: { color: tema.textoTenue, fontSize: 13, fontFamily: tema.fuenteTexto },
-  movido: { color: tema.aviso, fontSize: 13, fontFamily: tema.fuenteTexto },
-  flecha: {
-    width: 44,
-    height: 44,
-    alignItems: "center",
-    justifyContent: "center",
-    borderRadius: 12,
-  },
-  puntos: { color: tema.textoTenue, fontSize: 24 },
-  lista: { backgroundColor: tema.superficie, borderRadius: 20, paddingHorizontal: 16 },
-  renglon: {
-    flex: 1,
-    minHeight: 72,
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 12,
-    paddingVertical: 8,
-  },
-  separado: { borderTopWidth: 1, borderTopColor: tema.borde },
-  informacion: { flex: 1, gap: 4 },
-  nombre: { color: tema.texto, fontFamily: tema.fuenteBoton, fontSize: 17 },
-  fecha: {
-    width: 44,
-    minHeight: 56,
-    borderRadius: 10,
-    alignItems: "center",
-    justifyContent: "center",
-    borderWidth: 1,
-    borderColor: "transparent",
-  },
-  fechaHoy: { borderColor: tema.bordeDestacado },
-  numeroFecha: { fontFamily: tema.fuenteTitulo, fontSize: 24, color: tema.texto },
-  acento: { color: tema.acento },
-  enviada: { opacity: 0.6 },
-  vacio: { color: tema.textoTenue, fontFamily: tema.fuenteTexto, fontSize: 15 },
-})
+const useEstilos = crearEstilos(({ tema }) =>
+  StyleSheet.create({
+    contenedor: { gap: 16 },
+    fila: { flexDirection: "row", alignItems: "center", gap: 8 },
+    secundario: { color: tema.textoTenue, fontSize: 13, fontFamily: tema.fuenteTexto },
+    movido: { color: tema.aviso, fontSize: 13, fontFamily: tema.fuenteTexto },
+    flecha: {
+      width: 44,
+      height: 44,
+      alignItems: "center",
+      justifyContent: "center",
+      borderRadius: 12,
+    },
+    lista: { gap: 4 },
+    renglon: {
+      flex: 1,
+      minHeight: 72,
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 12,
+      paddingVertical: 8,
+    },
+    separado: { borderTopWidth: 1, borderTopColor: tema.borde },
+    informacion: { flex: 1, gap: 4 },
+    nombre: { color: tema.texto, fontFamily: tema.fuenteBoton, fontSize: 17 },
+    fecha: {
+      width: 44,
+      minHeight: 56,
+      borderRadius: 10,
+      alignItems: "center",
+      justifyContent: "center",
+      borderWidth: 1,
+      borderColor: "transparent",
+    },
+    fechaHoy: { backgroundColor: tema.acentoSuave },
+    numeroFecha: { fontFamily: tema.fuentePortada, fontSize: 22, color: tema.texto },
+    acento: { color: tema.acento },
+    enviada: { opacity: 0.6 },
+    vacio: { color: tema.textoTenue, fontFamily: tema.fuenteTexto, fontSize: 15 },
+  }),
+)

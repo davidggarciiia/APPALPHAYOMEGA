@@ -137,6 +137,25 @@ describe("Lógica de la sesión en curso", () => {
     expect(segundosDeDescanso("cuando puedas")).toBeNull()
   })
 
+  it.each([
+    ["1 min 30 s", 90],
+    ["2'15''", 135],
+    ["1 minuto y 5 segundos", 65],
+    ["2′", 120],
+    ["45″", 45],
+    ["45''", 45],
+    ["1:75", null],
+    ["-15 s", null],
+    ["0", null],
+    ["3 vueltas", null],
+    ["9".repeat(26) + " min", null],
+  ] as const)(
+    "descanso del entrenador «%s» sin truncar ni crear fechas inválidas",
+    (texto, esperado) => {
+      expect(segundosDeDescanso(texto)).toBe(esperado)
+    },
+  )
+
   it("pinta el cronómetro y la duración", () => {
     expect(reloj(2052)).toBe("34:12")
     expect(reloj(3725)).toBe("1:02:05")
