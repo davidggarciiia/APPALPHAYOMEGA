@@ -73,14 +73,27 @@ export const FiguraSchema = z.strictObject({
 })
 export type Figura = z.infer<typeof FiguraSchema>
 
+/** El tutorial propio se pide por ejercicio. Su ubicación es privada del servidor. */
+const VersionVideo = z.string().regex(/^[a-f0-9]{24}$/)
+export const VideoEjercicioSchema = z
+  .strictObject({
+    tipo: z.enum(["movimiento", "guia"]),
+    version: VersionVideo,
+    /** Si coexisten, el movimiento es el principal y la guía conserva su URL. */
+    versionGuia: VersionVideo.optional(),
+  })
+  .refine(
+    (v) => v.versionGuia === undefined || (v.tipo === "movimiento" && v.versionGuia !== v.version),
+  )
+export type VideoEjercicio = z.infer<typeof VideoEjercicioSchema>
+
 export const EjercicioSchema = z
   .strictObject({
     id: z.uuid(),
     ...CamposEjercicio,
     estado: z.enum(["publicado", "retirado"]),
     figura: FiguraSchema.nullable(),
-    // El hueco de los vídeos propios del entrenador: existe desde el primer día.
-    video: z.null(),
+    video: VideoEjercicioSchema.nullable(),
   })
   .refine(gruposValidos)
 export type Ejercicio = z.infer<typeof EjercicioSchema>
@@ -104,13 +117,26 @@ export type ListadoMedios = z.infer<typeof ListadoMediosSchema>
 export const AsignarFiguraSchema = z.strictObject({ medioId: MedioIdSchema.nullable() })
 export type AsignarFigura = z.infer<typeof AsignarFiguraSchema>
 
-export const BuscarEjerciciosSchema = z.strictObject({
-  buscar: z.string().trim().max(120).optional(),
-  grupo: GrupoMuscularSchema.optional(),
-  estado: z.enum(["publicado", "retirado", "todos"]).default("publicado"),
-  limite: z.coerce.number().int().min(1).max(100).default(30),
-  desplazamiento: z.coerce.number().int().nonnegative().max(100000).default(0),
-})
+export const BuscarEjerciciosSchema = z
+  .strictObject({
+    buscar: z
+      .string()
+      .trim()
+      .max(120)
+      .refine((valor) => !valor.includes("\0"))
+      .optional(),
+    /** Grupo que participa, como principal o como secundario. */
+    grupo: GrupoMuscularSchema.optional(),
+    /** El mapa identifica cada movimiento en una sola zona. */
+    grupoPrincipal: GrupoMuscularSchema.optional(),
+    estado: z.enum(["publicado", "retirado", "todos"]).default("publicado"),
+    limite: z.coerce.number().int().min(1).max(100).default(30),
+    desplazamiento: z.coerce.number().int().nonnegative().max(100000).default(0),
+  })
+  .refine(({ grupo, grupoPrincipal }) => grupo === undefined || grupoPrincipal === undefined, {
+    path: ["grupoPrincipal"],
+    message: "Elige un filtro muscular, por participación o por grupo principal.",
+  })
 export type BuscarEjercicios = z.infer<typeof BuscarEjerciciosSchema>
 export const ListadoEjerciciosSchema = z.strictObject({
   ejercicios: z.array(EjercicioSchema).max(100),

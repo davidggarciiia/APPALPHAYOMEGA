@@ -183,7 +183,8 @@ export const DefinicionPruebaSchema = z
     protocolo: TextoPlanoOpcional(300),
     duracionPrescritaS: z.number().int().min(1).max(3_600).nullable(),
     instrumento: TextoPlanoOpcional(80),
-    metricas: z.array(MetricaDePruebaSchema).min(1).max(8),
+    observacional: z.literal(true).optional(),
+    metricas: z.array(MetricaDePruebaSchema).max(8),
     activa: z.boolean(),
   })
   .refine(
@@ -191,7 +192,10 @@ export const DefinicionPruebaSchema = z
     "Métrica repetida",
   )
   .refine(
-    (p) => p.metricas.filter((m) => m.principal).length === 1,
+    (p) =>
+      p.observacional
+        ? p.tipo === "personalizada" && p.metricas.length === 0
+        : p.metricas.filter((m) => m.principal).length === 1,
     "Indica una sola métrica principal",
   )
   .refine(
@@ -441,6 +445,8 @@ export function problemasDelDocumento(doc: DocumentoComprobable): string[] {
       continue
     }
     if (r.estado !== "registrado") continue
+    if (d.observacional && !r.notas?.trim())
+      problemas.push(`«${d.nombre}» necesita una observación`)
     const claves = new Set(d.metricas.map((m) => m.clave))
     if (Object.keys(r.valores).some((clave) => !claves.has(clave)))
       problemas.push(`«${d.nombre}»: métrica desconocida`)
@@ -681,6 +687,7 @@ export const CrearValoracionSchema = z.union([
   z.strictObject({
     operacionId: z.uuid(),
     tipo: z.literal("inicial"),
+    protocoloInicial: z.literal(true).optional(),
     fechaToma: FechaAgendaSchema,
     bloques: BloquesElegidosSchema,
   }),

@@ -5,12 +5,7 @@ import type {
   UnidadDePrueba,
 } from "./valoraciones"
 
-/**
- * Las cinco pruebas que indicó David (plan del 24-09-2026) y sus condiciones.
- * No hay sexta prueba: cualquier otra la define el entrenador como
- * `personalizada`. No se incluyen baremos, fórmulas de VO₂máx ni instrucciones
- * para realizar esfuerzos máximos: la app registra lo realizado y su contexto.
- */
+/** Pruebas numéricas base. La visita inicial combina estas y otras personalizadas. */
 export const PRUEBAS_ESTANDAR = [
   "dominadas",
   "suspension",
