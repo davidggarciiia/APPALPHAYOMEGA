@@ -1,3 +1,4 @@
+import { Platform } from "react-native"
 import { fireEvent, render, screen } from "@testing-library/react-native"
 
 import { nuevoEjercicio, type EjercicioDelConstructor } from "./modelo"
@@ -28,6 +29,30 @@ function sinMezcla(): EjercicioDelConstructor {
   delete e.mezclaUnidades
   return e
 }
+
+it("en web incluye los valores visibles en el nombre de cada botón de ajuste", async () => {
+  const plataforma = jest.replaceProperty(Platform, "OS", "web")
+  try {
+    await render(
+      <TablaPrincipal
+        ejercicios={[sinMezcla()]}
+        elegido={null}
+        elegir={jest.fn()}
+        cambiar={jest.fn()}
+        ajustar={jest.fn()}
+        quitar={jest.fn()}
+        mover={jest.fn()}
+        ancha
+      />,
+    )
+    expect(screen.getByRole("button", { name: "Series de Transporte · 2" })).toBeOnTheScreen()
+    expect(
+      screen.getByRole("button", { name: "Repeticiones de Transporte · 10" }),
+    ).toBeOnTheScreen()
+  } finally {
+    plataforma.restore()
+  }
+})
 
 describe("ejercicio que mezcla unidades en el constructor", () => {
   it("advierte de series distintas y exige decidir antes de unificar su pauta", async () => {

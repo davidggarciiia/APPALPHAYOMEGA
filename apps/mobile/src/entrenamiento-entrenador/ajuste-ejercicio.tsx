@@ -16,7 +16,7 @@ import type { ApiEntrenamiento } from "../entrenamiento/api"
 import { fechaLegible, hoyAgenda, lunesDeSemana, sumarDias } from "../entrenamiento/fechas"
 import { BotonAtras } from "../entrenamiento/sesion/controles"
 import { ErrorDelServidor } from "../lib/http"
-import { tema, tipo } from "../tema"
+import { crearEstilos } from "../tema"
 
 export function AjusteEjercicio({
   clienteId,
@@ -31,6 +31,7 @@ export function AjusteEjercicio({
   api: ApiEntrenamiento
   volver: () => void
 }): React.JSX.Element {
+  const s = useEstilos()
   const [original, setOriginal] = useState<SesionEntrenador | null>(null)
   const [cargando, setCargando] = useState(true)
   const [error, setError] = useState("")
@@ -190,9 +191,11 @@ export function AjusteEjercicio({
   )
 }
 
-const s = StyleSheet.create({
-  grupo: { gap: 16 },
-  nombre: { ...tipo.titulo, color: tema.texto },
-  texto: { ...tipo.cuerpo, color: tema.texto },
-  tenue: tipo.secundario,
-})
+const useEstilos = crearEstilos(({ tipo, tema }) =>
+  StyleSheet.create({
+    grupo: { gap: 16 },
+    nombre: { ...tipo.titulo, color: tema.texto },
+    texto: { ...tipo.cuerpo, color: tema.texto },
+    tenue: tipo.secundario,
+  }),
+)

@@ -17,7 +17,7 @@ import { BotonAtras, Enlace } from "../../entrenamiento/sesion/controles"
 import { ErrorDePermiso, ErrorDeSesion } from "../../lib/http"
 import type { ApiSeguimiento } from "../../seguimiento/api"
 import { Grafica } from "../../seguimiento/grafica"
-import { alto, radio, tema, tipo } from "../../tema"
+import { alto, radio, crearEstilos } from "../../tema"
 import { DeltaProgresion, EstadoProgresion } from "./lista-progresion"
 import {
   conRirDelHistorial,
@@ -60,6 +60,7 @@ function ProgresionActual({
   ajustar,
   abrirSesion,
 }: Propiedades): React.JSX.Element {
+  const s = useEstilos()
   const [datos, setDatos] = useState<Datos | null>(null)
   const [error, setError] = useState("")
   const [intento, setIntento] = useState(0)
@@ -246,6 +247,7 @@ function SesionProgresion({
   sesion: SesionDelEjercicio
   abrir: () => void
 }): React.JSX.Element {
+  const s = useEstilos()
   const { fontScale } = useWindowDimensions()
   return (
     <Pulsable
@@ -295,61 +297,67 @@ function SesionProgresion({
   )
 }
 
-const s = StyleSheet.create({
-  contenido: { gap: 24 },
-  grupo: { gap: 12 },
-  barra: { minHeight: alto.barraSuperior, flexDirection: "row", alignItems: "center", gap: 12 },
-  titulo: { ...tipo.tituloPantalla, color: tema.texto },
-  tenue: tipo.secundario,
-  texto: { ...tipo.cuerpo, color: tema.texto, ...tipo.cifras },
-  micro: { ...tipo.micro, color: tema.textoTenue },
-  insignias: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
-  insignia: {
-    ...tipo.secundario,
-    backgroundColor: tema.superficieAlta,
-    padding: 8,
-    borderRadius: radio.celda,
-  },
-  hero: {
-    backgroundColor: tema.superficie,
-    borderRadius: radio.tarjeta,
-    borderWidth: 1,
-    borderColor: tema.bordeDestacado,
-    padding: 16,
-    gap: 16,
-  },
-  resumen: {
-    flexDirection: "row",
-    flexWrap: "wrap",
-    gap: 8,
-    alignItems: "center",
-    justifyContent: "space-between",
-  },
-  mejor: { ...tipo.heroCompacto, fontSize: 48, lineHeight: 52, ...tipo.cifras },
-  leyenda: { flexDirection: "row", flexWrap: "wrap", gap: 16 },
-  oro: { ...tipo.secundario, color: tema.acento },
-  tarjeta: { backgroundColor: tema.superficie, borderRadius: radio.tarjeta, paddingHorizontal: 16 },
-  fila: {
-    minHeight: 64,
-    paddingVertical: 12,
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    gap: 12,
-    borderBottomWidth: 1,
-    borderBottomColor: tema.borde,
-  },
-  flex: { flex: 1, gap: 4 },
-  sesion: { backgroundColor: tema.superficie, borderRadius: radio.tarjeta, padding: 16, gap: 16 },
-  cabeceraSesion: { gap: 4 },
-  series: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
-  serie: { gap: 4, minHeight: 44 },
-  valor: {
-    ...tipo.cuerpo,
-    fontSize: 14,
-    fontFamily: tema.fuenteBoton,
-    color: tema.texto,
-    ...tipo.cifras,
-  },
-  aviso: { color: tema.aviso },
-})
+const useEstilos = crearEstilos(({ tipo, tema }) =>
+  StyleSheet.create({
+    contenido: { gap: 24 },
+    grupo: { gap: 12 },
+    barra: { minHeight: alto.barraSuperior, flexDirection: "row", alignItems: "center", gap: 12 },
+    titulo: { ...tipo.tituloPantalla, color: tema.texto },
+    tenue: tipo.secundario,
+    texto: { ...tipo.cuerpo, color: tema.texto, ...tipo.cifras },
+    micro: { ...tipo.micro, color: tema.textoTenue },
+    insignias: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
+    insignia: {
+      ...tipo.secundario,
+      backgroundColor: tema.superficieAlta,
+      padding: 8,
+      borderRadius: radio.celda,
+    },
+    hero: {
+      backgroundColor: tema.superficie,
+      borderRadius: radio.tarjeta,
+      borderWidth: 1,
+      borderColor: tema.bordeDestacado,
+      padding: 16,
+      gap: 16,
+    },
+    resumen: {
+      flexDirection: "row",
+      flexWrap: "wrap",
+      gap: 8,
+      alignItems: "center",
+      justifyContent: "space-between",
+    },
+    mejor: { ...tipo.heroCompacto, fontSize: 48, lineHeight: 52, ...tipo.cifras },
+    leyenda: { flexDirection: "row", flexWrap: "wrap", gap: 16 },
+    oro: { ...tipo.secundario, color: tema.acento },
+    tarjeta: {
+      backgroundColor: tema.superficie,
+      borderRadius: radio.tarjeta,
+      paddingHorizontal: 16,
+    },
+    fila: {
+      minHeight: 64,
+      paddingVertical: 12,
+      flexDirection: "row",
+      alignItems: "center",
+      justifyContent: "space-between",
+      gap: 12,
+      borderBottomWidth: 1,
+      borderBottomColor: tema.borde,
+    },
+    flex: { flex: 1, gap: 4 },
+    sesion: { backgroundColor: tema.superficie, borderRadius: radio.tarjeta, padding: 16, gap: 16 },
+    cabeceraSesion: { gap: 4 },
+    series: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
+    serie: { gap: 4, minHeight: 44 },
+    valor: {
+      ...tipo.cuerpo,
+      fontSize: 14,
+      fontFamily: tema.fuenteBoton,
+      color: tema.texto,
+      ...tipo.cifras,
+    },
+    aviso: { color: tema.aviso },
+  }),
+)

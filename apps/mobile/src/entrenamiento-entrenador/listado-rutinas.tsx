@@ -5,7 +5,10 @@ import type { ListadoRutinas, RutinaGuardada } from "@alpha-omega/shared"
 import { duplicarRutina, type ApiRutinas } from "./api-rutinas"
 import { AvisoDeError, BotonSecundario, Campo } from "../componentes/formulario"
 import { Esqueleto, GrupoEsqueletos } from "../componentes/esqueleto"
-import { tema } from "../tema"
+import { crearEstilos, useTema } from "../tema"
+import type { ApiDeCatalogo } from "../catalogo-ejercicios/api"
+import { fichasDelPatron } from "./cargar-rutina"
+import { BotonExportarRutina } from "./pdf/boton"
 
 /**
  * Las rutinas guardadas. `modo` dice qué significa pulsar una:
@@ -15,12 +18,16 @@ import { tema } from "../tema"
 export function ListadoDeRutinas({
   api,
   elegir,
-  modo = "elegir",
+  modo,
+  catalogo,
 }: {
   api: ApiRutinas
   elegir: (r: RutinaGuardada) => void
-  modo?: "elegir" | "editar"
-}): React.JSX.Element {
+} & (
+  { modo?: "elegir"; catalogo?: never } | { modo: "editar"; catalogo: Pick<ApiDeCatalogo, "leer"> }
+)): React.JSX.Element {
+  const { tema } = useTema()
+  const s = useEstilos()
   const [buscar, setBuscar] = useState(""),
     [pagina, setPagina] = useState(0),
     [intento, setIntento] = useState(0)
@@ -96,22 +103,41 @@ export function ListadoDeRutinas({
             {r.nombre}
           </Text>
           <Text style={{ fontFamily: tema.fuenteTexto, color: tema.textoTenue }}>
-            {r.patron.sesiones.length} sesiones
+            {r.patron.sesiones.length === 1 ? "1 sesión" : r.patron.sesiones.length + " sesiones"}
           </Text>
           <View style={s.acciones}>
-            <BotonSecundario
-              texto={`${modo === "editar" ? "Editar" : "Elegir"} ${r.nombre}`}
-              onPress={() => elegir(r)}
-            />
-            {modo === "editar" && (
+            <View style={s.accion}>
               <BotonSecundario
-                texto={`Duplicar ${r.nombre}`}
-                ocupado={duplicando === r.id}
-                deshabilitado={duplicando !== null}
-                onPress={() => void duplicar(r)}
+                texto={modo === "editar" ? "Editar" : "Elegir " + r.nombre}
+                etiquetaAccesible={`${modo === "editar" ? "Editar" : "Elegir"} ${r.nombre}`}
+                onPress={() => elegir(r)}
+                compacto
               />
+            </View>
+            {modo === "editar" && (
+              <View style={s.accion}>
+                <BotonSecundario
+                  texto="Duplicar"
+                  etiquetaAccesible={`Duplicar ${r.nombre}`}
+                  ocupado={duplicando === r.id}
+                  deshabilitado={duplicando !== null}
+                  onPress={() => void duplicar(r)}
+                  compacto
+                />
+              </View>
             )}
           </View>
+          {modo === "editar" && (
+            <View style={{ marginTop: 10 }}>
+              <BotonExportarRutina
+                nombre={r.nombre}
+                preparar={async () => {
+                  const { nombres, fichas } = await fichasDelPatron(r.patron, catalogo)
+                  return { nombre: r.nombre, patron: r.patron, nombres, fichas }
+                }}
+              />
+            </View>
+          )}
         </View>
       ))}
       {datos?.total === 0 && (
@@ -149,15 +175,18 @@ export function ListadoDeRutinas({
   )
 }
 
-const s = StyleSheet.create({
-  tarjeta: {
-    padding: 18,
-    backgroundColor: tema.superficie,
-    borderWidth: 1,
-    borderColor: tema.borde,
-    borderRadius: 18,
-  },
-  acciones: { flexDirection: "row", flexWrap: "wrap", columnGap: 12 },
-  aviso: { fontFamily: tema.fuenteSemi, color: tema.acento, fontSize: 14 },
-  carga: { gap: 10 },
-})
+const useEstilos = crearEstilos(({ tema }) =>
+  StyleSheet.create({
+    tarjeta: {
+      padding: 18,
+      backgroundColor: tema.superficie,
+      borderWidth: 1,
+      borderColor: tema.borde,
+      borderRadius: 18,
+    },
+    acciones: { flexDirection: "row", flexWrap: "wrap", columnGap: 12 },
+    accion: { flexGrow: 1, flexBasis: 105 },
+    aviso: { fontFamily: tema.fuenteSemi, color: tema.acento, fontSize: 14 },
+    carga: { gap: 10 },
+  }),
+)

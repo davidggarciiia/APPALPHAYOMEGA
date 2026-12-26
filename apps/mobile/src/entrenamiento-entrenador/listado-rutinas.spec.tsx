@@ -7,7 +7,17 @@ import {
 } from "@alpha-omega/shared"
 import { duplicarRutina } from "./api-rutinas"
 import { ListadoDeRutinas } from "./listado-rutinas"
+import { ejercicioDePrueba } from "../catalogo-ejercicios/pruebas/catalogo-en-memoria"
+import { exportarRutina } from "./pdf/exportar"
 
+jest.mock("./pdf/exportar", () => ({ exportarRutina: jest.fn() }))
+const catalogo = {
+  leer: jest.fn(async (id: string) => ejercicioDePrueba(id, "Sentadilla", "pecho")),
+}
+
+jest.mock("expo-crypto", () => ({
+  randomUUID: jest.requireActual<typeof import("node:crypto")>("node:crypto").randomUUID,
+}))
 jest.mock("expo-router", () => ({
   useFocusEffect: (efecto: () => void) =>
     jest.requireActual<typeof import("react")>("react").useEffect(efecto, [efecto]),
@@ -90,7 +100,9 @@ it("al elegir una rutina como punto de partida el botón dice «Elegir»", async
 
 it("en modo editar el botón dice «Editar» y se puede duplicar", async () => {
   const elegir = jest.fn()
-  await render(<ListadoDeRutinas api={apiConRutinas()} elegir={elegir} modo="editar" />)
+  await render(
+    <ListadoDeRutinas api={apiConRutinas()} elegir={elegir} modo="editar" catalogo={catalogo} />,
+  )
   await avanzar(250)
   expect(screen.queryByRole("button", { name: "Elegir Pierna" })).toBeNull()
   await fireEvent.press(screen.getByRole("button", { name: "Editar Pierna" }))
@@ -98,15 +110,25 @@ it("en modo editar el botón dice «Editar» y se puede duplicar", async () => {
   expect(screen.getByRole("button", { name: "Duplicar Pierna" })).toBeOnTheScreen()
 })
 
-it("duplicar crea una rutina nueva «(copia)» con el mismo patrón y recarga la lista", async () => {
+it("duplicar conserva la pauta con identidades independientes y recarga la lista", async () => {
   const api = apiConRutinas()
-  await render(<ListadoDeRutinas api={api} elegir={jest.fn()} modo="editar" />)
+  await render(<ListadoDeRutinas api={api} elegir={jest.fn()} modo="editar" catalogo={catalogo} />)
   await avanzar(250)
   await fireEvent.press(screen.getByRole("button", { name: "Duplicar Pierna" }))
   await avanzar(0)
   expect(api.leer).toHaveBeenCalledWith(PIERNA.id)
   expect(api.crear).toHaveBeenCalledTimes(1)
-  expect(api.crear).toHaveBeenCalledWith({ nombre: "Pierna (copia)", patron: PIERNA.patron })
+  const datos = api.crear.mock.calls[0]![0]
+  expect(datos.nombre).toBe("Pierna (copia)")
+  const sesion = datos.patron.sesiones[0]!
+  const original = PIERNA.patron.sesiones[0]!
+  const ejercicio = sesion.ejercicios[0]!
+  const previo = original.ejercicios[0]!
+  expect(sesion.id).not.toBe(original.id)
+  expect(ejercicio.id).not.toBe(previo.id)
+  expect(ejercicio.ejercicioId).toBe(previo.ejercicioId)
+  expect(ejercicio.series[0]!.id).not.toBe(previo.series[0]!.id)
+  expect(ejercicio.series[0]).toEqual({ ...previo.series[0], id: ejercicio.series[0]!.id })
   expect(api.editar).not.toHaveBeenCalled()
   expect(screen.getByText("Rutina duplicada: «Pierna (copia)».")).toBeOnTheScreen()
   await avanzar(250)
@@ -122,7 +144,7 @@ it("un segundo toque mientras se duplica no crea otra copia", async () => {
         terminar = () => resolve(PIERNA)
       }),
   )
-  await render(<ListadoDeRutinas api={api} elegir={jest.fn()} modo="editar" />)
+  await render(<ListadoDeRutinas api={api} elegir={jest.fn()} modo="editar" catalogo={catalogo} />)
   await avanzar(250)
   await fireEvent.press(screen.getByRole("button", { name: "Duplicar Pierna" }))
   await fireEvent.press(screen.getByRole("button", { name: "Duplicar Pierna" }))
@@ -134,13 +156,55 @@ it("un segundo toque mientras se duplica no crea otra copia", async () => {
 it("si no se puede duplicar lo dice y no anuncia una copia", async () => {
   const api = apiConRutinas()
   api.crear.mockRejectedValueOnce(new Error("Ejercicio retirado"))
-  await render(<ListadoDeRutinas api={api} elegir={jest.fn()} modo="editar" />)
+  await render(<ListadoDeRutinas api={api} elegir={jest.fn()} modo="editar" catalogo={catalogo} />)
   await avanzar(250)
   await fireEvent.press(screen.getByRole("button", { name: "Duplicar Pierna" }))
   await avanzar(0)
   expect(screen.getByRole("alert")).toHaveTextContent(/No se pudo duplicar «Pierna»/)
   expect(screen.queryByText(/Rutina duplicada/)).toBeNull()
   expect(screen.getByRole("button", { name: "Duplicar Pierna" })).toBeEnabled()
+})
+
+it("exporta la plantilla guardada sin publicarla ni asociarla a un cliente y bloquea dobles toques", async () => {
+  const api = apiConRutinas()
+  let terminar!: () => void
+  jest.mocked(exportarRutina).mockImplementationOnce(
+    () =>
+      new Promise<void>((fin) => {
+        terminar = fin
+      }),
+  )
+  await render(<ListadoDeRutinas api={api} elegir={jest.fn()} modo="editar" catalogo={catalogo} />)
+  await avanzar(250)
+  await fireEvent.press(screen.getByRole("button", { name: "Fotos del PDF, Gimnasio, Pierna" }))
+  expect(screen.getByRole("radio", { name: "Gimnasio" })).toBeChecked()
+  expect(screen.getByRole("radio", { name: "Bomberos" })).toBeVisible()
+  await fireEvent.press(screen.getByRole("radio", { name: "Policía" }))
+  expect(screen.getByRole("button", { name: "Fotos del PDF, Policía, Pierna" })).toBeVisible()
+  const boton = screen.getByRole("button", { name: "Exportar rutina Pierna" })
+  await fireEvent.press(boton)
+  await fireEvent.press(boton)
+  await avanzar(0)
+  expect(boton).toBeDisabled()
+  expect(exportarRutina).toHaveBeenCalledTimes(1)
+  expect(exportarRutina).toHaveBeenCalledWith(
+    {
+      nombre: "Pierna",
+      patron: PIERNA.patron,
+      nombres: { "10000000-0000-4000-8000-000000000001": "Sentadilla" },
+      fichas: {
+        "10000000-0000-4000-8000-000000000001": expect.objectContaining({
+          nombre: "Sentadilla",
+          instrucciones: expect.any(String),
+        }),
+      },
+    },
+    "Policía",
+  )
+  await act(async () => terminar())
+  expect(boton).toBeEnabled()
+  expect(api.editar).not.toHaveBeenCalled()
+  expect(api.crear).not.toHaveBeenCalled()
 })
 
 describe("duplicarRutina", () => {

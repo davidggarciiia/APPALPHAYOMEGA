@@ -1,41 +1,17 @@
 import type { Href } from "expo-router"
-import { StyleSheet, Text, View } from "react-native"
+import { Platform, StyleSheet, Text, View } from "react-native"
 import { ETIQUETA_DE_ZONA, type ResumenSemanal } from "@alpha-omega/shared"
 
+import { Avance } from "../componentes/avance"
 import { BotonEnlace } from "../componentes/botones"
 import { Icono } from "../componentes/iconos"
 import { Pulsable } from "../componentes/pulsable"
-import { fechaLegible, lunesDeSemana, sumarDias } from "../entrenamiento/fechas"
-import { espacio, radio, tema, tipo } from "../tema"
+import { fechaLegible } from "../entrenamiento/fechas"
+import type { ActividadCliente } from "./actividad-semanal"
+import { espacio, radio, crearEstilos, useTema } from "../tema"
 
 type Cliente = ResumenSemanal["clientes"][number]
 type Ejercicio = Cliente["ejercicios"][number]
-
-export const nombreCliente = (cliente: { nombre: string; apellidos: string | null }): string =>
-  [cliente.nombre, cliente.apellidos].filter(Boolean).join(" ")
-
-/**
- * Un cliente activo sin ninguna sesión prevista en la semana en curso no tiene
- * plan que la cubra: al asignar un plan se crean todas sus sesiones de golpe.
- * Se deduce del resumen semanal para no preguntar el plan cliente a cliente. Solo
- * vale para la semana actual: en una pasada puede que aún no fuera cliente.
- */
-export function sinPlanEstaSemana(cliente: Cliente, semana: string, hoy: string): boolean {
-  return (
-    semana === lunesDeSemana(hoy) &&
-    cliente.sesionesPrevistas === 0 &&
-    cliente.sesionesEnviadas === 0
-  )
-}
-
-export function necesitaAtencion(cliente: Cliente, semana: string, hoy: string): boolean {
-  return (
-    sinPlanEstaSemana(cliente, semana, hoy) ||
-    cliente.molestiasAbiertas.length > 0 ||
-    cliente.ejercicios.some((ejercicio) => ejercicio.estado === "Baja") ||
-    (cliente.sesionesPrevistas > 0 && cliente.sesionesEnviadas === 0 && hoy >= sumarDias(semana, 2))
-  )
-}
 
 const decimal = (valor: number): string => String(valor).replace(".", ",")
 const diferencia = (valor: number): string => `${valor < 0 ? "−" : "+"}${decimal(Math.abs(valor))}`
@@ -76,29 +52,34 @@ export function adherencia(cliente: Cliente): string {
 }
 
 export function TarjetaCliente({
-  cliente,
-  sinEnvios,
-  sinPlan,
+  fila,
+  compacta,
+  actual,
   abrir,
 }: {
-  cliente: Cliente
-  sinEnvios: boolean
-  sinPlan: boolean
+  fila: ActividadCliente
+  compacta: boolean
+  actual: boolean
   abrir: (ruta: Href) => void
 }): React.JSX.Element {
-  const nombre = nombreCliente(cliente)
+  const { tema } = useTema()
+  const s = useEstilos()
+  const { cliente, nombre, sinPlan, sinEnvios, atencion, descenso } = fila
+  const id = cliente.clienteId
   const sesiones = adherencia(cliente)
   const hayMarcas = cliente.ejercicios.some((ejercicio) => ejercicio.mejorSerie !== null)
-  const ejercicios = hayMarcas
-    ? [...cliente.ejercicios]
-        .sort(
-          (a, b) =>
-            Number(b.mejorSerie !== null) - Number(a.mejorSerie !== null) ||
-            (b.sesionesConMarca ?? 0) - (a.sesionesConMarca ?? 0) ||
-            a.nombre.localeCompare(b.nombre, "es"),
-        )
-        .slice(0, 4)
-    : []
+  const ejercicios =
+    hayMarcas && !compacta
+      ? [...cliente.ejercicios]
+          .sort(
+            (a, b) =>
+              Number(b.mejorSerie !== null) - Number(a.mejorSerie !== null) ||
+              Number(b.estado === "Baja") - Number(a.estado === "Baja") ||
+              (b.sesionesConMarca ?? 0) - (a.sesionesConMarca ?? 0) ||
+              a.nombre.localeCompare(b.nombre, "es"),
+          )
+          .slice(0, 4)
+      : []
   const sinMarcas = [
     sinPlan
       ? "Sin plan esta semana"
@@ -114,13 +95,10 @@ export function TarjetaCliente({
   const molestias = cliente.molestiasAbiertas.map(
     (molestia) => `${ETIQUETA_DE_ZONA[molestia.zona]} · ${molestia.intensidad} de 10 · abierta`,
   )
-  const atencion =
-    molestias.length > 0 ||
-    sinPlan ||
-    sinEnvios ||
-    cliente.ejercicios.some((e) => e.estado === "Baja")
+  const verSemana = sinEnvios && actual
   const detalle = [
     sinPlan ? null : sesiones,
+    compacta && descenso ? `Descenso en ${descenso.nombre}` : null,
     ...ejercicios.map((ejercicio) =>
       [
         ejercicio.nombre,
@@ -138,23 +116,60 @@ export function TarjetaCliente({
     .filter(Boolean)
     .join(". ")
 
+  const soloPlan = sinPlan && !fila.conMolestias && !descenso && !hayMarcas
+  const crearPlan = () => abrir({ pathname: "/entrenador/cliente/[id]/plan", params: { id } })
   return (
-    <View style={[s.tarjeta, atencion && s.atencion]}>
+    <View style={[s.tarjeta, atencion && s.atencion, soloPlan && s.soloPlan]}>
       <Pulsable
-        style={s.contenido}
-        accessibilityLabel={`Ver ficha de ${nombre}. ${detalle}`}
+        style={[s.contenido, soloPlan && s.fichaPlan]}
+        accessibilityLabel={
+          Platform.OS === "web" ? undefined : `Ver ficha de ${nombre}. ${detalle}`
+        }
         accessibilityHint="Abre la ficha del cliente"
         onPress={() =>
           abrir({ pathname: "/entrenador/cliente/[id]", params: { id: cliente.clienteId } })
         }
       >
         <View style={s.cabecera}>
+          <View aria-hidden style={[s.avatar, atencion && s.avatarAviso]}>
+            <Text aria-hidden style={s.inicial}>
+              {cliente.nombre.charAt(0).toUpperCase()}
+              {cliente.apellidos?.charAt(0).toUpperCase()}
+            </Text>
+          </View>
           <View style={s.textos}>
             <Text style={s.nombre}>{nombre}</Text>
-            <Text style={s.tenue}>{hayMarcas ? sesiones : sinMarcas}</Text>
+            <Text style={s.tenue}>
+              {hayMarcas && !compacta ? sesiones : hayMarcas ? "Sesiones enviadas" : sinMarcas}
+            </Text>
           </View>
-          <Icono nombre="adelante" color={tema.textoTenue} />
+          {(compacta || !hayMarcas) && cliente.sesionesPrevistas > 0 && (
+            <Text style={s.fraccion} accessibilityLabel={sesiones}>
+              {cliente.sesionesEnviadas}/{cliente.sesionesPrevistas}
+            </Text>
+          )}
+          {!soloPlan && <Icono nombre="adelante" color={tema.textoTenue} />}
         </View>
+        {cliente.sesionesPrevistas > 0 && (
+          <View
+            style={s.pista}
+            accessible
+            accessibilityRole="progressbar"
+            accessibilityLabel="Sesiones enviadas"
+            accessibilityValue={{
+              min: 0,
+              max: cliente.sesionesPrevistas,
+              now: Math.min(cliente.sesionesEnviadas, cliente.sesionesPrevistas),
+            }}
+          >
+            <Avance actual={cliente.sesionesEnviadas} total={cliente.sesionesPrevistas} />
+          </View>
+        )}
+        {molestias.map((molestia, indice) => (
+          <Text key={cliente.molestiasAbiertas[indice]!.id} style={s.avisoTexto}>
+            {molestia}
+          </Text>
+        ))}
         {ejercicios.map((ejercicio) => (
           <View key={ejercicio.ejercicioId} style={s.ejercicio}>
             <Text style={s.ejercicioNombre}>{ejercicio.nombre}</Text>
@@ -174,76 +189,143 @@ export function TarjetaCliente({
             )}
           </View>
         ))}
-        {molestias.map((molestia, indice) => (
-          <Text key={cliente.molestiasAbiertas[indice]!.id} style={s.avisoTexto}>
-            {molestia}
-          </Text>
-        ))}
+        {compacta && descenso && <Text style={s.avisoTexto}>Descenso en {descenso.nombre}</Text>}
       </Pulsable>
-      {hayMarcas && (
-        <View style={s.acciones}>
-          <BotonEnlace
-            texto="Ver todos"
-            etiquetaAccesible={`Ver todos los ejercicios de ${nombre}`}
-            onPress={() =>
-              abrir({
-                pathname: "/entrenador/cliente/[id]",
-                params: { id: cliente.clienteId, pestana: "progreso" },
-              })
-            }
-          />
-        </View>
-      )}
-      {sinPlan && (
-        <View style={s.acciones}>
-          <BotonEnlace
-            texto="Crear plan"
-            etiquetaAccesible={`Crear plan para ${nombre}`}
-            onPress={() =>
-              abrir({
-                pathname: "/entrenador/cliente/[id]/plan",
-                params: { id: cliente.clienteId },
-              })
-            }
-          />
-        </View>
+      {soloPlan ? (
+        <Pulsable
+          style={s.plan}
+          accessibilityLabel={`Crear plan para ${nombre}`}
+          onPress={crearPlan}
+        >
+          <Text style={s.planTexto}>Crear plan</Text>
+        </Pulsable>
+      ) : (
+        (fila.conMolestias || sinPlan || descenso || verSemana || (hayMarcas && !compacta)) && (
+          <View style={s.acciones}>
+            {fila.conMolestias && (
+              <BotonEnlace
+                texto="Ver molestias"
+                etiquetaAccesible={`Ver molestias de ${nombre}`}
+                onPress={() =>
+                  abrir({ pathname: "/entrenador/cliente/[id]/molestias", params: { id } })
+                }
+              />
+            )}
+            {sinPlan && (
+              <BotonEnlace
+                texto="Crear plan"
+                etiquetaAccesible={`Crear plan para ${nombre}`}
+                onPress={crearPlan}
+              />
+            )}
+            {verSemana && (
+              <BotonEnlace
+                texto="Ver semana"
+                etiquetaAccesible={`Ver semana de ${nombre}`}
+                onPress={() =>
+                  abrir({ pathname: "/entrenador/cliente/[id]/entrenos", params: { id } })
+                }
+              />
+            )}
+            {descenso && (
+              <BotonEnlace
+                texto="Ver descenso"
+                etiquetaAccesible={`Ver descenso en ${descenso.nombre} de ${nombre}`}
+                onPress={() =>
+                  abrir({
+                    pathname: "/entrenador/cliente/[id]/ejercicio/[ejercicioId]",
+                    params: { id, ejercicioId: descenso.ejercicioId },
+                  })
+                }
+              />
+            )}
+            {hayMarcas && !compacta && (
+              <BotonEnlace
+                texto="Ver todos"
+                etiquetaAccesible={`Ver todos los ejercicios de ${nombre}`}
+                onPress={() =>
+                  abrir({
+                    pathname: "/entrenador/cliente/[id]",
+                    params: { id, pestana: "progreso" },
+                  })
+                }
+              />
+            )}
+          </View>
+        )
       )}
     </View>
   )
 }
 
-const s = StyleSheet.create({
-  tarjeta: {
-    backgroundColor: tema.superficie,
-    borderRadius: radio.tarjeta,
-    borderWidth: 1,
-    borderColor: tema.borde,
-  },
-  atencion: { borderColor: tema.avisoBorde },
-  contenido: { borderRadius: radio.tarjeta, padding: espacio[16], gap: espacio[12] },
-  cabecera: { flexDirection: "row", gap: espacio[12], alignItems: "center" },
-  textos: { flex: 1, minWidth: 0, gap: espacio[4] },
-  nombre: { ...tipo.fila, color: tema.texto },
-  tenue: { ...tipo.secundario, color: tema.textoTenue },
-  ejercicio: {
-    borderTopWidth: 1,
-    borderTopColor: tema.borde,
-    paddingTop: espacio[12],
-    gap: espacio[4],
-  },
-  ejercicioNombre: { ...tipo.cuerpo, fontFamily: tema.fuenteSemi, color: tema.textoSecundario },
-  serie: { ...tipo.fila, ...tipo.cifras, color: tema.texto },
-  estados: { flexDirection: "row", flexWrap: "wrap", gap: espacio[12] },
-  estado: { ...tipo.secundario, fontFamily: tema.fuenteSemi, color: tema.acento },
-  aviso: { color: tema.aviso },
-  avisoTexto: { ...tipo.secundario, color: tema.aviso },
-  acciones: {
-    borderTopWidth: 1,
-    borderTopColor: tema.borde,
-    paddingHorizontal: espacio[16],
-    paddingBottom: espacio[8],
-    flexDirection: "row",
-    flexWrap: "wrap",
-    gap: espacio[12],
-  },
-})
+const useEstilos = crearEstilos(({ tema, tipo }) =>
+  StyleSheet.create({
+    avatar: {
+      width: 44,
+      height: 44,
+      alignItems: "center",
+      justifyContent: "center",
+      borderRadius: 22,
+      backgroundColor: tema.superficieAlta,
+    },
+    avatarAviso: { backgroundColor: tema.acentoSuave },
+    inicial: { fontFamily: tema.fuenteSemi, fontSize: 14, color: tema.texto },
+    fraccion: { ...tipo.cifras, ...tipo.cuerpo, fontFamily: tema.fuenteSemi, color: tema.texto },
+    pista: { marginLeft: 56, height: 4, backgroundColor: tema.borde, borderRadius: 2 },
+    tarjeta: { borderRadius: radio.campo },
+    atencion: {
+      backgroundColor: tema.superficie,
+      borderLeftWidth: 3,
+      borderColor: tema.avisoBorde,
+      paddingHorizontal: 12,
+    },
+    soloPlan: {
+      flexDirection: "row",
+      alignItems: "center",
+      flexWrap: "wrap",
+      columnGap: espacio[8],
+      borderLeftWidth: 0,
+      borderBottomWidth: 1,
+      borderColor: tema.borde,
+      paddingHorizontal: 0,
+      paddingBottom: espacio[8],
+      backgroundColor: "transparent",
+      borderRadius: 0,
+    },
+    fichaPlan: { flexGrow: 1, flexBasis: 154, minWidth: 0 },
+    plan: {
+      minHeight: 44,
+      borderRadius: radio.pastilla,
+      paddingHorizontal: espacio[12],
+      justifyContent: "center",
+      alignItems: "center",
+      backgroundColor: tema.acentoSuave,
+    },
+    planTexto: { ...tipo.secundario, fontFamily: tema.fuenteBoton, color: tema.acento },
+    contenido: { borderRadius: radio.campo, paddingVertical: 10, gap: espacio[12] },
+    cabecera: { flexDirection: "row", gap: espacio[12], alignItems: "center" },
+    textos: { flex: 1, minWidth: 0, gap: espacio[4] },
+    nombre: { ...tipo.fila, color: tema.texto },
+    tenue: { ...tipo.secundario, color: tema.textoTenue },
+    ejercicio: {
+      borderTopWidth: 1,
+      borderTopColor: tema.borde,
+      paddingTop: espacio[12],
+      gap: espacio[4],
+    },
+    ejercicioNombre: { ...tipo.cuerpo, fontFamily: tema.fuenteSemi, color: tema.textoSecundario },
+    serie: { ...tipo.fila, ...tipo.cifras, color: tema.texto },
+    estados: { flexDirection: "row", flexWrap: "wrap", gap: espacio[12] },
+    estado: { ...tipo.secundario, fontFamily: tema.fuenteSemi, color: tema.acento },
+    aviso: { color: tema.aviso },
+    avisoTexto: { ...tipo.secundario, fontFamily: tema.fuenteSemi, color: tema.aviso },
+    acciones: {
+      borderTopWidth: 1,
+      borderTopColor: tema.borde,
+      paddingBottom: espacio[4],
+      flexDirection: "row",
+      flexWrap: "wrap",
+      gap: espacio[12],
+    },
+  }),
+)

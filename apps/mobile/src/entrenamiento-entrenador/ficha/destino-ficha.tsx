@@ -19,13 +19,15 @@ import { fechaLegible } from "../../entrenamiento/fechas"
 import { BotonAtras } from "../../entrenamiento/sesion/controles"
 import { useNutricion } from "../../nutricion/api"
 import { ValoracionesProfesional } from "../../seguimiento/editor-valoracion"
+import { Pestanas } from "../../componentes/piezas"
+import { EvolucionValoraciones } from "../../seguimiento/evolucion-valoraciones"
 import { ProgresoCliente } from "../../seguimiento/progreso"
 import { useSeguimiento } from "../../seguimiento/use-seguimiento"
 import { useMedios } from "../../seguimiento/use-medios"
 import type { ApiMedios } from "../../seguimiento/medios-api"
 import { useValoraciones } from "../../seguimiento/use-valoraciones"
 import { useSesion } from "../../sesion"
-import { radio, tema, tipo } from "../../tema"
+import { radio, crearEstilos, useTema } from "../../tema"
 import { DialogoResponder, textoDeMolestia } from "./atencion"
 import { SesionesDelCliente } from "./sesiones"
 import { useDatosFicha, type FuentesFicha } from "./use-datos-ficha"
@@ -39,9 +41,12 @@ const TITULOS = {
 }
 
 export function DestinoFicha({ destino }: { destino: Destino }): React.JSX.Element {
-  const { id, valoracionInicial } = useLocalSearchParams<{
+  const s = useEstilos()
+  const { id, valoracionInicial, visitas, correoFallido } = useLocalSearchParams<{
     id: string
     valoracionInicial?: string
+    correoFallido?: string
+    visitas?: string
   }>()
   const { estado, pedir } = useSesion()
   const api = useEntrenamiento()
@@ -65,6 +70,8 @@ export function DestinoFicha({ destino }: { destino: Destino }): React.JSX.Eleme
         medios={medios}
         nutricion={nutricion}
         leerFicha={leerFicha}
+        abrirVisitas={visitas === "1"}
+        correoFallido={correoFallido}
         inicial={valoracionInicial === "1"}
       />
     ) : (
@@ -83,11 +90,19 @@ function ContenidoDestino(
   props: FuentesFicha & {
     destino: Destino
     medios: ApiMedios
+    correoFallido?: string
     inicial: boolean
+    abrirVisitas: boolean
+    valoraciones: ReturnType<typeof useValoraciones>
   },
 ): React.JSX.Element {
+  const { tema } = useTema()
+  const s = useEstilos()
   const { destino, clienteId, api, seguimiento, valoraciones, medios, inicial } = props
-  const { datos, error, copia, responder, reintentar } = useDatosFicha(props)
+  const { datos, error, copia, responder, reintentar } = useDatosFicha(props, destino)
+  const [vista, cambiarVista] = useState<"visitas" | "registro">(
+    props.abrirVisitas ? "visitas" : "registro",
+  )
   const [editando, setEditando] = useState(false)
   const [respondiendo, setRespondiendo] = useState<Molestia | null>(null)
   const { proteger, proteccion } = useSalidaProtegida(editando)
@@ -108,9 +123,11 @@ function ContenidoDestino(
         <BotonAtras etiqueta="Volver a la ficha" onPress={() => proteger(volver)} />
         <Text style={s.tenue}>{nombre}</Text>
       </View>
-      <Text style={s.titulo} accessibilityRole="header">
-        {TITULOS[destino]}
-      </Text>
+      {(destino !== "valoraciones" || !datos) && (
+        <Text style={s.titulo} accessibilityRole="header">
+          {TITULOS[destino]}
+        </Text>
+      )}
       {error !== "" &&
         (datos ? (
           <Aviso
@@ -147,7 +164,33 @@ function ContenidoDestino(
       ) : (
         <View style={s.contenido}>
           {destino === "progreso" && (
+            <Pestanas<"visitas" | "registro">
+              variante="pil"
+              activa={vista}
+              cambiar={(elegida) => {
+                if (elegida !== vista)
+                  proteger(() => {
+                    setEditando(false)
+                    cambiarVista(elegida)
+                  })
+              }}
+              opciones={[
+                { valor: "registro", texto: "Seguimiento" },
+                { valor: "visitas", texto: "Visitas y fotos" },
+              ]}
+            />
+          )}
+          {destino === "progreso" && vista === "visitas" && (
+            <EvolucionValoraciones
+              clienteId={clienteId}
+              api={valoraciones}
+              modo="entrenador"
+              fotos={{ api: medios, puedeBorrar: () => true }}
+            />
+          )}
+          {destino === "progreso" && vista === "registro" && (
             <ProgresoCliente
+              alEditar={setEditando}
               clienteId={clienteId}
               seguimiento={seguimiento}
               entrenamiento={api}
@@ -169,6 +212,21 @@ function ContenidoDestino(
               nuevoId={randomUUID}
               alEditar={setEditando}
               iniciarInicial={inicial}
+              consentimiento={seguimiento.consentimiento}
+              correoFallido={props.correoFallido}
+              acceso={() =>
+                router.push({
+                  pathname: "/cliente/[id]",
+                  params: { id: clienteId, correoFallido: props.correoFallido ?? "0" },
+                })
+              }
+              plan={() =>
+                router.push({
+                  pathname: "/entrenador/cliente/[id]/plan",
+                  params: { id: clienteId },
+                })
+              }
+              otro={() => router.replace("/cliente/nuevo")}
               fechaNacimiento={datos.ficha.fechaNacimiento}
             />
           )}
@@ -228,25 +286,32 @@ function ContenidoDestino(
   )
 }
 
-const s = StyleSheet.create({
-  flexible: { flex: 1 },
-  pantallaLista: {
-    flex: 1,
-    paddingHorizontal: 20,
-    paddingTop: 8,
-    paddingBottom: 24,
-    width: "100%",
-    maxWidth: 820,
-    alignSelf: "center",
-  },
-  contenido: { gap: 24 },
-  grupo: { gap: 12 },
-  barra: { flexDirection: "row", alignItems: "center", gap: 12, minHeight: 56 },
-  titulo: { ...tipo.tituloPantalla, color: tema.texto },
-  texto: { ...tipo.cuerpo, color: tema.texto },
-  tenue: tipo.secundario,
-  tarjeta: { backgroundColor: tema.superficie, borderRadius: radio.tarjeta, padding: 16, gap: 12 },
-  atendida: { opacity: 0.65 },
-  nivel: { height: 4, backgroundColor: tema.superficieAlta, borderRadius: 2, overflow: "hidden" },
-  intensidad: { height: 4 },
-})
+const useEstilos = crearEstilos(({ tipo, tema }) =>
+  StyleSheet.create({
+    flexible: { flex: 1 },
+    pantallaLista: {
+      flex: 1,
+      paddingHorizontal: 20,
+      paddingTop: 8,
+      paddingBottom: 24,
+      width: "100%",
+      maxWidth: 820,
+      alignSelf: "center",
+    },
+    contenido: { gap: 24 },
+    grupo: { gap: 12 },
+    barra: { flexDirection: "row", alignItems: "center", gap: 12, minHeight: 56 },
+    titulo: { ...tipo.tituloPantalla, color: tema.texto },
+    texto: { ...tipo.cuerpo, color: tema.texto },
+    tenue: tipo.secundario,
+    tarjeta: {
+      backgroundColor: tema.superficie,
+      borderRadius: radio.tarjeta,
+      padding: 16,
+      gap: 12,
+    },
+    atendida: { opacity: 0.65 },
+    nivel: { height: 4, backgroundColor: tema.superficieAlta, borderRadius: 2, overflow: "hidden" },
+    intensidad: { height: 4 },
+  }),
+)

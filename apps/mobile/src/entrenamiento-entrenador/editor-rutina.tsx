@@ -1,14 +1,15 @@
 import { useEffect, useRef, useState } from "react"
-import { Text, View } from "react-native"
+import { Text, View, useWindowDimensions } from "react-native"
 import { GuardarRutinaSchema } from "@alpha-omega/shared"
 import type { ApiRutinas } from "./api-rutinas"
 import type { ApiDeCatalogo } from "../catalogo-ejercicios/api"
 import { nuevaSesion, convertirSesion } from "./editor-modelo"
-import { cargarRutina } from "./cargar-rutina"
+import { cargarRutina, fichasDelPatron } from "./cargar-rutina"
+import { BotonExportarRutina } from "./pdf/boton"
 import { EditorPatron } from "./editor-patron"
 import { AvisoDeError, BotonPrincipal, BotonSecundario, Campo } from "../componentes/formulario"
 import { Esqueleto, GrupoEsqueletos } from "../componentes/esqueleto"
-import { tema } from "../tema"
+import { useTema } from "../tema"
 import { useSalidaProtegida } from "../componentes/salida-protegida"
 
 export function EditorRutina({
@@ -22,6 +23,8 @@ export function EditorRutina({
   catalogo: ApiDeCatalogo
   terminado: () => void
 }): React.JSX.Element {
+  const { tema } = useTema()
+  const { width } = useWindowDimensions()
   const [nombre, setNombre] = useState("")
   const vigente = useRef(true),
     enCurso = useRef(false)
@@ -68,16 +71,18 @@ export function EditorRutina({
       vigente = false
     }
   }, [id, api, catalogo, intento])
+  const datosDeRutina = () =>
+    GuardarRutinaSchema.parse({
+      nombre,
+      patron: { sesiones: sesiones.map(convertirSesion) },
+    })
   const guardar = async (): Promise<void> => {
     if (enCurso.current) return
     enCurso.current = true
     setOcupado(true)
     setError("")
     try {
-      const datos = GuardarRutinaSchema.parse({
-        nombre,
-        patron: { sesiones: sesiones.map(convertirSesion) },
-      })
+      const datos = datosDeRutina()
       if (id === "nueva") await api.crear(datos)
       else await api.editar(id, { ...datos, revision })
       if (vigente.current) permitir(terminado)
@@ -96,7 +101,11 @@ export function EditorRutina({
   return (
     <View style={{ gap: 12 }}>
       {proteccion}
-      <Text style={{ fontFamily: tema.fuenteBoton, color: tema.texto, fontSize: 28 }}>
+      <Text
+        accessibilityRole="header"
+        aria-level={width >= 1024 ? 2 : 1}
+        style={{ fontFamily: tema.fuenteBoton, color: tema.texto, fontSize: 28 }}
+      >
         {id === "nueva" ? "Nueva rutina" : "Editar rutina"}
       </Text>
       <Text style={{ fontFamily: tema.fuenteTexto, color: tema.textoTenue }}>
@@ -130,6 +139,22 @@ export function EditorRutina({
           />
           <EditorPatron sesiones={sesiones} cambiar={setSesiones} catalogo={catalogo} />
           <BotonPrincipal texto="Guardar rutina" onPress={() => void guardar()} />
+          <BotonExportarRutina
+            preparar={async () => {
+              const datos = datosDeRutina()
+              const fichas = await fichasDelPatron(datos.patron, catalogo).then(
+                (r) => r.fichas,
+                () => undefined,
+              )
+              return {
+                ...datos,
+                fichas,
+                nombres: Object.fromEntries(
+                  sesiones.flatMap((s) => s.ejercicios.map((e) => [e.ejercicioId, e.nombre])),
+                ),
+              }
+            }}
+          />
         </>
       )}
       {error !== "" && (

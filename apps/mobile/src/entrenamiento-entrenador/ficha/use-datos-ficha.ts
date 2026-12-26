@@ -1,4 +1,4 @@
-﻿import { useCallback, useRef, useState } from "react"
+import { useCallback, useRef, useState } from "react"
 import { useFocusEffect } from "expo-router"
 import { AppState } from "react-native"
 import type {
@@ -55,14 +55,12 @@ type ControlFicha = {
   reintentar: () => void
 }
 
-export function useDatosFicha({
-  clienteId,
-  leerFicha,
-  api,
-  seguimiento,
-  valoraciones,
-  nutricion,
-}: FuentesFicha): ControlFicha {
+type DestinoFicha = "sesiones" | "molestias" | "valoraciones" | "progreso"
+
+export function useDatosFicha(
+  { clienteId, leerFicha, api, seguimiento, valoraciones, nutricion }: FuentesFicha,
+  destino?: DestinoFicha,
+): ControlFicha {
   const [datos, setDatos] = useState<DatosFicha | null>(null)
   const [error, setError] = useState("")
   const [copia, setCopia] = useState("")
@@ -94,6 +92,7 @@ export function useDatosFicha({
         cargando = true
         const lenta = ultimaLenta === null || Date.now() - ultimaLenta >= 60000
         if (lenta) ultimaLenta = Date.now()
+        const completa = destino === undefined
         const versionDelPerfil = versionFicha.current
         const versionDeMolestias = versionMolestias.current
         try {
@@ -108,15 +107,19 @@ export function useDatosFicha({
             consentimiento,
             visitas,
           ] = await Promise.allSettled([
-            api.semana(clienteId, lunes),
-            api.resultados(clienteId, 60),
-            api.molestias(clienteId, "todas"),
+            completa ? api.semana(clienteId, lunes) : undefined,
+            completa || destino === "sesiones" || destino === "progreso"
+              ? api.resultados(clienteId, 60)
+              : undefined,
+            completa || destino === "sesiones" || destino === "molestias"
+              ? api.molestias(clienteId, "todas")
+              : undefined,
             lenta ? leerFicha() : undefined,
-            lenta ? api.plan(clienteId, lunes) : undefined,
-            lenta ? nutricion.vigente(clienteId) : undefined,
-            lenta ? seguimiento.medidas(clienteId) : undefined,
-            lenta ? seguimiento.consentimiento(clienteId) : undefined,
-            lenta ? valoraciones.listar(clienteId, 1) : undefined,
+            completa && lenta ? api.plan(clienteId, lunes) : undefined,
+            completa && lenta ? nutricion.vigente(clienteId) : undefined,
+            completa && lenta ? seguimiento.medidas(clienteId) : undefined,
+            completa && lenta ? seguimiento.consentimiento(clienteId) : undefined,
+            completa && lenta ? valoraciones.listar(clienteId, 1) : undefined,
           ])
           if (!vigente || permisoRevocado.current) return
           const consultas = [
@@ -171,13 +174,18 @@ export function useDatosFicha({
                   ? plan.value.plan
                   : (actual?.plan ?? null),
               siguiente: lenta ? siguiente : actual?.siguiente,
-              semana: semana.status === "fulfilled" ? semana.value : (actual?.semana ?? null),
+              semana:
+                semana.status === "fulfilled" && semana.value
+                  ? semana.value
+                  : (actual?.semana ?? null),
               resultados:
-                resultados.status === "fulfilled"
+                resultados.status === "fulfilled" && resultados.value
                   ? resultados.value.resultados
                   : (actual?.resultados ?? []),
               molestias:
-                molestias.status === "fulfilled" && versionDeMolestias === versionMolestias.current
+                molestias.status === "fulfilled" &&
+                molestias.value &&
+                versionDeMolestias === versionMolestias.current
                   ? molestias.value.molestias
                   : (actual?.molestias ?? []),
               dieta:
@@ -217,7 +225,7 @@ export function useDatosFicha({
         }
       }
       void cargar()
-      const reloj = setInterval(() => void cargar(), 10000)
+      const reloj = setInterval(() => void cargar(), destino === "valoraciones" ? 60000 : 10000)
       return () => {
         vigente = false
         clearInterval(reloj)
@@ -232,6 +240,7 @@ export function useDatosFicha({
       lunes,
       intento,
       sinAcceso,
+      destino,
     ]),
   )
 

@@ -1,4 +1,4 @@
-﻿import { useEffect, useRef, useState } from "react"
+import { useEffect, useRef, useState } from "react"
 import { useLocalSearchParams, useRouter } from "expo-router"
 import { Text, View } from "react-native"
 import type { FichaDeUsuario } from "@alpha-omega/shared"
@@ -13,10 +13,11 @@ import { Esqueleto, GrupoEsqueletos } from "../../src/componentes/esqueleto"
 import { ErrorDelServidor, leerUsuario } from "../../src/lib/api"
 import { faltaDe, type Falta } from "../../src/lib/errores"
 import { useSesion } from "../../src/sesion"
-import { tema } from "../../src/tema"
+import { useTema } from "../../src/tema"
 
 /** Conserva los enlaces de cartera y alta sin duplicar la edición. */
 export default function FichaDeCliente(): React.JSX.Element {
+  const { tema } = useTema()
   const parametros = useLocalSearchParams<{ id?: string | string[]; correoFallido?: string }>()
   const id = Array.isArray(parametros.id) ? parametros.id[0] : parametros.id
   const { estado, pedir, salir } = useSesion()

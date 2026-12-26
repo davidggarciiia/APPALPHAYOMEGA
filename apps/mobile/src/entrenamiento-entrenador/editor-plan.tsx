@@ -9,7 +9,7 @@ import type { AlmacenLocal } from "../entrenamiento/almacen-local"
 import { AvisoDeError, BotonPrincipal, BotonSecundario, Campo } from "../componentes/formulario"
 import { fechaLegible, lunesDeSemana, sumarDias } from "../entrenamiento/fechas"
 import { ErrorDePeticion, ErrorDelServidor, ErrorDePermiso } from "../lib/http"
-import { tema } from "../tema"
+import { useTema } from "../tema"
 import { convertirSesion, nuevaSesion, desdeSesion, unidadCorta } from "./editor-modelo"
 import { EditorPatron } from "./editor-patron"
 import type { ApiRutinas } from "./api-rutinas"
@@ -39,6 +39,7 @@ export function EditorPlan({
   rutinas: ApiRutinas
   terminado: () => void
 }): React.JSX.Element {
+  const { tema } = useTema()
   const [sesiones, setSesiones] = useState(() => [nuevaSesion()])
   const [nombre, setNombre] = useState("")
   const [semanas, setSemanas] = useState("1")

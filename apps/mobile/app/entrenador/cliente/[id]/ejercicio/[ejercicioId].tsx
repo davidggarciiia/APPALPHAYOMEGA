@@ -7,9 +7,10 @@ import { useEntrenamiento } from "../../../../../src/entrenamiento/use-entrenami
 import { ProgresionEjercicio } from "../../../../../src/entrenamiento-entrenador/ficha/progresion-ejercicio"
 import { useSeguimiento } from "../../../../../src/seguimiento/use-seguimiento"
 import { useSesion } from "../../../../../src/sesion"
-import { tema } from "../../../../../src/tema"
+import { useTema } from "../../../../../src/tema"
 
 export default function ProgresionDelEjercicio(): React.JSX.Element {
+  const { tema } = useTema()
   const { id, ejercicioId } = useLocalSearchParams<{ id: string; ejercicioId: string }>()
   const { estado, pedir } = useSesion()
   const api = useEntrenamiento()

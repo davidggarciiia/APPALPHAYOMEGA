@@ -4,7 +4,7 @@ import type { ListadoResultados, Molestia } from "@alpha-omega/shared"
 
 import { Pulsable } from "../../componentes/pulsable"
 import { fechaLegible } from "../../entrenamiento/fechas"
-import { espacio, radio, tema, tipo } from "../../tema"
+import { espacio, radio, crearEstilos } from "../../tema"
 import { resumenDeResultado } from "../ficha-modelo"
 
 type Resultado = ListadoResultados["resultados"][number]["resultado"]
@@ -53,6 +53,7 @@ export function EtiquetasDeSesion({
   resultado: Resultado
   molestias: Molestia[]
 }): React.JSX.Element {
+  const s = useEstilos()
   const series = seriesResumen(resultado)
   const bajas = series.filter((s) => s.rirBajo).length
   const conMolestia = molestias.some(
@@ -83,6 +84,7 @@ export function SesionesDelCliente({
   abrir: (sesionId: string) => void
   cabecera?: ReactNode
 }): React.JSX.Element {
+  const s = useEstilos()
   const pintar = useCallback(
     ({ item }: { item: ListadoResultados["resultados"][number] }) => (
       <TarjetaSesion sesion={item} molestias={molestias} abrir={abrir} />
@@ -116,6 +118,7 @@ const TarjetaSesion = memo(function TarjetaSesion({
   molestias: Molestia[]
   abrir: (sesionId: string) => void
 }): React.JSX.Element {
+  const s = useEstilos()
   return (
     <Pulsable
       style={s.tarjeta}
@@ -149,28 +152,30 @@ const TarjetaSesion = memo(function TarjetaSesion({
   )
 })
 
-const s = StyleSheet.create({
-  contenido: { gap: espacio[16] },
-  cabecera: { marginBottom: espacio[8] },
-  tarjeta: {
-    backgroundColor: tema.superficie,
-    borderRadius: radio.tarjeta,
-    padding: espacio[16],
-    gap: espacio[12],
-  },
-  titulo: { ...tipo.fila, color: tema.texto },
-  tenue: tipo.secundario,
-  etiquetas: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: espacio[8] },
-  carga: { ...tipo.secundario, color: tema.acento },
-  aviso: { ...tipo.secundario, color: tema.aviso },
-  series: { flexDirection: "row", flexWrap: "wrap", gap: espacio[4] },
-  serie: { width: 14, height: 14, borderRadius: 4 },
-  hecha: { backgroundColor: tema.exito },
-  fuera: {
-    borderStyle: "dashed",
-    borderWidth: 1,
-    borderColor: tema.aviso,
-    backgroundColor: tema.acentoSuave,
-  },
-  omitida: { backgroundColor: tema.superficieAlta },
-})
+const useEstilos = crearEstilos(({ tema, tipo }) =>
+  StyleSheet.create({
+    contenido: { gap: espacio[16] },
+    cabecera: { marginBottom: espacio[8] },
+    tarjeta: {
+      backgroundColor: tema.superficie,
+      borderRadius: radio.tarjeta,
+      padding: espacio[16],
+      gap: espacio[12],
+    },
+    titulo: { ...tipo.fila, color: tema.texto },
+    tenue: tipo.secundario,
+    etiquetas: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: espacio[8] },
+    carga: { ...tipo.secundario, color: tema.acento },
+    aviso: { ...tipo.secundario, color: tema.aviso },
+    series: { flexDirection: "row", flexWrap: "wrap", gap: espacio[4] },
+    serie: { width: 14, height: 14, borderRadius: 4 },
+    hecha: { backgroundColor: tema.exito },
+    fuera: {
+      borderStyle: "dashed",
+      borderWidth: 1,
+      borderColor: tema.aviso,
+      backgroundColor: tema.acentoSuave,
+    },
+    omitida: { backgroundColor: tema.superficieAlta },
+  }),
+)

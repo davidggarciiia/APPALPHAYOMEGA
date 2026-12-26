@@ -11,7 +11,7 @@ import {
 } from "react-native"
 
 import { BarraAjuste, type UnidadAjuste } from "../../componentes/barra-ajuste"
-import { tema, radio } from "../../tema"
+import { radio, crearEstilos, useTema } from "../../tema"
 import { leerRango, type EjercicioDelConstructor } from "./modelo"
 
 export type CampoPrescripcion = "series" | "objetivo" | "rir" | "descanso" | "carga"
@@ -50,6 +50,8 @@ export function EditorNumero({
   decimal?: boolean
   alCambiarValidez?: (valida: boolean) => void
 }): React.JSX.Element {
+  const { tema } = useTema()
+  const s = useEstilos()
   const [manual, setManual] = useState(false)
   const [texto, setTexto] = useState("")
   const anterior = useRef(valor)
@@ -155,6 +157,8 @@ export function SelectorDescanso({
   cambiar: (texto: string) => void
   nombre: string
 }): React.JSX.Element {
+  const { tema } = useTema()
+  const s = useEstilos()
   const [otro, setOtro] = useState(valor !== "" && !DESCANSOS.some((d) => d === valor))
   return (
     <View style={s.editor}>
@@ -208,6 +212,7 @@ function AjusteDescanso({
   margenInferior?: number
   aviso?: ReactNode
 }): React.JSX.Element {
+  const s = useEstilos()
   const { height } = useWindowDimensions()
   const [tecladoY, setTecladoY] = useState<number | null>(null)
   useEffect(() => {
@@ -271,6 +276,7 @@ export function AjustePrescripcion({
   margenInferior?: number
   aviso?: ReactNode
 }): React.JSX.Element {
+  const s = useEstilos()
   const [limite, setLimite] = useState<"min" | "max">("min")
   const [manualValido, setManualValido] = useState(true)
   const avisar = useRef(alCambiarValidez)
@@ -402,73 +408,80 @@ export function AjustePrescripcion({
   )
 }
 
-const s = StyleSheet.create({
-  editor: { gap: 8 },
-  titulo: { color: tema.texto, fontFamily: tema.fuenteSemi, fontSize: 14 },
-  fila: { flexDirection: "row", alignItems: "center", gap: 8 },
-  paso: {
-    width: 44,
-    height: 44,
-    alignItems: "center",
-    justifyContent: "center",
-    borderRadius: radio.celda,
-    backgroundColor: tema.superficieAlta,
-  },
-  signo: { color: tema.acento, fontFamily: tema.fuenteTexto, fontSize: 26 },
-  cifra: { flex: 1, minHeight: 44, justifyContent: "center", alignItems: "center" },
-  numero: {
-    flex: 1,
-    minHeight: 44,
-    textAlign: "center",
-    color: tema.texto,
-    fontFamily: tema.fuenteBoton,
-    fontSize: 20,
-    padding: 4,
-    fontVariant: ["tabular-nums"],
-  },
-  numeroTexto: {
-    color: tema.texto,
-    fontFamily: tema.fuenteBoton,
-    fontSize: 20,
-    fontVariant: ["tabular-nums"],
-  },
-  error: { color: tema.aviso, fontFamily: tema.fuenteTexto, fontSize: 13 },
-  chips: { flexDirection: "row", flexWrap: "wrap", gap: 6 },
-  chip: {
-    minHeight: 44,
-    minWidth: 44,
-    justifyContent: "center",
-    alignItems: "center",
-    paddingHorizontal: 12,
-    borderRadius: radio.celda,
-    borderWidth: 1,
-    borderColor: tema.bordeFuerte,
-    backgroundColor: tema.superficie,
-  },
-  chipElegido: { borderColor: tema.acento, backgroundColor: tema.acentoSuave },
-  chipTexto: { color: tema.acento, fontFamily: tema.fuenteSemi, fontSize: 13 },
-  campoTexto: {
-    minHeight: 44,
-    padding: 10,
-    borderWidth: 1,
-    borderColor: tema.bordeFuerte,
-    borderRadius: radio.campo,
-    color: tema.texto,
-    fontFamily: tema.fuenteTexto,
-  },
-  contenedor: {
-    position: "absolute",
-    left: 20,
-    right: 20,
-  },
-  encima: { marginBottom: 12 },
-  barra: {
-    padding: 12,
-    gap: 12,
-    borderRadius: radio.tarjeta,
-    borderWidth: 1,
-    borderColor: tema.bordeDestacado,
-    backgroundColor: tema.barraAjuste,
-  },
-  listo: { minHeight: 44, justifyContent: "center", alignItems: "flex-end", paddingHorizontal: 8 },
-})
+const useEstilos = crearEstilos(({ tema }) =>
+  StyleSheet.create({
+    editor: { gap: 8 },
+    titulo: { color: tema.texto, fontFamily: tema.fuenteSemi, fontSize: 14 },
+    fila: { flexDirection: "row", alignItems: "center", gap: 8 },
+    paso: {
+      width: 44,
+      height: 44,
+      alignItems: "center",
+      justifyContent: "center",
+      borderRadius: radio.celda,
+      backgroundColor: tema.superficieAlta,
+    },
+    signo: { color: tema.acento, fontFamily: tema.fuenteTexto, fontSize: 26 },
+    cifra: { flex: 1, minHeight: 44, justifyContent: "center", alignItems: "center" },
+    numero: {
+      flex: 1,
+      minHeight: 44,
+      textAlign: "center",
+      color: tema.texto,
+      fontFamily: tema.fuenteBoton,
+      fontSize: 20,
+      padding: 4,
+      fontVariant: ["tabular-nums"],
+    },
+    numeroTexto: {
+      color: tema.texto,
+      fontFamily: tema.fuenteBoton,
+      fontSize: 20,
+      fontVariant: ["tabular-nums"],
+    },
+    error: { color: tema.aviso, fontFamily: tema.fuenteTexto, fontSize: 13 },
+    chips: { flexDirection: "row", flexWrap: "wrap", gap: 6 },
+    chip: {
+      minHeight: 44,
+      minWidth: 44,
+      justifyContent: "center",
+      alignItems: "center",
+      paddingHorizontal: 12,
+      borderRadius: radio.celda,
+      borderWidth: 1,
+      borderColor: tema.bordeFuerte,
+      backgroundColor: tema.superficie,
+    },
+    chipElegido: { borderColor: tema.acento, backgroundColor: tema.acentoSuave },
+    chipTexto: { color: tema.acento, fontFamily: tema.fuenteSemi, fontSize: 13 },
+    campoTexto: {
+      minHeight: 44,
+      padding: 10,
+      borderWidth: 1,
+      borderColor: tema.bordeFuerte,
+      borderRadius: radio.campo,
+      color: tema.texto,
+      fontFamily: tema.fuenteTexto,
+    },
+    contenedor: {
+      position: "absolute",
+      left: 20,
+      right: 20,
+    },
+    encima: { marginBottom: 12 },
+    barra: {
+      padding: 12,
+      gap: 12,
+      borderRadius: radio.tarjeta,
+      borderWidth: 1,
+      borderColor: tema.bordeDestacado,
+      backgroundColor: tema.barraAjuste,
+    },
+    listo: {
+      minHeight: 44,
+      justifyContent: "center",
+      alignItems: "flex-end",
+      paddingHorizontal: 8,
+    },
+  }),
+)

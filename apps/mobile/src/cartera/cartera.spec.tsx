@@ -1,3 +1,4 @@
+import { tema } from "../tema"
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react-native"
 import type { ListadoUsuarios, ResumenUsuario } from "@alpha-omega/shared"
 import { RefreshControl, type RefreshControlProps } from "react-native"
@@ -17,6 +18,7 @@ jest.mock("expo-router", () => ({
 }))
 jest.mock("react-native-safe-area-context", () => ({
   SafeAreaView: jest.requireActual("react-native").View,
+  useSafeAreaInsets: () => ({ top: 0, right: 0, bottom: 0, left: 0 }),
 }))
 jest.mock("../lib/direccion-api", () => ({ direccionDeLaApi: () => "http://localhost:3000" }))
 jest.mock("../lib/api", () => ({ ...jest.requireActual("../lib/api"), listarUsuarios: jest.fn() }))
@@ -76,7 +78,8 @@ it("abre una fila de 72 con avatar cuadrado y expresa las bajas también en text
   jest.mocked(listarUsuarios).mockResolvedValue(listado([{ ...cliente, estado: "desactivado" }]))
   await render(<Cartera />)
   const fila = await screen.findByRole("button", { name: "Ana García. BAJA. ana@prueba.local" })
-  expect(fila).toHaveStyle({ minHeight: 72, opacity: 0.55 })
+  // Con 0,55 el nombre y el correo de la baja no pasaban el contraste en web.
+  expect(fila).toHaveStyle({ minHeight: 72, opacity: 0.9 })
   expect(screen.getByTestId("avatar-cliente-1")).toHaveStyle({
     width: 44,
     height: 44,
@@ -288,7 +291,7 @@ it("recarga al volver de la ficha y con pull-to-refresh", async () => {
       latestRef: { props: RefreshControlProps }
     }
   ).latestRef
-  expect(control.props.tintColor).toBe("#FFC34C")
+  expect(control.props.tintColor).toBe(tema.acento)
   await act(async () => {
     void control.props.onRefresh?.()
   })
@@ -313,4 +316,138 @@ it("una respuesta antigua no pisa los resultados de la búsqueda actual", async 
   await act(async () => resolverAntigua(listado()))
   expect(screen.getByText("Bea García")).toBeOnTheScreen()
   expect(screen.queryByText("Ana García")).toBeNull()
+})
+
+describe("organizar y atender clientes", () => {
+  const lia: ResumenUsuario = {
+    ...cliente,
+    id: "lia",
+    nombre: "Lía",
+    apellidos: "Álvarez",
+    email: "lia@prueba.local",
+  }
+
+  it("ordena por apellido en la cartera completa sin pedir páginas nuevas", async () => {
+    jest.mocked(listarUsuarios).mockResolvedValue(listado([cliente, lia]))
+    await render(<Cartera />)
+    const filas = () =>
+      screen
+        .getAllByRole("button", { name: /^Acciones de / })
+        .map((b) => b.props.accessibilityLabel)
+    await fireEvent.press(await screen.findByRole("button", { name: "Apellidos" }))
+    expect(filas()).toEqual(["Acciones de Lía Álvarez", "Acciones de Ana García"])
+    expect(screen.getByRole("button", { name: "Apellidos" })).toBeSelected()
+    await fireEvent.press(screen.getByRole("button", { name: "Nombre" }))
+    expect(filas()).toEqual(["Acciones de Ana García", "Acciones de Lía Álvarez"])
+    expect(listarUsuarios).toHaveBeenCalledTimes(1)
+  })
+
+  it("no ofrece ordenar una lista que todavía tiene páginas sin cargar", async () => {
+    jest.mocked(listarUsuarios).mockResolvedValue(listado([cliente, lia], 5))
+    await render(<Cartera />)
+    expect(await screen.findByText("Mostrando 2 de 5")).toBeOnTheScreen()
+    expect(screen.queryByRole("button", { name: "Apellidos" })).toBeNull()
+  })
+
+  it.each([
+    ["Valoraciones", "/entrenador/cliente/[id]/valoraciones", { id: "lia" }],
+    ["Progreso", "/entrenador/cliente/[id]/progreso", { id: "lia" }],
+    ["Ver semana", "/entrenador/cliente/[id]/entrenos", { id: "lia" }],
+    ["Plan de entrenamiento", "/entrenador/cliente/[id]/plan", { id: "lia" }],
+    ["Agenda", "/reservas", { clienteId: "lia", nombre: "Lía Álvarez" }],
+    ["Nutrición", "/nutricion/cliente/[id]", { id: "lia", nombre: "Lía Álvarez" }],
+    ["Datos y acceso", "/entrenador/cliente/[id]", { id: "lia", datos: "1" }],
+  ] as const)(
+    "abre %s de la persona elegida sin descargar fichas adicionales",
+    async (texto, pathname, params) => {
+      jest.mocked(listarUsuarios).mockResolvedValue(listado([cliente, lia]))
+      await render(<Cartera />)
+      await fireEvent.press(await screen.findByRole("button", { name: "Acciones de Lía Álvarez" }))
+      expect(screen.getByRole("header", { name: "Lía Álvarez" })).toBeOnTheScreen()
+      await fireEvent.press(screen.getByRole("button", { name: texto + " de Lía Álvarez" }))
+      expect(mockPush).toHaveBeenLastCalledWith({ pathname, params })
+      expect(listarUsuarios).toHaveBeenCalledTimes(1)
+    },
+  )
+
+  it("solo muestra gestión de acceso para una cuenta de baja, sin activar nada", async () => {
+    jest.mocked(listarUsuarios).mockResolvedValue(listado([{ ...cliente, estado: "desactivado" }]))
+    await render(<Cartera />)
+    await fireEvent.press(await screen.findByRole("button", { name: "Acciones de Ana García" }))
+    expect(screen.queryByRole("button", { name: /^Progreso de / })).toBeNull()
+    expect(screen.queryByRole("button", { name: /^Plan de entrenamiento de / })).toBeNull()
+    expect(screen.queryByRole("button", { name: /^Agenda de / })).toBeNull()
+    expect(screen.queryByRole("button", { name: /^Nutrición de / })).toBeNull()
+    await fireEvent.press(screen.getByRole("button", { name: "Datos y acceso de Ana García" }))
+    expect(mockPush).toHaveBeenCalledWith({
+      pathname: "/entrenador/cliente/[id]",
+      params: { id: cliente.id, datos: "1" },
+    })
+  })
+
+  it("una cuenta pendiente permite preparar su plan o gestionar la activación", async () => {
+    jest.mocked(listarUsuarios).mockResolvedValue(listado([{ ...cliente, estado: "pendiente" }]))
+    await render(<Cartera />)
+    await fireEvent.press(await screen.findByRole("button", { name: "Acciones de Ana García" }))
+    expect(
+      screen.getByRole("button", { name: "Plan de entrenamiento de Ana García" }),
+    ).toBeOnTheScreen()
+    expect(
+      screen.getByRole("button", { name: "Datos y activación de Ana García" }),
+    ).toBeOnTheScreen()
+    expect(screen.queryByRole("button", { name: /^Progreso de / })).toBeNull()
+    expect(screen.queryByRole("button", { name: /^Agenda de / })).toBeNull()
+    await fireEvent.press(screen.getByRole("button", { name: "Cerrar" }))
+    expect(mockPush).not.toHaveBeenCalled()
+  })
+
+  it("al buscar desactiva los atajos anteriores hasta recibir la lista correcta", async () => {
+    jest.useFakeTimers()
+    await render(<Cartera />)
+    await act(async () => undefined)
+    const buscar = screen.getByLabelText("Buscar cliente")
+    expect(buscar).toHaveProp("maxLength", 80)
+    await fireEvent.changeText(buscar, "Lía")
+    expect(screen.queryByRole("button", { name: "Acciones de Ana García" })).toBeNull()
+    jest.mocked(listarUsuarios).mockResolvedValueOnce(listado([lia]))
+    await act(async () => jest.advanceTimersByTime(300))
+    expect(screen.getByRole("button", { name: "Acciones de Lía Álvarez" })).toBeEnabled()
+    expect(screen.queryByText("Ana García")).toBeNull()
+  })
+
+  it("permite restablecer búsqueda y estado de una vez tras un resultado vacío", async () => {
+    jest.useFakeTimers()
+    await render(<Cartera />)
+    await fireEvent.changeText(screen.getByLabelText("Buscar cliente"), "nadie")
+    await act(async () => jest.advanceTimersByTime(300))
+    jest.mocked(listarUsuarios).mockResolvedValueOnce(listado([]))
+    await fireEvent.press(screen.getByRole("button", { name: "PENDIENTES DE ACTIVAR" }))
+    await fireEvent.press(screen.getByRole("button", { name: "Quitar filtros" }))
+    expect(screen.getByRole("button", { name: "TODOS" })).toBeSelected()
+    expect(screen.getByLabelText("Buscar cliente")).toHaveProp("value", "")
+    expect(screen.getByText("Ana García")).toBeOnTheScreen()
+  })
+
+  it("una revocación al continuar la paginación oculta la página previa y no reintenta", async () => {
+    jest.mocked(listarUsuarios).mockResolvedValueOnce(listado([cliente], 2))
+    await render(<Cartera />)
+    await screen.findByText("Mostrando 1 de 2")
+    jest.mocked(listarUsuarios).mockRejectedValueOnce(new ErrorDePermiso())
+    await fireEvent.press(screen.getByRole("button", { name: /^Cargar más clientes/ }))
+    expect(await screen.findByRole("alert")).toHaveTextContent(/No tienes permiso/)
+    expect(screen.queryByText("Ana García")).toBeNull()
+    expect(screen.queryByRole("button", { name: /^Cargar más clientes/ })).toBeNull()
+  })
+
+  it("un perfil ajeno al entrenador no consulta la cartera ni ve el alta", async () => {
+    jest.mocked(useSesion).mockReturnValue({
+      ...useSesion(),
+      estado: { fase: "dentro", tokenAcceso: "otro", usuario: cliente },
+    })
+    await render(<Cartera />)
+    expect(listarUsuarios).not.toHaveBeenCalled()
+    expect(screen.queryByText("Ana García")).toBeNull()
+    expect(screen.queryByText("+ NUEVO")).toBeNull()
+    expect(screen.getByText(/cuenta de entrenador/)).toBeOnTheScreen()
+  })
 })

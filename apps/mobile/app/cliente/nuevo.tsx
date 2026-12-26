@@ -1,22 +1,22 @@
 import { zodResolver } from "@hookform/resolvers/zod"
 import { useLocalSearchParams, useRouter } from "expo-router"
-import { useState } from "react"
+import { useEffect, useRef, useState } from "react"
 import { Controller, useForm } from "react-hook-form"
-import { StyleSheet, Text } from "react-native"
+import { StyleSheet, Text, View } from "react-native"
 import { CrearUsuarioSchema, type CrearUsuario } from "@alpha-omega/shared"
 
 import {
   AvisoDeError,
   BotonEnlace,
   BotonPrincipal,
-  BotonSecundario,
   Campo,
   PantallaDeFormulario,
 } from "../../src/componentes/formulario"
 import { ErrorDelServidor, crearUsuario } from "../../src/lib/api"
 import { faltaDe } from "../../src/lib/errores"
 import { useSesion } from "../../src/sesion"
-import { tema, tipo } from "../../src/tema"
+import { crearEstilos, espacio } from "../../src/tema"
+import type { PeticionAutenticada } from "../../src/lib/peticion-autenticada"
 
 /**
  * Que perfil se esta creando.
@@ -32,12 +32,11 @@ const PERFILES = {
   cliente: {
     titulo: "Nuevo cliente",
     explicacion:
-      "Se crea al momento y le llega un correo para que elija su contraseña. Puedes asignarle entrenos antes de que lo abra.",
+      "Le enviaremos un enlace de activación y abriremos su valoración inicial. Empezarás por las seis fotos.",
   },
   nutricionista: {
     titulo: "Nuevo nutricionista",
-    explicacion:
-      "Podrá editar las dietas de los clientes que tú le asignes, y no verá absolutamente nada del resto.",
+    explicacion: "Podrá ver y editar las dietas de los clientes que le asignes.",
   },
 }
 
@@ -49,22 +48,44 @@ const PERFILES = {
  */
 export default function NuevoCliente(): React.JSX.Element {
   const { estado, pedir } = useSesion()
-  const router = useRouter()
   const parametros = useLocalSearchParams<{ rol?: string | string[] }>()
-  const [errorGeneral, setErrorGeneral] = useState<string | null>(null)
-  const [clienteCreado, setClienteCreado] = useState<{
-    id: string
-    correoEnviado: boolean
-  } | null>(null)
-
-  // El parametro llega de fuera: solo se acepta si es uno de los dos perfiles
-  // que esta pantalla sabe crear. Cualquier otra cosa da de alta a un cliente.
   const pedido = Array.isArray(parametros.rol) ? parametros.rol[0] : parametros.rol
   const rol = pedido === "nutricionista" ? "nutricionista" : "cliente"
+  if (estado.fase !== "dentro" || estado.usuario.rol !== "entrenador") {
+    return (
+      <PantallaDeFormulario sinTarjeta>
+        <AvisoDeError mensaje="No tienes permiso para dar de alta a otras personas." />
+      </PantallaDeFormulario>
+    )
+  }
+  return <Alta key={rol} rol={rol} pedir={pedir} />
+}
+
+const DUPLICADO = "Ya existe una cuenta con ese correo."
+
+function Alta({
+  rol,
+  pedir,
+}: {
+  rol: keyof typeof PERFILES
+  pedir: PeticionAutenticada
+}): React.JSX.Element {
+  const estilos = useEstilos()
+  const router = useRouter()
+  const [errorGeneral, setErrorGeneral] = useState<string | null>(null)
+  const vigente = useRef(true)
+  const enviando = useRef(false)
+  useEffect(() => {
+    vigente.current = true
+    return () => {
+      vigente.current = false
+    }
+  }, [])
   const perfil = PERFILES[rol]
 
   const {
     control,
+    setFocus,
     handleSubmit,
     formState: { errors, isSubmitting },
   } = useForm<CrearUsuario>({
@@ -72,18 +93,25 @@ export default function NuevoCliente(): React.JSX.Element {
     defaultValues: { nombre: "", apellidos: "", email: "", rol },
   })
 
-  const tokenAcceso = estado.fase === "dentro" ? estado.tokenAcceso : null
-
   const enviar = handleSubmit(async (datos) => {
-    if (tokenAcceso === null) return
+    if (!vigente.current || enviando.current) return
+    enviando.current = true
 
     setErrorGeneral(null)
 
     try {
       const creado = await crearUsuario(pedir, { ...datos, rol })
 
+      if (!vigente.current) return
       if (rol === "cliente") {
-        setClienteCreado(creado)
+        router.replace({
+          pathname: "/entrenador/cliente/[id]/valoraciones",
+          params: {
+            id: creado.id,
+            valoracionInicial: "1",
+            correoFallido: creado.correoEnviado ? "0" : "1",
+          },
+        })
         return
       }
 
@@ -92,129 +120,127 @@ export default function NuevoCliente(): React.JSX.Element {
         params: { id: creado.id, correoFallido: creado.correoEnviado ? "0" : "1" },
       })
     } catch (error) {
+      if (!vigente.current) return
       if (error instanceof ErrorDelServidor && error.codigo === 409) {
-        setErrorGeneral("Ya existe una cuenta con ese correo.")
+        setErrorGeneral(DUPLICADO)
         return
       }
 
       setErrorGeneral(faltaDe(error, "No hemos podido crear la cuenta.").texto)
+    } finally {
+      enviando.current = false
     }
   })
 
-  if (clienteCreado)
-    return (
-      <PantallaDeFormulario>
-        <Text style={estilos.titulo} accessibilityRole="header">
-          Cliente creado
+  return (
+    <PantallaDeFormulario sinTarjeta>
+      <View style={estilos.cuerpo}>
+        <Text style={estilos.titulo} accessibilityRole="header" aria-level={2}>
+          {perfil.titulo}
         </Text>
-        {!clienteCreado.correoEnviado && (
-          <AvisoDeError mensaje="La cuenta se ha creado, pero no se pudo enviar el correo de activación. Puedes reenviarlo desde Datos y acceso." />
+        <Text style={estilos.detalle}>{perfil.explicacion}</Text>
+
+        <Controller
+          control={control}
+          name="nombre"
+          render={({ field: { onChange, onBlur, value, ref } }) => (
+            <Campo
+              etiqueta="Nombre"
+              value={value}
+              onChangeText={onChange}
+              onBlur={onBlur}
+              autoComplete="off"
+              editable={!isSubmitting}
+              refCampo={ref}
+              autoCapitalize="words"
+              placeholder="Ej. Lara"
+              maxLength={80}
+              returnKeyType="next"
+              submitBehavior="submit"
+              onSubmitEditing={() => setFocus("apellidos")}
+              autoFocus
+              error={errors.nombre !== undefined ? "Escribe su nombre" : undefined}
+            />
+          )}
+        />
+
+        <Controller
+          control={control}
+          name="apellidos"
+          render={({ field: { onChange, onBlur, value, ref } }) => (
+            <Campo
+              etiqueta="Apellidos"
+              value={value ?? ""}
+              onChangeText={onChange}
+              onBlur={onBlur}
+              autoComplete="off"
+              editable={!isSubmitting}
+              refCampo={ref}
+              autoCapitalize="words"
+              placeholder="Opcional"
+              maxLength={120}
+              returnKeyType="next"
+              submitBehavior="submit"
+              onSubmitEditing={() => setFocus("email")}
+              error={errors.apellidos ? "Usa hasta 120 caracteres" : undefined}
+            />
+          )}
+        />
+
+        <Controller
+          control={control}
+          name="email"
+          render={({ field: { onChange, onBlur, value, ref } }) => (
+            <Campo
+              etiqueta="Correo"
+              value={value}
+              onChangeText={(texto) => {
+                setErrorGeneral(null)
+                onChange(texto)
+              }}
+              onBlur={onBlur}
+              autoComplete="off"
+              editable={!isSubmitting}
+              refCampo={ref}
+              keyboardType="email-address"
+              returnKeyType="done"
+              onSubmitEditing={() => {
+                if (!isSubmitting) void enviar()
+              }}
+              autoCapitalize="none"
+              autoCorrect={false}
+              placeholder="nombre@correo.com"
+              error={errors.email !== undefined ? "Revisa el correo" : undefined}
+            />
+          )}
+        />
+
+        <Text style={estilos.detalle}>
+          Puedes corregir el correo en su ficha hasta que active la cuenta.
+        </Text>
+
+        {errorGeneral !== null && <AvisoDeError mensaje={errorGeneral} />}
+
+        {rol === "cliente" && errorGeneral === DUPLICADO && (
+          <BotonEnlace texto="Buscar en clientes" onPress={() => router.replace("/cartera")} />
         )}
         <BotonPrincipal
-          texto="Valoración inicial"
-          onPress={() =>
-            router.replace({
-              pathname: "/entrenador/cliente/[id]",
-              params: { id: clienteCreado.id, valoracionInicial: "1" },
-            })
-          }
+          flecha
+          texto="Dar de alta"
+          onPress={() => void enviar()}
+          ocupado={isSubmitting}
         />
-        <BotonSecundario
-          texto="Crear plan"
-          onPress={() =>
-            router.replace({
-              pathname: "/entrenador/cliente/[id]/plan",
-              params: { id: clienteCreado.id },
-            })
-          }
-        />
-        <BotonSecundario
-          texto="Datos y acceso"
-          onPress={() =>
-            router.replace({
-              pathname: "/cliente/[id]",
-              params: {
-                id: clienteCreado.id,
-                correoFallido: clienteCreado.correoEnviado ? "0" : "1",
-              },
-            })
-          }
-        />
-      </PantallaDeFormulario>
-    )
 
-  return (
-    <PantallaDeFormulario>
-      <Text style={estilos.titulo}>{perfil.titulo}</Text>
-      <Text style={estilos.detalle}>{perfil.explicacion}</Text>
-
-      <Controller
-        control={control}
-        name="nombre"
-        render={({ field: { onChange, onBlur, value } }) => (
-          <Campo
-            etiqueta="Nombre"
-            value={value}
-            onChangeText={onChange}
-            onBlur={onBlur}
-            autoFocus
-            error={errors.nombre !== undefined ? "Escribe su nombre" : undefined}
-          />
-        )}
-      />
-
-      <Controller
-        control={control}
-        name="apellidos"
-        render={({ field: { onChange, onBlur, value } }) => (
-          <Campo
-            etiqueta="Apellidos"
-            value={value ?? ""}
-            onChangeText={onChange}
-            onBlur={onBlur}
-            error={errors.apellidos?.message}
-          />
-        )}
-      />
-
-      <Controller
-        control={control}
-        name="email"
-        render={({ field: { onChange, onBlur, value } }) => (
-          <Campo
-            etiqueta="Correo"
-            value={value}
-            onChangeText={onChange}
-            onBlur={onBlur}
-            keyboardType="email-address"
-            autoCapitalize="none"
-            autoCorrect={false}
-            placeholder="cliente@correo.com"
-            error={errors.email !== undefined ? "Revisa el correo" : undefined}
-          />
-        )}
-      />
-
-      <Text style={estilos.detalle}>
-        Si lo tecleas mal podrás corregirlo desde su ficha, mientras no haya activado la cuenta.
-      </Text>
-
-      {errorGeneral !== null && <AvisoDeError mensaje={errorGeneral} />}
-
-      <BotonPrincipal texto="Dar de alta" onPress={() => void enviar()} ocupado={isSubmitting} />
-
-      <BotonEnlace texto="Cancelar" onPress={() => router.back()} />
+        <BotonEnlace texto="Cancelar" deshabilitado={isSubmitting} onPress={() => router.back()} />
+      </View>
     </PantallaDeFormulario>
   )
 }
 
-const estilos = StyleSheet.create({
-  titulo: { ...tipo.tituloPantalla, color: tema.texto },
-  detalle: {
-    fontFamily: tema.fuenteTexto,
-    color: tema.textoTenue,
-    fontSize: 12,
-    marginTop: 8,
-    lineHeight: 17,
-  },
-})
+const useEstilos = crearEstilos(({ tipo, tema }) =>
+  StyleSheet.create({
+    cuerpo: { width: "100%", maxWidth: 540, alignSelf: "center", paddingVertical: espacio[12] },
+    titulo: { ...tipo.seccion, fontSize: 26, lineHeight: 32, color: tema.texto },
+    detalle: { ...tipo.secundario, color: tema.textoTenue, marginTop: espacio[8] },
+  }),
+)

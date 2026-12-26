@@ -12,7 +12,7 @@ import {
 import { AvisoDeError, BotonEnlace } from "../componentes/formulario"
 import type { ApiEntrenamiento } from "../entrenamiento/api"
 import { PrescripcionVisible } from "../entrenamiento/resultado"
-import { espacio, tema, tipo } from "../tema"
+import { espacio, crearEstilos } from "../tema"
 import { ErrorDePermiso, ErrorDeSesion } from "../lib/http"
 import { ComentariosRevision } from "./comentarios-revision"
 import { DialogoResponder, textoDeMolestia } from "./ficha/atencion"
@@ -34,6 +34,7 @@ export function EjerciciosRevision({
   nuevoId?: () => string
   sinAcceso: (causa: unknown) => void
 }): React.JSX.Element {
+  const s = useEstilos()
   const [comentarios, setComentarios] = useState<ComentarioSesion[]>([])
   const [molestias, setMolestias] = useState<Molestia[]>([])
   const [historial, setHistorial] = useState<ListadoResultados["resultados"]>([])
@@ -207,12 +208,14 @@ export function EjerciciosRevision({
   )
 }
 
-const s = StyleSheet.create({
-  contenido: { gap: espacio[24] },
-  comentar: { minWidth: 68, minHeight: 44, justifyContent: "center", alignItems: "flex-end" },
-  enlace: { ...tipo.secundario, color: tema.textoSecundario },
-  pie: { gap: espacio[8] },
-  proxima: { ...tipo.secundario },
-  aviso: { ...tipo.secundario, color: tema.aviso },
-  molestia: { gap: espacio[4] },
-})
+const useEstilos = crearEstilos(({ tipo, tema }) =>
+  StyleSheet.create({
+    contenido: { gap: espacio[24] },
+    comentar: { minWidth: 68, minHeight: 44, justifyContent: "center", alignItems: "flex-end" },
+    enlace: { ...tipo.secundario, color: tema.textoSecundario },
+    pie: { gap: espacio[8] },
+    proxima: { ...tipo.secundario },
+    aviso: { ...tipo.secundario, color: tema.aviso },
+    molestia: { gap: espacio[4] },
+  }),
+)

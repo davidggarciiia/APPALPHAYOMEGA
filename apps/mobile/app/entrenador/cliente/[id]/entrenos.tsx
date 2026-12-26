@@ -8,9 +8,10 @@ import {
 import { SemanaEntrenamiento } from "../../../../src/entrenamiento/semana"
 import { useEntrenamiento } from "../../../../src/entrenamiento/use-entrenamiento"
 import { useSesion } from "../../../../src/sesion"
-import { tema } from "../../../../src/tema"
+import { useTema } from "../../../../src/tema"
 
 export default function EntrenosCliente(): React.JSX.Element {
+  const { tema } = useTema()
   const { id, nombre } = useLocalSearchParams<{ id: string; nombre?: string }>()
   const { estado } = useSesion()
   const api = useEntrenamiento()

@@ -1,19 +1,22 @@
 import { useFocusEffect, useRouter } from "expo-router"
-import { useCallback, useEffect, useRef, useState } from "react"
+import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import {
   FlatList,
+  Platform,
   Pressable,
   RefreshControl,
   ScrollView,
   StyleSheet,
   Text,
   TextInput,
+  useWindowDimensions,
   View,
 } from "react-native"
 import { SafeAreaView } from "react-native-safe-area-context"
 import type { EstadoUsuario, ResumenUsuario } from "@alpha-omega/shared"
 import Svg, { Circle, Path } from "react-native-svg"
 
+import { AccionesCliente } from "../src/cartera/acciones-cliente"
 import { Aviso } from "../src/componentes/aviso"
 import { BotonEnlace, BotonPrincipal, BotonSecundario } from "../src/componentes/botones"
 import { Esqueleto, GrupoEsqueletos } from "../src/componentes/esqueleto"
@@ -23,7 +26,7 @@ import { Pulsable } from "../src/componentes/pulsable"
 import { listarUsuarios } from "../src/lib/api"
 import { faltaDe, type Falta } from "../src/lib/errores"
 import { useSesion } from "../src/sesion"
-import { alto, espacio, radio, tema, tipo } from "../src/tema"
+import { alto, espacio, radio, crearEstilos, useTema } from "../src/tema"
 
 /**
  * Cuantos clientes se piden de una vez.
@@ -54,6 +57,8 @@ type Fase = "cargando" | "listo" | "error"
  * trabajo diario en un listin de todo el mundo.
  */
 export default function Cartera(): React.JSX.Element {
+  const { tema } = useTema()
+  const estilos = useEstilos()
   const { estado: sesion, pedir } = useSesion()
   const router = useRouter()
 
@@ -66,8 +71,15 @@ export default function Cartera(): React.JSX.Element {
   const [fase, setFase] = useState<Fase>("cargando")
   const [actualizando, setActualizando] = useState(false)
   const [refrescando, setRefrescando] = useState(false)
-  const [clientes, setClientes] = useState<ResumenUsuario[]>([])
-  const [total, setTotal] = useState(0)
+  const [ultima, setUltima] = useState<{
+    clientes: ResumenUsuario[]
+    total: number
+    filtro: EstadoUsuario | null
+    busqueda: string
+  }>({ clientes: [], total: 0, filtro: null, busqueda: "" })
+  const { clientes, total } = ultima
+  const [porApellidos, setPorApellidos] = useState(false)
+  const [elegido, setElegido] = useState<string | null>(null)
   const [cargandoMas, setCargandoMas] = useState(false)
   const [falloMas, setFalloMas] = useState(false)
   // Cada carga completa abre una generacion nueva: un "cargar mas" que sale de una
@@ -79,7 +91,8 @@ export default function Cartera(): React.JSX.Element {
     sesionCaducada: false,
   })
 
-  const tokenAcceso = sesion.fase === "dentro" ? sesion.tokenAcceso : null
+  const tokenAcceso =
+    sesion.fase === "dentro" && sesion.usuario.rol === "entrenador" ? sesion.tokenAcceso : null
 
   // Preguntar en cada pulsacion son diez peticiones para escribir "Fernandez", y
   // las respuestas pueden llegar desordenadas. Se espera a que pare de teclear.
@@ -105,6 +118,7 @@ export default function Cartera(): React.JSX.Element {
     generacion.current += 1
     setCargandoMas(false)
     setFalloMas(false)
+    setElegido(null)
     setActualizando(true)
 
     listarUsuarios(pedir, {
@@ -118,8 +132,7 @@ export default function Cartera(): React.JSX.Element {
         if (!vigente) return
 
         generacion.current += 1
-        setClientes(listado.usuarios)
-        setTotal(listado.total)
+        setUltima({ clientes: listado.usuarios, total: listado.total, filtro, busqueda })
         setFase("listo")
         setActualizando(false)
         setRefrescando(false)
@@ -135,6 +148,7 @@ export default function Cartera(): React.JSX.Element {
 
     return () => {
       vigente = false
+      generacion.current += 1
     }
   }, [tokenAcceso, pedir, busqueda, filtro, intento])
 
@@ -155,6 +169,7 @@ export default function Cartera(): React.JSX.Element {
   )
 
   const cargarMas = (): void => {
+    if (actualizando || cargandoMas || cambiando) return
     const mia = generacion.current
     setCargandoMas(true)
     setFalloMas(false)
@@ -169,23 +184,53 @@ export default function Cartera(): React.JSX.Element {
         if (mia !== generacion.current) return
 
         // Si alguien se da de alta mientras tanto, la pagina siguiente repite filas.
-        setClientes((previos) => [
-          ...previos,
-          ...listado.usuarios.filter((nuevo) => !previos.some(({ id }) => id === nuevo.id)),
-        ])
-        setTotal(listado.total)
+        const ids = new Set(clientes.map((c) => c.id))
+        const nuevos = listado.usuarios.filter((c) => !ids.has(c.id))
+        // Si las altas o bajas mueven la página completa, no repetimos el
+        // mismo desplazamiento para siempre ni mostramos un total desfasado.
+        if (nuevos.length === 0 || clientes.length + nuevos.length > listado.total) {
+          setIntento((n) => n + 1)
+          return
+        }
+        setUltima({ clientes: [...clientes, ...nuevos], total: listado.total, filtro, busqueda })
         setCargandoMas(false)
       })
-      .catch(() => {
+      .catch((causa: unknown) => {
         if (mia !== generacion.current) return
-
-        setFalloMas(true)
+        const falta = faltaDe(causa, "No hemos podido cargar más clientes.")
+        if (!falta.reintentable) {
+          setFallo(falta)
+          setElegido(null)
+          setFase("error")
+        } else setFalloMas(true)
         setCargandoMas(false)
       })
   }
 
   const hayFiltroPuesto = busqueda !== "" || filtro !== null
   const recortada = clientes.length < total
+  // La consulta del servidor va con retardo. Durante esos 300 ms la persona
+  // de la búsqueda anterior ya no es una opción válida para abrir una ficha.
+  const cambiando = ultima.busqueda !== texto.trim() || ultima.filtro !== filtro
+  const ordenadas = useMemo(() => {
+    if (!porApellidos || recortada) return clientes
+    return [...clientes].sort(
+      (a, b) =>
+        (a.apellidos || a.nombre).localeCompare(b.apellidos || b.nombre, "es") ||
+        a.nombre.localeCompare(b.nombre, "es") ||
+        a.id.localeCompare(b.id),
+    )
+  }, [clientes, porApellidos, recortada])
+  const seleccionado = elegido && !cambiando ? clientes.find((c) => c.id === elegido) : undefined
+
+  if (!tokenAcceso)
+    return (
+      <View style={estilos.error}>
+        <Text style={estilos.nombre} accessibilityRole="alert">
+          Esta pantalla requiere una cuenta de entrenador.
+        </Text>
+      </View>
+    )
 
   return (
     <SafeAreaView edges={["left", "right"]} style={estilos.pantalla}>
@@ -206,12 +251,24 @@ export default function Cartera(): React.JSX.Element {
             placeholder="Buscar por nombre o correo"
             placeholderTextColor={tema.textoTenue}
             selectionColor={tema.acento}
-            accessibilityLabel="Buscar cliente"
-            accessibilityState={{ busy: actualizando }}
+            accessibilityLabel={
+              Platform.OS === "web" ? "Buscar por nombre o correo" : "Buscar cliente"
+            }
+            accessibilityState={{ busy: actualizando || cambiando }}
+            maxLength={80}
             autoCorrect={false}
             autoCapitalize="none"
             returnKeyType="search"
           />
+          {!!texto && (
+            <BotonEnlace
+              texto="Borrar"
+              onPress={() => {
+                setTexto("")
+                setBusqueda("")
+              }}
+            />
+          )}
         </View>
       </View>
 
@@ -260,8 +317,35 @@ export default function Cartera(): React.JSX.Element {
             </View>
           ) : (
             <View style={estilos.flexible}>
+              <View style={estilos.resumen}>
+                <Text style={estilos.cuenta} accessibilityLiveRegion="polite">
+                  {actualizando || cambiando
+                    ? "Buscando…"
+                    : total + (total === 1 ? " cliente" : " clientes")}
+                </Text>
+                {!cambiando && !recortada && clientes.length > 1 && (
+                  <View style={estilos.orden} accessibilityLabel="Orden de los clientes">
+                    {(["Nombre", "Apellidos"] as const).map((criterio) => {
+                      const activo = porApellidos === (criterio === "Apellidos")
+                      return (
+                        <Pulsable
+                          key={criterio}
+                          accessibilityState={{ selected: activo }}
+                          accessibilityHint={`Ordenar la cartera por ${criterio.toLowerCase()}`}
+                          onPress={() => setPorApellidos(criterio === "Apellidos")}
+                          style={estilos.criterio}
+                        >
+                          <Text style={[estilos.criterioTexto, activo && estilos.criterioActivo]}>
+                            {criterio}
+                          </Text>
+                        </Pulsable>
+                      )
+                    })}
+                  </View>
+                )}
+              </View>
               <FlatList
-                data={clientes}
+                data={cambiando ? [] : ordenadas}
                 keyExtractor={(cliente) => cliente.id}
                 contentContainerStyle={estilos.lista}
                 keyboardShouldPersistTaps="handled"
@@ -280,28 +364,40 @@ export default function Cartera(): React.JSX.Element {
                 renderItem={({ item }) => (
                   <Fila
                     cliente={item}
+                    acciones={() => setElegido(item.id)}
                     onAbrir={() => {
                       router.push({ pathname: "/entrenador/cliente/[id]", params: { id: item.id } })
                     }}
                   />
                 )}
                 ListEmptyComponent={
-                  <View style={estilos.vacio}>
-                    <Icono nombre="clientes" color={tema.textoTenue} tamano={48} />
-                    <Text style={estilos.textoVacio} accessibilityRole="header">
-                      {hayFiltroPuesto ? "Nadie coincide" : "Aún no tienes clientes"}
-                    </Text>
-                    {!hayFiltroPuesto && (
-                      <BotonSecundario
-                        texto="Dar de alta"
-                        sinMargen
-                        onPress={() => router.push("/cliente/nuevo")}
-                      />
-                    )}
-                  </View>
+                  cambiando ? undefined : (
+                    <View style={estilos.vacio}>
+                      <Icono nombre="clientes" color={tema.textoTenue} tamano={48} />
+                      <Text style={estilos.textoVacio} accessibilityRole="header">
+                        {hayFiltroPuesto ? "Nadie coincide" : "Aún no tienes clientes"}
+                      </Text>
+                      {hayFiltroPuesto ? (
+                        <BotonEnlace
+                          texto="Quitar filtros"
+                          onPress={() => {
+                            setTexto("")
+                            setBusqueda("")
+                            setFiltro(null)
+                          }}
+                        />
+                      ) : (
+                        <BotonSecundario
+                          texto="Dar de alta"
+                          sinMargen
+                          onPress={() => router.push("/cliente/nuevo")}
+                        />
+                      )}
+                    </View>
+                  )
                 }
                 ListFooterComponent={
-                  recortada ? (
+                  recortada && !cambiando ? (
                     <View style={estilos.piePagina}>
                       <Text style={estilos.pie}>
                         {`Mostrando ${String(clientes.length)} de ${String(total)}`}
@@ -323,6 +419,16 @@ export default function Cartera(): React.JSX.Element {
           )}
         </>
       )}
+      {fase === "listo" && (
+        <AccionesCliente
+          cliente={seleccionado}
+          cerrar={() => setElegido(null)}
+          abrir={(destino) => {
+            setElegido(null)
+            router.push(destino)
+          }}
+        />
+      )}
       <View testID="nuevo-cliente" style={estilos.nuevo}>
         <BotonPrincipal
           texto="+ NUEVO"
@@ -338,43 +444,77 @@ export default function Cartera(): React.JSX.Element {
 
 function Fila({
   cliente,
+  acciones,
   onAbrir,
 }: {
+  acciones: () => void
   cliente: ResumenUsuario
   onAbrir: () => void
 }): React.JSX.Element {
+  const estilos = useEstilos()
   const nombreCompleto = [cliente.nombre, cliente.apellidos].filter(Boolean).join(" ")
   const deBaja = cliente.estado === "desactivado"
-
+  const { tema } = useTema()
+  const { width, fontScale } = useWindowDimensions()
+  const estrecha = width < 380 || fontScale > 1.15
   return (
-    <Pulsable
-      style={[estilos.fila, deBaja && estilos.filaApagada]}
-      onPress={onAbrir}
-      // Un lector de pantalla lee la fila entera de una vez en lugar de tres
-      // trozos sueltos, que es como se pierde el estado.
-      accessible
-      accessibilityRole="button"
-      accessibilityLabel={`${nombreCompleto}. ${ETIQUETA_DE_ESTADO[cliente.estado]}. ${cliente.email}`}
-      accessibilityHint="Abre su ficha"
-    >
-      <View testID={`avatar-${cliente.id}`} style={estilos.avatar}>
-        <Text style={estilos.inicial}>{cliente.nombre.slice(0, 1).toUpperCase()}</Text>
-      </View>
-      <View style={estilos.datos}>
-        <Text style={estilos.nombre} numberOfLines={1}>
-          {nombreCompleto}
-        </Text>
-        <Text style={estilos.correo} numberOfLines={1}>
-          {cliente.email}
-        </Text>
-      </View>
+    <View style={estilos.linea}>
+      <Pulsable
+        style={[estilos.fila, deBaja && estilos.filaApagada]}
+        onPress={onAbrir}
+        // Un lector de pantalla lee la fila entera de una vez en lugar de tres
+        // trozos sueltos, que es como se pierde el estado.
+        accessible
+        accessibilityRole="button"
+        accessibilityLabel={
+          Platform.OS === "web"
+            ? undefined
+            : `${nombreCompleto}. ${ETIQUETA_DE_ESTADO[cliente.estado]}. ${cliente.email}`
+        }
+        accessibilityHint="Abre su ficha"
+      >
+        <View testID={`avatar-${cliente.id}`} style={estilos.avatar}>
+          <Text aria-hidden style={estilos.inicial} maxFontSizeMultiplier={1.15}>
+            {cliente.nombre.slice(0, 1).toUpperCase()}
+            {cliente.apellidos?.slice(0, 1).toUpperCase()}
+          </Text>
+        </View>
+        <View style={estilos.datos}>
+          <Text style={estilos.nombre} numberOfLines={2}>
+            {nombreCompleto}
+          </Text>
+          <Text style={estilos.correo} numberOfLines={1}>
+            {cliente.email}
+          </Text>
+          {estrecha && (
+            <View style={estilos.etiqueta}>
+              <InsigniaDeEstado estado={cliente.estado} />
+            </View>
+          )}
+        </View>
 
-      <InsigniaDeEstado estado={cliente.estado} />
-    </Pulsable>
+        {!estrecha && <InsigniaDeEstado estado={cliente.estado} />}
+      </Pulsable>
+      <Pulsable
+        style={estilos.acciones}
+        accessibilityLabel={`Acciones de ${nombreCompleto}`}
+        accessibilityHint="Abre los accesos rápidos del cliente"
+        onPress={acciones}
+      >
+        <View aria-hidden>
+          <Svg width={24} height={24} viewBox="0 0 24 24">
+            {[5, 12, 19].map((x) => (
+              <Circle key={x} cx={x} cy={12} r={1.8} fill={tema.textoSecundario} />
+            ))}
+          </Svg>
+        </View>
+      </Pulsable>
+    </View>
   )
 }
 
 function CargaCartera(): React.JSX.Element {
+  const estilos = useEstilos()
   return (
     <View accessibilityLabel="Cargando tu cartera" accessibilityState={{ busy: true }}>
       <GrupoEsqueletos>
@@ -401,87 +541,110 @@ function CargaCartera(): React.JSX.Element {
   )
 }
 
-const estilos = StyleSheet.create({
-  pantalla: { flex: 1, backgroundColor: "transparent" },
-  flexible: { flex: 1 },
-  margenBuscador: { paddingHorizontal: espacio[20], paddingTop: espacio[8] },
-  buscador: {
-    flexDirection: "row",
-    alignItems: "center",
-    paddingHorizontal: espacio[12],
-    gap: espacio[8],
-    backgroundColor: tema.superficie,
-    borderWidth: 1,
-    borderColor: tema.bordeFuerte,
-    borderRadius: radio.campo,
-  },
-  buscadorEnfocado: { borderColor: tema.acento },
-  campo: {
-    ...tipo.cuerpo,
-    flex: 1,
-    minWidth: 0,
-    color: tema.texto,
-    minHeight: alto.campo,
-    paddingVertical: espacio[12],
-  },
-  tiraFiltros: { flexGrow: 0, flexShrink: 0 },
-  filtros: {
-    flexDirection: "row",
-    gap: espacio[8],
-    paddingHorizontal: espacio[20],
-    paddingTop: espacio[16],
-    paddingBottom: espacio[16],
-  },
-  filtro: {
-    borderColor: tema.bordeFuerte,
-    borderWidth: 1,
-    borderRadius: radio.pastilla,
-    paddingHorizontal: espacio[12],
-    height: 40,
-    justifyContent: "center",
-  },
-  filtroPuesto: { backgroundColor: tema.acentoSuave, borderColor: tema.acento },
-  textoFiltro: {
-    fontFamily: tema.fuenteSemi,
-    color: tema.textoTenue,
-    fontSize: 12,
-    letterSpacing: 1,
-  },
-  textoFiltroPuesto: { color: tema.acento },
-  lista: { paddingHorizontal: espacio[20], paddingBottom: 92, gap: espacio[8], flexGrow: 1 },
-  fila: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    backgroundColor: tema.superficie,
-    borderColor: tema.borde,
-    borderWidth: 1,
-    borderRadius: radio.tarjetaInterna,
-    paddingHorizontal: espacio[12],
-    paddingVertical: espacio[12],
-    minHeight: 72,
-    gap: espacio[12],
-  },
-  filaApagada: { opacity: 0.55 },
-  avatar: {
-    width: 44,
-    height: 44,
-    borderRadius: radio.campo,
-    backgroundColor: tema.fondo,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  inicial: { color: tema.texto, fontFamily: tema.fuenteBoton, fontSize: 18 },
-  datos: { flex: 1, minWidth: 0, gap: espacio[4] },
-  nombre: { ...tipo.fila, color: tema.texto },
-  correo: { fontFamily: tema.fuenteTexto, color: tema.textoTenue, fontSize: 12 },
-  error: { paddingHorizontal: espacio[20] },
-  vacio: { alignItems: "center", gap: espacio[20], paddingVertical: 64 },
-  textoVacio: { ...tipo.titulo, color: tema.texto, textAlign: "center" },
-  piePagina: { gap: espacio[8], marginTop: espacio[12] },
-  pie: {
-    ...tipo.secundario,
-    textAlign: "center",
-  },
-  nuevo: { position: "absolute", right: espacio[20], bottom: espacio[20], minWidth: 124 },
-})
+const useEstilos = crearEstilos(({ tema, tipo }) =>
+  StyleSheet.create({
+    pantalla: { flex: 1, backgroundColor: "transparent" },
+    resumen: {
+      flexDirection: "row",
+      alignItems: "center",
+      justifyContent: "space-between",
+      paddingHorizontal: espacio[20],
+      flexWrap: "wrap",
+      minHeight: 32,
+    },
+    cuenta: { ...tipo.secundario, ...tipo.cifras, color: tema.textoTenue },
+    orden: { flexDirection: "row", alignItems: "center", flexWrap: "wrap", gap: espacio[8] },
+    criterio: { justifyContent: "center", paddingHorizontal: espacio[4] },
+    criterioTexto: { ...tipo.secundario, fontFamily: tema.fuenteSemi },
+    criterioActivo: { color: tema.acento, textDecorationLine: "underline" },
+    acciones: { alignItems: "center", justifyContent: "center", borderRadius: radio.pastilla },
+    etiqueta: { alignSelf: "flex-start" },
+    flexible: { flex: 1, marginBottom: 80 },
+    margenBuscador: { paddingHorizontal: espacio[20], paddingTop: espacio[8] },
+    buscador: {
+      flexDirection: "row",
+      alignItems: "center",
+      paddingHorizontal: espacio[12],
+      gap: espacio[8],
+      backgroundColor: tema.superficie,
+      borderWidth: 1,
+      borderColor: tema.bordeFuerte,
+      borderRadius: radio.campo,
+    },
+    buscadorEnfocado: { borderColor: tema.acento },
+    campo: {
+      ...tipo.cuerpo,
+      flex: 1,
+      minWidth: 0,
+      color: tema.texto,
+      minHeight: alto.campo,
+      paddingVertical: espacio[12],
+    },
+    tiraFiltros: { flexGrow: 0, flexShrink: 0 },
+    filtros: {
+      flexDirection: "row",
+      gap: espacio[8],
+      paddingHorizontal: espacio[20],
+      paddingTop: espacio[12],
+      paddingBottom: espacio[4],
+    },
+    filtro: {
+      borderColor: tema.bordeFuerte,
+      borderWidth: 1,
+      borderRadius: radio.pastilla,
+      paddingHorizontal: espacio[12],
+      height: 40,
+      justifyContent: "center",
+    },
+    filtroPuesto: { backgroundColor: tema.acentoSuave, borderColor: tema.acento },
+    textoFiltro: {
+      fontFamily: tema.fuenteSemi,
+      color: tema.textoTenue,
+      fontSize: 12,
+      letterSpacing: 1,
+    },
+    textoFiltroPuesto: { color: tema.acento },
+    lista: { paddingHorizontal: espacio[20], paddingBottom: 12, gap: espacio[4], flexGrow: 1 },
+    linea: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: espacio[4],
+      borderColor: tema.borde,
+      borderBottomWidth: StyleSheet.hairlineWidth,
+    },
+    fila: {
+      flexDirection: "row",
+      alignItems: "center",
+      justifyContent: "space-between",
+      flex: 1,
+      minWidth: 0,
+      paddingVertical: espacio[12],
+      minHeight: 72,
+      gap: espacio[12],
+    },
+    // La insignia expresa el estado. Mantener el contraste del correo incluso de baja.
+    filaApagada: { opacity: 0.9 },
+    avatar: {
+      width: 44,
+      height: 44,
+      borderRadius: radio.campo,
+      backgroundColor: tema.acentoSuave,
+      alignItems: "center",
+      justifyContent: "center",
+    },
+    inicial: { color: tema.acento, fontFamily: tema.fuenteBoton, fontSize: 18 },
+    datos: { flex: 1, minWidth: 0, gap: espacio[4] },
+    nombre: { ...tipo.fila, color: tema.texto },
+    correo: { fontFamily: tema.fuenteTexto, color: tema.textoTenue, fontSize: 12 },
+    error: { paddingHorizontal: espacio[20] },
+    vacio: { alignItems: "center", gap: espacio[20], paddingVertical: 64 },
+    textoVacio: { ...tipo.titulo, color: tema.texto, textAlign: "center" },
+    piePagina: { gap: espacio[8], marginTop: espacio[12] },
+    pie: {
+      ...tipo.secundario,
+      color: tema.textoTenue,
+      textAlign: "center",
+    },
+    nuevo: { position: "absolute", right: espacio[20], bottom: espacio[20], minWidth: 124 },
+  }),
+)

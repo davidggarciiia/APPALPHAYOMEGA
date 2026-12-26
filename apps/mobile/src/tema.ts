@@ -190,6 +190,3 @@ export function crearEstilos<T>(crear: (valores: typeof oscuro) => T) {
     return cache.get(valores)!
   }
 }
-
-/** Transición: las pantallas aún sin migrar al tema por contexto. */
-export const { fondoDeMarca, fondoDeAcceso, degradadoOro, degradadoExito, degradadoSesion } = oscuro

@@ -20,10 +20,11 @@ import { SelectorEjercicios } from "../../../../src/entrenamiento-entrenador/sel
 import { useEntrenamiento } from "../../../../src/entrenamiento/use-entrenamiento"
 import { useCatalogo } from "../../../../src/catalogo-ejercicios/use-catalogo"
 import { ErrorDelServidor } from "../../../../src/lib/http"
-import { tema } from "../../../../src/tema"
+import { useTema } from "../../../../src/tema"
 import { useSalidaProtegida } from "../../../../src/componentes/salida-protegida"
 
 export default function AjustarSesion(): React.JSX.Element {
+  const { tema } = useTema()
   const { id } = useLocalSearchParams<{ id: string }>()
   const vigente = useRef(true)
   useEffect(() => {

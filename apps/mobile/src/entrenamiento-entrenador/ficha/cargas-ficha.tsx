@@ -1,4 +1,4 @@
-﻿import { StyleSheet, Text, View } from "react-native"
+import { StyleSheet, Text, View } from "react-native"
 import {
   compararSemanas,
   estadoDeProgresion,
@@ -10,7 +10,7 @@ import {
 import { Icono } from "../../componentes/iconos"
 import { Pulsable } from "../../componentes/pulsable"
 import { lunesDeSemana, sumarDias } from "../../entrenamiento/fechas"
-import { radio, tema, tipo } from "../../tema"
+import { radio, crearEstilos, useTema } from "../../tema"
 import { DeltaProgresion, EstadoProgresion } from "./lista-progresion"
 import { historialDelEjercicio, serieLegible } from "./progresion-modelo"
 
@@ -76,6 +76,8 @@ export function CargasFicha({
   lunes: string
   abrir: (id: string) => void
 }): React.JSX.Element | null {
+  const { tipo, tema } = useTema()
+  const s = useEstilos()
   const cargas = cargasDeFicha(resultados, lunes)
   if (!cargas.length) return null
   return (
@@ -117,15 +119,17 @@ export function CargasFicha({
     </View>
   )
 }
-const s = StyleSheet.create({
-  grupo: { gap: 12 },
-  leyenda: { flexDirection: "row", flexWrap: "wrap", justifyContent: "space-between", gap: 4 },
-  micro: { ...tipo.micro, color: tema.textoTenue },
-  tenue: tipo.secundario,
-  lista: { backgroundColor: tema.superficie, borderRadius: radio.tarjeta, overflow: "hidden" },
-  fila: { minHeight: 68, flexDirection: "row", alignItems: "center", padding: 16, gap: 8 },
-  separador: { borderTopWidth: 1, borderTopColor: tema.borde },
-  flex: { flex: 1, minWidth: 0, gap: 4 },
-  nombre: { ...tipo.cuerpo, fontFamily: tema.fuenteBoton, color: tema.texto },
-  derecha: { alignItems: "flex-end", gap: 4 },
-})
+const useEstilos = crearEstilos(({ tipo, tema }) =>
+  StyleSheet.create({
+    grupo: { gap: 12 },
+    leyenda: { flexDirection: "row", flexWrap: "wrap", justifyContent: "space-between", gap: 4 },
+    micro: { ...tipo.micro, color: tema.textoTenue },
+    tenue: tipo.secundario,
+    lista: { backgroundColor: tema.superficie, borderRadius: radio.tarjeta, overflow: "hidden" },
+    fila: { minHeight: 68, flexDirection: "row", alignItems: "center", padding: 16, gap: 8 },
+    separador: { borderTopWidth: 1, borderTopColor: tema.borde },
+    flex: { flex: 1, minWidth: 0, gap: 4 },
+    nombre: { ...tipo.cuerpo, fontFamily: tema.fuenteBoton, color: tema.texto },
+    derecha: { alignItems: "flex-end", gap: 4 },
+  }),
+)

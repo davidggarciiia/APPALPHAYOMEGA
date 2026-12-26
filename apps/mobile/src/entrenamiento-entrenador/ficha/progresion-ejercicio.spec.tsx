@@ -1,3 +1,4 @@
+import { tema } from "../../tema"
 import { fireEvent, render, screen, within } from "@testing-library/react-native"
 import type { FichaDeUsuario, ListadoResultados, ProgresionFuerza } from "@alpha-omega/shared"
 import { ErrorDePermiso } from "../../lib/http"
@@ -132,7 +133,7 @@ it("muestra estado de E1, kg y Epley semanal, pedido y series; navega sin accion
   expect(screen.getAllByTestId("sesion-progresion")).toHaveLength(4)
   const sesion = screen.getAllByTestId("sesion-progresion")[0]!
   expect(within(sesion).getByText("Omitida")).toBeOnTheScreen()
-  expect(within(sesion).getByText("RIR 1")).toHaveStyle({ color: "#F0B44C" })
+  expect(within(sesion).getByText("RIR 1")).toHaveStyle({ color: tema.aviso })
   expect(screen.queryByText(/Sube carga la próxima vez|Sube a/)).toBeNull()
   expect(p.api.resultados).toHaveBeenCalledWith("cliente", 60)
   await fireEvent.press(screen.getByRole("button", { name: "Ajustar RIR pedido" }))

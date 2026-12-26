@@ -1,6 +1,6 @@
-﻿import { useEffect, useState } from "react"
+import { useEffect, useState } from "react"
 import { useRouter } from "expo-router"
-import { StyleSheet, Text, View } from "react-native"
+import { Platform, StyleSheet, Text, View } from "react-native"
 import { ETIQUETA_DE_ZONA, type Molestia } from "@alpha-omega/shared"
 import { AvisoDeError, BotonPrincipal, BotonSecundario } from "../../componentes/formulario"
 import { Aviso } from "../../componentes/aviso"
@@ -15,7 +15,7 @@ import { hoyAgenda } from "../../entrenamiento/fechas"
 import { tipoDelDia } from "../../nutricion/hoy-modelo"
 import { miles } from "../../seguimiento/modelo"
 import type { ApiMedios } from "../../seguimiento/medios-api"
-import { alto, radio, tema, tipo } from "../../tema"
+import { alto, radio, crearEstilos, useTema } from "../../tema"
 import { DialogoResponder } from "./atencion"
 import { BarraDeBloque } from "./barra-bloque"
 import { CargasFicha } from "./cargas-ficha"
@@ -40,6 +40,8 @@ export function FichaCliente(props: Propiedades): React.JSX.Element {
   return <FichaActual key={`${props.cuentaId}:${props.clienteId}`} {...props} />
 }
 function FichaActual(props: Propiedades): React.JSX.Element {
+  const { tema } = useTema()
+  const s = useEstilos()
   const {
     clienteId,
     editarPlan,
@@ -166,6 +168,12 @@ function FichaActual(props: Propiedades): React.JSX.Element {
   const kcal = datos.dieta?.dieta
     ? tipoDelDia(datos.dieta.dieta.documento, hoyAgenda())?.objetivo?.kcal
     : null
+  const hayVisitas = (datos.totalValoraciones ?? 0) > 0
+  const hayRegistros =
+    datos.medidas?.medidas.length ||
+    datos.resultados.some((r) =>
+      r.resultado.prescripcion.ejercicios.some((e) => (e.seccion ?? "principal") === "principal"),
+    )
   const destinos: Array<{
     titulo: string
     detalle: string
@@ -194,22 +202,21 @@ function FichaActual(props: Propiedades): React.JSX.Element {
           },
         ]
       : []),
-    ...(datos.medidas?.medidas.length ||
-    datos.resultados.some((r) =>
-      r.resultado.prescripcion.ejercicios.some((e) => (e.seccion ?? "principal") === "principal"),
-    )
+    ...(hayRegistros || hayVisitas
       ? [
           {
             titulo: "Progreso",
             detalle:
               delta === null
-                ? "Evolución por ejercicio"
+                ? hayVisitas
+                  ? "Visitas, medidas y fotos"
+                  : "Evolución por ejercicio"
                 : `${delta > 0 ? "+" : ""}${delta.toFixed(1).replace(".", ",")} kg desde el inicio`,
             icono: "progreso" as const,
             onPress: () =>
               router.push({
                 pathname: "/entrenador/cliente/[id]/progreso",
-                params: { id: clienteId },
+                params: hayRegistros ? { id: clienteId } : { id: clienteId, visitas: "1" },
               }),
           },
         ]
@@ -249,6 +256,12 @@ function FichaActual(props: Propiedades): React.JSX.Element {
         : "Sin dieta",
       icono: "nutricion",
       onPress: () => abrirNutricion(nombre),
+    },
+    {
+      titulo: "Citas y bonos",
+      detalle: "Agenda, saldo y movimientos",
+      icono: "plan",
+      onPress: () => router.push({ pathname: "/reservas", params: { clienteId, nombre } }),
     },
     {
       titulo: "Datos del cliente",
@@ -464,11 +477,13 @@ function FilaDestino({
   icono: NombreIcono
   onPress: () => void
 }): React.JSX.Element {
+  const { tema } = useTema()
+  const s = useEstilos()
   return (
     <Pulsable
       style={s.destino}
-      accessibilityLabel={titulo}
-      accessibilityHint={detalle}
+      accessibilityLabel={Platform.OS === "web" ? undefined : titulo}
+      accessibilityHint={Platform.OS === "web" ? undefined : detalle}
       onPress={onPress}
     >
       <Icono nombre={icono} color={tema.textoTenue} tamano={22} />
@@ -480,54 +495,56 @@ function FilaDestino({
     </Pulsable>
   )
 }
-const s = StyleSheet.create({
-  contenido: { gap: 22 },
-  grupo: { gap: 12 },
-  cabecera: { gap: 12 },
-  barra: {
-    minHeight: alto.barraSuperior,
-    flexDirection: "row",
-    justifyContent: "space-between",
-    alignItems: "center",
-  },
-  icono: {
-    width: alto.tactil,
-    height: alto.tactil,
-    borderRadius: radio.celda,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  puntos: { color: tema.texto, fontSize: 30, lineHeight: 34 },
-  nombre: { ...tipo.tituloPantalla, fontSize: 34, lineHeight: 38, color: tema.texto },
-  estado: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 8 },
-  tenue: tipo.secundario,
-  fuerte: { ...tipo.cuerpo, color: tema.texto, fontFamily: tema.fuenteBoton },
-  flex: { flex: 1, minWidth: 0, gap: 4 },
-  lista: { borderRadius: radio.tarjeta, backgroundColor: tema.superficie, overflow: "hidden" },
-  destino: {
-    minHeight: 64,
-    padding: 16,
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 12,
-    borderBottomWidth: 1,
-    borderBottomColor: tema.borde,
-  },
-  paso: {
-    borderRadius: radio.tarjeta,
-    backgroundColor: tema.superficie,
-    padding: 16,
-    flexDirection: "row",
-    gap: 12,
-  },
-  inicial: { borderWidth: 1, borderColor: tema.bordeDestacado },
-  numero: {
-    ...tipo.cuerpo,
-    color: tema.acento,
-    width: 28,
-    height: 28,
-    textAlign: "center",
-    borderRadius: 8,
-    backgroundColor: tema.acentoSuave,
-  },
-})
+const useEstilos = crearEstilos(({ tema, tipo }) =>
+  StyleSheet.create({
+    contenido: { gap: 22 },
+    grupo: { gap: 12 },
+    cabecera: { gap: 12 },
+    barra: {
+      minHeight: alto.barraSuperior,
+      flexDirection: "row",
+      justifyContent: "space-between",
+      alignItems: "center",
+    },
+    icono: {
+      width: alto.tactil,
+      height: alto.tactil,
+      borderRadius: radio.celda,
+      alignItems: "center",
+      justifyContent: "center",
+    },
+    puntos: { color: tema.texto, fontSize: 30, lineHeight: 34 },
+    nombre: { ...tipo.tituloPantalla, fontSize: 34, lineHeight: 38, color: tema.texto },
+    estado: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 8 },
+    tenue: tipo.secundario,
+    fuerte: { ...tipo.cuerpo, color: tema.texto, fontFamily: tema.fuenteBoton },
+    flex: { flex: 1, minWidth: 0, gap: 4 },
+    lista: { borderRadius: radio.tarjeta, backgroundColor: tema.superficie, overflow: "hidden" },
+    destino: {
+      minHeight: 64,
+      padding: 16,
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 12,
+      borderBottomWidth: 1,
+      borderBottomColor: tema.borde,
+    },
+    paso: {
+      borderRadius: radio.tarjeta,
+      backgroundColor: tema.superficie,
+      padding: 16,
+      flexDirection: "row",
+      gap: 12,
+    },
+    inicial: { borderWidth: 1, borderColor: tema.bordeDestacado },
+    numero: {
+      ...tipo.cuerpo,
+      color: tema.acento,
+      width: 28,
+      height: 28,
+      textAlign: "center",
+      borderRadius: 8,
+      backgroundColor: tema.acentoSuave,
+    },
+  }),
+)

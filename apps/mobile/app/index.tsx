@@ -1,44 +1,33 @@
-import { useCallback, useState } from "react"
-import { useFocusEffect, useRouter, type Href } from "expo-router"
+import { useState } from "react"
+import { useRouter } from "expo-router"
 import type { Bloque } from "@alpha-omega/shared"
-import { ActivityIndicator, Pressable, StyleSheet, Text, View } from "react-native"
-import { BotonSecundario, PantallaDeFormulario } from "../src/componentes/formulario"
-import { Icono } from "../src/componentes/iconos"
+import { Platform, ActivityIndicator, Pressable, StyleSheet, Text, View } from "react-native"
+import { PantallaDeFormulario } from "../src/componentes/formulario"
+import { ClientesInicio } from "../src/nutricion/clientes-inicio"
 import { SemanaEntrenamiento } from "../src/entrenamiento/semana"
 import { useEntrenamiento } from "../src/entrenamiento/use-entrenamiento"
-import { lunesDeSemana } from "../src/entrenamiento/fechas"
+import { fechaLegible, hoyAgenda } from "../src/entrenamiento/fechas"
 import { HoyInicio } from "../src/nutricion/hoy-inicio"
 import { useNutricion } from "../src/nutricion/api"
 import { useSeguimiento } from "../src/seguimiento/use-seguimiento"
 import { InicioEntrenador } from "../src/inicio-entrenador/inicio-entrenador"
+import { useAgendaPersonal } from "../src/reservas/cliente"
 import { useSesion } from "../src/sesion"
-import { fondoDeMarca, tema } from "../src/tema"
+import { crearEstilos, useTema } from "../src/tema"
 
 export default function Inicio(): React.JSX.Element {
+  const { tema } = useTema()
+  const s = useEstilos()
   const { estado, salir, pedir } = useSesion()
   const api = useEntrenamiento()
   const router = useRouter()
   const seguimiento = useSeguimiento()
   const nutricion = useNutricion()
-  const [bloque, setBloque] = useState<Bloque | null>(null)
-  const clienteId =
-    estado.fase === "dentro" && estado.usuario.rol === "cliente" ? estado.usuario.id : null
-  // Otros deportes y objetivo de pasos: los fija el entrenador en el bloque.
-  useFocusEffect(
-    useCallback(() => {
-      if (clienteId === null) return
-      let vigente = true
-      api
-        .plan(clienteId, lunesDeSemana())
-        .then(({ plan }) => {
-          if (vigente) setBloque(plan?.bloque ?? null)
-        })
-        .catch(() => undefined)
-      return () => {
-        vigente = false
-      }
-    }, [api, clienteId]),
+  const agendaCliente = useAgendaPersonal(
+    pedir,
+    estado.fase === "dentro" && estado.usuario.rol === "cliente" ? estado.usuario.id : undefined,
   )
+  const [bloque, setBloque] = useState<Bloque | null>(null)
   if (estado.fase !== "dentro")
     return (
       <View style={s.espera}>
@@ -50,34 +39,24 @@ export default function Inicio(): React.JSX.Element {
       </View>
     )
   const { usuario } = estado
-  const acceso = (
-    titulo: string,
-    detalle: string,
-    ruta: Href,
-    principal = false,
-  ): React.JSX.Element => (
-    <Pressable
-      style={[s.tarjeta, principal && s.principal]}
-      accessibilityRole="button"
-      accessibilityLabel={titulo}
-      onPress={() => router.push(ruta)}
-    >
-      <View style={s.fila}>
-        <Text style={s.titulo}>{titulo}</Text>
-        <Icono nombre="adelante" color={principal ? tema.acento : tema.textoTenue} />
-      </View>
-      <Text style={s.detalle}>{detalle}</Text>
-    </Pressable>
-  )
   return (
     <PantallaDeFormulario sinTarjeta>
       {usuario.rol === "cliente" ? (
         <View style={s.cliente}>
+          <View style={s.saludo}>
+            <Text accessibilityRole="header" aria-level={1} style={s.nombreCliente}>
+              Hola, {usuario.nombre.split(" ")[0]}
+            </Text>
+            <Text style={s.fecha}>{fechaLegible(hoyAgenda())}</Text>
+          </View>
           <SemanaEntrenamiento
+            key={usuario.id}
+            agendaCliente={agendaCliente}
             clienteId={usuario.id}
             api={api}
             copiaLocal
             resumenHoy
+            recibirBloque={setBloque}
             deportes={bloque?.deportes}
             abrir={(id) => router.push({ pathname: "/entrenamiento/[id]", params: { id } })}
           />
@@ -96,31 +75,68 @@ export default function Inicio(): React.JSX.Element {
         />
       ) : (
         <View style={s.contenido}>
-          <Text style={s.leyenda}>Tu espacio de trabajo</Text>
-          {usuario.rol === "nutricionista" &&
-            acceso(
-              "Mis clientes",
-              "Consulta las fichas de los clientes asignados.",
-              "/mis-clientes",
-              true,
+          <View style={s.saludo}>
+            <Text accessibilityRole="header" style={s.nombreCliente}>
+              Hola, {usuario.nombre.split(" ")[0]}
+            </Text>
+            <Text style={s.fecha}>Nutrición</Text>
+          </View>
+          {usuario.rol === "nutricionista" && <ClientesInicio key={usuario.id} />}
+          <View style={s.cuenta}>
+            <Pressable
+              style={s.enlace}
+              accessibilityRole="button"
+              accessibilityLabel={Platform.OS === "web" ? undefined : "Mi perfil"}
+              onPress={() => router.push("/perfil")}
+            >
+              <Text style={s.titulo}>Mi perfil</Text>
+            </Pressable>
+            {usuario.rol === "nutricionista" && (
+              <Pressable style={s.enlace} accessibilityRole="button" onPress={() => void salir()}>
+                <Text style={s.salir}>Cerrar sesión</Text>
+              </Pressable>
             )}
-          {acceso("Mi perfil", "Consulta y actualiza tus datos personales.", "/perfil")}
+          </View>
         </View>
-      )}
-      {usuario.rol === "nutricionista" && (
-        <BotonSecundario texto="Cerrar sesión" onPress={() => void salir()} />
       )}
     </PantallaDeFormulario>
   )
 }
-const s = StyleSheet.create({
-  espera: { flex: 1, alignItems: "center", justifyContent: "center", ...fondoDeMarca },
-  cliente: { gap: 28 },
-  contenido: { gap: 12 },
-  leyenda: { color: tema.textoTenue, fontFamily: tema.fuenteSemi, fontSize: 13, marginBottom: 4 },
-  tarjeta: { backgroundColor: tema.superficie, borderRadius: 20, padding: 20, gap: 8 },
-  principal: { borderWidth: 1, borderColor: tema.bordeDestacado },
-  fila: { flexDirection: "row", gap: 12, alignItems: "center" },
-  titulo: { color: tema.texto, fontFamily: tema.fuenteBoton, fontSize: 20, flex: 1 },
-  detalle: { color: tema.textoTenue, fontFamily: tema.fuenteTexto, fontSize: 15, lineHeight: 21 },
-})
+const useEstilos = crearEstilos(({ fondoDeMarca, tema, tipo }) =>
+  StyleSheet.create({
+    espera: { flex: 1, alignItems: "center", justifyContent: "center", ...fondoDeMarca },
+    cliente: { gap: 20 },
+
+    saludo: {
+      flexDirection: "row",
+      alignItems: "center",
+      flexWrap: "wrap",
+      justifyContent: "space-between",
+      gap: 8,
+    },
+    fecha: {
+      fontFamily: tema.fuenteSemi,
+      color: tema.acento,
+      textTransform: "uppercase",
+      fontSize: 11,
+      letterSpacing: 1.2,
+    },
+    nombreCliente: {
+      ...tipo.titulo,
+      fontSize: 26,
+      lineHeight: 34,
+      letterSpacing: -0.75,
+      color: tema.texto,
+    },
+    contenido: { gap: 20 },
+    cuenta: {
+      flexDirection: "row",
+      flexWrap: "wrap",
+      justifyContent: "space-between",
+      alignItems: "center",
+    },
+    enlace: { minHeight: 44, justifyContent: "center" },
+    titulo: { ...tipo.cuerpo, fontFamily: tema.fuenteSemi, color: tema.texto },
+    salir: { ...tipo.cuerpo, fontFamily: tema.fuenteSemi, color: tema.textoTenue },
+  }),
+)

@@ -12,10 +12,11 @@ import { useSeguimiento } from "../../../../src/seguimiento/use-seguimiento"
 import { useMedios } from "../../../../src/seguimiento/use-medios"
 import { useValoraciones } from "../../../../src/seguimiento/use-valoraciones"
 import { useSesion } from "../../../../src/sesion"
-import { tema } from "../../../../src/tema"
+import { useTema } from "../../../../src/tema"
 
 /** La ficha del cliente del diseño, para el entrenador. */
 export default function FichaDelCliente(): React.JSX.Element {
+  const { tema } = useTema()
   const { id, valoracionInicial, pestana, datos, correoFallido } = useLocalSearchParams<{
     id: string
     valoracionInicial?: string

@@ -55,17 +55,32 @@ jest.mock("./sesiones", () => ({
     )
   },
 }))
+jest.mock("../../seguimiento/evolucion-valoraciones", () => ({
+  EvolucionValoraciones: ({ clienteId, modo }: { clienteId: string; modo: string }) => {
+    const { Text } = jest.requireActual<typeof import("react-native")>("react-native")
+    return <Text>{modo + " ve visitas de " + clienteId}</Text>
+  },
+}))
 jest.mock("../../seguimiento/progreso", () => ({
-  ProgresoCliente: (props: { modo: string; abrirEjercicio: (id: string) => void }) => {
+  ProgresoCliente: (props: {
+    modo: string
+    alEditar?: (v: boolean) => void
+    abrirEjercicio: (id: string) => void
+  }) => {
     const { Text, Pressable } = jest.requireActual<typeof import("react-native")>("react-native")
     return (
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel="Abrir press"
-        onPress={() => props.abrirEjercicio("press")}
-      >
-        <Text>Progreso {props.modo}</Text>
-      </Pressable>
+      <>
+        <Pressable accessibilityRole="button" onPress={() => props.alEditar?.(true)}>
+          <Text>Editar datos</Text>
+        </Pressable>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Abrir press"
+          onPress={() => props.abrirEjercicio("press")}
+        >
+          <Text>Progreso {props.modo}</Text>
+        </Pressable>
+      </>
     )
   },
 }))
@@ -175,4 +190,24 @@ it("Ver sesión usa el id de la molestia aunque su sesión no esté en el histor
     pathname: "/entrenamiento/[id]",
     params: { id: "sesion-fuera-historial", nombre: "David García" },
   })
+})
+
+it("permite comparar visitas y volver al registro del mismo cliente", async () => {
+  await render(<Progreso />)
+  await fireEvent.press(screen.getByText("Visitas y fotos"))
+  expect(screen.getByText("entrenador ve visitas de cliente")).toBeTruthy()
+  await fireEvent.press(screen.getByText("Seguimiento"))
+  expect(screen.getByText("Progreso entrenador")).toBeTruthy()
+})
+
+it("protege las modificaciones de seguimiento al cambiar de pestaña", async () => {
+  await render(<Progreso />)
+  await fireEvent.press(screen.getByText("Editar datos"))
+  await fireEvent.press(screen.getByText("Visitas y fotos"))
+  expect(screen.getByText("¿Salir sin guardar?")).toBeTruthy()
+  await fireEvent.press(screen.getByText("Seguir editando"))
+  expect(screen.getByText("Progreso entrenador")).toBeTruthy()
+  await fireEvent.press(screen.getByText("Visitas y fotos"))
+  await fireEvent.press(screen.getByText("Salir sin guardar"))
+  expect(screen.getByText("entrenador ve visitas de cliente")).toBeTruthy()
 })

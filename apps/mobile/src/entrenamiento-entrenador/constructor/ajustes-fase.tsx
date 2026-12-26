@@ -4,7 +4,7 @@ import type { AjustesDeFase } from "@alpha-omega/shared"
 
 import { Chip } from "../../componentes/piezas"
 import { Enlace } from "../../entrenamiento/sesion/controles"
-import { alto, radio, tema, tipo } from "../../tema"
+import { alto, radio, crearEstilos, useTema } from "../../tema"
 
 const PREDEFINIDOS: Array<{ nombre: string; ajustes: AjustesDeFase }> = [
   {
@@ -37,6 +37,8 @@ function Cifra({
   porcentaje?: boolean
   cambiar: (valor: number | undefined) => void
 }): React.JSX.Element {
+  const { tema } = useTema()
+  const s = useEstilos()
   const mostrar = (n: number | undefined): string =>
     n === undefined || n < 0
       ? ""
@@ -76,6 +78,7 @@ export function AjustesDeFaseEditor({
   numero: number
   cambiar: (ajustes: AjustesDeFase | undefined) => void
 }): React.JSX.Element {
+  const s = useEstilos()
   const rango = (grupo: "Compuestos" | "Accesorios"): React.JSX.Element => {
     const clave = grupo === "Compuestos" ? "rirCompuestos" : "rirAccesorios"
     return (
@@ -171,25 +174,27 @@ export function AjustesDeFaseEditor({
   )
 }
 
-const s = StyleSheet.create({
-  panel: { gap: 8 },
-  predefinidos: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
-  fila: { flexDirection: "row", alignItems: "center", gap: 8 },
-  etiqueta: { ...tipo.secundario, flex: 1, color: tema.textoSecundario },
-  tenue: { ...tipo.secundario },
-  error: { ...tipo.secundario, color: tema.error },
-  cifra: {
-    width: 64,
-    minHeight: alto.celda,
-    borderRadius: radio.celda,
-    borderWidth: 1,
-    borderColor: tema.bordeFuerte,
-    backgroundColor: tema.hundido,
-    color: tema.texto,
-    fontFamily: tema.fuenteBoton,
-    fontSize: 15,
-    textAlign: "center",
-    padding: 4,
-    fontVariant: ["tabular-nums"],
-  },
-})
+const useEstilos = crearEstilos(({ tipo, tema }) =>
+  StyleSheet.create({
+    panel: { gap: 8 },
+    predefinidos: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
+    fila: { flexDirection: "row", alignItems: "center", gap: 8 },
+    etiqueta: { ...tipo.secundario, flex: 1, color: tema.textoSecundario },
+    tenue: { ...tipo.secundario },
+    error: { ...tipo.secundario, color: tema.error },
+    cifra: {
+      width: 64,
+      minHeight: alto.celda,
+      borderRadius: radio.celda,
+      borderWidth: 1,
+      borderColor: tema.bordeFuerte,
+      backgroundColor: tema.hundido,
+      color: tema.texto,
+      fontFamily: tema.fuenteBoton,
+      fontSize: 15,
+      textAlign: "center",
+      padding: 4,
+      fontVariant: ["tabular-nums"],
+    },
+  }),
+)

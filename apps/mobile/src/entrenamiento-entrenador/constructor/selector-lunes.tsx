@@ -3,7 +3,7 @@ import { Pressable, StyleSheet, Text, View } from "react-native"
 import { SemanaSchema } from "@alpha-omega/shared"
 
 import { hoyAgenda, lunesDeSemana, sumarDias } from "../../entrenamiento/fechas"
-import { alto, tema } from "../../tema"
+import { alto, crearEstilos } from "../../tema"
 
 const DIAS = ["domingo", "lunes", "martes", "miércoles", "jueves", "viernes", "sábado"]
 const MESES = [
@@ -52,6 +52,7 @@ export function SelectorDeLunes({
   valor: string
   cambiar: (fecha: string) => void
 }): React.JSX.Element {
+  const s = useEstilos()
   const [abierto, setAbierto] = useState(false)
   const hoy = hoyAgenda()
   const valido = esLunes(valor)
@@ -105,34 +106,36 @@ export function SelectorDeLunes({
   )
 }
 
-const s = StyleSheet.create({
-  caja: { gap: 8 },
-  valor: {
-    minHeight: alto.campo,
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    gap: 12,
-    paddingHorizontal: 14,
-    paddingVertical: 10,
-    borderRadius: 14,
-    borderWidth: 1,
-    borderColor: tema.bordeFuerte,
-    backgroundColor: tema.suave,
-  },
-  texto: { flexShrink: 1, color: tema.texto, fontFamily: tema.fuenteBoton, fontSize: 16 },
-  pendiente: { color: tema.aviso },
-  cambiar: { color: tema.acento, fontFamily: tema.fuenteSemi, fontSize: 14 },
-  lista: { gap: 6 },
-  opcion: {
-    minHeight: alto.tactil,
-    justifyContent: "center",
-    paddingHorizontal: 14,
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: tema.borde,
-  },
-  opcionElegida: { borderColor: tema.acento, backgroundColor: tema.acentoSuave },
-  textoOpcion: { color: tema.texto, fontFamily: tema.fuenteTexto, fontSize: 15 },
-  textoElegida: { fontFamily: tema.fuenteBoton, color: tema.acento },
-})
+const useEstilos = crearEstilos(({ tema }) =>
+  StyleSheet.create({
+    caja: { gap: 8 },
+    valor: {
+      minHeight: alto.campo,
+      flexDirection: "row",
+      alignItems: "center",
+      justifyContent: "space-between",
+      gap: 12,
+      paddingHorizontal: 14,
+      paddingVertical: 10,
+      borderRadius: 14,
+      borderWidth: 1,
+      borderColor: tema.bordeFuerte,
+      backgroundColor: tema.suave,
+    },
+    texto: { flexShrink: 1, color: tema.texto, fontFamily: tema.fuenteBoton, fontSize: 16 },
+    pendiente: { color: tema.aviso },
+    cambiar: { color: tema.acento, fontFamily: tema.fuenteSemi, fontSize: 14 },
+    lista: { gap: 6 },
+    opcion: {
+      minHeight: alto.tactil,
+      justifyContent: "center",
+      paddingHorizontal: 14,
+      borderRadius: 12,
+      borderWidth: 1,
+      borderColor: tema.borde,
+    },
+    opcionElegida: { borderColor: tema.acento, backgroundColor: tema.acentoSuave },
+    textoOpcion: { color: tema.texto, fontFamily: tema.fuenteTexto, fontSize: 15 },
+    textoElegida: { fontFamily: tema.fuenteBoton, color: tema.acento },
+  }),
+)

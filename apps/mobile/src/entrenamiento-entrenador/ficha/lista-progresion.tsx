@@ -10,7 +10,7 @@ import {
 } from "@alpha-omega/shared"
 import { Icono } from "../../componentes/iconos"
 import { Pulsable } from "../../componentes/pulsable"
-import { radio, tema, tipo } from "../../tema"
+import { radio, crearEstilos, useTema } from "../../tema"
 import {
   conRirDelHistorial,
   decimal,
@@ -34,6 +34,7 @@ export function EstadoProgresion({
 }: {
   estado: EstadoDeProgresion | null
 }): React.JSX.Element | null {
+  const s = useEstilos()
   if (!estado) return null
   return (
     <Text style={[s.estado, estado === "Progresa" && s.progresa, estado === "Baja" && s.baja]}>
@@ -49,6 +50,8 @@ export function DeltaProgresion({
   comparacion: ComparacionSemanal | null
   estimado?: boolean
 }): React.JSX.Element | null {
+  const { tema } = useTema()
+  const s = useEstilos()
   if (!comparacion) return null
   const valor = estimado
     ? comparacion.diferencia1RM
@@ -76,6 +79,8 @@ export function ListaProgresion({
   resultados: ListadoResultados["resultados"]
   abrir: (ejercicioId: string) => void
 }): React.JSX.Element {
+  const { tema } = useTema()
+  const s = useEstilos()
   const nombres = new Map(
     ejercicios
       .filter((e) => esEjercicioDeProgresion(resultados, e.ejercicioId))
@@ -139,26 +144,28 @@ export function ListaProgresion({
   )
 }
 
-const s = StyleSheet.create({
-  grupo: { gap: 12 },
-  lista: { backgroundColor: tema.superficie, borderRadius: radio.tarjeta, overflow: "hidden" },
-  fila: { minHeight: 68, padding: 16, flexDirection: "row", alignItems: "center", gap: 8 },
-  separador: { borderTopWidth: 1, borderTopColor: tema.borde },
-  flex: { flex: 1, gap: 4 },
-  nombre: { ...tipo.cuerpo, fontFamily: tema.fuenteBoton, color: tema.texto },
-  tenue: tipo.secundario,
-  micro: { ...tipo.micro, color: tema.textoTenue },
-  derecha: { alignItems: "flex-end", gap: 4 },
-  delta: { flexDirection: "row", alignItems: "center", gap: 4 },
-  cifra: { ...tipo.secundario, ...tipo.cifras },
-  estado: {
-    ...tipo.secundario,
-    color: tema.textoSecundario,
-    backgroundColor: tema.superficieAlta,
-    paddingHorizontal: 8,
-    paddingVertical: 4,
-    borderRadius: radio.celda,
-  },
-  progresa: { color: tema.exito, backgroundColor: tema.exitoSuave },
-  baja: { color: tema.aviso, backgroundColor: tema.acentoSuave },
-})
+const useEstilos = crearEstilos(({ tema, tipo }) =>
+  StyleSheet.create({
+    grupo: { gap: 12 },
+    lista: { backgroundColor: tema.superficie, borderRadius: radio.tarjeta, overflow: "hidden" },
+    fila: { minHeight: 68, padding: 16, flexDirection: "row", alignItems: "center", gap: 8 },
+    separador: { borderTopWidth: 1, borderTopColor: tema.borde },
+    flex: { flex: 1, gap: 4 },
+    nombre: { ...tipo.cuerpo, fontFamily: tema.fuenteBoton, color: tema.texto },
+    tenue: tipo.secundario,
+    micro: { ...tipo.micro, color: tema.textoTenue },
+    derecha: { alignItems: "flex-end", gap: 4 },
+    delta: { flexDirection: "row", alignItems: "center", gap: 4 },
+    cifra: { ...tipo.secundario, ...tipo.cifras },
+    estado: {
+      ...tipo.secundario,
+      color: tema.textoSecundario,
+      backgroundColor: tema.superficieAlta,
+      paddingHorizontal: 8,
+      paddingVertical: 4,
+      borderRadius: radio.celda,
+    },
+    progresa: { color: tema.exito, backgroundColor: tema.exitoSuave },
+    baja: { color: tema.aviso, backgroundColor: tema.acentoSuave },
+  }),
+)

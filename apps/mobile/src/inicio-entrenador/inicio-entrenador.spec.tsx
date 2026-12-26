@@ -369,6 +369,23 @@ describe("cartera numerosa", () => {
     expect(screen.getAllByRole("button", { name: /^Ver ficha de/ })).toHaveLength(12)
   })
 
+  it("separa la falta de plan de los planes sin envíos", async () => {
+    pedir.mockResolvedValue(
+      resumen([
+        { ...ana(0), sesionesPrevistas: 0, sesionesEnviadas: 0, ejercicios: [] },
+        { ...ana(1), sesionesEnviadas: 0, ejercicios: [] },
+        ...cartera.slice(2),
+      ]),
+    )
+    await render(vista())
+    await fireEvent.press(await screen.findByText("Sin plan · 1"))
+    expect(screen.getAllByRole("button", { name: /^Ver ficha de/ })).toHaveLength(1)
+    expect(screen.getByText("Cliente 00")).toBeOnTheScreen()
+    await fireEvent.press(screen.getByText("Sin envíos · 1"))
+    expect(screen.getByText("Cliente 01")).toBeOnTheScreen()
+    expect(screen.queryByText("Cliente 00")).toBeNull()
+  })
+
   it("cuenta y filtra a quienes requieren atención, con los de atención primero", async () => {
     pedir.mockResolvedValue(resumen([...cartera.slice(0, 7), conMolestia, ...cartera.slice(8)]))
     await render(vista())
@@ -447,6 +464,8 @@ it("no inventa una fecha si no hay historial ni confunde envíos sin marcas con 
   expect(await screen.findByText("Sin envíos esta semana")).toBeOnTheScreen()
   expect(screen.getByText("Sin marcas esta semana")).toBeOnTheScreen()
   expect(screen.queryByText(/último:/)).toBeNull()
+  expect(screen.getByText("0/3")).toBeOnTheScreen()
+  expect(screen.getByText("2/3")).toBeOnTheScreen()
 })
 
 it("muestra cuatro ejercicios como máximo, prioriza marcas e historial y enlaza a Progreso", async () => {
@@ -694,4 +713,202 @@ it("actualiza a mano sin vaciar lo que se ve y muestra que está ocupado", async
   await act(() => resolver(resumen([{ ...cliente, nombre: "Berta" }])))
   expect(await screen.findByText("Berta López")).toBeOnTheScreen()
   expect(screen.getByRole("button", { name: "Actualizar el resumen semanal" })).toBeEnabled()
+})
+
+describe("seguimiento desde la semana", () => {
+  const lesion: Cliente["molestiasAbiertas"][number] = {
+    id: "m",
+    sesionId: "s",
+    zona: "codo",
+    intensidad: 5,
+    nivel: "ambar",
+    creadaEn: "2026-10-28T10:00:00Z",
+  }
+  const descenso = { ...cliente.ejercicios[0]!, estado: "Baja" as const, record: false }
+
+  it("permite empezar desde el vacío con alta de cliente y refresca las activaciones al actualizar", async () => {
+    await render(vista())
+    await fireEvent.press(
+      await screen.findByRole("button", { name: "Dar de alta a mi primer cliente" }),
+    )
+    expect(abrir).toHaveBeenLastCalledWith("/cliente/nuevo")
+    jest.mocked(cargarTrabajo).mockResolvedValueOnce({
+      pendientes: { usuarios: [{ id: "p", nombre: "Paz", apellidos: null } as never], total: 1 },
+    })
+    await fireEvent.press(screen.getByRole("button", { name: "Actualizar el resumen semanal" }))
+    expect(await screen.findByRole("button", { name: "Activar a Paz" })).toBeOnTheScreen()
+    expect(screen.queryByRole("button", { name: "Dar de alta a mi primer cliente" })).toBeNull()
+  })
+
+  it("permite filtrar a los que tienen entregas pendientes desde el total de sesiones", async () => {
+    pedir.mockResolvedValue(
+      resumen([
+        cliente,
+        { ...cliente, clienteId: "b", nombre: "Berta", sesionesEnviadas: 3 },
+        {
+          ...cliente,
+          clienteId: "c",
+          nombre: "Cris",
+          sesionesPrevistas: 0,
+          sesionesEnviadas: 0,
+          ejercicios: [],
+        },
+      ]),
+    )
+    await render(vista())
+    const pendientes = await screen.findByRole("button", { name: /^Sesiones, 5 de 6 enviadas/ })
+    await fireEvent.press(pendientes)
+    expect(pendientes).toBeSelected()
+    expect(screen.getByText("Ana López")).toBeOnTheScreen()
+    expect(screen.queryByText("Berta López")).toBeNull()
+    expect(screen.queryByText("Cris López")).toBeNull()
+    await fireEvent.press(screen.getByRole("button", { name: "Todos · 3" }))
+    expect(screen.getByText("Berta López")).toBeOnTheScreen()
+    expect(pedir).toHaveBeenCalledTimes(1)
+  })
+
+  it("abre la persona correcta desde el motivo del aviso sin ocultar una bajada fuera de las cuatro marcas", async () => {
+    const regulares = Array.from({ length: 5 }, (_, i) => ({
+      ...cliente.ejercicios[0]!,
+      nombre: "Marca " + i,
+      ejercicioId: "d" + i,
+      sesionesConMarca: 22,
+    }))
+    pedir.mockResolvedValue(
+      resumen([
+        { ...cliente, molestiasAbiertas: [lesion, { ...lesion, id: "m2" }] },
+        { ...cliente, clienteId: "b", nombre: "Berta", ejercicios: [...regulares, descenso] },
+      ]),
+    )
+    await render(vista())
+    await fireEvent.press(await screen.findByRole("button", { name: "Molestias · 1" }))
+    expect(screen.queryByText("Berta López")).toBeNull()
+    await fireEvent.press(screen.getByRole("button", { name: "Ver molestias de Ana López" }))
+    expect(abrir).toHaveBeenLastCalledWith({
+      pathname: "/entrenador/cliente/[id]/molestias",
+      params: { id: "a" },
+    })
+    await fireEvent.press(screen.getByRole("button", { name: "Descensos · 1" }))
+    expect(screen.queryByText("Ana López")).toBeNull()
+    expect(screen.getByText("Press inclinado")).toBeOnTheScreen()
+    await fireEvent.press(
+      screen.getByRole("button", { name: "Ver descenso en Press inclinado de Berta López" }),
+    )
+    expect(abrir).toHaveBeenLastCalledWith({
+      pathname: "/entrenador/cliente/[id]/ejercicio/[ejercicioId]",
+      params: { id: "b", ejercicioId: "press" },
+    })
+    expect(pedir).toHaveBeenCalledTimes(1)
+  })
+
+  it("al compactar mantiene las molestias y los accesos sin repetir consultas", async () => {
+    pedir.mockResolvedValue(
+      resumen([
+        { ...cliente, molestiasAbiertas: [lesion] },
+        { ...cliente, clienteId: "b", nombre: "Berta" },
+      ]),
+    )
+    await render(vista())
+    await fireEvent.press(await screen.findByRole("button", { name: "Vista compacta" }))
+    expect(screen.queryByText("Press inclinado")).toBeNull()
+    expect(screen.getByText("Codo · 5 de 10 · abierta")).toBeOnTheScreen()
+    expect(screen.getByRole("button", { name: "Ver molestias de Ana López" })).toBeOnTheScreen()
+    await fireEvent.press(screen.getByRole("button", { name: "Mostrar marcas" }))
+    expect(screen.getAllByText("Press inclinado")).toHaveLength(2)
+    expect(pedir).toHaveBeenCalledTimes(1)
+  })
+
+  it("abre la agenda de quien no ha enviado nada y permite volver desde una semana anterior", async () => {
+    const sinEnvios = { ...cliente, sesionesEnviadas: 0, ejercicios: [] }
+    pedir.mockResolvedValue(resumen([sinEnvios]))
+    await render(vista())
+    await fireEvent.press(await screen.findByRole("button", { name: "Ver semana de Ana López" }))
+    expect(abrir).toHaveBeenLastCalledWith({
+      pathname: "/entrenador/cliente/[id]/entrenos",
+      params: { id: "a" },
+    })
+    pedir.mockResolvedValueOnce({ ...resumen([sinEnvios]), semana: "2026-10-19" })
+    await fireEvent.press(screen.getByRole("button", { name: "Semana anterior" }))
+    expect(screen.queryByRole("button", { name: "Ver semana de Ana López" })).toBeNull()
+    await fireEvent.press(screen.getByRole("button", { name: "Volver a esta semana" }))
+    expect(await screen.findByRole("button", { name: "Ver semana de Ana López" })).toBeOnTheScreen()
+    expect(screen.queryByRole("button", { name: "Volver a esta semana" })).toBeNull()
+  })
+
+  it("no deja al entrenador en una página vacía al activar al último cliente", async () => {
+    const paz = { id: "p", nombre: "Paz", apellidos: null } as never
+    const ayer = { pendientes: { usuarios: [paz], total: 9 } }
+    jest
+      .mocked(cargarTrabajo)
+      .mockResolvedValueOnce(ayer)
+      .mockResolvedValueOnce({ pendientes: { usuarios: [], total: 8 } })
+      .mockResolvedValueOnce({ pendientes: { usuarios: [paz], total: 8 } })
+    await render(vista())
+    await fireEvent.press(
+      await screen.findByRole("button", { name: "Siguientes pendientes de activar" }),
+    )
+    expect(cargarTrabajo).toHaveBeenLastCalledWith(pedir, 0)
+    expect(await screen.findByText("Pendientes de activar · 1–1 de 8")).toBeOnTheScreen()
+  })
+})
+
+it("si se recorre la lista de activaciones conserva la sección abierta al volver al primer tramo", async () => {
+  pedir.mockResolvedValue(resumen([cliente, { ...cliente, clienteId: "b", nombre: "Berta" }]))
+  const paz = { id: "p", nombre: "Paz", apellidos: null } as never
+  const primera = { pendientes: { usuarios: [paz], total: 9 } }
+  jest.mocked(cargarTrabajo).mockResolvedValue(primera)
+  await render(vista())
+  await fireEvent.press(
+    await screen.findByRole("button", { name: "Pendientes de activar · 9 Ver" }),
+  )
+  await fireEvent.press(screen.getByRole("button", { name: "Siguientes pendientes de activar" }))
+  await fireEvent.press(screen.getByRole("button", { name: "Pendientes de activar anteriores" }))
+  expect(screen.getByRole("button", { name: "Activar a Paz" })).toBeOnTheScreen()
+})
+
+it("el resumen que seguía la semana actual salta al lunes tras volver de segundo plano", async () => {
+  jest.setSystemTime(new Date("2026-11-01T22:55:00Z"))
+  pedir.mockResolvedValue(resumen([cliente]))
+  await render(vista())
+  expect(await screen.findByText("26 oct — 1 nov")).toBeOnTheScreen()
+  await act(() => actividad("background"))
+  jest.setSystemTime(new Date("2026-11-01T23:10:00Z"))
+  pedir.mockResolvedValue({ ...resumen([cliente]), semana: "2026-11-02" })
+  await act(() => actividad("active"))
+  expect(await screen.findByText("2 nov — 8 nov")).toBeOnTheScreen()
+  expect(pedir).toHaveBeenLastCalledWith(
+    "/entrenamiento/resumen-semanal?semana=2026-11-02",
+    ResumenSemanalSchema,
+    expect.anything(),
+  )
+})
+
+it("permite abrir la agenda completa sin elegir un cliente", async () => {
+  await render(vista())
+  await fireEvent.press(await screen.findByRole("button", { name: "Abrir agenda de reservas" }))
+  expect(abrir).toHaveBeenLastCalledWith("/reservas")
+})
+
+it("si toda una cartera pequeña empieza sin sesiones va directamente a preparar planes", async () => {
+  const ana = { ...cliente, sesionesPrevistas: 0, sesionesEnviadas: 0, ejercicios: [] }
+  pedir.mockResolvedValue(resumen([ana, { ...ana, clienteId: "b", nombre: "Berta" }]))
+  await render(vista())
+  expect(await screen.findByRole("header", { name: "Planes pendientes" })).toBeOnTheScreen()
+  expect(screen.queryByText("Vista compacta")).toBeNull()
+  expect(screen.queryByText("Sin sesiones previstas")).toBeNull()
+  expect(screen.getAllByText("Sin plan esta semana")).toHaveLength(2)
+  await fireEvent.press(screen.getByRole("button", { name: "Crear plan para Berta López" }))
+  expect(abrir).toHaveBeenLastCalledWith({
+    pathname: "/entrenador/cliente/[id]/plan",
+    params: { id: "b" },
+  })
+  await fireEvent.press(screen.getByRole("button", { name: "Dar de alta a un cliente" }))
+  expect(abrir).toHaveBeenLastCalledWith("/cliente/nuevo")
+})
+
+it("el saludo personaliza la portada sin exponer los apellidos del entrenador", async () => {
+  await render(<InicioEntrenador nombre="  Carlos García  " pedir={pedir} abrir={abrir} />)
+  expect(screen.getByRole("header", { name: "Hola, Carlos" })).toBeOnTheScreen()
+  expect(screen.queryByText(/García/)).toBeNull()
+  expect(screen.getByRole("button", { name: "Abrir agenda de reservas" })).toBeEnabled()
 })

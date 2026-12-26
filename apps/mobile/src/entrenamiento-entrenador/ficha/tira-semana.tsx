@@ -5,7 +5,7 @@ import { Icono } from "../../componentes/iconos"
 import { Pulsable } from "../../componentes/pulsable"
 import { hoyAgenda, sumarDias } from "../../entrenamiento/fechas"
 import { fechaCorta, NOMBRES_DE_DIA } from "../../entrenamiento/plan/modelo"
-import { radio, tema } from "../../tema"
+import { radio, crearEstilos, useTema } from "../../tema"
 
 const DIAS = ["Lun", "Mar", "Mié", "Jue", "Vie", "Sáb", "Dom"]
 
@@ -24,6 +24,8 @@ export function TiraSemana({
   hoy?: string
   abrirSesion: (id: string) => void
 }): React.JSX.Element {
+  const { tema } = useTema()
+  const s = useEstilos()
   const { fontScale, width } = useWindowDimensions()
   const grande = fontScale > 1.3
   const hechas = semana.sesiones.filter((sesion) => sesion.enviadoEn !== null).length
@@ -121,55 +123,62 @@ export function TiraSemana({
   )
 }
 
-const s = StyleSheet.create({
-  grupo: { gap: 12 },
-  cabecera: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 },
-  fecha: { fontFamily: tema.fuenteTexto, fontSize: 13, lineHeight: 18, color: tema.textoTenue },
-  cuenta: {
-    fontFamily: tema.fuenteSemi,
-    fontSize: 14,
-    lineHeight: 20,
-    color: tema.textoSecundario,
-  },
-  hechas: { color: tema.acento },
-  estrecha: { marginHorizontal: -6 },
-  tira: { flexGrow: 1, gap: 4 },
-  celda: {
-    flex: 1,
-    minWidth: 44,
-    minHeight: 102,
-    borderRadius: radio.tarjetaInterna,
-    backgroundColor: tema.superficie,
-    borderWidth: 1,
-    borderColor: tema.borde,
-    paddingVertical: 8,
-    alignItems: "center",
-    gap: 4,
-  },
-  celdaGrande: { flex: 0, width: 56 },
-  hoy: { backgroundColor: tema.superficieAlta, borderColor: tema.acento },
-  dia: { color: tema.textoTenue, fontFamily: tema.fuenteTexto, fontSize: 12, lineHeight: 16 },
-  numero: {
-    color: tema.texto,
-    fontFamily: tema.fuenteSemi,
-    fontSize: 16,
-    lineHeight: 20,
-    fontVariant: ["tabular-nums"],
-  },
-  estado: {
-    width: 24,
-    height: 24,
-    borderWidth: 1.5,
-    borderRadius: 8,
-    borderColor: tema.bordeFuerte,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  enviada: { backgroundColor: tema.exito, borderColor: tema.exito },
-  noHecha: { borderColor: tema.error },
-  descanso: { borderWidth: 0 },
-  cruz: { fontFamily: tema.fuenteSemi, fontSize: 21, lineHeight: 24, color: tema.error },
-  guion: { fontFamily: tema.fuenteTexto, fontSize: 21, lineHeight: 24, color: tema.marcador },
-  marca: { position: "absolute", top: 6, right: 5, height: 8, width: 8, borderRadius: 2 },
-  deporte: { fontFamily: tema.fuenteBoton, fontSize: 11, lineHeight: 14, color: tema.naranja },
-})
+const useEstilos = crearEstilos(({ tema }) =>
+  StyleSheet.create({
+    grupo: { gap: 12 },
+    cabecera: {
+      flexDirection: "row",
+      alignItems: "center",
+      justifyContent: "space-between",
+      gap: 8,
+    },
+    fecha: { fontFamily: tema.fuenteTexto, fontSize: 13, lineHeight: 18, color: tema.textoTenue },
+    cuenta: {
+      fontFamily: tema.fuenteSemi,
+      fontSize: 14,
+      lineHeight: 20,
+      color: tema.textoSecundario,
+    },
+    hechas: { color: tema.acento },
+    estrecha: { marginHorizontal: -6 },
+    tira: { flexGrow: 1, gap: 4 },
+    celda: {
+      flex: 1,
+      minWidth: 44,
+      minHeight: 102,
+      borderRadius: radio.tarjetaInterna,
+      backgroundColor: tema.superficie,
+      borderWidth: 1,
+      borderColor: tema.borde,
+      paddingVertical: 8,
+      alignItems: "center",
+      gap: 4,
+    },
+    celdaGrande: { flex: 0, width: 56 },
+    hoy: { backgroundColor: tema.superficieAlta, borderColor: tema.acento },
+    dia: { color: tema.textoTenue, fontFamily: tema.fuenteTexto, fontSize: 12, lineHeight: 16 },
+    numero: {
+      color: tema.texto,
+      fontFamily: tema.fuenteSemi,
+      fontSize: 16,
+      lineHeight: 20,
+      fontVariant: ["tabular-nums"],
+    },
+    estado: {
+      width: 24,
+      height: 24,
+      borderWidth: 1.5,
+      borderRadius: 8,
+      borderColor: tema.bordeFuerte,
+      alignItems: "center",
+      justifyContent: "center",
+    },
+    enviada: { backgroundColor: tema.exito, borderColor: tema.exito },
+    noHecha: { borderColor: tema.error },
+    descanso: { borderWidth: 0 },
+    cruz: { fontFamily: tema.fuenteSemi, fontSize: 21, lineHeight: 24, color: tema.error },
+    guion: { fontFamily: tema.fuenteTexto, fontSize: 21, lineHeight: 24, color: tema.marcador },
+    marca: { position: "absolute", top: 6, right: 5, height: 8, width: 8, borderRadius: 2 },
+    deporte: { fontFamily: tema.fuenteBoton, fontSize: 11, lineHeight: 14, color: tema.naranja },
+  }),
+)

@@ -4,7 +4,7 @@ import type { Bloque, DeporteDelPlan, FaseDeBloque } from "@alpha-omega/shared"
 
 import { INICIALES_DE_DIA } from "../../entrenamiento/plan/modelo"
 import { Enlace } from "../../entrenamiento/sesion/controles"
-import { alto, radio, tema, tipo } from "../../tema"
+import { alto, radio, crearEstilos, useTema } from "../../tema"
 import type { EjercicioDelConstructor } from "./modelo"
 import { Celda, pautaDeFila } from "./tabla"
 import { AjustesDeFaseEditor } from "./ajustes-fase"
@@ -22,6 +22,7 @@ export function ListaDeSeccion({
   cambiar: (id: string, cambio: Partial<EjercicioDelConstructor>) => void
   quitar: (id: string) => void
 }): React.JSX.Element {
+  const s = useEstilos()
   return (
     <View style={s.lista}>
       {ejercicios.map((e) => (
@@ -75,6 +76,8 @@ function AreaDeLineas({
   maximo: number
   marcador: string
 }): React.JSX.Element {
+  const { tema } = useTema()
+  const s = useEstilos()
   const [texto, setTexto] = useState(() => valores.join("\n"))
   return (
     <TextInput
@@ -105,6 +108,8 @@ function SemanasDeFase({
   cambiar: (cambio: Partial<FaseDeBloque>) => void
   quitar: () => void
 }): React.JSX.Element {
+  const { tema } = useTema()
+  const s = useEstilos()
   const [desde, setDesde] = useState(() => textoDeSemana(fase.desde))
   const [hasta, setHasta] = useState(() => textoDeSemana(fase.hasta))
   const [revisado, setRevisado] = useState(false)
@@ -169,6 +174,8 @@ export function EditorDeBloque({
   avisoFases?: React.ReactNode
   avisoDeportes?: React.ReactNode
 }): React.JSX.Element {
+  const { tema } = useTema()
+  const s = useEstilos()
   const cambiarFase = (n: number, cambio: Partial<FaseDeBloque>): void =>
     cambiar({ ...bloque, fases: bloque.fases.map((f, i) => (i === n ? { ...f, ...cambio } : f)) })
   const cambiarDeporte = (n: number, cambio: Partial<DeporteDelPlan>): void =>
@@ -355,108 +362,115 @@ export function EditorDeBloque({
   )
 }
 
-const s = StyleSheet.create({
-  flex: { flex: 1 },
-  lista: { paddingHorizontal: 16 },
-  fila: {
-    flexDirection: "row",
-    minHeight: 56,
-    alignItems: "center",
-    gap: 8,
-    paddingVertical: 6,
-    borderBottomWidth: 1,
-    borderBottomColor: tema.borde,
-  },
-  activa: { backgroundColor: tema.superficieAlta },
-  detallesEjercicio: { flex: 1, minWidth: 0, minHeight: alto.tactil, justifyContent: "center" },
-  nombre: { ...tipo.fila, color: tema.texto },
-  pauta: { ...tipo.secundario },
-  bloque: { gap: 14 },
-  titulo: { color: tema.texto, fontFamily: tema.fuenteBoton, fontSize: 18 },
-  tenue: { color: tema.textoTenue, fontFamily: tema.fuenteTexto, fontSize: 13 },
-  fases: { flexDirection: "row", flexWrap: "wrap", gap: 10 },
-  fase: {
-    flexGrow: 1,
-    flexBasis: 220,
-    backgroundColor: tema.superficie,
-    borderRadius: 16,
-    padding: 12,
-    gap: 6,
-    borderTopWidth: 3,
-    borderTopColor: tema.acento,
-  },
-  filaFase: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 8 },
-  semana: {
-    width: alto.celda,
-    height: alto.celda,
-    borderRadius: radio.celda,
-    borderWidth: 1,
-    borderColor: tema.bordeFuerte,
-    backgroundColor: tema.hundido,
-    color: tema.texto,
-    fontFamily: tema.fuenteBoton,
-    fontSize: 14,
-    textAlign: "center",
-    paddingHorizontal: 4,
-  },
-  errorSemana: { color: tema.error, fontFamily: tema.fuenteTexto, fontSize: 13 },
-  nombreFase: {
-    minHeight: alto.campo,
-    borderRadius: radio.campo,
-    borderWidth: 1,
-    borderColor: tema.bordeFuerte,
-    color: tema.texto,
-    fontFamily: tema.fuenteBoton,
-    fontSize: 16,
-    paddingHorizontal: 12,
-    paddingVertical: 8,
-  },
-  detalleFase: {
-    minHeight: alto.tactil,
-    borderRadius: radio.campo,
-    borderWidth: 1,
-    borderColor: tema.bordeFuerte,
-    color: tema.textoTenue,
-    fontFamily: tema.fuenteTexto,
-    fontSize: 13,
-    paddingHorizontal: 12,
-    paddingVertical: 8,
-  },
-  deporte: {
-    flexDirection: "row",
-    flexWrap: "wrap",
-    alignItems: "center",
-    gap: 8,
-    backgroundColor: tema.superficie,
-    borderRadius: 14,
-    padding: 10,
-  },
-  nombreDeporte: { width: "100%" },
-  dias: { width: "100%", flexDirection: "row", flexWrap: "wrap", justifyContent: "space-between" },
-  dia: {
-    width: alto.tactil,
-    height: alto.tactil,
-    borderRadius: radio.celda,
-    borderWidth: 1,
-    borderColor: tema.bordeFuerte,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  diaActivo: { borderColor: tema.acento, backgroundColor: tema.acentoSuave },
-  textoDia: { color: tema.texto, fontFamily: tema.fuenteBoton, fontSize: 13 },
-  textoDiaActivo: { color: tema.acento },
-  columnas: { flexDirection: "row", flexWrap: "wrap", gap: 12 },
-  columna: { flexGrow: 1, flexBasis: 260, gap: 8 },
-  area: {
-    minHeight: 88,
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: tema.bordeFuerte,
-    backgroundColor: tema.superficie,
-    color: tema.texto,
-    fontFamily: tema.fuenteTexto,
-    fontSize: 14,
-    padding: 10,
-    textAlignVertical: "top",
-  },
-})
+const useEstilos = crearEstilos(({ tema, tipo }) =>
+  StyleSheet.create({
+    flex: { flex: 1 },
+    lista: { paddingHorizontal: 16 },
+    fila: {
+      flexDirection: "row",
+      minHeight: 56,
+      alignItems: "center",
+      gap: 8,
+      paddingVertical: 6,
+      borderBottomWidth: 1,
+      borderBottomColor: tema.borde,
+    },
+    activa: { backgroundColor: tema.superficieAlta },
+    detallesEjercicio: { flex: 1, minWidth: 0, minHeight: alto.tactil, justifyContent: "center" },
+    nombre: { ...tipo.fila, color: tema.texto },
+    pauta: { ...tipo.secundario },
+    bloque: { gap: 14 },
+    titulo: { color: tema.texto, fontFamily: tema.fuenteBoton, fontSize: 18 },
+    tenue: { color: tema.textoTenue, fontFamily: tema.fuenteTexto, fontSize: 13 },
+    fases: { flexDirection: "row", flexWrap: "wrap", gap: 10 },
+    fase: {
+      flexGrow: 1,
+      flexBasis: 220,
+      backgroundColor: tema.superficie,
+      borderRadius: 16,
+      padding: 12,
+      gap: 6,
+      borderTopWidth: 3,
+      borderTopColor: tema.acento,
+    },
+    filaFase: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 8 },
+    semana: {
+      width: alto.celda,
+      height: alto.celda,
+      borderRadius: radio.celda,
+      borderWidth: 1,
+      borderColor: tema.bordeFuerte,
+      backgroundColor: tema.hundido,
+      color: tema.texto,
+      fontFamily: tema.fuenteBoton,
+      fontSize: 14,
+      textAlign: "center",
+      paddingHorizontal: 4,
+    },
+    errorSemana: { color: tema.error, fontFamily: tema.fuenteTexto, fontSize: 13 },
+    nombreFase: {
+      minHeight: alto.campo,
+      borderRadius: radio.campo,
+      borderWidth: 1,
+      borderColor: tema.bordeFuerte,
+      color: tema.texto,
+      fontFamily: tema.fuenteBoton,
+      fontSize: 16,
+      paddingHorizontal: 12,
+      paddingVertical: 8,
+    },
+    detalleFase: {
+      minHeight: alto.tactil,
+      borderRadius: radio.campo,
+      borderWidth: 1,
+      borderColor: tema.bordeFuerte,
+      color: tema.textoTenue,
+      fontFamily: tema.fuenteTexto,
+      fontSize: 13,
+      paddingHorizontal: 12,
+      paddingVertical: 8,
+    },
+    deporte: {
+      flexDirection: "row",
+      flexWrap: "wrap",
+      alignItems: "center",
+      gap: 8,
+      backgroundColor: tema.superficie,
+      borderRadius: 14,
+      padding: 10,
+    },
+    nombreDeporte: { width: "100%" },
+    dias: {
+      width: "100%",
+      flexDirection: "row",
+      flexWrap: "wrap",
+      justifyContent: "space-between",
+    },
+    dia: {
+      width: alto.tactil,
+      height: alto.tactil,
+      borderRadius: radio.celda,
+      borderWidth: 1,
+      borderColor: tema.bordeFuerte,
+      alignItems: "center",
+      justifyContent: "center",
+    },
+    diaActivo: { borderColor: tema.acento, backgroundColor: tema.acentoSuave },
+    textoDia: { color: tema.texto, fontFamily: tema.fuenteBoton, fontSize: 13 },
+    textoDiaActivo: { color: tema.acento },
+    columnas: { flexDirection: "row", flexWrap: "wrap", gap: 12 },
+    columna: { flexGrow: 1, flexBasis: 260, gap: 8 },
+    area: {
+      minHeight: 88,
+      borderRadius: 12,
+      borderWidth: 1,
+      borderColor: tema.bordeFuerte,
+      backgroundColor: tema.superficie,
+      color: tema.texto,
+      fontFamily: tema.fuenteTexto,
+      fontSize: 14,
+      padding: 10,
+      textAlignVertical: "top",
+    },
+  }),
+)

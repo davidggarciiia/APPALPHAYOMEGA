@@ -1,6 +1,8 @@
-import { Text, View } from "react-native"
+import { useState } from "react"
+import { Text, View, StyleSheet, useWindowDimensions } from "react-native"
+import { Pulsable } from "../componentes/pulsable"
 import { BotonSecundario, Campo } from "../componentes/formulario"
-import { tema } from "../tema"
+import { alto, crearEstilos, radio, useTema } from "../tema"
 import {
   moverEjercicio,
   nuevaSerie,
@@ -18,6 +20,88 @@ const NOMBRE_DE_UNIDAD = {
 /** Las unidades que se ofrecen al pautar; los metros, desde D01.g. */
 const UNIDADES_OFRECIDAS: readonly TipoMedicion[] = ["repeticiones", "tiempo", "distancia"]
 
+const DIAS = ["Lunes", "Martes", "Miércoles", "Jueves", "Viernes", "Sábado", "Domingo"] as const
+
+function DiaDeSesion({
+  valor,
+  cambiar,
+}: {
+  valor: number
+  cambiar: (dia: number) => void
+}): React.JSX.Element {
+  const s = useDia()
+  const [ancho, medir] = useState(0)
+  const { fontScale } = useWindowDimensions()
+  const minimo = Math.max(alto.tactil, Math.ceil(30 * fontScale))
+  const columnas = ancho >= 7 * minimo + 24 ? 7 : 4
+  const anchoDia = ancho
+    ? Math.max(minimo, Math.floor((ancho - (columnas - 1) * 4) / columnas))
+    : minimo
+  return (
+    <View style={s.panel}>
+      <View style={s.titulo}>
+        <Text style={s.etiqueta}>Día de la semana</Text>
+        <Text style={s.elegido} accessibilityLiveRegion="polite">
+          {DIAS[valor - 1]}
+        </Text>
+      </View>
+      <View style={s.dias} onLayout={(e) => medir(e.nativeEvent.layout.width)}>
+        {DIAS.map((dia, i) => {
+          const activo = valor === i + 1
+          return (
+            <Pulsable
+              key={dia}
+              accessibilityState={{ selected: activo }}
+              accessibilityLabel={dia.slice(0, 3)}
+              accessibilityHint={dia}
+              onPress={() => cambiar(i + 1)}
+              style={[s.dia, { width: anchoDia }, activo && s.activo]}
+            >
+              <Text style={[s.nombre, activo && s.marca]}>{dia.slice(0, 3)}</Text>
+              {activo && <View aria-hidden style={s.punto} />}
+            </Pulsable>
+          )
+        })}
+      </View>
+    </View>
+  )
+}
+
+const useDia = crearEstilos(({ tema }) =>
+  StyleSheet.create({
+    panel: { gap: 10 },
+    titulo: {
+      flexDirection: "row",
+      alignItems: "center",
+      justifyContent: "space-between",
+      gap: 6,
+      flexWrap: "wrap",
+    },
+    etiqueta: { fontFamily: tema.fuenteSemi, fontSize: 14, color: tema.texto },
+    elegido: { fontFamily: tema.fuenteSemi, fontSize: 14, color: tema.acento },
+    dias: { flexDirection: "row", justifyContent: "center", flexWrap: "wrap", gap: 4 },
+    dia: {
+      justifyContent: "center",
+      alignItems: "center",
+      borderRadius: radio.celda,
+      backgroundColor: tema.superficieAlta,
+      paddingVertical: 9,
+      maxWidth: "100%",
+    },
+    activo: { backgroundColor: tema.boton },
+    nombre: { color: tema.textoSecundario, fontFamily: tema.fuenteSemi, fontSize: 13 },
+    marca: { color: tema.sobreAcento, fontFamily: tema.fuenteBoton },
+    punto: {
+      position: "absolute",
+      bottom: 5,
+      width: 4,
+      height: 4,
+      borderRadius: 2,
+      backgroundColor: tema.sobreAcento,
+    },
+  }),
+)
+
 export function EditorSesion({
   valor,
   cambiar,
@@ -27,6 +111,7 @@ export function EditorSesion({
   cambiar: (sesion: SesionEditable) => void
   mostrarDia?: boolean
 }): React.JSX.Element {
+  const { tema } = useTema()
   function ejercicio(id: string, cambios: Partial<EjercicioEditable>): void {
     cambiar({
       ...valor,
@@ -42,18 +127,10 @@ export function EditorSesion({
         maxLength={120}
       />
       {mostrarDia && (
-        <>
-          <Text style={{ fontFamily: tema.fuenteTexto, color: tema.texto }}>Día de la semana</Text>
-          <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
-            {["Lun", "Mar", "Mié", "Jue", "Vie", "Sáb", "Dom"].map((dia, i) => (
-              <BotonSecundario
-                key={dia}
-                texto={`${valor.diaSemana === i + 1 ? "✓ " : ""}${dia}`}
-                onPress={() => cambiar({ ...valor, diaSemana: i + 1 })}
-              />
-            ))}
-          </View>
-        </>
+        <DiaDeSesion
+          valor={valor.diaSemana}
+          cambiar={(diaSemana) => cambiar({ ...valor, diaSemana })}
+        />
       )}
       {valor.ejercicios.map((e, indice) => (
         <View

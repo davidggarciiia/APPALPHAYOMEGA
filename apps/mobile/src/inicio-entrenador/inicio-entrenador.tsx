@@ -1,10 +1,10 @@
-import { useCallback, useState } from "react"
+import { useCallback, useMemo, useState } from "react"
 import { useFocusEffect, type Href } from "expo-router"
-import { StyleSheet, Text, TextInput, View } from "react-native"
-import type { ListadoUsuarios } from "@alpha-omega/shared"
+import { ActivityIndicator, StyleSheet, Text, TextInput, View } from "react-native"
+import Svg, { Path } from "react-native-svg"
 
 import { Aviso } from "../componentes/aviso"
-import { BotonEnlace } from "../componentes/botones"
+import { BotonEnlace, BotonPrincipal } from "../componentes/botones"
 import { Esqueleto, GrupoEsqueletos } from "../componentes/esqueleto"
 import { Icono } from "../componentes/iconos"
 import { Pulsable } from "../componentes/pulsable"
@@ -12,17 +12,16 @@ import { hoyAgenda, lunesDeSemana, sumarDias } from "../entrenamiento/fechas"
 import { fechaCorta } from "../entrenamiento/plan/modelo"
 import { faltaDe, type Falta } from "../lib/errores"
 import type { PeticionAutenticada } from "../lib/peticion-autenticada"
-import { alto, espacio, radio, tema, tipo } from "../tema"
+import { alto, espacio, radio, crearEstilos, useTema } from "../tema"
 import { ACTIVACIONES_POR_PAGINA, cargarTrabajo, type TrabajoEntrenador } from "./cargar-trabajo"
-import {
-  TarjetaCliente,
-  necesitaAtencion,
-  nombreCliente,
-  sinPlanEstaSemana,
-} from "./tarjeta-cliente"
+import { CabeceraEntrenador } from "./cabecera-entrenador"
+import { TarjetaCliente } from "./tarjeta-cliente"
+import { Activaciones } from "./activaciones"
+import { IndicadoresSemana } from "./indicadores-semana"
+import { actividadSemanal, buscarClientes, type GrupoActividad } from "./actividad-semanal"
 import { useResumenSemanal } from "./use-resumen-semanal"
 
-/** Con menos clientes que estos, buscar y filtrar estorban más que ayudan. */
+/** Con una cartera pequeña caben las marcas completas y no hace falta buscador. */
 const CLIENTES_PARA_BUSCAR = 6
 /**
  * Tarjetas que se pintan de una vez. Cada una mide 176 px o más, y esta pantalla
@@ -32,11 +31,31 @@ const CLIENTES_PARA_BUSCAR = 6
  */
 const TARJETAS_POR_TRAMO = 12
 
-const normalizar = (texto: string): string =>
-  texto
-    .normalize("NFD")
-    .replace(/[\u0300-\u036f]/g, "")
-    .toLowerCase()
+const MOTIVOS = [
+  { clave: "molestias", etiqueta: "Molestias" },
+  { clave: "descensos", etiqueta: "Descensos" },
+  { clave: "plan", etiqueta: "Sin plan" },
+  { clave: "envios", etiqueta: "Sin envíos" },
+] as const
+
+const VACIOS: Record<GrupoActividad, string> = {
+  todos: "Aún no tienes clientes activos",
+  avisos: "Ahora mismo nadie requiere atención",
+  plan: "Todos tienen plan esta semana",
+  envios: "No hay sesiones pendientes de primer envío",
+  pendientes: "No quedan sesiones pendientes en esta semana",
+  molestias: "No hay molestias abiertas",
+  descensos: "No hay descensos de fuerza en esta semana",
+}
+
+function intervaloSemana(inicio: string, hoy: string): string {
+  const fin = sumarDias(inicio, 6)
+  const rotulo = (fecha: string) =>
+    fecha.slice(0, 4) === hoy.slice(0, 4)
+      ? fechaCorta(fecha)
+      : `${fechaCorta(fecha)} ${fecha.slice(0, 4)}`
+  return `${rotulo(inicio)} — ${rotulo(fin)}`
+}
 
 export function InicioEntrenador({
   nombre,
@@ -47,16 +66,22 @@ export function InicioEntrenador({
   pedir: PeticionAutenticada
   abrir: (ruta: Href) => void
 }): React.JSX.Element {
+  const { tema } = useTema()
+  const s = useEstilos()
   const hoy = hoyAgenda()
   const actual = lunesDeSemana(hoy)
-  const [semana, setSemana] = useState(actual)
+  const [semanaElegida, setSemana] = useState<string | null>(null)
+  // Una sesión abierta de domingo a lunes sigue la semana actual, salvo elección expresa.
+  const semana = semanaElegida ?? actual
   const resumen = useResumenSemanal(pedir, semana)
   const [trabajo, setTrabajo] = useState<TrabajoEntrenador | null>(null)
   const [error, setError] = useState<Falta | null>(null)
   const [desdePendientes, setDesdePendientes] = useState(0)
+  const [activacionesAbiertas, setActivacionesAbiertas] = useState<boolean | null>(null)
   const [intento, setIntento] = useState(0)
   const [busqueda, setBusqueda] = useState("")
-  const [soloAtencion, setSoloAtencion] = useState(false)
+  const [grupo, setGrupo] = useState<GrupoActividad>("todos")
+  const [compactar, setCompactar] = useState<boolean | null>(null)
   const [tramos, setTramos] = useState(1)
   useFocusEffect(
     useCallback(() => {
@@ -65,7 +90,14 @@ export function InicioEntrenador({
       setError(null)
       void cargarTrabajo(pedir, desdePendientes)
         .then((datos) => {
-          if (vigente) setTrabajo(datos)
+          if (!vigente) return
+          if (desdePendientes > 0 && datos.pendientes.total <= desdePendientes) {
+            // Si el último pendiente acaba de activarse, volver al último tramo real.
+            const ultima = Math.floor(
+              Math.max(datos.pendientes.total - 1, 0) / ACTIVACIONES_POR_PAGINA,
+            )
+            setDesdePendientes(ultima * ACTIVACIONES_POR_PAGINA)
+          } else setTrabajo(datos)
         })
         .catch((causa: unknown) => {
           if (vigente) setError(faltaDe(causa, "No se pudieron cargar las tareas."))
@@ -75,38 +107,45 @@ export function InicioEntrenador({
       }
     }, [pedir, desdePendientes, intento]),
   )
-  const clientes = [...(resumen.datos?.clientes ?? [])].sort(
-    (a, b) =>
-      Number(necesitaAtencion(b, semana, hoy)) - Number(necesitaAtencion(a, semana, hoy)) ||
-      nombreCliente(a).localeCompare(nombreCliente(b), "es"),
+  const actividad = useMemo(
+    () => actividadSemanal(resumen.datos?.clientes ?? [], semana, hoy),
+    [resumen.datos, semana, hoy],
   )
-  const enAtencion = clientes.filter((cliente) => necesitaAtencion(cliente, semana, hoy))
-  const terminos = normalizar(busqueda).split(/\s+/).filter(Boolean)
-  const coincidentes = (soloAtencion ? enAtencion : clientes).filter((cliente) => {
-    const nombreNormal = normalizar(nombreCliente(cliente))
-    return terminos.every((termino) => nombreNormal.includes(termino))
-  })
+  const grupos = actividad.grupos
+  const clientes = grupos.todos
+  const varios = clientes.length >= CLIENTES_PARA_BUSCAR
+  const compacta = compactar ?? clientes.length >= 4
+  const coincidentes = buscarClientes(grupos[grupo], busqueda)
   const visibles = coincidentes.slice(0, tramos * TARJETAS_POR_TRAMO)
-  const puedeFiltrar = clientes.length >= CLIENTES_PARA_BUSCAR
+  const hayBuscador = varios || busqueda !== ""
+  // Todos necesitan lo mismo: no hay marcas para compactar ni grupos distintos que filtrar.
+  const preparando =
+    !hayBuscador &&
+    grupo === "todos" &&
+    grupos.plan.length === clientes.length &&
+    !grupos.molestias.length
+  const motivos = MOTIVOS.filter(({ clave }) => grupos[clave].length || grupo === clave)
   const mostrarTrabajo = resumen.error?.reintentable !== false
+  const elegirGrupo = (nuevo: GrupoActividad): void => {
+    setGrupo(nuevo)
+    setTramos(1)
+  }
   const cambiarSemana = (nueva: string): void => {
-    setSemana(nueva)
+    if (grupo === "plan") setGrupo("todos")
+    setSemana(nueva === actual ? null : nueva)
+    setTramos(1)
+  }
+  const limpiarBusqueda = (): void => {
+    setBusqueda("")
     setTramos(1)
   }
   return (
     <View style={s.contenido}>
-      <View style={s.saludo}>
-        <Text style={[s.nombre, s.textos]} accessibilityRole="header">
-          Hola, {nombre}
-        </Text>
-        <BotonEnlace
-          texto="Actualizar"
-          etiquetaAccesible="Actualizar el resumen semanal"
-          ocupado={resumen.actualizando}
-          onPress={resumen.refrescar}
-        />
-      </View>
+      <CabeceraEntrenador nombre={nombre} hoy={hoy} agenda={() => abrir("/reservas")} />
       <View style={s.semana}>
+        <Text style={s.intervalo} accessibilityLiveRegion="polite">
+          {intervaloSemana(semana, hoy)}
+        </Text>
         <Pulsable
           style={s.flecha}
           accessibilityLabel="Semana anterior"
@@ -114,9 +153,6 @@ export function InicioEntrenador({
         >
           <Icono nombre="atras" color={tema.texto} tamano={20} />
         </Pulsable>
-        <Text style={s.intervalo} accessibilityLiveRegion="polite">
-          {fechaCorta(semana)} — {fechaCorta(sumarDias(semana, 6))}
-        </Text>
         <Pulsable
           style={s.flecha}
           accessibilityLabel="Semana siguiente"
@@ -129,13 +165,70 @@ export function InicioEntrenador({
             tamano={20}
           />
         </Pulsable>
+        <View style={s.divisor} />
+        <Pulsable
+          style={s.flecha}
+          accessibilityLabel="Actualizar el resumen semanal"
+          accessibilityState={{ busy: resumen.actualizando }}
+          disabled={resumen.actualizando}
+          onPress={() => {
+            resumen.refrescar()
+            setIntento((n) => n + 1)
+          }}
+        >
+          {resumen.actualizando ? (
+            <ActivityIndicator size="small" color={tema.acento} />
+          ) : (
+            <View aria-hidden>
+              <Svg width={21} height={21} viewBox="0 0 24 24">
+                <Path
+                  d="M20 5v6h-6M20 11a8 8 0 1 0-1.6 6"
+                  fill="none"
+                  stroke={tema.texto}
+                  strokeWidth={2}
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                />
+              </Svg>
+            </View>
+          )}
+        </Pulsable>
       </View>
+      {semana !== actual && (
+        <BotonEnlace texto="Volver a esta semana" onPress={() => cambiarSemana(actual)} />
+      )}
       {resumen.error && (
         <Aviso
           tipo="error"
           mensaje={resumen.error.texto}
           alReintentar={resumen.error.reintentable ? resumen.reintentar : undefined}
         />
+      )}
+      {mostrarTrabajo && (
+        <>
+          {error && (
+            <Aviso
+              tipo="error"
+              mensaje={error.texto}
+              alReintentar={error.reintentable ? () => setIntento((n) => n + 1) : undefined}
+            />
+          )}
+          {!trabajo && !error && resumen.datos && (
+            <GrupoEsqueletos>
+              <Esqueleto alto={alto.tactil} />
+            </GrupoEsqueletos>
+          )}
+          {trabajo && (
+            <Activaciones
+              pendientes={trabajo.pendientes}
+              desde={desdePendientes}
+              cambiar={setDesdePendientes}
+              abierta={activacionesAbiertas ?? (clientes.length < 2 || desdePendientes > 0)}
+              desplegar={setActivacionesAbiertas}
+              abrir={abrir}
+            />
+          )}
+        </>
       )}
       <View>
         {!resumen.datos && !resumen.error ? (
@@ -151,71 +244,131 @@ export function InicioEntrenador({
         ) : (
           resumen.datos && (
             <View style={s.grupo}>
-              {puedeFiltrar && (
-                <View style={s.grupo}>
-                  <View style={s.buscador}>
-                    <TextInput
-                      style={s.campo}
-                      value={busqueda}
-                      onChangeText={(texto) => {
-                        setBusqueda(texto)
-                        setTramos(1)
-                      }}
-                      placeholder="Buscar cliente por nombre"
-                      placeholderTextColor={tema.textoTenue}
-                      selectionColor={tema.acento}
-                      accessibilityLabel="Buscar cliente por nombre"
-                      autoCorrect={false}
-                      autoCapitalize="none"
-                      returnKeyType="search"
-                    />
-                  </View>
-                  <View style={s.filtros}>
-                    {[
-                      { atencion: false, texto: `Todos · ${clientes.length}` },
-                      { atencion: true, texto: `Requieren atención · ${enAtencion.length}` },
-                    ].map((filtro) => (
-                      <Pulsable
-                        key={String(filtro.atencion)}
-                        style={[s.filtro, soloAtencion === filtro.atencion && s.filtroPuesto]}
-                        accessibilityLabel={filtro.texto}
-                        accessibilityState={{ selected: soloAtencion === filtro.atencion }}
-                        onPress={() => {
-                          setSoloAtencion(filtro.atencion)
-                          setTramos(1)
-                        }}
-                      >
-                        <Text
-                          style={[s.textoFiltro, soloAtencion === filtro.atencion && s.textoPuesto]}
-                        >
-                          {filtro.texto}
-                        </Text>
-                      </Pulsable>
-                    ))}
-                  </View>
+              {clientes.length === 0 ? (
+                <View style={s.vacio}>
+                  <Text style={s.titulo}>Aún no tienes clientes activos</Text>
+                  {trabajo?.pendientes.total === 0 && (
+                    <>
+                      <Text style={s.tenue}>
+                        Empieza con su nombre y correo. Desde la ficha podrás preparar su primera
+                        valoración y su plan.
+                      </Text>
+                      <BotonPrincipal
+                        texto="Dar de alta a mi primer cliente"
+                        sinMargen
+                        onPress={() => abrir("/cliente/nuevo")}
+                      />
+                    </>
+                  )}
                 </View>
+              ) : (
+                <>
+                  {!preparando && (
+                    <IndicadoresSemana
+                      actividad={actividad}
+                      grupo={grupo}
+                      elegir={elegirGrupo}
+                      varios={varios}
+                    />
+                  )}
+                  <View style={[s.filaTitulo, preparando && s.sinBorde]}>
+                    {hayBuscador ? (
+                      <View style={s.buscador}>
+                        <TextInput
+                          style={s.campo}
+                          value={busqueda}
+                          onChangeText={(texto) => {
+                            setBusqueda(texto)
+                            setTramos(1)
+                          }}
+                          placeholder="Buscar cliente"
+                          placeholderTextColor={tema.textoTenue}
+                          selectionColor={tema.acento}
+                          accessibilityLabel="Buscar cliente por nombre"
+                          autoCorrect={false}
+                          autoCapitalize="none"
+                          returnKeyType="search"
+                        />
+                        {busqueda !== "" && (
+                          <Pulsable
+                            style={s.flecha}
+                            accessibilityLabel="Borrar búsqueda"
+                            onPress={limpiarBusqueda}
+                          >
+                            <Text aria-hidden style={s.titulo}>
+                              ×
+                            </Text>
+                          </Pulsable>
+                        )}
+                      </View>
+                    ) : (
+                      <Text style={s.actividad} accessibilityRole="header">
+                        {preparando ? "Planes pendientes" : "Seguimiento"}
+                      </Text>
+                    )}
+                    {preparando ? (
+                      <BotonEnlace
+                        texto="+ Cliente"
+                        etiquetaAccesible="Dar de alta a un cliente"
+                        onPress={() => abrir("/cliente/nuevo")}
+                      />
+                    ) : (
+                      clientes.length > 1 && (
+                        <BotonEnlace
+                          texto={compacta ? "Mostrar marcas" : "Vista compacta"}
+                          onPress={() => setCompactar(!compacta)}
+                        />
+                      )
+                    )}
+                  </View>
+                  {(varios || motivos.length > 1 || grupo !== "todos") && motivos.length > 0 && (
+                    <View style={s.filtros}>
+                      {motivos.map(({ clave, etiqueta }) => (
+                        <Pulsable
+                          key={clave}
+                          style={[s.filtro, grupo === clave && s.filtroPuesto]}
+                          accessibilityState={{ selected: grupo === clave }}
+                          onPress={() => elegirGrupo(grupo === clave ? "todos" : clave)}
+                        >
+                          <Text style={[s.textoFiltro, grupo === clave && s.textoPuesto]}>
+                            {`${etiqueta} · ${grupos[clave].length}`}
+                          </Text>
+                        </Pulsable>
+                      ))}
+                    </View>
+                  )}
+                  {grupo === "pendientes" && coincidentes.length > 0 && (
+                    <Text style={s.tenue} accessibilityLiveRegion="polite">
+                      {coincidentes.length === 1
+                        ? "1 cliente con sesiones pendientes"
+                        : `${coincidentes.length} clientes con sesiones pendientes`}
+                    </Text>
+                  )}
+                  {coincidentes.length === 0 && (
+                    <View>
+                      <Text style={s.tenue} accessibilityLiveRegion="polite">
+                        {busqueda.trim() !== "" ? "Nadie coincide con la búsqueda" : VACIOS[grupo]}
+                      </Text>
+                      <BotonEnlace
+                        texto="Quitar filtros"
+                        onPress={() => {
+                          limpiarBusqueda()
+                          elegirGrupo("todos")
+                        }}
+                      />
+                    </View>
+                  )}
+                  {visibles.map((fila) => (
+                    <TarjetaCliente
+                      key={fila.cliente.clienteId}
+                      fila={fila}
+                      compacta={compacta}
+                      actual={semana === actual}
+                      abrir={abrir}
+                    />
+                  ))}
+                </>
               )}
-              {clientes.length === 0 && <Text style={s.tenue}>Aún no tienes clientes activos</Text>}
-              {clientes.length > 0 && coincidentes.length === 0 && (
-                <Text style={s.tenue} accessibilityLiveRegion="polite">
-                  {terminos.length > 0
-                    ? "Nadie coincide con la búsqueda"
-                    : "Ahora mismo nadie requiere atención"}
-                </Text>
-              )}
-              {visibles.map((cliente) => (
-                <TarjetaCliente
-                  key={cliente.clienteId}
-                  cliente={cliente}
-                  sinEnvios={
-                    cliente.sesionesPrevistas > 0 &&
-                    cliente.sesionesEnviadas === 0 &&
-                    hoy >= sumarDias(semana, 2)
-                  }
-                  sinPlan={sinPlanEstaSemana(cliente, semana, hoy)}
-                  abrir={abrir}
-                />
-              ))}
               {visibles.length < coincidentes.length && (
                 <View style={s.grupo}>
                   <Text style={s.tenue}>
@@ -232,164 +385,83 @@ export function InicioEntrenador({
           )
         )}
       </View>
-      {mostrarTrabajo && (
-        <>
-          {error && (
-            <Aviso
-              tipo="error"
-              mensaje={error.texto}
-              alReintentar={error.reintentable ? () => setIntento((n) => n + 1) : undefined}
-            />
-          )}
-          {!trabajo && !error && resumen.datos && (
-            <GrupoEsqueletos>
-              <Esqueleto alto={alto.tactil} />
-            </GrupoEsqueletos>
-          )}
-          {trabajo && (
-            <>
-              {(trabajo.pendientes.total > 0 || desdePendientes > 0) && (
-                <View style={s.grupo}>
-                  <Text style={s.titulo} accessibilityRole="header">
-                    Pendientes de activar
-                  </Text>
-                  {trabajo.pendientes.usuarios.map((cliente) => (
-                    <Pulsable
-                      key={cliente.id}
-                      style={s.pendiente}
-                      accessibilityLabel={`Activar a ${nombreCliente(cliente)}`}
-                      onPress={() =>
-                        abrir({ pathname: "/cliente/[id]", params: { id: cliente.id } })
-                      }
-                    >
-                      <View style={s.textos}>
-                        <Text style={s.destacado}>{nombreCliente(cliente)}</Text>
-                        <Text style={s.tenue}>Datos y activación</Text>
-                      </View>
-                      <Icono nombre="adelante" color={tema.acento} />
-                    </Pulsable>
-                  ))}
-                  <Paginacion
-                    listado={trabajo.pendientes}
-                    desde={desdePendientes}
-                    paso={ACTIVACIONES_POR_PAGINA}
-                    nombre="Pendientes de activar"
-                    anterior="Pendientes de activar anteriores"
-                    siguiente="Siguientes pendientes de activar"
-                    cambiar={setDesdePendientes}
-                  />
-                </View>
-              )}
-            </>
-          )}
-        </>
-      )}
       <BotonEnlace texto="Ver todos los clientes" onPress={() => abrir("/cartera")} />
     </View>
   )
 }
 
-function Paginacion({
-  listado,
-  desde,
-  paso,
-  nombre,
-  anterior,
-  siguiente,
-  cambiar,
-}: {
-  listado: ListadoUsuarios
-  desde: number
-  paso: number
-  nombre: string
-  anterior: string
-  siguiente: string
-  cambiar: (desde: number) => void
-}): React.JSX.Element {
-  return (
-    <View style={s.grupo}>
-      <Text style={s.tenue}>
-        {nombre} ·{" "}
-        {listado.usuarios.length === 0
-          ? `0 de ${listado.total}`
-          : `${Math.min(desde + 1, listado.total)}–${Math.min(desde + listado.usuarios.length, listado.total)} de ${listado.total}`}
-      </Text>
-      <View style={s.paginacion}>
-        {desde > 0 && (
-          <BotonEnlace
-            texto="Anteriores"
-            etiquetaAccesible={anterior}
-            onPress={() => cambiar(Math.max(0, desde - paso))}
-          />
-        )}
-        {desde + paso < listado.total && (
-          <BotonEnlace
-            texto="Siguientes"
-            etiquetaAccesible={siguiente}
-            onPress={() => cambiar(desde + paso)}
-          />
-        )}
-      </View>
-    </View>
-  )
-}
-
-const s = StyleSheet.create({
-  contenido: { gap: espacio[24] },
-  grupo: { gap: espacio[12] },
-  saludo: { flexDirection: "row", alignItems: "center", gap: espacio[8] },
-  nombre: { ...tipo.tituloPantalla, color: tema.texto },
-  buscador: {
-    backgroundColor: tema.superficie,
-    borderWidth: 1,
-    borderColor: tema.bordeFuerte,
-    borderRadius: radio.campo,
-    paddingHorizontal: espacio[12],
-  },
-  campo: {
-    ...tipo.cuerpo,
-    color: tema.texto,
-    minHeight: alto.campo,
-    paddingVertical: espacio[12],
-  },
-  filtros: { flexDirection: "row", flexWrap: "wrap", gap: espacio[8] },
-  filtro: {
-    borderColor: tema.bordeFuerte,
-    borderWidth: 1,
-    borderRadius: radio.pastilla,
-    paddingHorizontal: espacio[16],
-    minHeight: alto.tactil,
-    justifyContent: "center",
-  },
-  filtroPuesto: { backgroundColor: tema.acentoSuave, borderColor: tema.acento },
-  textoFiltro: { ...tipo.secundario, fontFamily: tema.fuenteSemi, color: tema.textoTenue },
-  textoPuesto: { color: tema.acento },
-  titulo: { ...tipo.titulo, color: tema.texto },
-  tenue: { ...tipo.secundario, color: tema.textoTenue },
-  semana: { flexDirection: "row", alignItems: "center", gap: espacio[8] },
-  intervalo: { ...tipo.fila, ...tipo.cifras, color: tema.texto, flex: 1, textAlign: "center" },
-  flecha: {
-    width: alto.tactil,
-    minHeight: alto.tactil,
-    borderRadius: radio.campo,
-    justifyContent: "center",
-    alignItems: "center",
-  },
-  pendiente: {
-    backgroundColor: tema.superficie,
-    borderRadius: radio.tarjetaInterna,
-    padding: espacio[16],
-    minHeight: 72,
-    flexDirection: "row",
-    alignItems: "center",
-    gap: espacio[12],
-  },
-  textos: { flex: 1, minWidth: 0, gap: espacio[4] },
-  destacado: { ...tipo.fila, color: tema.texto },
-  paginacion: {
-    flexDirection: "row",
-    justifyContent: "space-between",
-    flexWrap: "wrap",
-    gap: espacio[12],
-  },
-})
+const useEstilos = crearEstilos(({ tipo, tema }) =>
+  StyleSheet.create({
+    filaTitulo: {
+      flexDirection: "row",
+      alignItems: "center",
+      justifyContent: "space-between",
+      flexWrap: "wrap",
+      columnGap: espacio[8],
+      borderTopWidth: 1,
+      borderTopColor: tema.borde,
+      paddingTop: espacio[8],
+    },
+    actividad: { ...tipo.seccion, color: tema.texto, flexShrink: 1 },
+    vacio: { gap: espacio[16], paddingVertical: espacio[12] },
+    contenido: { gap: espacio[12] },
+    grupo: { gap: espacio[8] },
+    sinBorde: { borderTopWidth: 0, paddingTop: 0 },
+    buscador: {
+      flex: 1,
+      minWidth: 132,
+      flexDirection: "row",
+      alignItems: "center",
+      gap: espacio[8],
+      backgroundColor: tema.superficie,
+      borderWidth: 1,
+      borderColor: tema.bordeFuerte,
+      borderRadius: radio.campo,
+      paddingHorizontal: espacio[12],
+    },
+    campo: {
+      flex: 1,
+      minWidth: 0,
+      ...tipo.cuerpo,
+      color: tema.texto,
+      minHeight: alto.campo,
+      paddingVertical: espacio[12],
+    },
+    filtros: { flexDirection: "row", flexWrap: "wrap", gap: espacio[4] },
+    filtro: {
+      borderColor: tema.bordeFuerte,
+      borderWidth: 1,
+      borderRadius: radio.pastilla,
+      paddingHorizontal: 6,
+      minHeight: alto.tactil,
+      justifyContent: "center",
+    },
+    filtroPuesto: { backgroundColor: tema.acentoSuave, borderColor: tema.acento },
+    textoFiltro: {
+      ...tipo.secundario,
+      fontSize: 12,
+      fontFamily: tema.fuenteSemi,
+      color: tema.textoTenue,
+    },
+    textoPuesto: { color: tema.acento },
+    titulo: { ...tipo.titulo, color: tema.texto },
+    tenue: { ...tipo.secundario, color: tema.textoTenue },
+    semana: {
+      flexDirection: "row",
+      alignItems: "center",
+      marginTop: -espacio[8],
+      paddingBottom: espacio[4],
+      borderBottomWidth: 1,
+      borderBottomColor: tema.borde,
+    },
+    divisor: { width: 1, height: 20, backgroundColor: tema.borde, marginHorizontal: espacio[4] },
+    intervalo: { ...tipo.fila, ...tipo.cifras, color: tema.texto, flex: 1 },
+    flecha: {
+      width: alto.tactil,
+      minHeight: alto.tactil,
+      borderRadius: radio.campo,
+      justifyContent: "center",
+      alignItems: "center",
+    },
+  }),
+)

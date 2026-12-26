@@ -32,7 +32,7 @@ import {
 } from "../lib/api"
 import { faltaDe, type Falta } from "../lib/errores"
 import { useSesion } from "../sesion"
-import { alto, espacio, radio, tema, tipo } from "../tema"
+import { alto, espacio, radio, crearEstilos } from "../tema"
 import { textoConsentimiento } from "./consentimiento"
 
 function fechaIso(texto: string): string | null {
@@ -97,6 +97,7 @@ export function DatosDelCliente({
   consentimiento?: EstadoConsentimiento | null
   fichaInicial?: FichaDeUsuario
 }): React.JSX.Element {
+  const s = useEstilos()
   const { estado, pedir, salir } = useSesion()
   const cuentaId = estado.fase === "dentro" ? estado.usuario.id : null
   const [ficha, fijarFicha] = useState<FichaDeUsuario | null>(null)
@@ -455,43 +456,45 @@ export function DatosDelCliente({
   )
 }
 
-const s = StyleSheet.create({
-  contenido: { paddingBottom: espacio[4] },
-  carga: { gap: espacio[16], paddingVertical: espacio[16] },
-  columnas: { flexDirection: "row", gap: espacio[12] },
-  columna: { flex: 1, minWidth: 0 },
-  etiqueta: {
-    ...tipo.cuerpo,
-    fontFamily: tema.fuenteSemi,
-    color: tema.texto,
-    marginTop: espacio[16],
-    marginBottom: espacio[8],
-  },
-  detalle: { ...tipo.secundario, color: tema.textoTenue, marginTop: espacio[8] },
-  opcion: {
-    flex: 1,
-    height: alto.campo,
-    borderRadius: radio.campo,
-    borderWidth: 1,
-    borderColor: tema.bordeFuerte,
-    justifyContent: "center",
-    alignItems: "center",
-  },
-  elegida: { backgroundColor: tema.acentoSuave, borderColor: tema.acento },
-  textoOpcion: { ...tipo.cuerpo, fontFamily: tema.fuenteSemi, color: tema.texto },
-  textoElegido: { color: tema.acento },
-  consentimiento: {
-    flexDirection: "row",
-    gap: espacio[12],
-    alignItems: "center",
-    marginVertical: espacio[8],
-  },
-  vigente: {
-    ...tipo.secundario,
-    color: tema.exito,
-    backgroundColor: tema.exitoSuave,
-    borderRadius: radio.celda,
-    padding: espacio[8],
-  },
-  confirmado: { ...tipo.cuerpo, color: tema.textoSecundario, marginTop: espacio[16] },
-})
+const useEstilos = crearEstilos(({ tipo, tema }) =>
+  StyleSheet.create({
+    contenido: { paddingBottom: espacio[4] },
+    carga: { gap: espacio[16], paddingVertical: espacio[16] },
+    columnas: { flexDirection: "row", gap: espacio[12] },
+    columna: { flex: 1, minWidth: 0 },
+    etiqueta: {
+      ...tipo.cuerpo,
+      fontFamily: tema.fuenteSemi,
+      color: tema.texto,
+      marginTop: espacio[16],
+      marginBottom: espacio[8],
+    },
+    detalle: { ...tipo.secundario, color: tema.textoTenue, marginTop: espacio[8] },
+    opcion: {
+      flex: 1,
+      height: alto.campo,
+      borderRadius: radio.campo,
+      borderWidth: 1,
+      borderColor: tema.bordeFuerte,
+      justifyContent: "center",
+      alignItems: "center",
+    },
+    elegida: { backgroundColor: tema.acentoSuave, borderColor: tema.acento },
+    textoOpcion: { ...tipo.cuerpo, fontFamily: tema.fuenteSemi, color: tema.texto },
+    textoElegido: { color: tema.acento },
+    consentimiento: {
+      flexDirection: "row",
+      gap: espacio[12],
+      alignItems: "center",
+      marginVertical: espacio[8],
+    },
+    vigente: {
+      ...tipo.secundario,
+      color: tema.exito,
+      backgroundColor: tema.exitoSuave,
+      borderRadius: radio.celda,
+      padding: espacio[8],
+    },
+    confirmado: { ...tipo.cuerpo, color: tema.textoSecundario, marginTop: espacio[16] },
+  }),
+)

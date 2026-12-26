@@ -8,13 +8,14 @@ import { useCatalogo } from "../../../../src/catalogo-ejercicios/use-catalogo"
 import { useEntrenamiento } from "../../../../src/entrenamiento/use-entrenamiento"
 import { ConstructorPlan } from "../../../../src/entrenamiento-entrenador/constructor/constructor"
 import { useSesion } from "../../../../src/sesion"
-import { tema } from "../../../../src/tema"
+import { useTema } from "../../../../src/tema"
 import { almacenDispositivo } from "../../../../src/entrenamiento/almacen-dispositivo"
 import { useRutinas } from "../../../../src/entrenamiento-entrenador/api-rutinas"
 import { AjusteEjercicio } from "../../../../src/entrenamiento-entrenador/ajuste-ejercicio"
 
 /** «Crear plan nuevo»: prepara una nueva asignación para el cliente. */
 export default function PrepararPlan(): React.JSX.Element {
+  const { tema } = useTema()
   const { id, ejercicioId } = useLocalSearchParams<{ id: string; ejercicioId?: string }>()
   const { estado, pedir } = useSesion()
   const api = useEntrenamiento()

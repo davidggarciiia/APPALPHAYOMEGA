@@ -22,8 +22,8 @@ import {
   type AsignarPlan,
   type Bloque,
   type DeporteDelPlan,
+  type Ejercicio,
   type FaseDeBloque,
-  type PatronRutina,
   type Prescripcion,
   type RutinaGuardada,
   type SeccionDeSesion,
@@ -53,7 +53,7 @@ import { Hoja } from "../../componentes/hoja"
 import { ErrorDePeticion, ErrorDePermiso, ErrorDelServidor } from "../../lib/http"
 import { conRecursoLocalExclusivo } from "../../lib/candado-local"
 import { useEnvioUnico } from "../../lib/envio-unico"
-import { tema } from "../../tema"
+import { crearEstilos, useTema } from "../../tema"
 import type { ApiRutinas } from "../api-rutinas"
 import { ListadoDeRutinas } from "../listado-rutinas"
 import { SelectorEjercicios } from "../selector-ejercicios"
@@ -71,7 +71,9 @@ import {
 } from "./modelo"
 import { EditorDeBloque, ListaDeSeccion } from "./partes"
 import { SelectorDeLunes } from "./selector-lunes"
-import { PanelEjercicio, pautaDeFila, TablaPrincipal } from "./tabla"
+import { PanelEjercicio, TablaPrincipal } from "./tabla"
+import { fichasDelPatron } from "../cargar-rutina"
+import { BotonExportarRutina } from "../pdf/boton"
 import { errorDeValidacion } from "./validacion"
 import { AjustePrescripcion, type CampoPrescripcion } from "./ajuste-prescripcion"
 
@@ -127,19 +129,8 @@ function tieneBloque(bloque: Bloque): boolean {
   )
 }
 
-async function cargarPatron(
-  patron: PatronRutina,
-  catalogo: ApiDeCatalogo,
-): Promise<{ dias: DiaDelConstructor[]; retirados: string[] }> {
-  const ids = [...new Set(patron.sesiones.flatMap((s) => s.ejercicios.map((e) => e.ejercicioId)))]
-  const fichas = []
-  for (let n = 0; n < ids.length; n += 10)
-    fichas.push(...(await Promise.all(ids.slice(n, n + 10).map((id) => catalogo.leer(id)))))
-  const nombres = Object.fromEntries(fichas.map((e) => [e.id, e.nombre]))
-  return {
-    dias: patron.sesiones.map((s) => desdeSesionEnRutina(s, nombres)),
-    retirados: fichas.filter((e) => e.estado === "retirado").map((e) => e.nombre),
-  }
+function nombresDeEjercicios(dias: DiaDelConstructor[]): Record<string, string> {
+  return Object.fromEntries(dias.flatMap((d) => d.ejercicios.map((e) => [e.ejercicioId, e.nombre])))
 }
 
 /** El plan como lo verá el cliente en «Tu plan», para «Ver como cliente». */
@@ -188,61 +179,10 @@ function vistaDelCliente(
     })
 }
 
-function escapar(texto: string): string {
-  return texto.replace(
-    /[&<>"]/g,
-    (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]!,
-  )
-}
-
-/** «Exportar PDF» en la web: una página limpia que el navegador imprime o guarda como PDF. */
-function exportarPdf(nombre: string, cliente: string, dias: DiaDelConstructor[]): void {
-  const filas = (ejercicios: EjercicioDelConstructor[]): string =>
-    ejercicios
-      .map(
-        (e) =>
-          `<tr><td>${escapar(e.nombre)}</td><td>${escapar(pautaDeFila(e))}</td><td>${escapar(e.rir)}</td><td>${escapar(e.descanso)}</td><td>${e.calibrar ? "Calibrar" : escapar(e.carga ? `${e.carga} kg` : "")}</td><td>${escapar(e.subida ? `${e.subida} kg` : "")}</td></tr>`,
-      )
-      .join("")
-  const secciones = (dia: DiaDelConstructor): string => {
-    const tiempos: Record<SeccionDeSesion, string> = {
-      calentamiento: dia.partes.calentamiento,
-      principal: dia.partes.fuerza,
-      circuito: dia.partes.cardio,
-      final: dia.partes.calma,
-    }
-    return SECCIONES.map(({ seccion, titulo }) => {
-      const ejercicios = dia.ejercicios.filter((e) => e.seccion === seccion)
-      const tiempo = tiempos[seccion].trim()
-      if (ejercicios.length === 0 && tiempo === "") return ""
-      const nombre =
-        seccion === "circuito" && dia.circuito.nombre
-          ? `${titulo} · ${dia.circuito.nombre}`
-          : titulo
-      return `<h3>${escapar(nombre)}</h3>${tiempo ? `<p>Duración: ${escapar(tiempo)} min</p>` : ""}${seccion === "circuito" ? `<p>${escapar(resumenDeSeccion(dia, seccion))}</p>` : ""}<table><tr><th>Ejercicio</th><th>Pauta</th><th>RIR</th><th>Descanso</th><th>Carga inicial</th><th>Subida</th></tr>${filas(ejercicios)}</table>`
-    }).join("")
-  }
-  const html = `<!doctype html><html lang="es"><head><meta charset="utf-8"><title>${escapar(nombre)}</title><style>body{font-family:Arial,sans-serif;margin:32px;color:#111}h1{margin:0 0 4px}h2{margin:28px 0 8px}p{color:#555;margin:0}table{border-collapse:collapse;width:100%;margin-top:8px}td,th{border-bottom:1px solid #ddd;padding:6px 8px;text-align:left;font-size:13px}th{color:#666}</style></head><body><h1>${escapar(nombre)}</h1><p>${escapar(cliente)}</p>${[
-    ...dias,
-  ]
-    .sort((a, b) => a.diaSemana - b.diaSemana)
-    .map(
-      (d) =>
-        `<h2>${escapar(`${NOMBRES_DE_DIA[d.diaSemana - 1]} · ${d.nombre}`)}</h2>${secciones(d)}`,
-    )
-    .join("")}</body></html>`
-  const ventana = window.open("", "_blank")
-  if (!ventana) return
-  ventana.document.write(html)
-  ventana.document.close()
-  ventana.focus()
-  ventana.print()
-}
-
 /**
  * Constructor de planes del diseño: bloque y fases, días, otros deportes, cada
  * parte de la sesión con su tabla, el panel del ejercicio, «Ver como cliente»,
- * «Exportar PDF», «Guardar como plantilla» y «Publicar».
+ * «Exportar rutina», «Guardar como plantilla» y «Publicar».
  */
 export function ConstructorPlan({
   clienteId,
@@ -267,9 +207,12 @@ export function ConstructorPlan({
   terminado: () => void
   volver: () => void
 }): React.JSX.Element {
+  const { tema } = useTema()
+  const s = useEstilos()
   const { width } = useWindowDimensions()
   const ancho = width >= 1000
   const acceso = useAccesoAFiguras()
+  const fichas = useRef<Record<string, Ejercicio>>({})
   const [nombre, setNombre] = useState("")
   const [semanaInicial, setSemanaInicial] = useState(() => sumarDias(lunesDeSemana(), 7))
   const [semanas, setSemanas] = useState("6")
@@ -283,6 +226,9 @@ export function ConstructorPlan({
   const [ajustando, setAjustando] = useState<{ id: string; campo: CampoPrescripcion } | null>(null)
   const [ajusteValido, setAjusteValido] = useState(true)
   const [anadiendo, setAnadiendo] = useState<SeccionDeSesion | null>(null)
+  // Una reapertura durante la animación de cierre inicia otra selección.
+  const [mapaAbierto, mostrarMapa] = useState(false)
+  const [aperturaSelector, cambiarAperturaSelector] = useState(0)
   const [plantillas, setPlantillas] = useState(false)
   /** Plantilla elegida sobre un plan ya empezado: se pregunta antes de sustituirlo. */
   const [sustituyendoPor, setSustituyendoPor] = useState<RutinaGuardada | null>(null)
@@ -708,9 +654,7 @@ export function ConstructorPlan({
         }
         await almacen.guardar(cuentaId, clave, {
           solicitud,
-          nombres: Object.fromEntries(
-            dias.flatMap((d) => d.ejercicios.map((e) => [e.ejercicioId, e.nombre])),
-          ),
+          nombres: nombresDeEjercicios(dias),
         })
         setPendiente(solicitud)
         await api.asignar(clienteId, solicitud)
@@ -772,7 +716,13 @@ export function ConstructorPlan({
     setOcupado(true)
     setError("")
     try {
-      const { dias: cargados, retirados } = await cargarPatron(rutina.patron, catalogo)
+      const {
+        nombres,
+        retirados,
+        fichas: guardadas,
+      } = await fichasDelPatron(rutina.patron, catalogo)
+      fichas.current = guardadas
+      const cargados = rutina.patron.sesiones.map((s) => desdeSesionEnRutina(s, nombres))
       setDias(cargados)
       setRetirada(null)
       setActivo(cargados[0]?.id ?? "")
@@ -881,6 +831,10 @@ export function ConstructorPlan({
     )
   }
 
+  const inicio = FechaAgendaSchema.safeParse(semanaInicial).success
+    ? `empieza el ${fechaCorta(semanaInicial)}`
+    : "fecha de inicio pendiente"
+  const datosVisibles = `${nombreCliente} · ${inicio} · ${semanas || "?"} semanas`
   return (
     <KeyboardAvoidingView
       style={s.raiz}
@@ -910,7 +864,11 @@ export function ConstructorPlan({
             />
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel="Editar datos del bloque"
+              accessibilityLabel={
+                Platform.OS === "web"
+                  ? `Editar datos del bloque · ${datosVisibles}`
+                  : "Editar datos del bloque"
+              }
               accessibilityHint="Fecha de inicio, semanas y fases"
               onPress={() => {
                 setAjustando(null)
@@ -918,13 +876,7 @@ export function ConstructorPlan({
               }}
               style={s.metadatos}
             >
-              <Text style={s.tenue}>
-                {nombreCliente} ·{" "}
-                {FechaAgendaSchema.safeParse(semanaInicial).success
-                  ? `empieza el ${fechaCorta(semanaInicial)}`
-                  : "fecha de inicio pendiente"}{" "}
-                · {semanas || "?"} semanas
-              </Text>
+              <Text style={s.tenue}>{datosVisibles}</Text>
             </Pressable>
           </View>
         </View>
@@ -1219,6 +1171,8 @@ export function ConstructorPlan({
                     etiqueta="Añadir ejercicio"
                     onPress={() => {
                       setAjustando(null)
+                      mostrarMapa(false)
+                      cambiarAperturaSelector((n) => n + 1)
                       setAnadiendo(seccion)
                     }}
                   />
@@ -1233,6 +1187,8 @@ export function ConstructorPlan({
                     texto={`Añadir ${titulo.toLowerCase()}`}
                     onPress={() => {
                       setAjustando(null)
+                      mostrarMapa(false)
+                      cambiarAperturaSelector((n) => n + 1)
                       setAnadiendo(seccion)
                     }}
                   />
@@ -1241,12 +1197,24 @@ export function ConstructorPlan({
             )}
           </View>
         </View>
-        {Platform.OS === "web" && (
-          <Enlace
-            texto="Exportar PDF"
-            onPress={() => exportarPdf(nombre || "Plan", nombreCliente, dias)}
-          />
-        )}
+        <BotonExportarRutina
+          deshabilitado={!ajusteValido}
+          preparar={async () => {
+            const { nombre, patron, semanas, semanaInicial, bloque } = construir(nuevoId())
+            // En una recuperación sin cobertura siguen disponibles las dosis y nombres locales.
+            const tecnicas = await fichasDelPatron(patron, catalogo, fichas.current).then(
+              (r) => r.fichas,
+              () => fichas.current,
+            )
+            return {
+              nombre,
+              patron,
+              nombres: nombresDeEjercicios(dias),
+              fichas: tecnicas,
+              plan: { cliente: nombreCliente, semanas, semanaInicial, bloque },
+            }
+          }}
+        />
       </ScrollView>
       <View testID="pie-del-plan" style={s.pie}>
         <Svg pointerEvents="none" style={s.degradadoPie} width="100%" height={20}>
@@ -1304,18 +1272,37 @@ export function ConstructorPlan({
       >
         {panel}
       </Hoja>
-      <Hoja visible={anadiendo !== null} alCerrar={() => setAnadiendo(null)} titulo="Ejercicios">
+      <Hoja
+        listaPropia
+        visible={anadiendo !== null}
+        alCerrar={() => (mapaAbierto ? mostrarMapa(false) : setAnadiendo(null))}
+        titulo={mapaAbierto ? "Mapa muscular" : "Ejercicios"}
+      >
         {anadiendo !== null && (
           <View style={s.biblioteca}>
             <SelectorEjercicios
+              key={aperturaSelector}
               api={catalogo}
+              edicion={{
+                mapa: { visible: mapaAbierto, mostrar: mostrarMapa },
+                destino: [dia.nombre.trim(), SECCIONES.find((s) => s.seccion === anadiendo)?.titulo]
+                  .filter(Boolean)
+                  .join(" · "),
+                ejercicios: dia.ejercicios,
+                quitar: (id) =>
+                  cambiarDia({ ejercicios: dia.ejercicios.filter((e) => e.id !== id) }),
+                mover,
+              }}
               // Varios seguidos sin cerrar la hoja: cada uno se suma al estado actual.
               elegir={(e) => {
+                fichas.current[e.id] = e
                 const nuevo = nuevoEjercicio(e, anadiendo, nuevoId)
                 const diaId = dia.id
                 setDias((todos) =>
                   todos.map((d) =>
-                    d.id === diaId ? { ...d, ejercicios: [...d.ejercicios, nuevo] } : d,
+                    d.id === diaId && d.ejercicios.length < 40
+                      ? { ...d, ejercicios: [...d.ejercicios, nuevo] }
+                      : d,
                   ),
                 )
               }}
@@ -1463,102 +1450,104 @@ export function ConstructorPlan({
   )
 }
 
-const s = StyleSheet.create({
-  raiz: { flex: 1 },
-  flex: { flex: 1 },
-  contenido: {
-    gap: 20,
-    padding: 20,
-    paddingTop: 8,
-    width: "100%",
-    maxWidth: 1000,
-    alignSelf: "center",
-  },
-  conAjuste: { paddingBottom: 230 },
-  barraSuperior: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
-  sinPublicar: { color: tema.aviso, fontFamily: tema.fuenteTexto, fontSize: 13 },
-  cabecera: { gap: 8 },
-  textos: { gap: 4 },
-  metadatos: { minHeight: 44, justifyContent: "center" },
-  datosHoja: { gap: 24 },
-  biblioteca: { minHeight: 400 },
-  carga: { gap: 16 },
-  titulo: {
-    color: tema.texto,
-    fontFamily: tema.fuenteTitulo,
-    fontSize: 28,
-    lineHeight: 34,
-    minHeight: 44,
-    textTransform: "uppercase",
-    paddingVertical: 2,
-  },
-  tenue: { color: tema.textoTenue, fontFamily: tema.fuenteTexto, fontSize: 13 },
-  botones: { flexDirection: "row", gap: 8, width: "100%" },
-  boton: { flex: 1, minWidth: 0 },
-  recuperacion: { gap: 8 },
-  aviso: {
-    backgroundColor: tema.exitoSuave,
-    color: tema.texto,
-    borderRadius: 12,
-    padding: 12,
-    fontFamily: tema.fuenteBoton,
-  },
-  datos: { flexDirection: "row", flexWrap: "wrap", alignItems: "flex-end", gap: 12 },
-  dato: { gap: 4 },
-  datoAncho: { width: "100%" },
-  campo: {
-    minHeight: 52,
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: tema.bordeFuerte,
-    backgroundColor: tema.superficie,
-    color: tema.texto,
-    fontFamily: tema.fuenteTexto,
-    fontSize: 15,
-    paddingHorizontal: 12,
-  },
-  corto: { width: 72, textAlign: "center" },
-  diasFila: { flexDirection: "row", alignItems: "center", gap: 12 },
-  diaCabecera: { flexDirection: "row", flexWrap: "wrap", alignItems: "flex-end", gap: 12 },
-  nombreDia: { flex: 1, minWidth: 0, fontFamily: tema.fuenteBoton },
-  editarDia: { width: 44, minHeight: 44, justifyContent: "center", alignItems: "center" },
-  textoEditar: { color: tema.acento, fontFamily: tema.fuenteBoton, fontSize: 24 },
-  semana: { flexDirection: "row", gap: 4 },
-  diaSemana: {
-    width: 44,
-    minHeight: 44,
-    borderRadius: 10,
-    borderWidth: 1,
-    borderColor: tema.bordeFuerte,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  diaElegido: { borderColor: tema.acento, backgroundColor: tema.acentoSuave },
-  apagado: { opacity: 0.35 },
-  textoDia: { color: tema.texto, fontFamily: tema.fuenteBoton, fontSize: 14 },
-  textoDiaElegido: { color: tema.acento },
-  accionesDia: { flexDirection: "row", flexWrap: "wrap", gap: 16 },
-  pie: {
-    gap: 12,
-    padding: 20,
-    paddingTop: 12,
-    backgroundColor: tema.fondo,
-  },
-  degradadoPie: { position: "absolute", top: -20, left: 0, right: 0 },
-  cuerpo: { gap: 20 },
-  tituloSeccion: {
-    fontFamily: tema.fuenteTitulo,
-    fontSize: 20,
-    lineHeight: 24,
-    textTransform: "uppercase",
-  },
-  seccion: { gap: 12, marginBottom: 24 },
-  modal: { flex: 1, backgroundColor: tema.fondo },
-  contenidoModal: { padding: 20, gap: 20, maxWidth: 720, width: "100%", alignSelf: "center" },
-  tituloModal: {
-    color: tema.texto,
-    fontFamily: tema.fuenteTitulo,
-    fontSize: 28,
-    textTransform: "uppercase",
-  },
-})
+const useEstilos = crearEstilos(({ tema }) =>
+  StyleSheet.create({
+    raiz: { flex: 1 },
+    flex: { flex: 1 },
+    contenido: {
+      gap: 20,
+      padding: 20,
+      paddingTop: 8,
+      width: "100%",
+      maxWidth: 1000,
+      alignSelf: "center",
+    },
+    conAjuste: { paddingBottom: 230 },
+    barraSuperior: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
+    sinPublicar: { color: tema.aviso, fontFamily: tema.fuenteTexto, fontSize: 13 },
+    cabecera: { gap: 8 },
+    textos: { gap: 4 },
+    metadatos: { minHeight: 44, justifyContent: "center" },
+    datosHoja: { gap: 24 },
+    biblioteca: { flex: 1, minHeight: 0 },
+    carga: { gap: 16 },
+    titulo: {
+      color: tema.texto,
+      fontFamily: tema.fuenteTitulo,
+      fontSize: 28,
+      lineHeight: 34,
+      minHeight: 44,
+      textTransform: "uppercase",
+      paddingVertical: 2,
+    },
+    tenue: { color: tema.textoTenue, fontFamily: tema.fuenteTexto, fontSize: 13 },
+    botones: { flexDirection: "row", gap: 8, width: "100%" },
+    boton: { flex: 1, minWidth: 0 },
+    recuperacion: { gap: 8 },
+    aviso: {
+      backgroundColor: tema.exitoSuave,
+      color: tema.texto,
+      borderRadius: 12,
+      padding: 12,
+      fontFamily: tema.fuenteBoton,
+    },
+    datos: { flexDirection: "row", flexWrap: "wrap", alignItems: "flex-end", gap: 12 },
+    dato: { gap: 4 },
+    datoAncho: { width: "100%" },
+    campo: {
+      minHeight: 52,
+      borderRadius: 12,
+      borderWidth: 1,
+      borderColor: tema.bordeFuerte,
+      backgroundColor: tema.superficie,
+      color: tema.texto,
+      fontFamily: tema.fuenteTexto,
+      fontSize: 15,
+      paddingHorizontal: 12,
+    },
+    corto: { width: 72, textAlign: "center" },
+    diasFila: { flexDirection: "row", alignItems: "center", gap: 12 },
+    diaCabecera: { flexDirection: "row", flexWrap: "wrap", alignItems: "flex-end", gap: 12 },
+    nombreDia: { flex: 1, minWidth: 0, fontFamily: tema.fuenteBoton },
+    editarDia: { width: 44, minHeight: 44, justifyContent: "center", alignItems: "center" },
+    textoEditar: { color: tema.acento, fontFamily: tema.fuenteBoton, fontSize: 24 },
+    semana: { flexDirection: "row", gap: 4 },
+    diaSemana: {
+      width: 44,
+      minHeight: 44,
+      borderRadius: 10,
+      borderWidth: 1,
+      borderColor: tema.bordeFuerte,
+      alignItems: "center",
+      justifyContent: "center",
+    },
+    diaElegido: { borderColor: tema.acento, backgroundColor: tema.acentoSuave },
+    apagado: { opacity: 0.35 },
+    textoDia: { color: tema.texto, fontFamily: tema.fuenteBoton, fontSize: 14 },
+    textoDiaElegido: { color: tema.acento },
+    accionesDia: { flexDirection: "row", flexWrap: "wrap", gap: 16 },
+    pie: {
+      gap: 12,
+      padding: 20,
+      paddingTop: 12,
+      backgroundColor: tema.fondo,
+    },
+    degradadoPie: { position: "absolute", top: -20, left: 0, right: 0 },
+    cuerpo: { gap: 20 },
+    tituloSeccion: {
+      fontFamily: tema.fuenteTitulo,
+      fontSize: 20,
+      lineHeight: 24,
+      textTransform: "uppercase",
+    },
+    seccion: { gap: 12, marginBottom: 24 },
+    modal: { flex: 1, backgroundColor: tema.fondo },
+    contenidoModal: { padding: 20, gap: 20, maxWidth: 720, width: "100%", alignSelf: "center" },
+    tituloModal: {
+      color: tema.texto,
+      fontFamily: tema.fuenteTitulo,
+      fontSize: 28,
+      textTransform: "uppercase",
+    },
+  }),
+)

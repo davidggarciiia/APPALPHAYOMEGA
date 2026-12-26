@@ -1,4 +1,4 @@
-﻿import { act, fireEvent, render, screen } from "@testing-library/react-native"
+import { act, fireEvent, render, renderHook, screen } from "@testing-library/react-native"
 import { AppState, StyleSheet } from "react-native"
 import type { FichaDeUsuario, ListadoResultados, Molestia, PlanVigente } from "@alpha-omega/shared"
 import type { ApiEntrenamiento } from "../../entrenamiento/api"
@@ -7,6 +7,7 @@ import type { ApiSeguimiento } from "../../seguimiento/api"
 import type { ApiMedios } from "../../seguimiento/medios-api"
 import type { ApiValoraciones } from "../../seguimiento/valoraciones-api"
 import { ErrorDePermiso, ErrorDeSesion } from "../../lib/http"
+import { useDatosFicha, type FuentesFicha } from "./use-datos-ficha"
 import { FichaCliente } from "./ficha-cliente"
 
 const mockDatosDelCliente = jest.fn()
@@ -163,7 +164,7 @@ beforeEach(() => {
   jest.setSystemTime(new Date("2026-10-29T12:00:00Z"))
 })
 afterEach(() => jest.useRealTimers())
-it("cliente nuevo: valoración principal, plan secundario y cuatro destinos sin pestañas", async () => {
+it("cliente nuevo: valoración principal, plan secundario y cinco destinos sin pestañas", async () => {
   const datos = fuentes()
   await render(vista(datos))
   expect(datos.valoraciones.listar).toHaveBeenCalledWith(clienteId, 1)
@@ -394,7 +395,7 @@ it("un sondeo anterior no reabre la molestia respondida", async () => {
   await act(async () => resolver({ molestias: [molestia], total: 1 }))
   expect(screen.queryByRole("button", { name: /^Responder:/ })).toBeNull()
 })
-it("cabecera Anton y destinos sin tarjetas cuando no hay pendientes ni novedades", async () => {
+it("cabecera deportiva y destinos sin tarjetas cuando no hay pendientes ni novedades", async () => {
   const datos = fuentes()
   datos.api.plan.mockResolvedValue({ plan })
   datos.valoraciones.listar.mockResolvedValue({ total: 1, valoraciones: [] })
@@ -509,4 +510,47 @@ it("conserva el fallo de fuentes lentas hasta recuperarlas, sin marcar la copia 
   await pasar(30000)
   expect(datos.nutricion.vigente).toHaveBeenCalledTimes(2)
   expect(screen.queryByRole("alert")).toBeNull()
+})
+
+it.each(["valoraciones", "progreso", "sesiones", "molestias"] as const)(
+  "consulta únicamente lo necesario en el destino %s",
+  async (destino) => {
+    const datos = fuentes()
+    const props = datos as unknown as FuentesFicha
+    const { result } = await renderHook(() => useDatosFicha(props, destino))
+    await pasar(20000)
+    expect(result.current.datos?.ficha.nombre).toBe("Lara")
+    expect(datos.api.semana).not.toHaveBeenCalled()
+    expect(datos.api.plan).not.toHaveBeenCalled()
+    expect(datos.nutricion.vigente).not.toHaveBeenCalled()
+    expect(datos.seguimiento.medidas).not.toHaveBeenCalled()
+    expect(datos.valoraciones.listar).not.toHaveBeenCalled()
+    expect(datos.api.resultados).toHaveBeenCalledTimes(
+      destino === "sesiones" || destino === "progreso" ? 3 : 0,
+    )
+    expect(datos.api.molestias).toHaveBeenCalledTimes(
+      destino === "molestias" || destino === "sesiones" ? 3 : 0,
+    )
+    expect(datos.leerFicha).toHaveBeenCalledTimes(1)
+  },
+)
+it("las citas parten del cliente actual aunque no tenga rutina", async () => {
+  const datos = fuentes()
+  await render(vista(datos))
+  await fireEvent.press(screen.getByRole("button", { name: /^Citas y bonos/ }))
+  expect(mockPush).toHaveBeenLastCalledWith({
+    pathname: "/reservas",
+    params: { clienteId, nombre: "Lara García" },
+  })
+})
+
+it("muestra la evolución profesional si solo hay una visita y ninguna sesión", async () => {
+  const datos = fuentes()
+  datos.valoraciones.listar.mockResolvedValue({ valoraciones: [], total: 1 })
+  await render(vista(datos))
+  await fireEvent.press(screen.getByRole("button", { name: "Progreso" }))
+  expect(mockPush).toHaveBeenLastCalledWith({
+    pathname: "/entrenador/cliente/[id]/progreso",
+    params: { id: clienteId, visitas: "1" },
+  })
 })

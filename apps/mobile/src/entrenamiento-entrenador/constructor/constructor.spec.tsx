@@ -19,6 +19,10 @@ import {
 } from "../../catalogo-ejercicios/pruebas/catalogo-en-memoria"
 import type { SesionConDistancia } from "../editor-modelo"
 import { ConstructorPlan } from "./constructor"
+import { exportarRutina } from "../pdf/exportar"
+import { seccionesDeSesion, filaDeEjercicio } from "../pdf/modelo"
+
+jest.mock("../pdf/exportar", () => ({ exportarRutina: jest.fn() }))
 import {
   desdeSesionEnRutina,
   nuevoDia,
@@ -81,6 +85,7 @@ async function prepararConstructor(
       api={api}
       catalogo={catalogoEnMemoria([
         ejercicioDePrueba("10000000-0000-4000-8000-000000000000", "Press banca", "pecho"),
+        ejercicioDePrueba("10000000-0000-4000-8000-000000000001", "Remo", "espalda"),
       ])}
       rutinas={rutinas}
       nuevoId={randomUUID}
@@ -281,6 +286,87 @@ describe("constructor móvil (D5)", () => {
     await esperarCierreHoja()
     await waitFor(() => expect(screen.queryByLabelText("Buscar ejercicio para añadir")).toBeNull())
     expect(screen.getAllByRole("button", { name: "Press banca: editar detalles" })).toHaveLength(2)
+  })
+
+  it("abre el mapa en la misma hoja y permite volver sin perder búsqueda ni selección", async () => {
+    await prepararConstructor()
+    await fireEvent.press(await screen.findByRole("button", { name: "Añadir ejercicio" }))
+    await fireEvent.changeText(await screen.findByLabelText("Buscar ejercicio para añadir"), "remo")
+    await fireEvent.press(await screen.findByRole("button", { name: "Añadir Remo" }))
+    await fireEvent.press(screen.getByRole("button", { name: "Abrir mapa muscular" }))
+    expect(screen.getByRole("header", { name: "Mapa muscular" })).toBeOnTheScreen()
+    expect(screen.getAllByTestId("hoja-modal")).toHaveLength(1)
+    await fireEvent.press(screen.getByRole("button", { name: "Elegir Pecho" }))
+    await fireEvent(screen.getByTestId("hoja-modal"), "requestClose")
+    expect(screen.getByLabelText("Buscar ejercicio para añadir")).toHaveDisplayValue("remo")
+    expect(screen.getByRole("button", { name: "Quitar el filtro de grupo" })).toBeSelected()
+    expect(screen.getByRole("button", { name: "Añadir Remo" }).props.accessibilityValue).toEqual({
+      text: "Añadido 1",
+    })
+    await fireEvent.press(screen.getByRole("button", { name: "Abrir mapa muscular" }))
+    await fireEvent.press(screen.getByRole("button", { name: "Elegir Espalda" }))
+    await fireEvent.press(screen.getByRole("button", { name: "Ver ejercicios de Espalda" }))
+    expect(screen.getByRole("button", { name: "Filtrar por Espalda" })).toBeSelected()
+    expect(screen.getByRole("button", { name: "Hecho" })).toBeOnTheScreen()
+  })
+
+  it("en web se puede dictar el texto visible del bloque y de un ejercicio", async () => {
+    const plataforma = jest.replaceProperty(Platform, "OS", "web")
+    const anteriores = (["addEventListener", "removeEventListener"] as const).map((clave) => {
+      const descriptor = Object.getOwnPropertyDescriptor(globalThis, clave)
+      Object.defineProperty(globalThis, clave, { configurable: true, value: jest.fn() })
+      return () => {
+        if (descriptor) Object.defineProperty(globalThis, clave, descriptor)
+        else Reflect.deleteProperty(globalThis, clave)
+      }
+    })
+    let vista: Awaited<ReturnType<typeof render>> | undefined
+    try {
+      vista = (await prepararConstructor()).vista
+      expect(
+        await screen.findByRole("button", { name: /Editar datos del bloque.*Cliente.*semanas/ }),
+      ).toBeOnTheScreen()
+      await fireEvent.press(screen.getByRole("button", { name: "Añadir ejercicio" }))
+      await fireEvent.press(await screen.findByRole("button", { name: "Añadir Remo Espalda" }))
+      expect(screen.getByRole("button", { name: /Añadir Remo Espalda.*Añadido/ })).toBeOnTheScreen()
+    } finally {
+      await vista?.unmount()
+      plataforma.restore()
+      anteriores.forEach((restaurar) => restaurar())
+    }
+  })
+
+  it("revisa el orden y quita solo una copia nueva sin tocar la que ya estaba", async () => {
+    await prepararConstructor()
+    await completarDia()
+    await fireEvent.press(screen.getAllByRole("button", { name: "Añadir ejercicio" })[0]!)
+    const anadir = await screen.findByRole("button", { name: "Añadir Press banca" })
+    expect(anadir.props.accessibilityValue).toEqual({ text: "Ya en la sesión" })
+    await fireEvent.press(anadir)
+    await fireEvent.press(screen.getByRole("button", { name: "Añadir Remo" }))
+    await fireEvent.press(screen.getByRole("button", { name: "Revisar orden" }))
+    expect(screen.getByText("1 · Press banca")).toBeOnTheScreen()
+    await fireEvent.press(screen.getByRole("button", { name: "Subir Remo, posición 2" }))
+    expect(screen.getByText("1 · Remo")).toBeOnTheScreen()
+    expect(screen.getByRole("button", { name: "Subir Remo, posición 1" })).toBeDisabled()
+    await fireEvent.press(screen.getByRole("button", { name: "Quitar Press banca, posición 2" }))
+    await fireEvent.press(screen.getByRole("button", { name: "Hecho" }))
+    await esperarCierreHoja()
+    expect(screen.getAllByRole("button", { name: "Press banca: editar detalles" })).toHaveLength(1)
+    expect(screen.getAllByRole("button", { name: "Remo: editar detalles" })).toHaveLength(1)
+  })
+
+  it("al retirar la última selección vuelve al catálogo y conserva la búsqueda", async () => {
+    await prepararConstructor()
+    await fireEvent.press(await screen.findByRole("button", { name: "Añadir ejercicio" }))
+    const campo = await screen.findByLabelText("Buscar ejercicio para añadir")
+    await fireEvent.changeText(campo, "remo")
+    await fireEvent.press(await screen.findByRole("button", { name: "Añadir Remo" }))
+    await fireEvent.press(screen.getByRole("button", { name: "Revisar orden" }))
+    await fireEvent.press(screen.getByRole("button", { name: "Quitar Remo, posición 1" }))
+    expect(screen.getByLabelText("Buscar ejercicio para añadir")).toHaveDisplayValue("remo")
+    expect(screen.queryByRole("button", { name: "Hecho" })).toBeNull()
+    expect(screen.queryByRole("button", { name: "Remo: editar detalles" })).toBeNull()
   })
 
   it("al añadir de nuevo la hoja empieza sin las marcas de la vez anterior", async () => {
@@ -916,114 +1002,97 @@ it("«Qué buscamos» deja escribir la línea siguiente tras un salto", async ()
   )
 })
 
-it("exporta las cuatro partes con sus dosis, duraciones y vueltas sin insertar HTML", async () => {
-  const plataforma = jest.replaceProperty(Platform, "OS", "web")
-  const anteriorAgregar = Object.getOwnPropertyDescriptor(globalThis, "addEventListener")
-  const anteriorQuitar = Object.getOwnPropertyDescriptor(globalThis, "removeEventListener")
-  const navegador = new EventTarget()
-  Object.defineProperty(globalThis, "addEventListener", {
-    configurable: true,
-    value: navegador.addEventListener.bind(navegador),
-  })
-  Object.defineProperty(globalThis, "removeEventListener", {
-    configurable: true,
-    value: navegador.removeEventListener.bind(navegador),
-  })
-  let vista: Awaited<ReturnType<typeof render>> | undefined
-  const escribir = jest.fn<void, [string]>()
-  const ventana = {
-    document: { write: escribir, close: jest.fn() },
-    focus: jest.fn(),
-    print: jest.fn(),
+it("exporta en móvil las cuatro partes con sus dosis, duraciones y vueltas sin insertar HTML", async () => {
+  const nombres = ["Movilidad", "Fuerza", "Circuito físico", "Estirar"]
+  await render(
+    <ConstructorPlan
+      clienteId="20000000-0000-4000-8000-000000000000"
+      cuentaId="30000000-0000-4000-8000-000000000000"
+      nombreCliente="Cliente <seguro>"
+      almacen={borradorConDuracion("50–60 min")}
+      api={crearApiEntrenamiento(crearPeticionAutenticada(() => "token"))}
+      catalogo={catalogoEnMemoria(
+        nombres.map((nombre) => ejercicioDePrueba(randomUUID(), nombre, "pecho", [])),
+      )}
+      rutinas={{ listar: jest.fn(), leer: jest.fn(), crear: jest.fn(), editar: jest.fn() }}
+      nuevoId={randomUUID}
+      terminado={jest.fn()}
+      volver={jest.fn()}
+    />,
+  )
+  await fireEvent.press(await screen.findByRole("button", { name: "Recuperar mi plan" }))
+  await fireEvent.changeText(screen.getByLabelText("Nombre del bloque"), "Plan <seguro>")
+  await fireEvent.changeText(screen.getByLabelText("Nombre del día"), "Día de prueba")
+  await abrirDatosDia()
+  for (const [parte, minutos] of [
+    ["calentamiento", "8–10"],
+    ["fuerza", "30"],
+    ["cardio", "6"],
+    ["calma", "5"],
+  ] as const) {
+    await fireEvent.changeText(screen.getByLabelText(`Minutos de ${parte}`), minutos)
   }
-  const abrirAnterior = window.open
-  window.open = jest.fn(() => ventana as unknown as Window)
-  try {
-    const nombres = ["Movilidad", "Fuerza", "Circuito físico", "Estirar"]
-    vista = await render(
-      <ConstructorPlan
-        clienteId="20000000-0000-4000-8000-000000000000"
-        cuentaId="30000000-0000-4000-8000-000000000000"
-        nombreCliente="Cliente <seguro>"
-        almacen={borradorConDuracion("50–60 min")}
-        api={crearApiEntrenamiento(crearPeticionAutenticada(() => "token"))}
-        catalogo={catalogoEnMemoria(
-          nombres.map((nombre) => ejercicioDePrueba(randomUUID(), nombre, "pecho", [])),
-        )}
-        rutinas={{ listar: jest.fn(), leer: jest.fn(), crear: jest.fn(), editar: jest.fn() }}
-        nuevoId={randomUUID}
-        terminado={jest.fn()}
-        volver={jest.fn()}
-      />,
-    )
-    await fireEvent.press(await screen.findByRole("button", { name: "Recuperar mi plan" }))
-    await fireEvent.changeText(screen.getByLabelText("Nombre del bloque"), "Plan <seguro>")
-    await fireEvent.changeText(screen.getByLabelText("Nombre del día"), "Día de prueba")
-    await abrirDatosDia()
-    for (const [parte, minutos] of [
-      ["calentamiento", "8–10"],
-      ["fuerza", "30"],
-      ["cardio", "6"],
-      ["calma", "5"],
-    ] as const) {
-      await fireEvent.changeText(screen.getByLabelText(`Minutos de ${parte}`), minutos)
-    }
-    await cerrarDatosDia()
-    await fireEvent.press(screen.getByRole("button", { name: "Añadir ejercicio" }))
-    await fireEvent.press(await screen.findByRole("button", { name: "Añadir Fuerza" }))
-    await fireEvent.press(await screen.findByRole("button", { name: "Hecho" }))
-    await fireEvent.press(screen.getByRole("button", { name: "Añadir calentamiento" }))
-    await fireEvent.press(await screen.findByRole("button", { name: "Añadir Movilidad" }))
-    await fireEvent.press(await screen.findByRole("button", { name: "Hecho" }))
-    await abrirDetalles("Movilidad")
-    await fireEvent.changeText(
-      screen.getByLabelText("Cómo se hace Movilidad"),
-      "1×8 por lado <suave>",
-    )
-    await cerrarDetalles()
-    await fireEvent.press(screen.getByRole("button", { name: "Añadir circuito" }))
-    await fireEvent.press(await screen.findByRole("button", { name: "Añadir Circuito físico" }))
-    await fireEvent.press(await screen.findByRole("button", { name: "Hecho" }))
-    await fireEvent.changeText(screen.getByLabelText("Nombre del circuito"), "Core <controlado>")
-    await fireEvent.changeText(screen.getByLabelText("Vueltas del circuito"), "2")
-    await fireEvent.changeText(screen.getByLabelText("Descanso entre vueltas"), "30 s")
-    await fireEvent.press(screen.getByRole("button", { name: "Añadir vuelta a la calma" }))
-    await fireEvent.press(await screen.findByRole("button", { name: "Añadir Estirar" }))
-    await fireEvent.press(await screen.findByRole("button", { name: "Hecho" }))
-    await abrirDetalles("Estirar")
-    await fireEvent.changeText(screen.getByLabelText("Cómo se hace Estirar"), "30 s por lado")
-    await cerrarDetalles()
-    await fireEvent.press(screen.getByRole("button", { name: "Exportar PDF" }))
-
-    const html = escribir.mock.calls[0]![0]
-    expect(html).toContain("<th>Pauta</th>")
-    expect(html).toContain("<h3>Calentamiento</h3>")
-    expect(html).toContain("<h3>Parte principal</h3>")
-    expect(html).toContain("<h3>Circuito · Core &lt;controlado&gt;</h3>")
-    expect(html).toContain("<h3>Vuelta a la calma</h3>")
-    for (const nombre of nombres) expect(html).toContain(`<td>${nombre}</td>`)
-    expect(html).toContain("3 × 8–10")
-    expect(html).toContain("1×8 por lado &lt;suave&gt;")
-    expect(html).toContain("30 s por lado")
-    expect(html).toContain("2 vueltas · 30 s entre vueltas")
-    for (const minutos of ["8–10", "30", "6", "5"])
-      expect(html).toContain(`Duración: ${minutos} min`)
-    expect(html).not.toContain("Duración estimada")
-    expect(html).not.toContain("50–60 min")
-    expect(html).toContain("Plan &lt;seguro&gt;")
-    expect(html).toContain("Cliente &lt;seguro&gt;")
-    expect(html).not.toContain("<controlado>")
-    expect(ventana.print).toHaveBeenCalledTimes(1)
-  } finally {
-    await vista?.unmount()
-    window.open = abrirAnterior
-    plataforma.restore()
-    if (anteriorAgregar) Object.defineProperty(globalThis, "addEventListener", anteriorAgregar)
-    else Reflect.deleteProperty(globalThis, "addEventListener")
-    if (anteriorQuitar) Object.defineProperty(globalThis, "removeEventListener", anteriorQuitar)
-    else Reflect.deleteProperty(globalThis, "removeEventListener")
-  }
+  await cerrarDatosDia()
+  await fireEvent.press(screen.getByRole("button", { name: "Añadir ejercicio" }))
+  await fireEvent.press(await screen.findByRole("button", { name: "Añadir Fuerza" }))
+  await fireEvent.press(await screen.findByRole("button", { name: "Hecho" }))
+  await fireEvent.press(screen.getByRole("button", { name: "Añadir calentamiento" }))
+  await fireEvent.press(await screen.findByRole("button", { name: "Añadir Movilidad" }))
+  await fireEvent.press(await screen.findByRole("button", { name: "Hecho" }))
+  await abrirDetalles("Movilidad")
+  await fireEvent.changeText(
+    screen.getByLabelText("Cómo se hace Movilidad"),
+    "1×8 por lado <suave>",
+  )
+  await cerrarDetalles()
+  await fireEvent.press(screen.getByRole("button", { name: "Añadir circuito" }))
+  await fireEvent.press(await screen.findByRole("button", { name: "Añadir Circuito físico" }))
+  await fireEvent.press(await screen.findByRole("button", { name: "Hecho" }))
+  await fireEvent.changeText(screen.getByLabelText("Nombre del circuito"), "Core <controlado>")
+  await fireEvent.changeText(screen.getByLabelText("Vueltas del circuito"), "2")
+  await fireEvent.changeText(screen.getByLabelText("Descanso entre vueltas"), "30 s")
+  await fireEvent.press(screen.getByRole("button", { name: "Añadir vuelta a la calma" }))
+  await fireEvent.press(await screen.findByRole("button", { name: "Añadir Estirar" }))
+  await fireEvent.press(await screen.findByRole("button", { name: "Hecho" }))
+  await abrirDetalles("Estirar")
+  await fireEvent.changeText(screen.getByLabelText("Cómo se hace Estirar"), "30 s por lado")
+  await cerrarDetalles()
+  await fireEvent.press(screen.getByRole("button", { name: "Exportar rutina" }))
+  await waitFor(() => expect(exportarRutina).toHaveBeenCalledTimes(1))
+  const [datos] = jest.mocked(exportarRutina).mock.calls[0]!
+  expect(datos.nombre).toBe("Plan <seguro>")
+  expect(datos.plan?.cliente).toBe("Cliente <seguro>")
+  expect(Object.values(datos.nombres)).toEqual(expect.arrayContaining(nombres))
+  const partes = seccionesDeSesion(datos.patron.sesiones[0]!)
+  expect(partes.map((p) => p.titulo)).toEqual([
+    "Calentamiento",
+    "Parte principal",
+    "Circuito · Core <controlado>",
+    "Vuelta a la calma",
+  ])
+  expect(partes.map((p) => p.minutos)).toEqual(["8–10 min", "30 min", "6 min", "5 min"])
+  expect(partes[2]?.detalle).toBe("2 vueltas · 30 s entre vueltas")
+  const pautas = partes.map((p) => filaDeEjercicio(p.ejercicios[0]!, datos.nombres, 2).celdas[1])
+  expect(pautas).toEqual(["1×8 por lado <suave>", "3 × 8–10 rep", "10 rep", "30 s por lado"])
+  expect(screen.queryByText("¿Publicar el plan?")).toBeNull()
 }, 30000)
+
+it("no exporta días incompletos y permite corregir y reintentar", async () => {
+  const { asignar } = await prepararConstructor()
+  const pulsar = async () =>
+    fireEvent.press(await screen.findByRole("button", { name: "Exportar rutina" }))
+  await pulsar()
+  expect(await screen.findByRole("alert")).toHaveTextContent(/Pon nombre a cada día/)
+  expect(exportarRutina).not.toHaveBeenCalled()
+  await completarDia()
+  jest.mocked(exportarRutina).mockRejectedValueOnce(new Error("sin espacio"))
+  await pulsar()
+  expect(await screen.findByRole("alert")).toHaveTextContent(/No se pudo exportar/)
+  await pulsar()
+  expect(exportarRutina).toHaveBeenCalledTimes(2)
+  expect(asignar).not.toHaveBeenCalled()
+  expect(screen.queryByRole("alert")).toBeNull()
+})
 
 describe("unidad de cada fila (D01)", () => {
   const GRANJERO = "10000000-0000-4000-8000-000000000011"

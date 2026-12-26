@@ -17,7 +17,7 @@ import type { ApiEntrenamiento } from "../entrenamiento/api"
 import { AvisoDeError, BotonEnlace } from "../componentes/formulario"
 import { Esqueleto, GrupoEsqueletos } from "../componentes/esqueleto"
 import { Icono } from "../componentes/iconos"
-import { espacio, tema, tipo } from "../tema"
+import { espacio, crearEstilos, useTema } from "../tema"
 import { faltaDe } from "../lib/errores"
 import { ErrorDePermiso, ErrorDeSesion } from "../lib/http"
 import { resumenDeResultado } from "./ficha-modelo"
@@ -42,6 +42,8 @@ function RevisionSesion({
   salir,
   nuevoId,
 }: Propiedades): React.JSX.Element {
+  const { tema } = useTema()
+  const s = useEstilos()
   const [sesion, setSesion] = useState<SesionEntrenador | null>(null)
   const [resultado, setResultado] = useState<ResultadoEntrenamiento | undefined>()
   const [error, setError] = useState("")
@@ -213,6 +215,7 @@ function RevisionSesion({
 }
 
 function EsqueletoRevision(): React.JSX.Element {
+  const s = useEstilos()
   return (
     <View style={s.sesion} accessibilityLabel="Cargando sesión" accessibilityState={{ busy: true }}>
       <GrupoEsqueletos>
@@ -230,28 +233,30 @@ function EsqueletoRevision(): React.JSX.Element {
   )
 }
 
-const s = StyleSheet.create({
-  pantalla: { flex: 1 },
-  barraSuperior: {
-    minHeight: 56,
-    flexDirection: "row",
-    alignItems: "center",
-    gap: espacio[8],
-    paddingHorizontal: espacio[20],
-  },
-  volver: { width: 44, height: 44, justifyContent: "center", alignItems: "flex-start" },
-  contenido: {
-    padding: espacio[20],
-    paddingTop: espacio[12],
-    gap: espacio[24],
-    maxWidth: 820,
-    width: "100%",
-    alignSelf: "center",
-  },
-  sesion: { gap: espacio[24] },
-  cabecera: { gap: espacio[8] },
-  titulo: { ...tipo.tituloPantalla, color: tema.texto },
-  tenue: { ...tipo.secundario, ...tipo.cifras },
-  nota: { ...tipo.cuerpo, color: tema.textoSecundario },
-  bloqueEsqueleto: { marginTop: espacio[24], gap: espacio[8] },
-})
+const useEstilos = crearEstilos(({ tipo, tema }) =>
+  StyleSheet.create({
+    pantalla: { flex: 1 },
+    barraSuperior: {
+      minHeight: 56,
+      flexDirection: "row",
+      alignItems: "center",
+      gap: espacio[8],
+      paddingHorizontal: espacio[20],
+    },
+    volver: { width: 44, height: 44, justifyContent: "center", alignItems: "flex-start" },
+    contenido: {
+      padding: espacio[20],
+      paddingTop: espacio[12],
+      gap: espacio[24],
+      maxWidth: 820,
+      width: "100%",
+      alignSelf: "center",
+    },
+    sesion: { gap: espacio[24] },
+    cabecera: { gap: espacio[8] },
+    titulo: { ...tipo.tituloPantalla, color: tema.texto },
+    tenue: { ...tipo.secundario, ...tipo.cifras },
+    nota: { ...tipo.cuerpo, color: tema.textoSecundario },
+    bloqueEsqueleto: { marginTop: espacio[24], gap: espacio[8] },
+  }),
+)

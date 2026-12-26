@@ -7,7 +7,7 @@ import { AvisoDeError, BotonEnlace } from "../componentes/formulario"
 import type { ApiEntrenamiento } from "../entrenamiento/api"
 import { faltaDe } from "../lib/errores"
 import { ErrorDePermiso, ErrorDeSesion, ErrorDelServidor } from "../lib/http"
-import { espacio, radio, tema, tipo } from "../tema"
+import { espacio, radio, crearEstilos, useTema } from "../tema"
 
 function fecha(iso: string): string {
   return new Intl.DateTimeFormat("es-ES", {
@@ -41,6 +41,8 @@ export function ComentariosRevision({
   sinAcceso: (causa: unknown) => void
   nuevoId?: () => string
 }): React.JSX.Element {
+  const { tema } = useTema()
+  const s = useEstilos()
   const [texto, setTexto] = useState("")
   const [error, setError] = useState("")
   const [ocupado, setOcupado] = useState(false)
@@ -131,25 +133,27 @@ export function ComentariosRevision({
   )
 }
 
-const s = StyleSheet.create({
-  grupo: { gap: espacio[8] },
-  comentario: {
-    padding: espacio[12],
-    borderRadius: radio.tarjetaInterna,
-    backgroundColor: tema.superficie,
-    gap: espacio[4],
-  },
-  tenue: { ...tipo.secundario },
-  texto: { ...tipo.cuerpo, color: tema.texto },
-  campo: {
-    ...tipo.cuerpo,
-    color: tema.texto,
-    minHeight: 88,
-    textAlignVertical: "top",
-    padding: espacio[12],
-    borderRadius: radio.campo,
-    borderWidth: 1,
-    borderColor: tema.bordeFuerte,
-    backgroundColor: tema.superficie,
-  },
-})
+const useEstilos = crearEstilos(({ tema, tipo }) =>
+  StyleSheet.create({
+    grupo: { gap: espacio[8] },
+    comentario: {
+      padding: espacio[12],
+      borderRadius: radio.tarjetaInterna,
+      backgroundColor: tema.superficie,
+      gap: espacio[4],
+    },
+    tenue: { ...tipo.secundario },
+    texto: { ...tipo.cuerpo, color: tema.texto },
+    campo: {
+      ...tipo.cuerpo,
+      color: tema.texto,
+      minHeight: 88,
+      textAlignVertical: "top",
+      padding: espacio[12],
+      borderRadius: radio.campo,
+      borderWidth: 1,
+      borderColor: tema.bordeFuerte,
+      backgroundColor: tema.superficie,
+    },
+  }),
+)

@@ -14,11 +14,11 @@ import { Pulsable } from "../../componentes/pulsable"
 import { Titulo } from "../../entrenamiento/plan/piezas"
 import { Enlace } from "../../entrenamiento/sesion/controles"
 import { faltaDe } from "../../lib/errores"
-import { espacio, radio, tema } from "../../tema"
+import { espacio, radio, crearEstilos, useTema } from "../../tema"
 import { senalesDeVolumen } from "../ficha-modelo"
 
 const NIVEL = { verde: "verde", ambar: "ámbar", rojo: "roja" } as const
-const COLOR = { verde: tema.exito, ambar: tema.aviso, rojo: tema.error } as const
+const COLOR = { verde: "exito", ambar: "aviso", rojo: "error" } as const
 
 /** «Molestia ámbar en el hombro» y su detalle, como en el diseño. */
 export function textoDeMolestia(m: Molestia): { titulo: string; detalle: string } {
@@ -45,6 +45,8 @@ export function DialogoResponder({
   cerrar: () => void
   responder: (molestia: Molestia, texto: string) => Promise<void>
 }): React.JSX.Element {
+  const { tema } = useTema()
+  const s = useEstilos()
   const [texto, setTexto] = useState("")
   const [error, setError] = useState("")
   const [enviando, setEnviando] = useState(false)
@@ -121,6 +123,8 @@ export function RequiereAtencion({
   responder: (molestia: Molestia) => void
   verSesiones: (sesionId: string) => void
 }): React.JSX.Element | null {
+  const { tema } = useTema()
+  const s = useEstilos()
   const [criterios, setCriterios] = useState(false)
   const abiertas = molestias
     .filter((m) => m.estado === "abierta")
@@ -138,7 +142,7 @@ export function RequiereAtencion({
           const { titulo, detalle } = textoDeMolestia(m)
           return (
             <View key={m.id} style={[s.fila, n > 0 && s.separada]}>
-              <View style={[s.punto, { backgroundColor: COLOR[m.nivel] }]} />
+              <View style={[s.punto, { backgroundColor: tema[COLOR[m.nivel]] }]} />
               <View style={s.textos}>
                 <Text style={s.fuerte}>{titulo}</Text>
                 <Text style={s.tenue} numberOfLines={1}>
@@ -192,50 +196,52 @@ export function RequiereAtencion({
   )
 }
 
-const s = StyleSheet.create({
-  grupo: { gap: espacio[12] },
-  tarjeta: {
-    backgroundColor: tema.superficie,
-    borderRadius: radio.tarjeta,
-    paddingHorizontal: espacio[16],
-    paddingVertical: 4,
-    borderWidth: 1,
-    borderColor: tema.avisoBorde,
-  },
-  fila: {
-    flexDirection: "row",
-    alignItems: "flex-start",
-    gap: 12,
-    paddingVertical: espacio[16],
-    flexWrap: "wrap",
-  },
-  separada: { borderTopWidth: 1, borderTopColor: tema.borde },
-  punto: { width: 8, height: 8, borderRadius: 2, marginTop: 7 },
-  textos: { flex: 1, minWidth: 220, gap: espacio[4] },
-  fuerte: { color: tema.texto, fontFamily: tema.fuenteBoton, fontSize: 15 },
-  tenue: { color: tema.textoTenue, fontFamily: tema.fuenteTexto, fontSize: 13, lineHeight: 18 },
-  cumple: { color: tema.aviso, fontFamily: tema.fuenteTexto, fontSize: 13, lineHeight: 18 },
-  acciones: { flexDirection: "row", alignItems: "center", gap: 12 },
-  boton: {
-    minHeight: 44,
-    paddingHorizontal: espacio[16],
-    borderRadius: radio.celda,
-    justifyContent: "center",
-    borderWidth: 1,
-    borderColor: tema.acento,
-    backgroundColor: tema.acentoSuave,
-  },
-  textoBoton: { color: tema.acento, fontFamily: tema.fuenteBoton, fontSize: 14 },
-  campo: {
-    minHeight: 88,
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: tema.bordeFuerte,
-    backgroundColor: tema.hundido,
-    color: tema.texto,
-    fontFamily: tema.fuenteTexto,
-    fontSize: 15,
-    padding: 12,
-    textAlignVertical: "top",
-  },
-})
+const useEstilos = crearEstilos(({ tema }) =>
+  StyleSheet.create({
+    grupo: { gap: espacio[12] },
+    tarjeta: {
+      backgroundColor: tema.superficie,
+      borderRadius: radio.tarjeta,
+      paddingHorizontal: espacio[16],
+      paddingVertical: 4,
+      borderWidth: 1,
+      borderColor: tema.avisoBorde,
+    },
+    fila: {
+      flexDirection: "row",
+      alignItems: "flex-start",
+      gap: 12,
+      paddingVertical: espacio[16],
+      flexWrap: "wrap",
+    },
+    separada: { borderTopWidth: 1, borderTopColor: tema.borde },
+    punto: { width: 8, height: 8, borderRadius: 2, marginTop: 7 },
+    textos: { flex: 1, minWidth: 220, gap: espacio[4] },
+    fuerte: { color: tema.texto, fontFamily: tema.fuenteBoton, fontSize: 15 },
+    tenue: { color: tema.textoTenue, fontFamily: tema.fuenteTexto, fontSize: 13, lineHeight: 18 },
+    cumple: { color: tema.aviso, fontFamily: tema.fuenteTexto, fontSize: 13, lineHeight: 18 },
+    acciones: { flexDirection: "row", alignItems: "center", gap: 12 },
+    boton: {
+      minHeight: 44,
+      paddingHorizontal: espacio[16],
+      borderRadius: radio.celda,
+      justifyContent: "center",
+      borderWidth: 1,
+      borderColor: tema.acento,
+      backgroundColor: tema.acentoSuave,
+    },
+    textoBoton: { color: tema.acento, fontFamily: tema.fuenteBoton, fontSize: 14 },
+    campo: {
+      minHeight: 88,
+      borderRadius: 12,
+      borderWidth: 1,
+      borderColor: tema.bordeFuerte,
+      backgroundColor: tema.hundido,
+      color: tema.texto,
+      fontFamily: tema.fuenteTexto,
+      fontSize: 15,
+      padding: 12,
+      textAlignVertical: "top",
+    },
+  }),
+)

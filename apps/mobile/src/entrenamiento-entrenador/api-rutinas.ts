@@ -1,3 +1,5 @@
+import { randomUUID } from "expo-crypto"
+import { copiarPatron, nombreDeCopia } from "./reutilizar-rutina"
 import { useMemo } from "react"
 import {
   EditarRutinaSchema,
@@ -39,8 +41,6 @@ export function crearApiRutinas(pedir: PeticionAutenticada): ApiRutinas {
   }
 }
 
-const MARCA_DE_COPIA = " (copia)"
-
 /**
  * Duplica una rutina con las llamadas que ya hay: lee la original y crea otra con
  * «(copia)» en el nombre. El servidor no tiene un «duplicar» propio; la copia es una
@@ -48,9 +48,10 @@ const MARCA_DE_COPIA = " (copia)"
  */
 export async function duplicarRutina(api: ApiRutinas, id: string): Promise<RutinaGuardada> {
   const original = await api.leer(id)
-  // El nombre admite 120 caracteres: la marca no debe empujarlo fuera.
-  const nombre = `${original.nombre.slice(0, 120 - MARCA_DE_COPIA.length).trimEnd()}${MARCA_DE_COPIA}`
-  return api.crear({ nombre, patron: original.patron })
+  return api.crear({
+    nombre: nombreDeCopia(original.nombre),
+    patron: copiarPatron(original.patron, randomUUID),
+  })
 }
 
 export function useRutinas(): ApiRutinas {

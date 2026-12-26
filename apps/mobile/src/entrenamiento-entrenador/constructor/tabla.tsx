@@ -1,10 +1,19 @@
 import { useEffect, useRef, useState } from "react"
-import { Keyboard, Pressable, StyleSheet, Switch, Text, TextInput, View } from "react-native"
+import {
+  Keyboard,
+  Platform,
+  Pressable,
+  StyleSheet,
+  Switch,
+  Text,
+  TextInput,
+  View,
+} from "react-native"
 
 import { ChipsRir } from "../../componentes/chips-rir"
 import { Icono } from "../../componentes/iconos"
 import { Enlace } from "../../entrenamiento/sesion/controles"
-import { alto, radio, tema } from "../../tema"
+import { alto, radio, crearEstilos, useTema } from "../../tema"
 import type { TipoMedicion } from "../editor-modelo"
 import {
   EditorNumero,
@@ -81,6 +90,8 @@ export function Celda({
   marcador?: string
   maximo?: number
 }): React.JSX.Element {
+  const { tema } = useTema()
+  const s = useEstilos()
   return (
     <TextInput
       accessibilityLabel={etiqueta}
@@ -114,6 +125,8 @@ export function TablaPrincipal({
   mover: (id: string, desplazamiento: number) => void
   ancha: boolean
 }): React.JSX.Element {
+  const { tema } = useTema()
+  const s = useEstilos()
   return (
     <View style={s.tabla}>
       {ejercicios.map((e, n) => {
@@ -210,7 +223,9 @@ export function TablaPrincipal({
                 <Pressable
                   key={campo}
                   accessibilityRole="button"
-                  accessibilityLabel={etiqueta}
+                  accessibilityLabel={
+                    Platform.OS === "web" && valor ? `${etiqueta} · ${valor}` : etiqueta
+                  }
                   accessibilityValue={{ text: valor || "Sin fijar" }}
                   accessibilityState={{ disabled: campo === "carga" && e.tipoCarga === "sinCarga" }}
                   disabled={campo === "carga" && e.tipoCarga === "sinCarga"}
@@ -261,6 +276,8 @@ export function PanelEjercicio({
   alListo?: () => void
   alCambiarValidez?: (valida: boolean) => void
 }): React.JSX.Element {
+  const { tema } = useTema()
+  const s = useEstilos()
   const [mas, setMas] = useState(false)
   const [invalidos, setInvalidos] = useState<Record<string, boolean>>({})
   const avisar = useRef(alCambiarValidez)
@@ -572,128 +589,130 @@ export function PanelEjercicio({
   )
 }
 
-const s = StyleSheet.create({
-  flex: { flex: 1 },
-  tabla: { gap: 2 },
-  fila: { flexDirection: "row", alignItems: "center", gap: 8 },
-  cabecera: { width: "100%", gap: 6 },
-  lineaNombre: { flexDirection: "row", alignItems: "center", width: "100%", gap: 8 },
-  etiqueta: {
-    color: tema.textoTenue,
-    fontFamily: tema.fuenteSemi,
-    fontSize: 11,
-    textAlign: "center",
-  },
-  columna: { flex: 1, minWidth: 0 },
-  renglon: {
-    flexDirection: "row",
-    flexWrap: "wrap",
-    alignItems: "center",
-    gap: 8,
-    padding: 12,
-    borderRadius: 14,
-  },
-  renglonActivo: { backgroundColor: tema.superficieAlta },
-  nombre: { color: tema.texto, fontFamily: tema.fuenteBoton, fontSize: 17 },
-  nombrePulsable: { minHeight: alto.tactil, flex: 1, minWidth: 0, justifyContent: "center" },
-  tenue: { color: tema.textoTenue, fontFamily: tema.fuenteTexto, fontSize: 13 },
-  celdas: { flexDirection: "row", gap: 8 },
-  celdasEstrechas: { flexDirection: "row", gap: 6, width: "100%" },
-  celdaPulsable: {
-    flex: 1,
-    minWidth: 0,
-    minHeight: alto.celda,
-    paddingHorizontal: 2,
-    borderRadius: radio.celda,
-    borderWidth: 1,
-    borderColor: tema.borde,
-    backgroundColor: tema.superficie,
-    justifyContent: "center",
-    alignItems: "center",
-  },
-  valorCelda: {
-    color: tema.texto,
-    fontFamily: tema.fuenteBoton,
-    fontSize: 15,
-    textAlign: "center",
-    fontVariant: ["tabular-nums"],
-  },
-  celda: {
-    height: 44,
-    borderRadius: 10,
-    borderWidth: 1,
-    borderColor: tema.bordeFuerte,
-    backgroundColor: tema.hundido,
-    color: tema.texto,
-    fontFamily: tema.fuenteBoton,
-    fontSize: 14,
-    textAlign: "center",
-    paddingHorizontal: 4,
-  },
-  calibrar: {
-    justifyContent: "center",
-    alignItems: "center",
-    borderStyle: "dashed",
-    borderColor: tema.aviso,
-  },
-  textoCalibrar: { color: tema.aviso, fontFamily: tema.fuenteBoton, fontSize: 13 },
-  aviso: { color: tema.aviso, fontFamily: tema.fuenteSemi, fontSize: 13, lineHeight: 18 },
-  acciones: { flexDirection: "row", alignItems: "center", gap: 4 },
-  accion: {
-    width: alto.tactil,
-    height: alto.tactil,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  quitar: {
-    minHeight: alto.tactil,
-    minWidth: alto.tactil,
-    justifyContent: "center",
-    paddingHorizontal: 8,
-  },
-  girarArriba: { transform: [{ rotate: "-90deg" }] },
-  girarAbajo: { transform: [{ rotate: "90deg" }] },
-  panel: {
-    gap: 16,
-  },
-  tituloPanel: { color: tema.texto, fontFamily: tema.fuenteBoton, fontSize: 17 },
-  conmutador: { flexDirection: "row", alignItems: "center", gap: 12, minHeight: 44 },
-  opcionesPanel: { flexDirection: "row", flexWrap: "wrap", gap: 12 },
-  detalles: { gap: 10 },
-  chip: {
-    minHeight: alto.tactil,
-    minWidth: alto.tactil,
-    paddingHorizontal: 12,
-    justifyContent: "center",
-    alignItems: "center",
-    borderRadius: radio.celda,
-    borderWidth: 1,
-    borderColor: tema.bordeFuerte,
-  },
-  chipElegido: { borderColor: tema.acento, backgroundColor: tema.acentoSuave },
-  textoChip: { color: tema.acento, fontFamily: tema.fuenteSemi, fontSize: 14 },
-  mas: { minHeight: alto.tactil, justifyContent: "center" },
-  listo: { minHeight: alto.tactil, justifyContent: "center", alignItems: "flex-end" },
-  campo: {
-    minHeight: alto.campo,
-    padding: 12,
-    borderRadius: radio.campo,
-    borderWidth: 1,
-    borderColor: tema.bordeFuerte,
-    color: tema.texto,
-    fontFamily: tema.fuenteTexto,
-  },
-  etiquetaPanel: { color: tema.texto, fontFamily: tema.fuenteSemi, fontSize: 14, marginTop: 4 },
-  area: {
-    minHeight: 72,
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: tema.bordeFuerte,
-    backgroundColor: tema.hundido,
-    color: tema.texto,
-    fontFamily: tema.fuenteTexto,
-    fontSize: 14,
-    padding: 10,
-    textAlignVertical: "top",
-  },
-})
+const useEstilos = crearEstilos(({ tema }) =>
+  StyleSheet.create({
+    flex: { flex: 1 },
+    tabla: { gap: 2 },
+    fila: { flexDirection: "row", alignItems: "center", gap: 8 },
+    cabecera: { width: "100%", gap: 6 },
+    lineaNombre: { flexDirection: "row", alignItems: "center", width: "100%", gap: 8 },
+    etiqueta: {
+      color: tema.textoTenue,
+      fontFamily: tema.fuenteSemi,
+      fontSize: 11,
+      textAlign: "center",
+    },
+    columna: { flex: 1, minWidth: 0 },
+    renglon: {
+      flexDirection: "row",
+      flexWrap: "wrap",
+      alignItems: "center",
+      gap: 8,
+      padding: 12,
+      borderRadius: 14,
+    },
+    renglonActivo: { backgroundColor: tema.superficieAlta },
+    nombre: { color: tema.texto, fontFamily: tema.fuenteBoton, fontSize: 17 },
+    nombrePulsable: { minHeight: alto.tactil, flex: 1, minWidth: 0, justifyContent: "center" },
+    tenue: { color: tema.textoTenue, fontFamily: tema.fuenteTexto, fontSize: 13 },
+    celdas: { flexDirection: "row", gap: 8 },
+    celdasEstrechas: { flexDirection: "row", gap: 6, width: "100%" },
+    celdaPulsable: {
+      flex: 1,
+      minWidth: 0,
+      minHeight: alto.celda,
+      paddingHorizontal: 2,
+      borderRadius: radio.celda,
+      borderWidth: 1,
+      borderColor: tema.borde,
+      backgroundColor: tema.superficie,
+      justifyContent: "center",
+      alignItems: "center",
+    },
+    valorCelda: {
+      color: tema.texto,
+      fontFamily: tema.fuenteBoton,
+      fontSize: 15,
+      textAlign: "center",
+      fontVariant: ["tabular-nums"],
+    },
+    celda: {
+      height: 44,
+      borderRadius: 10,
+      borderWidth: 1,
+      borderColor: tema.bordeFuerte,
+      backgroundColor: tema.hundido,
+      color: tema.texto,
+      fontFamily: tema.fuenteBoton,
+      fontSize: 14,
+      textAlign: "center",
+      paddingHorizontal: 4,
+    },
+    calibrar: {
+      justifyContent: "center",
+      alignItems: "center",
+      borderStyle: "dashed",
+      borderColor: tema.aviso,
+    },
+    textoCalibrar: { color: tema.aviso, fontFamily: tema.fuenteBoton, fontSize: 13 },
+    aviso: { color: tema.aviso, fontFamily: tema.fuenteSemi, fontSize: 13, lineHeight: 18 },
+    acciones: { flexDirection: "row", alignItems: "center", gap: 4 },
+    accion: {
+      width: alto.tactil,
+      height: alto.tactil,
+      alignItems: "center",
+      justifyContent: "center",
+    },
+    quitar: {
+      minHeight: alto.tactil,
+      minWidth: alto.tactil,
+      justifyContent: "center",
+      paddingHorizontal: 8,
+    },
+    girarArriba: { transform: [{ rotate: "-90deg" }] },
+    girarAbajo: { transform: [{ rotate: "90deg" }] },
+    panel: {
+      gap: 16,
+    },
+    tituloPanel: { color: tema.texto, fontFamily: tema.fuenteBoton, fontSize: 17 },
+    conmutador: { flexDirection: "row", alignItems: "center", gap: 12, minHeight: 44 },
+    opcionesPanel: { flexDirection: "row", flexWrap: "wrap", gap: 12 },
+    detalles: { gap: 10 },
+    chip: {
+      minHeight: alto.tactil,
+      minWidth: alto.tactil,
+      paddingHorizontal: 12,
+      justifyContent: "center",
+      alignItems: "center",
+      borderRadius: radio.celda,
+      borderWidth: 1,
+      borderColor: tema.bordeFuerte,
+    },
+    chipElegido: { borderColor: tema.acento, backgroundColor: tema.acentoSuave },
+    textoChip: { color: tema.acento, fontFamily: tema.fuenteSemi, fontSize: 14 },
+    mas: { minHeight: alto.tactil, justifyContent: "center" },
+    listo: { minHeight: alto.tactil, justifyContent: "center", alignItems: "flex-end" },
+    campo: {
+      minHeight: alto.campo,
+      padding: 12,
+      borderRadius: radio.campo,
+      borderWidth: 1,
+      borderColor: tema.bordeFuerte,
+      color: tema.texto,
+      fontFamily: tema.fuenteTexto,
+    },
+    etiquetaPanel: { color: tema.texto, fontFamily: tema.fuenteSemi, fontSize: 14, marginTop: 4 },
+    area: {
+      minHeight: 72,
+      borderRadius: 12,
+      borderWidth: 1,
+      borderColor: tema.bordeFuerte,
+      backgroundColor: tema.hundido,
+      color: tema.texto,
+      fontFamily: tema.fuenteTexto,
+      fontSize: 14,
+      padding: 10,
+      textAlignVertical: "top",
+    },
+  }),
+)

@@ -1,7 +1,7 @@
 import { StyleSheet, Text, View } from "react-native"
 
 import { BotonPrincipal, BotonSecundario } from "../../componentes/botones"
-import { radio, tema } from "../../tema"
+import { radio, crearEstilos, useTema } from "../../tema"
 
 export function TarjetaDeAccion({
   titulo,
@@ -20,6 +20,8 @@ export function TarjetaDeAccion({
   principal?: boolean
   deshabilitado?: boolean
 }): React.JSX.Element {
+  const { tema } = useTema()
+  const s = useEstilos()
   const Boton = principal ? BotonPrincipal : BotonSecundario
   return (
     <View
@@ -54,20 +56,22 @@ export function TarjetaDeAccion({
   )
 }
 
-const s = StyleSheet.create({
-  tarjeta: {
-    borderWidth: 1,
-    borderRadius: radio.tarjeta,
-    backgroundColor: tema.superficie,
-    paddingVertical: 14,
-    paddingLeft: 16,
-    paddingRight: 14,
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 10,
-  },
-  marca: { width: 8, height: 8, borderRadius: 2, alignSelf: "flex-start", marginTop: 7 },
-  textos: { flex: 1, minWidth: 0, gap: 4 },
-  titulo: { fontFamily: tema.fuenteBoton, fontSize: 15, lineHeight: 21, color: tema.texto },
-  detalle: { fontFamily: tema.fuenteTexto, fontSize: 13, lineHeight: 18, color: tema.textoTenue },
-})
+const useEstilos = crearEstilos(({ tema }) =>
+  StyleSheet.create({
+    tarjeta: {
+      borderWidth: 1,
+      borderRadius: radio.tarjeta,
+      backgroundColor: tema.superficie,
+      paddingVertical: 14,
+      paddingLeft: 16,
+      paddingRight: 14,
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 10,
+    },
+    marca: { width: 8, height: 8, borderRadius: 2, alignSelf: "flex-start", marginTop: 7 },
+    textos: { flex: 1, minWidth: 0, gap: 4 },
+    titulo: { fontFamily: tema.fuenteBoton, fontSize: 15, lineHeight: 21, color: tema.texto },
+    detalle: { fontFamily: tema.fuenteTexto, fontSize: 13, lineHeight: 18, color: tema.textoTenue },
+  }),
+)

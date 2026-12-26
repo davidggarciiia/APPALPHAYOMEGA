@@ -10,7 +10,7 @@ import { faseDeSemana, type PlanVigente } from "@alpha-omega/shared"
 
 import { ANGULO, CURVA, useMovimientoReducido } from "../../componentes/movimiento"
 import { semanaDelBloque } from "../../entrenamiento/plan/modelo"
-import { degradadoOro, tema } from "../../tema"
+import { crearEstilos, useTema } from "../../tema"
 
 export function BarraDeBloque({
   plan,
@@ -21,6 +21,8 @@ export function BarraDeBloque({
   lunes: string
   pausada?: boolean
 }): React.JSX.Element {
+  const { degradadoOro } = useTema()
+  const s = useEstilos()
   const reducido = useMovimientoReducido()
   const iniciada = useRef(false)
   const relleno = useSharedValue(1)
@@ -99,25 +101,32 @@ export function BarraDeBloque({
   )
 }
 
-const s = StyleSheet.create({
-  barra: { flexDirection: "row", gap: 3 },
-  semana: { flex: 1, minWidth: 0, gap: 8 },
-  segmento: {
-    height: 10,
-    borderRadius: 2,
-    backgroundColor: tema.superficieAlta,
-    overflow: "hidden",
-    transform: [{ skewX: `-${ANGULO}deg` }],
-  },
-  ajuste: {
-    borderColor: tema.aviso,
-    borderStyle: "dashed",
-    borderWidth: 1.5,
-    backgroundColor: "transparent",
-  },
-  relleno: { ...StyleSheet.absoluteFill, transformOrigin: "0% 50%" },
-  actual: { backgroundColor: tema.acento },
-  etiqueta: { fontFamily: tema.fuenteTexto, fontSize: 12, lineHeight: 16, color: tema.textoTenue },
-  etiquetaAjuste: { color: tema.aviso },
-  etiquetaActual: { color: tema.texto, fontFamily: tema.fuenteSemi },
-})
+const useEstilos = crearEstilos(({ tema }) =>
+  StyleSheet.create({
+    barra: { flexDirection: "row", gap: 3 },
+    semana: { flex: 1, minWidth: 0, gap: 8 },
+    segmento: {
+      height: 10,
+      borderRadius: 2,
+      backgroundColor: tema.superficieAlta,
+      overflow: "hidden",
+      transform: [{ skewX: `-${ANGULO}deg` }],
+    },
+    ajuste: {
+      borderColor: tema.aviso,
+      borderStyle: "dashed",
+      borderWidth: 1.5,
+      backgroundColor: "transparent",
+    },
+    relleno: { ...StyleSheet.absoluteFill, transformOrigin: "0% 50%" },
+    actual: { backgroundColor: tema.acento },
+    etiqueta: {
+      fontFamily: tema.fuenteTexto,
+      fontSize: 12,
+      lineHeight: 16,
+      color: tema.textoTenue,
+    },
+    etiquetaAjuste: { color: tema.aviso },
+    etiquetaActual: { color: tema.texto, fontFamily: tema.fuenteSemi },
+  }),
+)
