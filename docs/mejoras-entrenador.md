@@ -62,7 +62,7 @@ Con datos locales ficticios, la lectura del historial completo para esta vista t
 
 ## Lectura del resumen semanal
 
-La API hace cuatro consultas por lote para una cartera no vacía, independientemente del número de clientes. Se obtiene la información de sesión enviada mediante una consulta parametrizada de PostgreSQL. Se valida con los esquemas compartidos la parte que necesita el cálculo. Solo cuenta la mejor serie válida de cada ejercicio compuesto del bloque principal. Se preservan las sesiones sin marca que interrumpen una tendencia.
+La API hace cuatro consultas por lote para una cartera no vacía, independientemente del número de clientes. Se obtiene la información de sesión enviada mediante una consulta parametrizada de PostgreSQL. Se valida con los esquemas compartidos la parte que necesita el cálculo. PostgreSQL devuelve como máximo una serie válida por posición de la pauta para los ejercicios compuestos del bloque principal. Se preservan las sesiones sin marca que interrumpen una tendencia.
 
 El proceso mantiene temporalmente como máximo 4096 cálculos por sesión, sin almacenar los resultados completos ni los borradores. El límite afecta a la reutilización, no al historial que participa en los récords. Cada petición vuelve a comprobar cartera, propietario, estado de envío y fecha de agenda. La consulta recupera el documento de nuevo si cambia la versión de fila. Se usa [xmin de PostgreSQL](https://www.postgresql.org/docs/17/ddl-system-columns.html) solo para la vida de esta memoria local, de hasta cinco minutos. No se guarda como identificador permanente ni se comparte entre procesos. Una instancia nueva empieza en frío.
 
@@ -74,7 +74,21 @@ Comparación con el commit `7346355f` en la misma máquina, Node 24.19 y Postgre
 
 | Sesiones           | Base sin reutilización | Versión nueva en frío | Base en rondas repetidas | Versión nueva en rondas repetidas |
 | ------------------ | ---------------------: | --------------------: | -----------------------: | --------------------------------: |
-| 360 en 8 semanas   |               206,2 ms |              174,9 ms |                 121,0 ms |                           14,9 ms |
-| 2340 en 52 semanas |               835,2 ms |              778,2 ms |                 943,5 ms |                           57,2 ms |
+| 360 en 8 semanas   |                90,5 ms |               53,9 ms |                  62,5 ms |                            8,8 ms |
+| 2340 en 52 semanas |               909,4 ms |              501,5 ms |                 731,2 ms |                           55,1 ms |
 
 Cada celda es la mediana de siete rondas medidas después de dos de calentamiento. En frío se vació la memoria del servicio antes de cada lectura. No se vació la caché del sistema operativo ni la de PostgreSQL. El beneficio se concentra en los refrescos repetidos con historial estable. La primera consulta depende del volumen de historial y de la carga del equipo. No es una predicción de latencia en producción.
+
+## Cuánto se lee al abrir la semana
+
+La consulta conserva los resultados de la parte principal agrupados por posición de la pauta. Si un ejercicio aparece dos veces, se reúnen las dos candidatas. La carga decide primero. Si coincide, se comparan las repeticiones. A igualdad de ambas, se conserva la primera en orden de prescripción y su RIR, incluso si es cero. El orden de envío de las filas no altera la marca.
+
+Se comparó esta lectura con la revisión intermedia `73dab99`, que ya reutilizaba resultados pero pedía a la base de datos todas las series de fuerza realizadas en la sesión. En cada pareja se vació la memoria del servicio antes de medir. Los bytes son la suma de las proyecciones JSON que entrega PostgreSQL, sin las demás columnas ni la cabecera del protocolo. La respuesta destinada al teléfono fue idéntica en las dos versiones.
+
+| Situación de prueba                                    | Proyección intermedia | Proyección final | Servicio intermedio | Servicio final |
+| ------------------------------------------------------ | --------------------: | ---------------: | ------------------: | -------------: |
+| 360 sesiones con bloques y unidades mixtas             |             645.120 B |        111.960 B |             60,1 ms |        49,3 ms |
+| 360 sesiones de 5 ejercicios y 3 series                |           1.449.000 B |        296.640 B |            104,1 ms |        73,5 ms |
+| 15 sesiones de 40 ejercicios y 30 series por ejercicio |           4.984.725 B |        152.880 B |            367,1 ms |       147,9 ms |
+
+El último caso es una prueba de capacidad con 1.200 series por sesión ficticia. Sirve para detectar lecturas excesivas, no representa una rutina de entrenamiento. Se compararon nueve parejas por caso, con las dos primeras de calentamiento. Las pruebas de integración añaden empates con RIR distintos, ejercicios repetidos, sesiones sin marca y resultados en orden inverso.

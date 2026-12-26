@@ -64,7 +64,22 @@ function entorno(clientes = [cliente], filas = [enviada(20, "2026-10-19", 60)]) 
         version: fila.version,
         fecha: fila.agenda.fechaActual.toISOString().slice(0, 10),
         cambio: "1234",
-        documento: JSON.stringify(fila.resultado),
+        documento: JSON.stringify({
+          enviadoEn: fila.resultado.enviadoEn,
+          ejercicios: fila.resultado.prescripcion.ejercicios
+            .filter((e) => e.compuesto && (e.seccion ?? "principal") === "principal")
+            .map(({ ejercicioId, nombre, series }) => ({
+              ejercicioId,
+              nombre,
+              mejor:
+                fila.resultado.series.find(
+                  (serie) =>
+                    serie.serieId === series[0]?.id &&
+                    serie.hecha &&
+                    serie.valores.tipoMedicion === "repeticiones",
+                ) ?? null,
+            })),
+        }),
       })),
     ),
     sesionEntrenamiento: {

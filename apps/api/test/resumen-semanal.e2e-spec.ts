@@ -329,6 +329,79 @@ describe("Resumen semanal agregado del entrenador", () => {
     expect(ejercicio).toMatchObject({ comparacion: { direccion: "sube" }, record: false })
   })
 
+  it("desempata por repeticiones y pauta entre filas invertidas y ejercicios repetidos", async () => {
+    const clienteId = clientes[8]!
+    const fila = sesiones.find((s) => s.clienteId === clienteId && s.fecha === "2026-11-01")!
+    const resultado = ResultadoEntrenamientoSchema.parse(fila.resultado)
+    const principal = resultado.prescripcion.ejercicios[0]!
+    const primera = resultado.series[0]!
+    const segunda = resultado.series[1]!
+    if (!primera.hecha || !segunda.hecha) throw new Error("Faltan las series de prueba")
+    const maxima = { tipoMedicion: "repeticiones" as const, pesoKg: 92.5, repeticiones: 9 }
+    primera.valores = { ...maxima, rir: 0 }
+    segunda.valores = { ...maxima, rir: 5 }
+    const otra = randomUUID()
+    resultado.prescripcion.ejercicios.splice(1, 0, {
+      ...principal,
+      id: randomUUID(),
+      series: [{ id: otra, ...maxima }],
+    })
+    resultado.series.push({ serieId: otra, hecha: true, valores: { ...maxima, rir: 2 } })
+    resultado.series.reverse()
+    const where = { id: fila.id }
+    const probar = async () => {
+      await entorno.prisma.sesionEntrenamiento.update({
+        where,
+        data: { resultado: ResultadoEntrenamientoSchema.parse(resultado) },
+      })
+      const datos = delCliente(await resumen(), clienteId)
+      expect(datos.ejercicios).toHaveLength(1)
+      expect(datos.ejercicios[0]?.sesionesConMarca).toBe(24)
+      return datos.ejercicios[0]?.mejorSerie
+    }
+    try {
+      expect(await probar()).toMatchObject({ pesoKg: 92.5, repeticiones: 9, rir: 0 })
+      primera.valores = { ...maxima, repeticiones: 8, rir: 0 }
+      expect(await probar()).toMatchObject({ pesoKg: 92.5, repeticiones: 9, rir: 5 })
+      segunda.valores = { ...maxima, pesoKg: 90, repeticiones: 12, rir: 5 }
+      expect(await probar()).toMatchObject({ pesoKg: 92.5, repeticiones: 9, rir: 2 })
+    } finally {
+      await entorno.prisma.sesionEntrenamiento.update({
+        where,
+        data: { resultado: fila.resultado },
+      })
+    }
+  })
+
+  it("una posición sin marca no borra el envío ni prolonga una racha", async () => {
+    const clienteId = clientes[9]!
+    const fila = sesiones.find((s) => s.clienteId === clienteId && s.fecha === "2026-11-01")!
+    const resultado = ResultadoEntrenamientoSchema.parse(fila.resultado)
+    const ids = new Set(resultado.prescripcion.ejercicios[0]!.series.map((s) => s.id))
+    resultado.series = resultado.series.map((s) =>
+      ids.has(s.serieId) ? { serieId: s.serieId, hecha: false, omitida: true } : s,
+    )
+    const where = { id: fila.id }
+    try {
+      await entorno.prisma.sesionEntrenamiento.update({
+        where,
+        data: { resultado: ResultadoEntrenamientoSchema.parse(resultado) },
+      })
+      expect(delCliente(await resumen(), clienteId)).toMatchObject({
+        ultimaFechaEnviada: "2026-11-01",
+        sesionesEnviadas: 3,
+        ejercicios: [
+          { sesionesConMarca: 23, estado: null, mejorSerie: { fecha: "2026-10-28", pesoKg: 77.5 } },
+        ],
+      })
+    } finally {
+      await entorno.prisma.sesionEntrenamiento.update({
+        where,
+        data: { resultado: fila.resultado },
+      })
+    }
+  })
+
   it("mantiene privado un borrador HTTP y solo suma su resultado al enviarlo", async () => {
     const { app, como, ids } = entorno
     const http = app.getHttpServer()

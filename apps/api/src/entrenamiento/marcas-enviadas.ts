@@ -4,7 +4,6 @@ import {
   mejorSerieDeSesion,
   EjercicioPrescritoSchema,
   ResultadoSerieSchema,
-  type SerieRegistrada,
   type SerieRegistradaRepeticiones,
 } from "@alpha-omega/shared"
 import { z } from "zod"
@@ -32,42 +31,32 @@ type Entrada = Marcas & { clienteId: string; cambio: string }
 const campos = EjercicioPrescritoSchema.shape
 const LecturaMarcas = z.object({
   enviadoEn: z.iso.datetime(),
-  prescripcion: z.object({
-    ejercicios: z
-      .array(
-        z.object({
-          ejercicioId: campos.ejercicioId,
-          nombre: campos.nombre,
-          compuesto: campos.compuesto,
-          seccion: campos.seccion,
-          series: z.array(z.object({ id: z.uuid() })).max(30),
-        }),
-      )
-      .max(40),
-  }),
-  series: z.array(ResultadoSerieSchema).max(1200),
+  ejercicios: z
+    .array(
+      z.object({
+        ejercicioId: campos.ejercicioId,
+        nombre: campos.nombre,
+        mejor: ResultadoSerieSchema.nullable(),
+      }),
+    )
+    .max(40),
 })
 
 function extraer(documento: string, version: number): Marcas {
   const resultado = leerDocumento(JSON.parse(documento), LecturaMarcas, version)
-  const hechas = new Map<string, SerieRegistrada>()
-  for (const serie of resultado.series) {
-    if (serie.hecha && serie.valores.tipoMedicion === "repeticiones")
-      hechas.set(serie.serieId, { ...serie.valores, serieId: serie.serieId, hecha: true })
-  }
-  const agrupados = new Map<string, { nombre: string; series: SerieRegistrada[] }>()
-  for (const ejercicio of resultado.prescripcion.ejercicios) {
-    if (!ejercicio.compuesto || (ejercicio.seccion ?? "principal") !== "principal") continue
-    const grupo = agrupados.get(ejercicio.ejercicioId) ?? { nombre: ejercicio.nombre, series: [] }
-    for (const prescrita of ejercicio.series) {
-      const hecha = hechas.get(prescrita.id)
-      if (hecha) grupo.series.push(hecha)
+  // Una misma ficha puede aparecer dos veces en la parte principal. El orden
+  // prescrito decide los empates, incluso si el cliente envió las filas desordenadas.
+  const agrupados = new Map<string, { nombre: string; series: SerieRegistradaRepeticiones[] }>()
+  for (const { ejercicioId, nombre, mejor } of resultado.ejercicios) {
+    const grupo = agrupados.get(ejercicioId) ?? { nombre, series: [] }
+    if (mejor?.hecha && mejor.valores.tipoMedicion === "repeticiones") {
+      grupo.series.push({ ...mejor.valores, serieId: mejor.serieId, hecha: true })
     }
-    agrupados.set(ejercicio.ejercicioId, grupo)
+    agrupados.set(ejercicioId, grupo)
   }
   return {
     enviadoEn: resultado.enviadoEn,
-    // También se registra una sesión sin marca: rompe una racha de progresión.
+    // También se registra una sesión sin marca para no prolongar una racha.
     ejercicios: Array.from(agrupados, ([ejercicioId, { nombre, series }]) => ({
       ejercicioId,
       nombre,
@@ -113,11 +102,28 @@ export class MarcasEnviadas {
              to_char(a."fechaActual", 'YYYY-MM-DD') AS fecha,
              CASE WHEN (${JSON.stringify(versiones)}::jsonb ->> s.id) = s.xmin::text THEN NULL ELSE json_build_object(
                'enviadoEn', s.resultado->'enviadoEn',
-               'prescripcion', json_build_object('ejercicios',jsonb_path_query_array(
-                 s.resultado, '$.prescripcion.ejercicios[*] ? (@.compuesto == true && (!exists(@.seccion) || @.seccion == "principal"))'
-               )),
-               'series', jsonb_path_query_array(
-                 s.resultado, '$.series[*] ? (@.hecha == true && @.valores.tipoMedicion == "repeticiones")'
+               'ejercicios', (
+                 SELECT COALESCE(json_agg(m ORDER BY m.orden), '[]'::json)
+                 FROM (
+                   -- Una fila por posición de la pauta, incluso sin series válidas.
+                   -- Mismo orden que mejorSerieDeSesion. El RIR no desempata.
+                   SELECT DISTINCT ON (e.orden)
+                     e.orden, e.d->>'ejercicioId' AS "ejercicioId", e.d->>'nombre' AS nombre,
+                     r.d AS mejor
+                   FROM jsonb_array_elements(s.resultado #> '{prescripcion,ejercicios}')
+                     WITH ORDINALITY AS e(d, orden)
+                   LEFT JOIN LATERAL jsonb_array_elements(e.d->'series')
+                     WITH ORDINALITY AS p(d, orden) ON true
+                   LEFT JOIN jsonb_array_elements(s.resultado->'series') AS r(d)
+                     ON r.d->>'serieId' = p.d->>'id'
+                     AND r.d @> '{"hecha":true,"valores":{"tipoMedicion":"repeticiones"}}'::jsonb
+                     AND (r.d #>> '{valores,pesoKg}')::float8 > 0
+                     AND (r.d #>> '{valores,repeticiones}')::int > 0
+                   WHERE e.d->>'compuesto' = 'true'
+                     AND COALESCE(e.d->>'seccion', 'principal') = 'principal'
+                   ORDER BY e.orden, (r.d #>> '{valores,pesoKg}')::float8 DESC NULLS LAST,
+                     (r.d #>> '{valores,repeticiones}')::int DESC NULLS LAST, p.orden
+                 ) m
                )
              )::text END AS documento
       FROM sesiones_entrenamiento s

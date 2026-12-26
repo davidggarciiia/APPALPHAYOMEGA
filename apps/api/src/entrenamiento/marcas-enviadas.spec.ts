@@ -5,8 +5,7 @@ import { MarcasEnviadas } from "./marcas-enviadas.js"
 
 const documento = JSON.stringify({
   enviadoEn: "2026-10-19T12:00:00Z",
-  prescripcion: { ejercicios: [] },
-  series: [],
+  ejercicios: [],
 })
 const fila = {
   id: "sesion",
