@@ -75,6 +75,17 @@ export class RegistroControl {
   private lectura = 0
   private versionLocal: unknown | null = null
   private colaLocal: Promise<void> = Promise.resolve()
+  private readonly avisosGuardado = new Set<() => void>()
+
+  readonly suscribirGuardado = (avisar: () => void): (() => void) => {
+    this.avisosGuardado.add(avisar)
+    return () => {
+      this.avisosGuardado.delete(avisar)
+    }
+  }
+  readonly estadoGuardado = (): string =>
+    this.errorLocal ? "Error de guardado" : this.guardando > 0 ? "Guardando…" : "Guardado"
+
   constructor(
     private cuenta: string,
     private id: string,
@@ -95,7 +106,9 @@ export class RegistroControl {
     const datos = this.exigir()
     this.guardando++
     this.cambio()
+    if (this.guardando === 1) this.avisosGuardado.forEach((avisar) => avisar())
     const guardar = async (): Promise<void> => {
+      const errorPrevio = this.errorLocal
       const superadaPorConflicto =
         this.conflicto && this.documento?.conflictoLocal && datos !== this.documento
       try {
@@ -130,7 +143,19 @@ export class RegistroControl {
         throw error
       } finally {
         this.guardando--
-        if (this.vigente) this.cambio()
+        if (this.vigente) {
+          const errorCambia = this.errorLocal !== errorPrevio
+          if (!this.guardando || errorCambia) this.avisosGuardado.forEach((avisar) => avisar())
+          // Una escritura normal solo cambia el indicador. Los errores y el envío sí
+          // afectan al resto de la pantalla y a las acciones que se pueden realizar.
+          if (
+            errorCambia ||
+            this.conflicto ||
+            this.documento?.intencionEnvio ||
+            this.documento?.envioPendiente
+          )
+            this.cambio()
+        }
       }
     }
     const siguiente = this.colaLocal.then(guardar)

@@ -301,14 +301,11 @@ export function RegistroGuiado({
         actual={prescrita.id}
         seleccionar={alternar}
       />
-      {(serie.objetivo !== resumen || ejercicio.descanso) && (
-        <View style={s.meta}>
-          {serie.objetivo !== resumen && (
-            <Text style={s.etiqueta}>Objetivo · {serie.objetivo}</Text>
-          )}
-          {ejercicio.descanso && <Text style={s.etiqueta}>Descanso · {ejercicio.descanso}</Text>}
-        </View>
-      )}
+      {/* El objetivo conserva la altura de los controles al cruzar el peso previsto. */}
+      <View style={s.meta}>
+        <Text style={s.etiqueta}>Objetivo · {serie.objetivo}</Text>
+        {ejercicio.descanso && <Text style={s.etiqueta}>Descanso · {ejercicio.descanso}</Text>}
+      </View>
     </>
   )
   const anotacion = (

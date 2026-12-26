@@ -1,4 +1,12 @@
-import { useCallback, useContext, useEffect, useMemo, useRef, useState } from "react"
+import {
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react"
 import { useFocusEffect } from "expo-router"
 import { NavigationContext, usePreventRemove } from "expo-router/react-navigation"
 import { randomUUID } from "expo-crypto"
@@ -204,6 +212,24 @@ function DescansoVivo({
 
 type FocoDeSesion = FocoSerie & { ejercicioId: string; original?: string }
 type BorradorDeSesion = BorradorManual & { foco: FocoDeSesion }
+
+function EstadoGuardado({ control }: { control: RegistroControl }): React.JSX.Element {
+  const e = useEstilos()
+  const estado = useSyncExternalStore(
+    control.suscribirGuardado,
+    control.estadoGuardado,
+    control.estadoGuardado,
+  )
+  return (
+    <Text
+      testID="estado-guardado"
+      accessibilityLiveRegion={control.errorLocal ? "polite" : "none"}
+      style={e.estadoOculto}
+    >
+      {estado}
+    </Text>
+  )
+}
 
 export function RegistroCliente({
   cuenta,
@@ -1010,17 +1036,7 @@ export function RegistroCliente({
           <BotonPrincipal texto="Continuar entrenamiento" onPress={reanudar} sinMargen />
         </View>
       )}
-      <Text
-        testID="estado-guardado"
-        accessibilityLiveRegion={control.errorLocal ? "polite" : "none"}
-        style={e.estadoOculto}
-      >
-        {control.errorLocal
-          ? "Error de guardado"
-          : control.guardando > 0
-            ? "Guardando…"
-            : "Guardado"}
-      </Text>
+      <EstadoGuardado control={control} />
       {avisos}
       {prescripcion.nota && (
         <View

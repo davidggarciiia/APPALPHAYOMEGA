@@ -1996,6 +1996,16 @@ describe("RegistroCliente · sesión y envío en un toque", () => {
       return api
     }
 
+    it("mantiene el objetivo en la misma fila al cambiar y recuperar el valor indicado", async () => {
+      await abrir()
+      const objetivo = "Objetivo · 40 kg × 8"
+      expect(screen.getByText(objetivo)).toBeOnTheScreen()
+      await pulsar(/^Subir peso 1,25/)
+      expect(screen.getByText(objetivo)).toBeOnTheScreen()
+      await pulsar(/^Bajar peso 1,25/)
+      expect(screen.getByText(objetivo)).toBeOnTheScreen()
+    })
+
     it("conserva la serie, los kilos y el RIR al girar y al ampliar la letra", async () => {
       const cambiarPantalla = (width: number, height: number, fontScale = 1) =>
         act(() => Dimensions.set({ window: { ...ventanaOriginal, width, height, fontScale } }))

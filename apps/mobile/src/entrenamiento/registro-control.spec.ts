@@ -87,6 +87,22 @@ const estadoInicial = {
   revisadaEn: null,
 }
 
+it("una escritura normal solo repinta el formulario al editar y notifica el fin al indicador", async () => {
+  const { api, almacen } = preparar()
+  const formulario = jest.fn()
+  const control = new RegistroControl(cuenta, id, api, almacen, randomUUID, formulario)
+  await control.abrir()
+  formulario.mockClear()
+  const avisos: string[] = []
+  const quitar = control.suscribirGuardado(() => avisos.push(control.estadoGuardado()))
+  await control.editar({ ...control.documento!.edicion, notas: "Primera" })
+  expect(formulario).toHaveBeenCalledTimes(1)
+  expect(avisos).toEqual(["Guardando…", "Guardado"])
+  quitar()
+  await control.editar({ ...control.documento!.edicion, notas: "Segunda" })
+  expect(avisos).toHaveLength(2)
+})
+
 it("en reposo solo lee el estado y conserva el documento, la pantalla y el disco", async () => {
   const { api, almacen, persistencia } = preparar()
   const cambio = jest.fn()
