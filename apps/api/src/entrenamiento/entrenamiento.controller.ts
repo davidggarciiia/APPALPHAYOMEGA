@@ -40,6 +40,7 @@ import {
   type ListadoSesiones,
   type PlanAsignado,
   type SesionCliente,
+  type EstadoSesionCliente,
   type SesionEntrenador,
   ConsultarNovedadesSchema,
   MarcarNovedadesLeidasSchema,
@@ -53,6 +54,7 @@ import { EntradaApiPipe } from "../comun/entrada-api.pipe.js"
 import { Roles } from "../identity/roles.decorator.js"
 import type { IdentidadVerificada, PeticionAutenticada } from "../identity/peticion.js"
 import { PlanesService } from "./planes.service.js"
+import { invalida } from "./documentos.js"
 import { SesionesService } from "./sesiones.service.js"
 import { RegistrosService } from "./registros.service.js"
 import { AjustesService } from "./ajustes.service.js"
@@ -253,11 +255,16 @@ export class EntrenamientoController {
 
   @Roles("cliente", "entrenador")
   @Get("sesiones/:id")
+  @Header("Cache-Control", "private, no-store")
   leer(
     @Req() peticion: PeticionAutenticada,
     @Param("id", new EntradaApiPipe(z.uuid())) id: string,
     @Query("identificar", new EntradaApiPipe(z.literal("1").optional())) identificar?: "1",
-  ): Promise<SesionCliente | SesionEntrenador> {
-    return this.sesiones.leer(this.actor(peticion), id, identificar === "1")
+    @Query("soloEstado", new EntradaApiPipe(z.literal("1").optional())) soloEstado?: "1",
+  ): Promise<SesionCliente | SesionEntrenador | EstadoSesionCliente> {
+    const actor = this.actor(peticion)
+    if (soloEstado && identificar) throw invalida("Elige una sola vista de la sesión")
+    if (soloEstado) return this.sesiones.estadoCliente(actor, id)
+    return this.sesiones.leer(actor, id, identificar === "1")
   }
 }

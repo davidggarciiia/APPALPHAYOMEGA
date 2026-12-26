@@ -394,6 +394,7 @@ export function RegistroCliente({
                 : "No se pudo abrir la sesión. Necesitas conexión para descargarla por primera vez; si ya la tenías, reintenta para recuperar su copia local.",
             )
         })
+      const sondeo = new AbortController()
       const comprobar = async (): Promise<void> => {
         if (
           comprobando ||
@@ -405,7 +406,7 @@ export function RegistroCliente({
         try {
           if (c.documento.intencionEnvio || c.documento.envioPendiente) await c.enviar()
           else await c.sincronizar()
-          if (vigente) await c.actualizar()
+          if (vigente) await c.actualizar(sondeo.signal)
         } catch {
           /* La copia local se conserva; el estado permite un reintento explícito. */
         } finally {
@@ -418,6 +419,7 @@ export function RegistroCliente({
       })
       return () => {
         vigente = false
+        sondeo.abort()
         setEnfocada(false)
         // Blur de navegación pausa el entrenamiento; bloquear el teléfono no produce blur.
         void c

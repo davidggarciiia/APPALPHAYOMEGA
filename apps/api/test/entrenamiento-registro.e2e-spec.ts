@@ -185,6 +185,56 @@ describe("Borrador privado y envío atómico", () => {
       .expect(403)
   })
 
+  it("comprueba si hay novedades sin devolver la sesión privada ni permitir otras cuentas", async () => {
+    const { base, borrador } = await preparar()
+    const { app, como } = entorno
+    const servidor = app.getHttpServer()
+    const estado = (rol = "cliente") =>
+      request(servidor)
+        .get(base + "?soloEstado=1")
+        .set(como(rol))
+    const inicial = {
+      revisionAgenda: 0,
+      revisionPrescripcion: 0,
+      revisionBorrador: 0,
+      permiteAjuste: true,
+      enviadoEn: null,
+      revisadaEn: null,
+    }
+    const antes = await estado().expect(200)
+    expect(antes.body).toEqual(inicial)
+    expect(antes.headers["cache-control"]).toContain("no-store")
+    await estado("otro").expect(404)
+    for (const rol of ["entrenador", "nutricionista", "empleado"]) await estado(rol).expect(403)
+    await request(servidor)
+      .get(base + "?soloEstado=0")
+      .set(como("cliente"))
+      .expect(400)
+    await request(servidor)
+      .get(base + "?soloEstado=1&identificar=1")
+      .set(como("cliente"))
+      .expect(400)
+    await request(servidor)
+      .put(base + "/borrador")
+      .set(como("cliente"))
+      .send(borrador)
+      .expect(200)
+    const guardado = await estado().expect(200)
+    expect(guardado.body).toEqual({ ...inicial, revisionBorrador: 1, permiteAjuste: false })
+    expect(guardado.text.length).toBeLessThan(180)
+    const enviado = await request(servidor)
+      .post(base + "/enviar")
+      .set(como("cliente"))
+      .send({ ...borrador, revisionBorrador: 1, operacionId: randomUUID() })
+      .expect(200)
+    const final = await estado().expect(200)
+    expect(final.body).toEqual({
+      ...guardado.body,
+      enviadoEn: enviado.body.enviadoEn,
+      revisionAgenda: 1,
+    })
+  })
+
   it("sincroniza solo para el propietario sin filtrar valores al entrenador", async () => {
     const { base, borrador } = await preparar()
     const { app, como } = entorno

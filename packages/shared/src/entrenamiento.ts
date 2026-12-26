@@ -560,6 +560,21 @@ export const SesionClienteSchema = z.strictObject({
 })
 export type SesionCliente = z.infer<typeof SesionClienteSchema>
 
+/** Metadatos de la sesión del titular. El sondeo no necesita descargar sus documentos. */
+export const EstadoSesionClienteSchema = z.strictObject({
+  revisionAgenda: RevisionSchema,
+  revisionPrescripcion: RevisionSchema,
+  revisionBorrador: RevisionSchema,
+  permiteAjuste: z.boolean(),
+  enviadoEn: z.iso.datetime().nullable(),
+  revisadaEn: z.iso.datetime().nullable(),
+})
+export type EstadoSesionCliente = z.infer<typeof EstadoSesionClienteSchema>
+
+// Un servidor anterior ignora el parámetro y devuelve la sesión completa en la misma respuesta.
+export const LecturaEstadoClienteSchema = EstadoSesionClienteSchema.or(SesionClienteSchema)
+export type LecturaEstadoCliente = z.infer<typeof LecturaEstadoClienteSchema>
+
 export const ResumenSesionSchema = z.strictObject({
   agenda: SesionProgramadaSchema,
   nombre: NombreSchema,

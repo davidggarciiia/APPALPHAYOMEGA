@@ -82,6 +82,26 @@ it("propaga el fallo de una página posterior sin devolver un historial parcial"
   expect(fetchMock).toHaveBeenCalledTimes(2)
 })
 
+it("comprueba el estado sin identificadores personales en la consulta y valida la respuesta", async () => {
+  const estado = {
+    revisionAgenda: 2,
+    revisionBorrador: 1,
+    revisionPrescripcion: 4,
+    permiteAjuste: false,
+    enviadoEn: null,
+    revisadaEn: null,
+  }
+  fetchMock.mockResolvedValueOnce(new Response(JSON.stringify(estado)))
+  const señal = new AbortController().signal
+  await expect(api.estadoCliente!("a/b", señal)).resolves.toEqual(estado)
+  const [url, opciones] = fetchMock.mock.calls[0]!
+  expect(new URL(String(url)).pathname).toBe("/entrenamiento/sesiones/a%2Fb")
+  expect(new URL(String(url)).search).toBe("?soloEstado=1")
+  expect(opciones?.signal).toBeDefined()
+  fetchMock.mockResolvedValueOnce(new Response(JSON.stringify({ ...estado, revisionBorrador: -1 })))
+  await expect(api.estadoCliente!("a/b")).rejects.toThrow()
+})
+
 it("valida las referencias por ejercicio y conserva el acceso autenticado", async () => {
   const sesionId = molestia(1).sesionId
   const ejercicioId = molestia(2).id

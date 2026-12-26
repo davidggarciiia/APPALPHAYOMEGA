@@ -7,7 +7,7 @@ import { DocumentoSesionSchema, claveSesion, hayCambiosLocales } from "./documen
 import type { Borrador, SesionCliente, ResultadoEntrenamiento } from "@alpha-omega/shared"
 import { iniciarTramo } from "./sesion/tiempo"
 import { registroParaEnviar } from "./registro-modelo"
-import { ErrorDePeticion } from "../lib/http"
+import { ErrorDePeticion, ErrorDeRed } from "../lib/http"
 
 jest.mock("../lib/direccion-api", () => ({ direccionDeLaApi: () => "http://localhost:3000" }))
 const cuenta = randomUUID(),
@@ -77,6 +77,139 @@ function preparar() {
   const control = new RegistroControl(cuenta, id, api, almacen, randomUUID, () => undefined)
   return { control, api, almacen, persistencia, cifrado }
 }
+
+const estadoInicial = {
+  revisionPrescripcion: 0,
+  revisionBorrador: 0,
+  revisionAgenda: 0,
+  permiteAjuste: true,
+  enviadoEn: null,
+  revisadaEn: null,
+}
+
+it("en reposo solo lee el estado y conserva el documento, la pantalla y el disco", async () => {
+  const { api, almacen, persistencia } = preparar()
+  const cambio = jest.fn()
+  const control = new RegistroControl(cuenta, id, api, almacen, randomUUID, cambio)
+  api.estadoCliente = jest.fn(async () => estadoInicial)
+  await control.abrir()
+  expect(api.estadoCliente).not.toHaveBeenCalled()
+  const documento = control.documento
+  const escribir = jest.spyOn(persistencia, "escribir")
+  cambio.mockClear()
+  const sondeo = new AbortController().signal
+  await control.actualizar(sondeo)
+  await control.actualizar(sondeo)
+  expect(api.estadoCliente).toHaveBeenCalledWith(id, sondeo)
+  expect(api.leerCliente).toHaveBeenCalledTimes(1)
+  expect(control.documento).toBe(documento)
+  expect(escribir).not.toHaveBeenCalled()
+  expect(cambio).not.toHaveBeenCalled()
+})
+
+it("el acuse de guardado evita descargar la propia edición y conserva el tramo activo", async () => {
+  const { api, control } = preparar()
+  await control.abrir()
+  const hora = "2026-09-24T10:00:00.000Z"
+  await control.editar(iniciarTramo(control.documento!.edicion, hora))
+  api.guardar = async (_id, datos) => ({
+    revision: 1,
+    revisionPrescripcion: 0,
+    registro: datos.registro,
+    actualizadoEn: hora,
+  })
+  await control.sincronizar()
+  api.estadoCliente = async () => ({ ...estadoInicial, revisionBorrador: 1, permiteAjuste: false })
+  await control.actualizar(new AbortController().signal)
+  expect(api.leerCliente).toHaveBeenCalledTimes(1)
+  expect(control.documento?.sesion.borrador?.revision).toBe(1)
+  expect(control.documento?.edicion.tramoActivoDesde).toBe(hora)
+})
+
+it("si cambia la agenda, recupera el detalle nuevo con la misma cancelación", async () => {
+  const { api, control } = preparar()
+  await control.abrir()
+  const nueva = { ...sesion, agenda: { ...sesion.agenda, revision: 1, fechaActual: "2026-09-22" } }
+  jest.mocked(api.leerCliente).mockResolvedValue(nueva)
+  api.estadoCliente = async () => ({ ...estadoInicial, revisionAgenda: 1 })
+  const sondeo = new AbortController().signal
+  await control.actualizar(sondeo)
+  expect(api.leerCliente).toHaveBeenLastCalledWith(id, sondeo)
+  expect(control.documento?.sesion.agenda.fechaActual).toBe("2026-09-22")
+})
+
+it("una caída en reposo avisa una sola vez y la vuelta de la red no reescribe valores", async () => {
+  const { api, almacen, persistencia } = preparar()
+  const cambio = jest.fn()
+  const control = new RegistroControl(cuenta, id, api, almacen, randomUUID, cambio)
+  await control.abrir()
+  const guardado = jest.spyOn(persistencia, "escribir")
+  const sondeo = new AbortController().signal
+  cambio.mockClear()
+  api.estadoCliente = async () => {
+    throw new ErrorDeRed("Fuera de cobertura")
+  }
+  await expect(control.actualizar(sondeo)).rejects.toThrow()
+  await expect(control.actualizar(sondeo)).rejects.toThrow()
+  expect(control.sinRed).toBe(true)
+  expect(cambio).toHaveBeenCalledTimes(1)
+  api.estadoCliente = async () => estadoInicial
+  await control.actualizar(sondeo)
+  expect(control.sinRed).toBe(false)
+  expect(cambio).toHaveBeenCalledTimes(2)
+  expect(guardado).not.toHaveBeenCalled()
+})
+
+it("otra revisión conserva lo anotado en el dispositivo e identifica el conflicto", async () => {
+  const { api, control } = preparar()
+  await control.abrir()
+  await control.editar({ ...control.documento!.edicion, notas: "Todavía sin enviar" })
+  api.estadoCliente = async () => ({ ...estadoInicial, revisionPrescripcion: 1 })
+  jest.mocked(api.leerCliente).mockResolvedValue({ ...sesion, revisionPrescripcion: 1 })
+  await control.actualizar(new AbortController().signal)
+  expect(control.conflicto).toBe(true)
+  expect(control.documento!.edicion.notas).toBe("Todavía sin enviar")
+})
+
+it("un servidor anterior que devuelve el detalle completo no provoca dos descargas", async () => {
+  const { api, control } = preparar()
+  await control.abrir()
+  api.estadoCliente = async () => ({ ...sesion, revisionPrescripcion: 1 })
+  await control.actualizar(new AbortController().signal)
+  expect(api.leerCliente).toHaveBeenCalledTimes(1)
+  expect(control.documento?.sesion.revisionPrescripcion).toBe(1)
+})
+
+it("cancelar la pantalla impide que una respuesta tardía pida el detalle o reescriba la sesión", async () => {
+  const { api, control } = preparar()
+  await control.abrir()
+  const sondeo = new AbortController()
+  api.estadoCliente = async () => {
+    sondeo.abort()
+    return { ...estadoInicial, revisionBorrador: 3 }
+  }
+  const doc = control.documento
+  await control.actualizar(sondeo.signal)
+  expect(api.leerCliente).toHaveBeenCalledTimes(1)
+  expect(control.documento).toBe(doc)
+})
+
+it("un sondeo retrasado no puede imponerse a una lectura completa posterior", async () => {
+  const { api, control } = preparar()
+  await control.abrir()
+  let resolver!: (e: typeof estadoInicial) => void
+  api.estadoCliente = () =>
+    new Promise<typeof estadoInicial>((fin) => {
+      resolver = fin
+    })
+  const pendiente = control.actualizar(new AbortController().signal)
+  jest.mocked(api.leerCliente).mockResolvedValue({ ...sesion, revisionPrescripcion: 1 })
+  await control.actualizar()
+  resolver({ ...estadoInicial, revisionAgenda: 1 })
+  await pendiente
+  expect(api.leerCliente).toHaveBeenCalledTimes(2)
+  expect(control.documento?.sesion.revisionPrescripcion).toBe(1)
+})
 
 it("no vuelve a cifrar ni escribir una lectura sin cambios y conserva el documento", async () => {
   const { api, almacen, persistencia, cifrado } = preparar()

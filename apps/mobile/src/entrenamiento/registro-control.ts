@@ -1,4 +1,9 @@
-import { EnviarEntrenamientoSchema, type ResultadoEntrenamiento } from "@alpha-omega/shared"
+import {
+  EnviarEntrenamientoSchema,
+  type EstadoSesionCliente,
+  type SesionCliente,
+  type ResultadoEntrenamiento,
+} from "@alpha-omega/shared"
 import type { ApiEntrenamiento } from "./api"
 import { ConflictoDeEdicionLocal, ErrorDeCopiaLocal, type AlmacenLocal } from "./almacen-local"
 import {
@@ -14,7 +19,7 @@ import {
   type EdicionRegistro,
 } from "./registro-modelo"
 import { pausarTramo } from "./sesion/tiempo"
-import { ErrorDePeticion, ErrorDelServidor } from "../lib/http"
+import { ErrorDePeticion, ErrorDeRed, ErrorDelServidor } from "../lib/http"
 
 export type VistaSesion = Pick<
   DocumentoSesion,
@@ -35,6 +40,25 @@ const copiaDe = (documento: DocumentoSesion): CopiaLocal => ({
   edicion: documento.edicion,
   prescripcion: documento.sesion.prescripcion,
 })
+
+function coincide(estado: EstadoSesionCliente, local: DocumentoSesion): boolean {
+  const { sesion } = local
+  if (local.resultado) {
+    // Tras confirmar solo puede cambiar la revisión del entrenador.
+    return (
+      estado.enviadoEn === local.resultado.enviadoEn &&
+      estado.revisadaEn === (sesion.revisadaEn ?? null)
+    )
+  }
+  return (
+    !estado.enviadoEn &&
+    estado.revisionAgenda === sesion.agenda.revision &&
+    estado.revisionPrescripcion === sesion.revisionPrescripcion &&
+    estado.revisionBorrador === local.revisionBorrador &&
+    estado.permiteAjuste === sesion.permiteAjuste &&
+    estado.revisadaEn === (sesion.revisadaEn ?? null)
+  )
+}
 
 /** Una instancia por pantalla; al cerrarla ninguna respuesta puede escribir detrás de la siguiente. */
 export class RegistroControl {
@@ -162,10 +186,34 @@ export class RegistroControl {
       this.falloRemoto(error)
     }
   }
-  async actualizar(): Promise<void> {
+  /** La apertura y la recuperación manual siempre traen el detalle. Solo el sondeo es condicional. */
+  async actualizar(sondeo?: AbortSignal): Promise<void> {
+    if (!this.vigente || sondeo?.aborted) return
     const lectura = ++this.lectura
-    const sesion = await this.api.leerCliente(this.id)
-    if (!this.vigente || lectura !== this.lectura) return
+    const obsoleta = () => !this.vigente || lectura !== this.lectura || sondeo?.aborted
+    let sesion: SesionCliente | undefined
+    try {
+      if (sondeo && this.documento && !this.errorLocal && this.api.estadoCliente) {
+        const estado = await this.api.estadoCliente(this.id, sondeo)
+        if (obsoleta()) return
+        if ("prescripcion" in estado) sesion = estado
+        else if (coincide(estado, this.documento)) {
+          if (this.sinRed) {
+            this.sinRed = false
+            this.cambio()
+          }
+          return
+        }
+      }
+      sesion ??= sondeo
+        ? await this.api.leerCliente(this.id, sondeo)
+        : await this.api.leerCliente(this.id)
+    } catch (error) {
+      if (obsoleta()) return
+      if (sondeo && error instanceof ErrorDeRed && !this.sinRed) this.falloRemoto(error)
+      throw error
+    }
+    if (obsoleta()) return
     const conocido = this.documento
     if (conocido?.resultado) {
       if (sesion.revisadaEn !== conocido.sesion.revisadaEn) {
@@ -198,7 +246,7 @@ export class RegistroControl {
         }
       }
       const resultado = await this.api.resultado(this.id)
-      if (lectura !== this.lectura) return
+      if (obsoleta()) return
       await this.confirmarResultado(resultado, true)
       return
     }
@@ -334,8 +382,11 @@ export class RegistroControl {
     try {
       const borrador = await this.api.guardar(this.id, pendiente.peticion)
       if (!this.vigente) return
+      const actual = this.exigir()
       this.documento = {
-        ...this.exigir(),
+        ...actual,
+        // Conserva cualquier edición más reciente. Solo la copia remota es la del acuse.
+        sesion: { ...actual.sesion, borrador, permiteAjuste: false },
         pendiente: null,
         revisionBorrador: borrador.revision,
         sincronizada: pendiente.secuencia,

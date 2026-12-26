@@ -9,6 +9,8 @@ import {
   PrescripcionSchema,
   ResultadoEntrenamientoSchema,
   SesionClienteSchema,
+  EstadoSesionClienteSchema,
+  type EstadoSesionCliente,
   SesionEntrenadorSchema,
   type ListadoAnteriores,
   type ListadoResultados,
@@ -95,6 +97,42 @@ export class SesionesService {
       enviadoEn: fila.enviadoEn?.toISOString() ?? null,
       revisadaEn: fila.revisadaEn?.toISOString() ?? null,
     })
+  }
+
+  /** Una sola instantánea sin transferir prescripción, resultado ni borrador desde Postgres. */
+  async estadoCliente(identidad: IdentidadVerificada, id: string): Promise<EstadoSesionCliente> {
+    if (identidad.rol !== "cliente")
+      throw new ForbiddenException("Solo el titular puede consultar el estado de su sesión")
+    const [fila] = await this.prisma.$queryRaw<
+      Array<{
+        version: number
+        revisionAgenda: number
+        revisionPrescripcion: number
+        revisionBorrador: number
+        iniciada: boolean
+        enviadoEn: Date | null
+        revisadaEn: Date | null
+      }>
+    >`
+      SELECT s."version", a."revision" AS "revisionAgenda", s."revisionPrescripcion",
+             s."revisionBorrador", s."iniciada", s."enviadoEn", s."revisadaEn"
+      FROM "sesiones_entrenamiento" AS s
+      JOIN "sesiones_programadas" AS a ON a."id" = s."id" AND a."clienteId" = s."clienteId"
+      WHERE s."id" = ${id} AND s."clienteId" = ${identidad.sub}
+    `
+    if (!fila) throw new NotFoundException("Entrenamiento no disponible")
+    return leerDocumento(
+      {
+        revisionAgenda: fila.revisionAgenda,
+        revisionPrescripcion: fila.revisionPrescripcion,
+        revisionBorrador: fila.revisionBorrador,
+        permiteAjuste: !fila.iniciada && fila.enviadoEn === null,
+        enviadoEn: fila.enviadoEn?.toISOString() ?? null,
+        revisadaEn: fila.revisadaEn?.toISOString() ?? null,
+      },
+      EstadoSesionClienteSchema,
+      fila.version,
+    )
   }
 
   async leer(

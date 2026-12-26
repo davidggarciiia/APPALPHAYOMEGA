@@ -3,6 +3,8 @@ import {
   ListadoSesionesSchema,
   PlanAsignadoSchema,
   SesionClienteSchema,
+  LecturaEstadoClienteSchema,
+  type LecturaEstadoCliente,
   SesionEntrenadorSchema,
   BorradorSchema,
   GuardarBorradorSchema,
@@ -63,7 +65,8 @@ import type { PeticionAutenticada } from "../lib/peticion-autenticada"
 export type ApiEntrenamiento = {
   asignar: (clienteId: string, datos: AsignarPlan) => Promise<PlanAsignado>
   semana: (clienteId: string, semana: string, signal?: AbortSignal) => Promise<ListadoSesiones>
-  leerCliente: (id: string) => Promise<SesionCliente>
+  leerCliente: (id: string, signal?: AbortSignal) => Promise<SesionCliente>
+  estadoCliente?: (id: string, signal?: AbortSignal) => Promise<LecturaEstadoCliente>
   leerEntrenador: (id: string) => Promise<SesionEntrenador>
   guardar: (id: string, datos: GuardarBorrador) => Promise<Borrador>
   enviar: (id: string, datos: EnviarEntrenamiento) => Promise<ResultadoEntrenamiento>
@@ -107,8 +110,14 @@ export function crearApiEntrenamiento(pedir: PeticionAutenticada): ApiEntrenamie
         ListadoSesionesSchema,
         { signal },
       ),
-    leerCliente: (id: string) =>
-      pedir(`/entrenamiento/sesiones/${encodeURIComponent(id)}`, SesionClienteSchema),
+    leerCliente: (id, signal) =>
+      pedir(`/entrenamiento/sesiones/${encodeURIComponent(id)}`, SesionClienteSchema, { signal }),
+    estadoCliente: (id, signal) =>
+      pedir(
+        `/entrenamiento/sesiones/${encodeURIComponent(id)}?soloEstado=1`,
+        LecturaEstadoClienteSchema,
+        { signal },
+      ),
     leerEntrenador: (id: string) =>
       pedir(
         `/entrenamiento/sesiones/${encodeURIComponent(id)}?identificar=1`,
