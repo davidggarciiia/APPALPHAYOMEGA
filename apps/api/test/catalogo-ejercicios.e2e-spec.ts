@@ -407,6 +407,71 @@ describe("Catalogo de ejercicios", () => {
       })
     })
 
+    it("busca palabras en cualquier orden, ignora las tildes y conserva la eñe", async () => {
+      await crear(ficha("Sentadilla búlgara con mancuerna"))
+      await crear(ficha("Sentadilla con barra"))
+      await crear(ficha("Puño neutro"))
+      expect(await buscar({ buscar: `${PREFIJO} bulgara SENTA` })).toEqual({
+        nombres: ["Sentadilla búlgara con mancuerna"],
+        total: 1,
+      })
+      expect(await buscar({ buscar: `${PREFIJO} BÚLGARA    mancuerna` })).toMatchObject({
+        total: 1,
+      })
+      expect(await buscar({ buscar: `${PREFIJO} puno` })).toEqual({ nombres: [], total: 0 })
+    })
+
+    it("las búsquedas de material y abreviaturas encuentran también fichas propias", async () => {
+      await crear(ficha("Peso muerto rumano con mancuernas"))
+      await crear(ficha("Peso muerto con mancuernas"))
+      await crear(ficha("Peso muerto rumano con barra"))
+      expect(await buscar({ buscar: `${PREFIJO} RDL dumbbell` })).toEqual({
+        nombres: ["Peso muerto rumano con mancuernas"],
+        total: 1,
+      })
+    })
+
+    it("trata los signos de LIKE como texto literal y mantiene el total en una página vacía", async () => {
+      await crear(ficha("Fuerza"))
+      await crear(ficha("Fuerza_90%"))
+      for (const signo of ["_", "%"]) {
+        expect(await buscar({ buscar: `${PREFIJO} ${signo}` })).toEqual({
+          nombres: ["Fuerza_90%"],
+          total: 1,
+        })
+      }
+      expect(await buscar({ buscar: `${PREFIJO} fuerza`, desplazamiento: 10 })).toEqual({
+        nombres: [],
+        total: 2,
+      })
+    })
+
+    it("el mapa limita al grupo principal y no devuelve retirados ni los cuenta", async () => {
+      const viejo = await crear(ficha("Press plano"))
+      await crear(ficha("Press de banca", { gruposSecundarios: ["triceps"] }))
+      await crear(
+        ficha("Press alterno", { grupoPrincipal: "triceps", gruposSecundarios: ["pecho"] }),
+      )
+      await request(app.getHttpServer())
+        .post(`/ejercicios/${viejo.id}/retirar`)
+        .set(como("entrenador"))
+        .expect(200)
+      expect(await buscar({ grupoPrincipal: "pecho", buscar: `${PREFIJO} press` })).toEqual({
+        nombres: ["Press de banca"],
+        total: 1,
+      })
+      const respuesta = await request(app.getHttpServer())
+        .get("/ejercicios")
+        .query({ grupoPrincipal: "pecho", limite: 100 })
+        .set(como("cliente"))
+        .expect(200)
+      const ejercicios = ListadoEjerciciosSchema.parse(respuesta.body).ejercicios
+      expect(
+        ejercicios.every((e) => e.grupoPrincipal === "pecho" && e.estado === "publicado"),
+      ).toBe(true)
+      expect(ejercicios.some((e) => e.nombre === `${PREFIJO} Press alterno`)).toBe(false)
+    })
+
     it("devuelve el total real aunque el limite corte la pagina", async () => {
       for (const nombre of ["A", "B", "C"]) {
         await crear(ficha(nombre))
@@ -418,6 +483,7 @@ describe("Catalogo de ejercicios", () => {
 
     it.each([
       ["un grupo fuera del vocabulario", { grupo: "dorsales" }],
+      ["dos tipos de filtro muscular a la vez", { grupo: "pecho", grupoPrincipal: "pecho" }],
       ["un limite por encima del maximo", { limite: 101 }],
       ["un parametro desconocido", { orden: "reciente" }],
     ])("rechaza con 400 %s", async (_caso, consulta) => {

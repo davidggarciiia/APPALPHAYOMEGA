@@ -146,6 +146,26 @@ export class CatalogoEjerciciosController {
   }
 
   @Roles("cliente", "entrenador")
+  @Get(":id/video")
+  async tutorial(
+    @Param("id", new EntradaApiPipe(IdEjercicioSchema)) id: string,
+    @Res() respuesta: RespuestaDeArchivo,
+    @Query("v") version?: string,
+  ): Promise<void> {
+    enviar(respuesta, await this.catalogo.archivoDeVideo(id, "video", version), "video/mp4")
+  }
+
+  @Roles("cliente", "entrenador")
+  @Get(":id/video/poster")
+  async posterTutorial(
+    @Param("id", new EntradaApiPipe(IdEjercicioSchema)) id: string,
+    @Res() respuesta: RespuestaDeArchivo,
+    @Query("v") version?: string,
+  ): Promise<void> {
+    enviar(respuesta, await this.catalogo.archivoDeVideo(id, "poster", version), "image/jpeg")
+  }
+
+  @Roles("cliente", "entrenador")
   @Get(":id/figura/poster")
   async poster(
     @Param("id", new EntradaApiPipe(IdEjercicioSchema)) id: string,

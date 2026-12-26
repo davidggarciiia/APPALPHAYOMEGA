@@ -1,4 +1,5 @@
 import { mkdirSync, mkdtempSync, rmSync, unlinkSync, writeFileSync } from "node:fs"
+import { createHash } from "node:crypto"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 
@@ -45,6 +46,7 @@ describe("Figuras de ejercicio", () => {
   let prisma: PrismaService
   let carpeta: string
   const anterior = process.env.MEDIOS_DIR
+  const tutorialesAnteriores = process.env.TUTORIALES_DIR
   const tokens = new Map<Rol, string>()
 
   function como(rol: Rol): { Authorization: string } {
@@ -88,6 +90,7 @@ describe("Figuras de ejercicio", () => {
     carpeta = mkdtempSync(join(tmpdir(), "ao-figuras-"))
     mkdirSync(join(carpeta, "figuras"))
     process.env.MEDIOS_DIR = carpeta
+    process.env.TUTORIALES_DIR = carpeta
 
     const modulo = await Test.createTestingModule({ imports: [AppModule] }).compile()
     app = modulo.createNestApplication()
@@ -126,6 +129,8 @@ describe("Figuras de ejercicio", () => {
     rmSync(carpeta, { recursive: true, force: true })
     if (anterior === undefined) delete process.env.MEDIOS_DIR
     else process.env.MEDIOS_DIR = anterior
+    if (tutorialesAnteriores === undefined) delete process.env.TUTORIALES_DIR
+    else process.env.TUTORIALES_DIR = tutorialesAnteriores
   })
 
   describe("índice de medios", () => {
@@ -230,6 +235,101 @@ describe("Figuras de ejercicio", () => {
         0,
       )
     })
+  })
+
+  it("sirve vídeo y póster privados por versión, con rangos y sin sustituir la figura", async () => {
+    const servidor = app.getHttpServer()
+    const ficha = await ejercicio("técnica guiada")
+    const ruta = `/ejercicios/${ficha.id}`
+    await asignar(ficha.id, "vital-0054").expect(200)
+    await request(servidor)
+      .get(ruta + "/video")
+      .set(como("cliente"))
+      .expect(404)
+    const clave = createHash("sha256").update(ficha.nombre).digest("hex").slice(0, 24)
+    const carpetaGuia = join(carpeta, "guia")
+    mkdirSync(carpetaGuia, { recursive: true })
+    writeFileSync(join(carpetaGuia, clave + ".mp4"), VIDEO)
+    writeFileSync(join(carpetaGuia, clave + ".jpg"), POSTER)
+    const leer = async () =>
+      EjercicioSchema.parse(
+        (await request(servidor).get(ruta).set(como("cliente")).expect(200)).body,
+      )
+    const { video, figura } = await leer()
+    expect(figura?.medioId).toBe("vital-0054")
+    expect(video?.tipo).toBe("guia")
+    const version = "?v=" + video!.version
+    for (const parte of ["/video", "/video/poster"]) {
+      await request(servidor)
+        .get(ruta + parte + version)
+        .expect(401)
+      for (const rol of ["nutricionista", "empleado"] as const)
+        await request(servidor)
+          .get(ruta + parte + version)
+          .set(como(rol))
+          .expect(403)
+    }
+    const parcial = await request(servidor)
+      .get(ruta + "/video" + version)
+      .set(como("cliente"))
+      .set("Range", "bytes=0-4")
+      .buffer(true)
+      .parse(binario)
+      .expect(206)
+    expect(parcial.headers["cache-control"]).toBe("private, max-age=86400")
+    expect(parcial.headers["content-range"]).toBe(`bytes 0-4/${VIDEO.length}`)
+    expect((parcial.body as Buffer).toString()).toBe("video")
+    await request(servidor)
+      .get(ruta + "/video" + version)
+      .set(como("cliente"))
+      .set("Range", "bytes=500-")
+      .expect(416)
+    const poster = await request(servidor)
+      .get(ruta + "/video/poster" + version)
+      .set(como("entrenador"))
+      .buffer(true)
+      .parse(binario)
+      .expect(200)
+    expect(poster.headers["content-type"]).toMatch(/^image\/jpeg/)
+    expect(poster.body).toEqual(POSTER)
+    const movimiento = join(carpeta, "movimiento")
+    mkdirSync(movimiento, { recursive: true })
+    writeFileSync(join(movimiento, clave + ".mp4"), "demostración")
+    writeFileSync(join(movimiento, clave + ".jpg"), "póster de la demostración")
+    const ambos = await leer()
+    expect(ambos.video).toMatchObject({ tipo: "movimiento", versionGuia: video!.version })
+    expect(ambos.figura).toEqual(figura)
+    const pagina = await request(servidor)
+      .get("/ejercicios")
+      .query({ buscar: ficha.nombre })
+      .set(como("cliente"))
+      .expect(200)
+    expect(ListadoEjerciciosSchema.parse(pagina.body).ejercicios).toEqual([ambos])
+    const recibir = async (parte: string, consulta: string) =>
+      (
+        await request(servidor)
+          .get(ruta + parte + consulta)
+          .set(como("cliente"))
+          .buffer(true)
+          .parse(binario)
+          .expect(200)
+      ).body as Buffer
+    // La URL sin versión mantiene la prioridad histórica. Las anteriores siguen identificando su fuente.
+    expect((await recibir("/video", "")).toString()).toBe("demostración")
+    expect((await recibir("/video", "?v=" + ambos.video!.version)).toString()).toBe("demostración")
+    expect(await recibir("/video", version)).toEqual(VIDEO)
+    expect(await recibir("/video/poster", version)).toEqual(POSTER)
+    expect((await recibir("/video/poster", "?v=" + ambos.video!.version)).toString()).toBe(
+      "póster de la demostración",
+    )
+    writeFileSync(join(carpetaGuia, clave + ".mp4"), Buffer.from("nueva versión"))
+    const actualizada = await leer()
+    expect(actualizada.video?.versionGuia).not.toBe(video!.version)
+    expect(actualizada.video?.version).toBe(ambos.video!.version)
+    await request(servidor)
+      .get(ruta + "/video" + version)
+      .set(como("cliente"))
+      .expect(404)
   })
 
   describe("servir el archivo", () => {

@@ -30,14 +30,15 @@ import {
   rutaDelVideo,
 } from "./almacen-medios.js"
 import { medioDelIndice } from "./medios.js"
+import { tutorialDe } from "./tutoriales.js"
 
 /**
  * La forma en que se compara un nombre con otro.
  *
  * "Press  de Banca" y "press de banca" son el mismo ejercicio. Sin esto acaban
  * los dos en el selector de rutinas y las series de un cliente se reparten entre
- * ambos. Los acentos SI cuentan: plegarlos exige decidir que hacer con la ene, y
- * un catalogo de decenas de ejercicios no lo compensa todavia.
+ * ambos. Los acentos distinguen las fichas al crearlas o editarlas. Solo
+ * el buscador ignora las tildes al consultar el catálogo.
  */
 export function normalizarNombre(nombre: string): string {
   return nombre.trim().replace(/\s+/g, " ").toLocaleLowerCase("es")
@@ -59,10 +60,9 @@ type Fila = Prisma.EjercicioGetPayload<{ include: typeof CON_SECUNDARIOS }>
  *
  * Campo a campo y no con un spread: `nombreNormalizado` y las fechas son asunto
  * del servidor, y el contrato es estricto precisamente para que no se escapen.
- * El video va siempre como ausente y no omitido: la ficha dibuja su hueco desde
- * el primer dia. La figura sale del indice de medios cuando hay una asociada.
+ * La figura que el entrenador asocia y el tutorial propio son independientes.
  */
-function aEjercicio(fila: Fila): Ejercicio {
+async function aEjercicio(fila: Fila): Promise<Ejercicio> {
   return {
     id: fila.id,
     nombre: fila.nombre,
@@ -74,7 +74,7 @@ function aEjercicio(fila: Fila): Ejercicio {
     consejos: ConsejosGuardados.parse(fila.consejos),
     estado: fila.estado,
     figura: aFigura(fila.contenidos[0]),
-    video: null,
+    video: (await tutorialDe(fila.nombre))?.descriptor ?? null,
   }
 }
 
@@ -139,10 +139,7 @@ export class CatalogoEjerciciosService {
 
     const donde: Prisma.EjercicioWhereInput = {
       ...(filtros.estado !== "todos" && { estado: filtros.estado }),
-      ...(filtros.buscar !== undefined &&
-        filtros.buscar !== "" && {
-          nombreNormalizado: { contains: normalizarNombre(filtros.buscar) },
-        }),
+      ...(filtros.grupoPrincipal && { grupoPrincipal: filtros.grupoPrincipal }),
       // El principal decide donde sale en el mapa muscular; los secundarios
       // solo amplian la busqueda (requisito 6), asi que el filtro mira los dos.
       ...(filtros.grupo !== undefined && {
@@ -151,6 +148,27 @@ export class CatalogoEjerciciosService {
           { gruposSecundarios: { some: { grupo: filtros.grupo } } },
         ],
       }),
+    }
+
+    if (filtros.buscar) {
+      // Los nombres alternativos de la biblioteca se cargan solo al buscar texto.
+      const { paginaPorNombre } = await import("./busqueda.js")
+      const [pagina] = await this.prisma.$queryRaw<{ ids: string[]; total: number }[]>(
+        paginaPorNombre(filtros, filtros.buscar),
+      )
+      if (!pagina?.ids.length) return { ejercicios: [], total: pagina?.total ?? 0 }
+      // Mantener los permisos en la lectura final, incluso si el entrenador retira
+      // una ficha entre ambas consultas. El orden es el de la página, no el del IN.
+      const filas = await this.prisma.ejercicio.findMany({
+        where: { ...donde, id: { in: pagina.ids } },
+        include: CON_SECUNDARIOS,
+      })
+      const porId = new Map(filas.map((fila) => [fila.id, fila]))
+      const ejercicios = pagina.ids.flatMap((id) => {
+        const fila = porId.get(id)
+        return fila ? [aEjercicio(fila)] : []
+      })
+      return { ejercicios: await Promise.all(ejercicios), total: pagina.total }
     }
 
     const [filas, total] = await Promise.all([
@@ -165,7 +183,7 @@ export class CatalogoEjerciciosService {
       this.prisma.ejercicio.count({ where: donde }),
     ])
 
-    return { ejercicios: filas.map(aEjercicio), total }
+    return { ejercicios: await Promise.all(filas.map(aEjercicio)), total }
   }
 
   /** La ficha por su id. Un retirado se sigue abriendo: su `estado` lo dice. */
@@ -242,6 +260,16 @@ export class CatalogoEjerciciosService {
   /** Retirar por error no puede exigir entrar en la base de datos a mano. */
   async reponer(id: string): Promise<Ejercicio> {
     return this.cambiarEstado(id, "retirado", { estado: "publicado", retiradoEn: null })
+  }
+
+  async archivoDeVideo(id: string, parte: "video" | "poster", version?: string): Promise<string> {
+    const ejercicio = await this.prisma.ejercicio.findUnique({
+      where: { id },
+      select: { nombre: true },
+    })
+    const tutorial = ejercicio && (await tutorialDe(ejercicio.nombre, version))
+    if (!tutorial) throw new NotFoundException("Este vídeo ya no está disponible")
+    return tutorial[parte]
   }
 
   /** Las figuras del índice que este servidor tiene importadas. */
