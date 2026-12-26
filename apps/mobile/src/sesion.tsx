@@ -40,7 +40,7 @@ import {
 import { almacenDispositivo } from "./entrenamiento/almacen-dispositivo"
 import { hayCambiosLocales } from "./entrenamiento/documento-local"
 import { BotonPrincipal, BotonSecundario } from "./componentes/formulario"
-import { tema } from "./tema"
+import { useTema } from "./tema"
 
 export type EstadoSesion =
   | { fase: "comprobando" }
@@ -60,6 +60,7 @@ const ContextoSesion = createContext<Contexto | null>(null)
 class CuentaCambiadaEnOtraPestana extends ErrorDeSesion {}
 
 export function ProveedorDeSesion({ children }: { children: ReactNode }): React.JSX.Element {
+  const { tema } = useTema()
   const [estado, setEstado] = useState<EstadoSesion>({ fase: "comprobando" })
   const actual = useRef<EstadoSesion>(estado)
   const epoca = useRef(0)

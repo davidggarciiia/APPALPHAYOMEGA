@@ -15,7 +15,7 @@ import Animated, {
   withTiming,
 } from "react-native-reanimated"
 
-import { tema } from "../tema"
+import { crearEstilos, useTema } from "../tema"
 import { vibrar } from "./botones"
 import { ANGULO, CURVA, useDestello, useMovimientoReducido } from "./movimiento"
 
@@ -31,8 +31,10 @@ export function RecorridoSesion({
   /** Permite que termine la animación de la serie antes de mover el recorrido. */
   demora?: number
 }): React.JSX.Element {
+  const { tema } = useTema()
+  const estilos = useEstilos()
   const { fontScale } = useWindowDimensions()
-  // Compensa el alto de línea de Anton sin mover la pista al ampliar la fuente.
+  // Compensa el alto de línea de las cifras sin mover la pista al ampliar la fuente.
   const margenLetra = { marginVertical: -2 * fontScale }
   const maximo = Math.max(0, Number.isFinite(total) ? total : 0)
   const actual = Math.min(maximo, Math.max(0, Number.isFinite(hechas) ? hechas : 0))
@@ -121,32 +123,38 @@ export function RecorridoSesion({
   )
 }
 
-const estilos = StyleSheet.create({
-  fila: { flexDirection: "row", alignItems: "center", gap: 10 },
-  letra: {
-    fontFamily: tema.fuenteTitulo,
-    fontSize: 15,
-    lineHeight: 24,
-    overflow: "visible",
-    color: tema.textoTenue,
-  },
-  pista: { flex: 1, height: 4, backgroundColor: tema.borde },
-  relleno: { ...StyleSheet.absoluteFill, backgroundColor: tema.acento, transformOrigin: "0% 50%" },
-  cabeza: {
-    position: "absolute",
-    left: 0,
-    top: -4,
-    width: 6,
-    height: 12,
-    backgroundColor: tema.acentoClaro,
-  },
-  recorte: { ...StyleSheet.absoluteFill, overflow: "hidden" },
-  brillo: {
-    position: "absolute",
-    top: 0,
-    bottom: 0,
-    left: 0,
-    width: 34,
-    backgroundColor: tema.acentoClaro,
-  },
-})
+const useEstilos = crearEstilos(({ tema }) =>
+  StyleSheet.create({
+    fila: { flexDirection: "row", alignItems: "center", gap: 10 },
+    letra: {
+      fontFamily: tema.fuenteTitulo,
+      fontSize: 15,
+      lineHeight: 24,
+      overflow: "visible",
+      color: tema.textoTenue,
+    },
+    pista: { flex: 1, height: 4, backgroundColor: tema.borde },
+    relleno: {
+      ...StyleSheet.absoluteFill,
+      backgroundColor: tema.acento,
+      transformOrigin: "0% 50%",
+    },
+    cabeza: {
+      position: "absolute",
+      left: 0,
+      top: -4,
+      width: 6,
+      height: 12,
+      backgroundColor: tema.acentoClaro,
+    },
+    recorte: { ...StyleSheet.absoluteFill, overflow: "hidden" },
+    brillo: {
+      position: "absolute",
+      top: 0,
+      bottom: 0,
+      left: 0,
+      width: 34,
+      backgroundColor: tema.acentoClaro,
+    },
+  }),
+)

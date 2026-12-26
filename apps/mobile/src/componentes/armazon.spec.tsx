@@ -1,3 +1,4 @@
+import { useAccionHoy } from "./accion-hoy"
 import { useState } from "react"
 import { fireEvent, render, screen } from "@testing-library/react-native"
 import { TextInput } from "react-native"
@@ -39,6 +40,34 @@ function Pantalla(): React.JSX.Element {
     </Armazon>
   )
 }
+
+function AccionPrueba() {
+  useAccionHoy("sesion-3", "Continuar Torso")
+  return null
+}
+it("el rayo lleva a la sesión prioritaria y ofrece citas cuando no hay sesión", async () => {
+  jest.mocked(usePathname).mockReturnValue("/")
+  jest.mocked(useSesion).mockReturnValue({
+    estado: { fase: "dentro", usuario: { id: "cliente", rol: "cliente", nombre: "Alex" } },
+  } as ReturnType<typeof useSesion>)
+  const vista = await render(
+    <Armazon>
+      <AccionPrueba />
+    </Armazon>,
+  )
+  await fireEvent.press(screen.getByRole("button", { name: "Continuar Torso" }))
+  expect(mockRouter.push).toHaveBeenCalledWith({
+    pathname: "/entrenamiento/[id]",
+    params: { id: "sesion-3" },
+  })
+  await vista.rerender(
+    <Armazon>
+      <Borrador />
+    </Armazon>,
+  )
+  await fireEvent.press(screen.getByRole("button", { name: "Consultar mis citas" }))
+  expect(mockRouter.push).toHaveBeenCalledWith("/reservas")
+})
 
 beforeEach(() => {
   mockAncho = 390
@@ -184,6 +213,8 @@ it.each([
   ["/entrenador/cliente/abc/ejercicio/press", "Ejercicio"],
   ["/entrenador/sesion/abc/ajustar", "Ajustar sesión"],
   ["/catalogo", "Ejercicios"],
+  ["/cliente/nuevo", "Alta"],
+  ["/cliente/abc", "Cuenta"],
 ])("en escritorio %s se titula «%s», no con un título fijo", async (ruta, titulo) => {
   mockAncho = 1440
   jest.mocked(usePathname).mockReturnValue(ruta)
@@ -197,4 +228,11 @@ it("la barra lateral del entrenador llama Ejercicios a la pestaña del catálogo
   await render(<Pantalla />)
   expect(screen.getByRole("tab", { name: "Ejercicios" })).toBeOnTheScreen()
   expect(screen.queryByText(/catálogo/i)).toBeNull()
+})
+
+it("en móvil distingue el alta de una ficha ya creada", async () => {
+  jest.mocked(usePathname).mockReturnValue("/cliente/nuevo")
+  await render(<Pantalla />)
+  expect(screen.getByRole("header", { name: "Alta" })).toBeOnTheScreen()
+  expect(screen.queryByText("Ficha de cliente")).toBeNull()
 })

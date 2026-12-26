@@ -8,7 +8,7 @@ import Animated, {
   type SharedValue,
 } from "react-native-reanimated"
 
-import { tema } from "../tema"
+import { crearEstilos } from "../tema"
 import { CURVA, useMovimientoReducido } from "./movimiento"
 
 /** Un solo avance mueve todos los dígitos; mantener ± actualiza sin acumular giros. */
@@ -19,6 +19,7 @@ export function NumeroGiro({
   valor: number | string
   estilo?: StyleProp<TextStyle>
 }): React.JSX.Element {
+  const estilos = useEstilos()
   const texto = String(valor)
   const reducido = useMovimientoReducido()
   const { fontScale } = useWindowDimensions()
@@ -94,6 +95,7 @@ function Digito({
   ancho: number
   estilo: TextStyle
 }): React.JSX.Element {
+  const estilos = useEstilos()
   const cambia = anterior !== undefined && anterior !== actual
   const entra = useAnimatedStyle(() => ({
     transform: [{ translateY: cambia ? direccion * alto * (1 - avance.value) : 0 }],
@@ -124,22 +126,24 @@ function Digito({
   )
 }
 
-const estilos = StyleSheet.create({
-  fila: { flexDirection: "row", flexShrink: 1 },
-  texto: {
-    fontFamily: tema.fuenteTitulo,
-    fontSize: 30,
-    lineHeight: 34,
-    color: tema.texto,
-    fontVariant: ["tabular-nums"],
-  },
-  digito: {
-    position: "absolute",
-    left: 0,
-    right: 0,
-    top: 0,
-    minWidth: 0,
-    minHeight: 0,
-    textAlign: "center",
-  },
-})
+const useEstilos = crearEstilos(({ tema }) =>
+  StyleSheet.create({
+    fila: { flexDirection: "row", flexShrink: 1 },
+    texto: {
+      fontFamily: tema.fuenteTitulo,
+      fontSize: 30,
+      lineHeight: 34,
+      color: tema.texto,
+      fontVariant: ["tabular-nums"],
+    },
+    digito: {
+      position: "absolute",
+      left: 0,
+      right: 0,
+      top: 0,
+      minWidth: 0,
+      minHeight: 0,
+      textAlign: "center",
+    },
+  }),
+)

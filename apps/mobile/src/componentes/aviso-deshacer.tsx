@@ -8,7 +8,7 @@ import Animated, {
   withTiming,
 } from "react-native-reanimated"
 
-import { alto, espacio, radio, tema } from "../tema"
+import { alto, espacio, radio, crearEstilos } from "../tema"
 import { CURVA, DURACION, useMovimientoReducido } from "./movimiento"
 
 const PLAZO = 5000
@@ -37,6 +37,7 @@ export function AvisoDeshacer({
   /** Mantiene el plazo cuando el aviso cambia de contenedor. */
   iniciadoEn?: number
 }): React.JSX.Element | null {
+  const s = useEstilos()
   const reducido = useMovimientoReducido()
   const estatico = reducido || !animar
   const plazoDiscreto = estatico || !animarPlazo
@@ -146,24 +147,32 @@ export function AvisoDeshacer({
   )
 }
 
-const s = StyleSheet.create({
-  aviso: {
-    minHeight: 56,
-    backgroundColor: tema.superficieAlta,
-    borderColor: tema.bordeDestacado,
-    borderWidth: 1,
-    borderRadius: radio.tarjetaInterna,
-    overflow: "hidden",
-  },
-  fila: {
-    minHeight: 51,
-    flexDirection: "row",
-    alignItems: "center",
-    gap: espacio[12],
-    paddingHorizontal: espacio[16],
-  },
-  texto: { flex: 1, color: tema.texto, fontFamily: tema.fuenteTexto, fontSize: 14, lineHeight: 20 },
-  enlace: { minHeight: alto.tactil, justifyContent: "center" },
-  deshacer: { color: tema.acento, fontFamily: tema.fuenteSemi, fontSize: 12 },
-  linea: { height: 3, backgroundColor: tema.acento, transformOrigin: "left center" },
-})
+const useEstilos = crearEstilos(({ tema }) =>
+  StyleSheet.create({
+    aviso: {
+      minHeight: 56,
+      backgroundColor: tema.superficieAlta,
+      borderColor: tema.bordeDestacado,
+      borderWidth: 1,
+      borderRadius: radio.tarjetaInterna,
+      overflow: "hidden",
+    },
+    fila: {
+      minHeight: 51,
+      flexDirection: "row",
+      alignItems: "center",
+      gap: espacio[12],
+      paddingHorizontal: espacio[16],
+    },
+    texto: {
+      flex: 1,
+      color: tema.texto,
+      fontFamily: tema.fuenteTexto,
+      fontSize: 14,
+      lineHeight: 20,
+    },
+    enlace: { minHeight: alto.tactil, justifyContent: "center" },
+    deshacer: { color: tema.acento, fontFamily: tema.fuenteSemi, fontSize: 12 },
+    linea: { height: 3, backgroundColor: tema.acento, transformOrigin: "left center" },
+  }),
+)

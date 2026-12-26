@@ -1,15 +1,67 @@
-import { useEffect, useRef, type ReactNode } from "react"
-import { KeyboardAvoidingView, Modal, Platform, ScrollView, StyleSheet, Text } from "react-native"
+import { useEffect, useMemo, useRef, type ReactNode } from "react"
+import {
+  KeyboardAvoidingView,
+  Modal,
+  PanResponder,
+  Platform,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
+  useWindowDimensions,
+} from "react-native"
+import { SafeAreaView } from "react-native-safe-area-context"
 import Animated, {
+  type SharedValue,
   cancelAnimation,
   useAnimatedStyle,
   useSharedValue,
   withTiming,
 } from "react-native-reanimated"
 
-import { espacio, radio, tema, tipo } from "../tema"
-import { BotonDestructivo, BotonPrincipal, BotonSecundario } from "./botones"
+import { espacio, radio, crearEstilos } from "../tema"
+import { BotonEnlace, BotonDestructivo, BotonPrincipal, BotonSecundario } from "./botones"
 import { CURVA, useMovimientoReducido } from "./movimiento"
+
+function Tirador({
+  ocupado,
+  cancelar,
+  distancia,
+}: {
+  ocupado: boolean
+  cancelar: () => void
+  distancia: SharedValue<number>
+}): React.JSX.Element {
+  const s = useEstilos()
+  const reducido = useMovimientoReducido()
+  const estado = useRef({ ocupado, cancelar, reducido })
+  useEffect(() => {
+    estado.current = { ocupado, cancelar, reducido }
+  }, [ocupado, cancelar, reducido])
+  const gesto = useMemo(() => {
+    const volver = () => {
+      distancia.value = estado.current.reducido
+        ? 0
+        : withTiming(0, { duration: 160, easing: CURVA.entrada })
+    }
+    return PanResponder.create({
+      onStartShouldSetPanResponder: () => !estado.current.ocupado,
+      onPanResponderMove: (_, { dy }) => {
+        if (!estado.current.ocupado && !estado.current.reducido) distancia.value = Math.max(0, dy)
+      },
+      onPanResponderRelease: (_, { dy, dx }) => {
+        if (dy >= 72 && dy > Math.abs(dx) && !estado.current.ocupado) estado.current.cancelar()
+        volver()
+      },
+      onPanResponderTerminate: volver,
+    })
+  }, [distancia])
+  return (
+    <View {...gesto.panHandlers} testID="tirador-registro" aria-hidden style={s.tirador}>
+      <View style={s.asa} />
+    </View>
+  )
+}
 
 /**
  * La operación ocupada también bloquea la salida por Android. El contenido se
@@ -24,6 +76,7 @@ export function Dialogo({
   cancelar,
   alConfirmar,
   alCancelar,
+  hoja = false,
   peligro = false,
   ocupado = false,
   children,
@@ -35,13 +88,21 @@ export function Dialogo({
   cancelar: string
   alConfirmar: () => void
   alCancelar: () => void
+  hoja?: boolean
   peligro?: boolean
   ocupado?: boolean
   children?: ReactNode
 }): React.JSX.Element {
+  const s = useEstilos()
   const reducido = useMovimientoReducido()
+  const { width } = useWindowDimensions()
+  const desdeAbajo = hoja && width < 600
   const apertura = useSharedValue(0)
   const fondo = useSharedValue(0)
+  const distancia = useSharedValue(0)
+  useEffect(() => {
+    distancia.value = 0
+  }, [desdeAbajo, visible, ocupado, reducido, distancia])
   const anteriorVisible = useRef(false)
   useEffect(() => {
     cancelAnimation(apertura)
@@ -65,13 +126,16 @@ export function Dialogo({
   }, [visible, reducido, apertura, fondo])
   const cuerpo = useAnimatedStyle(() => ({
     opacity: apertura.value,
-    transform: [{ scale: reducido ? 1 : 0.96 + 0.04 * apertura.value }],
+    transform: desdeAbajo
+      ? [{ translateY: reducido ? 0 : (1 - apertura.value) * 56 + distancia.value }]
+      : [{ scale: reducido ? 1 : 0.96 + 0.04 * apertura.value }],
   }))
   const scrim = useAnimatedStyle(() => ({ opacity: fondo.value }))
   const Confirmar = peligro ? BotonDestructivo : BotonPrincipal
   return (
     <Modal
       testID="dialogo-modal"
+      {...(Platform.OS === "web" ? { "aria-label": titulo } : {})}
       visible={visible}
       transparent
       animationType="none"
@@ -81,9 +145,10 @@ export function Dialogo({
       <KeyboardAvoidingView
         testID="dialogo-esquiva-teclado"
         behavior={Platform.OS === "ios" ? "padding" : "height"}
-        style={s.velo}
+        style={[s.velo, desdeAbajo && s.inferior]}
       >
-        <Animated.View accessibilityViewIsModal style={[s.dialogo, cuerpo]}>
+        <Animated.View accessibilityViewIsModal style={[s.dialogo, desdeAbajo && s.hoja, cuerpo]}>
+          {desdeAbajo && <Tirador ocupado={ocupado} cancelar={alCancelar} distancia={distancia} />}
           <ScrollView
             testID="dialogo-desplazable"
             style={s.desplazable}
@@ -96,41 +161,71 @@ export function Dialogo({
             <Text style={s.texto}>{texto}</Text>
             {children}
             <Confirmar texto={confirmar} onPress={alConfirmar} ocupado={ocupado} sinMargen />
-            <BotonSecundario
-              texto={cancelar}
-              onPress={alCancelar}
-              deshabilitado={ocupado}
-              sinMargen
-            />
+            {desdeAbajo ? (
+              <BotonEnlace texto={cancelar} onPress={alCancelar} deshabilitado={ocupado} />
+            ) : (
+              <BotonSecundario
+                texto={cancelar}
+                onPress={alCancelar}
+                deshabilitado={ocupado}
+                sinMargen
+              />
+            )}
           </ScrollView>
+          {desdeAbajo && <SafeAreaView edges={["bottom"]} />}
         </Animated.View>
       </KeyboardAvoidingView>
     </Modal>
   )
 }
 
-const s = StyleSheet.create({
-  scrim: { ...StyleSheet.absoluteFill, backgroundColor: tema.scrim },
-  velo: { flex: 1, justifyContent: "center", padding: espacio[20] },
-  dialogo: {
-    backgroundColor: tema.superficie,
-    borderRadius: radio.tarjeta,
-    paddingTop: 22,
-    paddingHorizontal: espacio[20],
-    paddingBottom: espacio[16],
-    width: "100%",
-    maxWidth: 520,
-    maxHeight: "100%",
-    alignSelf: "center",
-  },
-  desplazable: { flexGrow: 0 },
-  contenido: { gap: espacio[12] },
-  titulo: {
-    color: tema.texto,
-    fontFamily: tema.fuenteTitulo,
-    fontSize: 24,
-    lineHeight: 28,
-    textTransform: "uppercase",
-  },
-  texto: { ...tipo.cuerpo, color: tema.textoTenue },
-})
+const useEstilos = crearEstilos(({ tema, tipo }) =>
+  StyleSheet.create({
+    scrim: { ...StyleSheet.absoluteFill, backgroundColor: tema.scrim },
+    velo: { flex: 1, justifyContent: "center", padding: espacio[20] },
+    dialogo: {
+      backgroundColor: tema.superficie,
+      borderRadius: radio.tarjeta,
+      paddingTop: 22,
+      paddingHorizontal: espacio[20],
+      paddingBottom: espacio[16],
+      width: "100%",
+      maxWidth: 520,
+      maxHeight: "100%",
+      alignSelf: "center",
+    },
+    inferior: { justifyContent: "flex-end", padding: 0, paddingTop: 40 },
+    hoja: {
+      borderRadius: radio.hoja,
+      borderBottomLeftRadius: 0,
+      borderBottomRightRadius: 0,
+      paddingTop: 0,
+      maxWidth: "100%",
+    },
+    tirador: {
+      alignSelf: "center",
+      width: 132,
+      height: 44,
+      justifyContent: "center",
+      ...(Platform.OS === "web" && { touchAction: "none" as const }),
+    },
+    asa: {
+      width: 44,
+      height: 4,
+      backgroundColor: tema.bordeFuerte,
+      borderRadius: 2,
+      alignSelf: "center",
+      marginBottom: 6,
+    },
+    desplazable: { flexGrow: 0 },
+    contenido: { gap: espacio[12] },
+    titulo: {
+      color: tema.texto,
+      fontFamily: tema.fuenteTitulo,
+      fontSize: 24,
+      lineHeight: 28,
+      letterSpacing: -0.8,
+    },
+    texto: { ...tipo.cuerpo, color: tema.textoTenue },
+  }),
+)

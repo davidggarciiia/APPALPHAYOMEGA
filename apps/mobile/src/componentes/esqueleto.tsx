@@ -10,7 +10,7 @@ import Animated, {
   type SharedValue,
 } from "react-native-reanimated"
 
-import { tema } from "../tema"
+import { crearEstilos } from "../tema"
 import { ANGULO, useMovimientoReducido } from "./movimiento"
 
 type Barrido = { fase: SharedValue<number>; reducido: boolean }
@@ -48,6 +48,7 @@ export function Esqueleto({
   radio?: number
   estilo?: StyleProp<ViewStyle>
 }): React.JSX.Element {
+  const estilos = useEstilos()
   const { fase, reducido } = useBarrido(useContext(BarridoCompartido))
   const medida = useSharedValue(typeof ancho === "number" ? ancho : 0)
   const barrido = useAnimatedStyle(() => ({
@@ -71,14 +72,16 @@ export function Esqueleto({
   )
 }
 
-const estilos = StyleSheet.create({
-  base: { backgroundColor: tema.esqueletoBase, overflow: "hidden" },
-  brillo: {
-    position: "absolute",
-    top: 0,
-    bottom: 0,
-    left: 0,
-    width: "34%",
-    backgroundColor: tema.esqueletoBrillo,
-  },
-})
+const useEstilos = crearEstilos(({ tema }) =>
+  StyleSheet.create({
+    base: { backgroundColor: tema.esqueletoBase, overflow: "hidden" },
+    brillo: {
+      position: "absolute",
+      top: 0,
+      bottom: 0,
+      left: 0,
+      width: "34%",
+      backgroundColor: tema.esqueletoBrillo,
+    },
+  }),
+)

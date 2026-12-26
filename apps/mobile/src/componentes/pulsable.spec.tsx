@@ -1,5 +1,5 @@
 import { act, fireEvent, render, screen } from "@testing-library/react-native"
-import { AccessibilityInfo, Text } from "react-native"
+import { AccessibilityInfo, Platform, Text } from "react-native"
 import { cancelAnimation, withSpring } from "react-native-reanimated"
 
 import { tema } from "../tema"
@@ -49,6 +49,7 @@ it("conserva nombre, estado, estilo y área táctil, y devuelve la acción al pu
     </Pulsable>,
   )
   const fila = screen.getByRole("button", { name: "Abrir sesión", selected: true })
+  expect(fila).not.toHaveProp("aria-pressed")
   expect(fila).toHaveStyle({ minHeight: 44, minWidth: 44, padding: 16 })
   await fireEvent.press(fila)
   expect(onPress).toHaveBeenCalledTimes(1)
@@ -94,4 +95,47 @@ it("con movimiento reducido solo cambia el borde y respeta deshabilitado", async
   await fireEvent.press(screen.getByRole("button", { name: "Abrir" }))
   expect(onPress).not.toHaveBeenCalled()
   expect(screen.getByRole("button", { name: "Abrir" })).toBeDisabled()
+})
+
+it.each([true, false])(
+  "en web expone la selección %s de los botones con estado",
+  async (selected) => {
+    jest.replaceProperty(Platform, "OS", "web")
+    await render(
+      <Pulsable testID="fila" accessibilityState={{ selected }}>
+        <Text>Martes</Text>
+      </Pulsable>,
+    )
+    expect(screen.getByTestId("fila")).toHaveProp("aria-pressed", selected)
+    expect(screen.getByTestId("fila").props.accessibilityState.selected).toBe(selected)
+  },
+)
+
+it.each(["radio", "tab", "menuitem", "checkbox", "link"] as const)(
+  "en web un %s mantiene su propio rol sin aria-pressed",
+  async (rol) => {
+    jest.replaceProperty(Platform, "OS", "web")
+    await render(
+      <Pulsable testID="fila" accessibilityRole={rol} accessibilityState={{ selected: true }}>
+        <Text>Opción</Text>
+      </Pulsable>,
+    )
+    expect(screen.getByTestId("fila")).not.toHaveProp("aria-pressed")
+  },
+)
+
+it("en web respeta role cuando prevalece sobre accessibilityRole y omite la selección no definida", async () => {
+  jest.replaceProperty(Platform, "OS", "web")
+  await render(
+    <Pulsable testID="fila" role="radio" accessibilityState={{ selected: true }}>
+      <Text>Opción</Text>
+    </Pulsable>,
+  )
+  expect(screen.getByTestId("fila")).not.toHaveProp("aria-pressed")
+  await screen.rerender(
+    <Pulsable testID="fila" accessibilityRole="button">
+      <Text>Acción</Text>
+    </Pulsable>,
+  )
+  expect(screen.getByTestId("fila")).not.toHaveProp("aria-pressed")
 })

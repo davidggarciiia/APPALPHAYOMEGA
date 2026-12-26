@@ -36,48 +36,26 @@ async function darDeAlta(): Promise<void> {
   await fireEvent.press(screen.getByRole("button", { name: "Dar de alta" }))
 }
 
-it("tras crear un cliente ofrece su valoración inicial sin volver a crearlo", async () => {
-  await darDeAlta()
-  const valorar = await screen.findByRole("button", { name: "Valoración inicial" })
-  expect(mockReplace).not.toHaveBeenCalled()
-  expect(screen.queryByRole("button", { name: "Dar de alta" })).toBeNull()
-  await fireEvent.press(valorar)
-  expect(mockReplace).toHaveBeenCalledWith({
-    pathname: "/entrenador/cliente/[id]",
-    params: { id: CLIENTE, valoracionInicial: "1" },
-  })
-  expect(crearUsuario).toHaveBeenCalledTimes(1)
-})
-
-it("tras crear un cliente también ofrece crear su plan", async () => {
-  await darDeAlta()
-  await fireEvent.press(await screen.findByRole("button", { name: "Crear plan" }))
-  expect(mockReplace).toHaveBeenCalledWith({
-    pathname: "/entrenador/cliente/[id]/plan",
-    params: { id: CLIENTE },
-  })
-  expect(crearUsuario).toHaveBeenCalledTimes(1)
-})
-
+it.each([true, false])(
+  "abre directamente la valoración y conserva el estado del correo (%s)",
+  async (correoEnviado) => {
+    jest
+      .mocked(crearUsuario)
+      .mockResolvedValue({ id: CLIENTE, correoEnviado } as Awaited<ReturnType<typeof crearUsuario>>)
+    await darDeAlta()
+    await waitFor(() =>
+      expect(mockReplace).toHaveBeenCalledWith({
+        pathname: "/entrenador/cliente/[id]/valoraciones",
+        params: { id: CLIENTE, valoracionInicial: "1", correoFallido: correoEnviado ? "0" : "1" },
+      }),
+    )
+    expect(crearUsuario).toHaveBeenCalledTimes(1)
+  },
+)
 it("el formulario no usa botones en mayúsculas escritas", async () => {
   await render(<NuevoCliente />)
   expect(screen.getByRole("button", { name: "Dar de alta" })).toBeOnTheScreen()
   expect(screen.getByRole("button", { name: "Cancelar" })).toBeOnTheScreen()
-})
-
-it("un correo no enviado conserva el acceso para reenviar la activación", async () => {
-  jest
-    .mocked(crearUsuario)
-    .mockResolvedValue({ id: CLIENTE, correoEnviado: false } as Awaited<
-      ReturnType<typeof crearUsuario>
-    >)
-  await darDeAlta()
-  expect(await screen.findByText(/no se pudo enviar el correo/)).toBeOnTheScreen()
-  await fireEvent.press(screen.getByRole("button", { name: "Datos y acceso" }))
-  expect(mockReplace).toHaveBeenCalledWith({
-    pathname: "/cliente/[id]",
-    params: { id: CLIENTE, correoFallido: "1" },
-  })
 })
 
 it("el alta de nutricionista conserva su ficha y no ofrece valoración", async () => {
@@ -98,4 +76,57 @@ it("un alta fallida permite corregir los datos sin ofrecer valoración", async (
   expect(await screen.findByText("Ya existe una cuenta con ese correo.")).toBeOnTheScreen()
   expect(screen.getByDisplayValue("lara@prueba.local")).toBeOnTheScreen()
   expect(screen.queryByRole("button", { name: "Valoración inicial" })).toBeNull()
+})
+
+it("el teclado envía el alta al terminar el correo y mientras responde no se pueden enviar dos", async () => {
+  jest.mocked(crearUsuario).mockReturnValueOnce(new Promise(() => undefined))
+  await render(<NuevoCliente />)
+  await fireEvent.changeText(screen.getByLabelText("Nombre"), "Ana")
+  await fireEvent.changeText(screen.getByLabelText("Correo"), "ANA@PRUEBA.LOCAL")
+  await fireEvent(screen.getByLabelText("Correo"), "submitEditing")
+  await waitFor(() => expect(crearUsuario).toHaveBeenCalledTimes(1))
+  expect(screen.getByLabelText("Nombre")).toHaveProp("editable", false)
+  expect(screen.getByRole("button", { name: "Dar de alta" })).toBeDisabled()
+  expect(crearUsuario).toHaveBeenCalledWith(
+    expect.anything(),
+    expect.objectContaining({ email: "ana@prueba.local", rol: "cliente" }),
+  )
+})
+
+it("un correo duplicado deja ir a la cartera sin volver a crear una cuenta", async () => {
+  jest.mocked(crearUsuario).mockRejectedValue(new ErrorDelServidor(409))
+  await darDeAlta()
+  await fireEvent.press(await screen.findByRole("button", { name: "Buscar en clientes" }))
+  expect(mockReplace).toHaveBeenCalledWith("/cartera")
+  expect(crearUsuario).toHaveBeenCalledTimes(1)
+})
+
+it("un perfil ajeno al entrenador no recibe el formulario ni puede enviar altas", async () => {
+  jest.mocked(useSesion).mockReturnValue({
+    estado: { fase: "dentro", tokenAcceso: "token", usuario: { id: "c", rol: "cliente" } },
+    pedir: jest.fn(),
+  } as unknown as ReturnType<typeof useSesion>)
+  await render(<NuevoCliente />)
+  expect(screen.queryByRole("button", { name: "Dar de alta" })).toBeNull()
+  expect(screen.getByRole("alert")).toHaveTextContent(/permiso/)
+  expect(crearUsuario).not.toHaveBeenCalled()
+})
+
+it("cambiar de perfil de alta no arrastra la información anterior", async () => {
+  const vista = await render(<NuevoCliente />)
+  await fireEvent.changeText(screen.getByLabelText("Nombre"), "Ana")
+  mockParametros = { rol: "nutricionista" }
+  await vista.rerender(<NuevoCliente />)
+  expect(screen.getByText("Nuevo nutricionista")).toBeOnTheScreen()
+  expect(screen.getByLabelText("Nombre").props.value).toBe("")
+})
+
+it("el teclado avanza por nombre y apellidos antes de enviar el alta", async () => {
+  await render(<NuevoCliente />)
+  for (const etiqueta of ["Nombre", "Apellidos"]) {
+    const entrada = screen.getByLabelText(etiqueta)
+    expect(entrada).toHaveProp("returnKeyType", "next")
+    await fireEvent(entrada, "submitEditing")
+  }
+  expect(crearUsuario).not.toHaveBeenCalled()
 })

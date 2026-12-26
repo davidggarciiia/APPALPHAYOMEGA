@@ -1,5 +1,5 @@
 import { act, fireEvent, render, screen } from "@testing-library/react-native"
-import { Text, TextInput } from "react-native"
+import { Platform, Text, TextInput } from "react-native"
 
 import { Hoja } from "./hoja"
 import { useMovimientoReducido } from "./movimiento"
@@ -16,6 +16,27 @@ jest.mock("./movimiento", () => ({
   ...jest.requireActual("./movimiento"),
   useMovimientoReducido: jest.fn(() => false),
 }))
+
+it("da nombre al diálogo web tanto si tiene título como si no", async () => {
+  const plataforma = Object.getOwnPropertyDescriptor(Platform, "OS")!
+  Object.defineProperty(Platform, "OS", { configurable: true, value: "web" })
+  try {
+    await render(
+      <Hoja visible alCerrar={jest.fn()} titulo="Accesos rápidos">
+        <Text>Ficha</Text>
+      </Hoja>,
+    )
+    expect(screen.getByTestId("hoja-modal")).toHaveProp("aria-label", "Accesos rápidos")
+    await screen.rerender(
+      <Hoja visible alCerrar={jest.fn()}>
+        <Text>Ficha</Text>
+      </Hoja>,
+    )
+    expect(screen.getByTestId("hoja-modal")).toHaveProp("aria-label", "Opciones")
+  } finally {
+    Object.defineProperty(Platform, "OS", plataforma)
+  }
+})
 
 it("la hoja conserva su contenido y cierra desde botón, fondo o Android", async () => {
   const cerrar = jest.fn()
@@ -166,4 +187,20 @@ it("conserva la altura del contenido durante la salida aunque el padre quite la 
   expect(screen.getByText("Otra sesión")).toBeOnTheScreen()
   expect(screen.queryByText("Días de la sesión")).toBeNull()
   jest.useRealTimers()
+})
+
+it("permite una lista virtualizada independiente sin anidar el desplazamiento vertical", async () => {
+  await render(
+    <Hoja visible alCerrar={jest.fn()} titulo="Biblioteca" listaPropia>
+      <Text>Lista con paginación</Text>
+    </Hoja>,
+  )
+  expect(screen.getByText("Lista con paginación")).toBeOnTheScreen()
+  expect(screen.queryByTestId("hoja-scroll")).toBeNull()
+  await screen.rerender(
+    <Hoja visible alCerrar={jest.fn()}>
+      <Text>Lectura</Text>
+    </Hoja>,
+  )
+  expect(screen.getByTestId("hoja-scroll")).toBeOnTheScreen()
 })

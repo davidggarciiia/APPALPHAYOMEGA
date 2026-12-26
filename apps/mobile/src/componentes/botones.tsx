@@ -1,5 +1,6 @@
+import Svg, { Path } from "react-native-svg"
 import * as Haptics from "expo-haptics"
-import { useEffect, useId, useRef, useState } from "react"
+import { useEffect, useRef, useState } from "react"
 import {
   Platform,
   Pressable,
@@ -19,77 +20,57 @@ import Animated, {
   withTiming,
   type SharedValue,
 } from "react-native-reanimated"
-import Svg, { Defs, LinearGradient, Path, Stop } from "react-native-svg"
 
-import { tema } from "../tema"
+import { crearEstilos, marca, useTema } from "../tema"
+import { OroDeMarca } from "./marca"
 import { ANGULO, ENTRADA, SALIDA, useDestello, useMovimientoReducido } from "./movimiento"
 
-/**
- * Botones "bloque con corte inclinado": rectángulo con la esquina inferior
- * derecha cortada en diagonal y el título en mayúsculas.
- *
- * Todo el movimiento va por valores compartidos de Reanimated (hilo de interfaz):
- * pulsar no vuelve a renderizar nada. El único estado de React es la medida del
- * botón, que se toma una vez para dibujar la forma con SVG (React Native no
- * recorta esquinas en diagonal).
- */
-
-/** Cateto del corte de la esquina inferior derecha, en px. */
-const CORTE = 13
-/** Lo que hay que mantener pulsado un botón destructivo con confirmación. */
 const MANTENER_MS = 900
-/** Margen del SVG por fuera del botón para el anillo de foco. */
-const MARGEN_ANILLO = 4
-
-/** Mismas paradas que `degradadoOro` (tema.ts): SVG no entiende el CSS. */
-const PARADAS_ORO = [
-  ["0", "#FFF09A"],
-  ["0.38", "#FFCF52"],
-  ["0.72", "#FFB53C"],
-  ["1", "#E99A1F"],
-] as const
-
 type Variante = "principal" | "secundario" | "destructivo"
 
-const VARIANTES: Record<
-  Variante,
-  {
-    raiz: ViewStyle
-    alto: number
-    relleno: string
-    trazo?: string
-    texto: string
-    pulsadoTrazo: string
-    pulsadoRelleno?: string
-    barra?: string
-  }
-> = {
-  principal: {
-    raiz: { marginTop: 24 },
-    alto: 52,
-    relleno: tema.boton,
-    texto: tema.sobreAcento,
-    pulsadoTrazo: tema.sobreAcento,
-  },
-  secundario: {
-    raiz: { marginTop: 12, maxWidth: "100%", flexShrink: 1 },
-    alto: 48,
-    relleno: tema.superficieAlta,
-    trazo: tema.bordeFuerte,
-    texto: tema.texto,
-    pulsadoTrazo: tema.acento,
-  },
-  destructivo: {
-    raiz: { marginTop: 12 },
-    alto: 48,
-    relleno: "rgba(224,106,95,.08)",
-    trazo: tema.error,
-    texto: tema.error,
-    pulsadoTrazo: tema.error,
-    pulsadoRelleno: "rgba(224,106,95,.2)",
-    barra: "rgba(224,106,95,.5)",
-  },
-}
+const useVariantes = crearEstilos(
+  ({
+    tema,
+  }): Record<
+    Variante,
+    {
+      raiz: ViewStyle
+      alto: number
+      relleno: string
+      trazo?: string
+      texto: string
+      pulsadoTrazo: string
+      pulsadoRelleno?: string
+      barra?: string
+    }
+  > => ({
+    principal: {
+      raiz: { marginTop: 24 },
+      alto: 52,
+      relleno: tema.boton,
+      texto: tema.sobreAcento,
+      pulsadoTrazo: tema.sobreAcento,
+    },
+    secundario: {
+      raiz: { marginTop: 12, maxWidth: "100%", flexShrink: 1 },
+      alto: 48,
+      relleno: tema.superficieAlta,
+      trazo: tema.bordeFuerte,
+      texto: tema.texto,
+      pulsadoTrazo: tema.acento,
+    },
+    destructivo: {
+      raiz: { marginTop: 12 },
+      alto: 48,
+      relleno: "rgba(224,106,95,.08)",
+      trazo: tema.error,
+      texto: tema.error,
+      pulsadoTrazo: tema.error,
+      pulsadoRelleno: "rgba(224,106,95,.2)",
+      barra: "rgba(224,106,95,.5)",
+    },
+  }),
+)
 
 const VIBRACIONES = {
   suave: () => Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light),
@@ -175,45 +156,9 @@ function usePulsacion(reducido: boolean, desactivado: boolean) {
   }
 }
 
-/** Contorno del bloque; `d` > 0 lo agranda hacia fuera y `d` < 0 lo mete hacia dentro. */
-function forma(ancho: number, alto: number, d = 0): string {
-  const corte = CORTE + d * (2 - Math.SQRT2)
-  return `M${-d} ${-d}H${ancho + d}V${alto + d - corte}L${ancho + d - corte} ${alto + d}H${-d}Z`
-}
-
-type Medida = { ancho: number; alto: number }
-
-/** Capa SVG decorativa del tamaño del botón, invisible para los lectores de pantalla. */
-function Capa({
-  medida,
-  margen = 0,
-  children,
-}: {
-  medida: Medida
-  margen?: number
-  children: React.ReactNode
-}): React.JSX.Element {
-  const ancho = medida.ancho + 2 * margen
-  const alto = medida.alto + 2 * margen
-  // react-native-svg en web reenvía al DOM las props de accesibilidad de React Native
-  // y React protesta, así que la ocultación va en una vista que las traduce bien.
-  return (
-    <View
-      style={{ position: "absolute", left: -margen, top: -margen, width: ancho, height: alto }}
-      pointerEvents="none"
-      accessible={false}
-      importantForAccessibility="no-hide-descendants"
-      aria-hidden
-    >
-      <Svg width={ancho} height={alto} viewBox={`${-margen} ${-margen} ${ancho} ${alto}`}>
-        {children}
-      </Svg>
-    </View>
-  )
-}
-
 /** Tres bloques que se encienden en ola; con movimiento reducido quedan fijos. */
 function Puntos({ color, animar }: { color: string; animar: boolean }): React.JSX.Element {
+  const estilos = useEstilos()
   const fase = useSharedValue(0)
   useEffect(() => {
     if (animar) fase.value = withRepeat(withTiming(1, { duration: 900, easing: Easing.linear }), -1)
@@ -246,6 +191,7 @@ function Punto({
   color: string
   animar: boolean
 }): React.JSX.Element {
+  const estilos = useEstilos()
   const animado = useAnimatedStyle(() => ({
     opacity: animar ? 1 - 0.75 * ((fase.value - k / 3 + 1) % 1) : 0.85,
   }))
@@ -253,6 +199,8 @@ function Punto({
 }
 
 type PropiedadesBoton = {
+  acabado?: "metal" | "marfil"
+  flecha?: boolean
   texto: string
   onPress: () => void
   ocupado?: boolean
@@ -292,6 +240,8 @@ export function BotonDestructivo(
 }
 
 function Boton({
+  acabado,
+  flecha = false,
   variante,
   texto,
   etiquetaAccesible = texto,
@@ -302,12 +252,13 @@ function Boton({
   compacto = false,
   mantenerParaConfirmar = false,
 }: PropiedadesBoton & { variante: Variante; mantenerParaConfirmar?: boolean }): React.JSX.Element {
-  const v = VARIANTES[variante]
+  const { tema } = useTema()
+  const estilos = useEstilos()
+  const v = useVariantes()[variante]
+  const radio = variante === "principal" ? 999 : 12
   const desactivado = ocupado || deshabilitado
   const reducido = useMovimientoReducido()
-  const [medida, setMedida] = useState<Medida | null>(null)
-  const ultimaMedida = useRef<Medida | null>(null)
-  const idDegradado = useId()
+  const [medido, setMedido] = useState(false)
   const ancho = useSharedValue(0)
   const avance = useSharedValue(0)
   const confirmacion = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
@@ -336,11 +287,7 @@ function Boton({
   }, [desactivado, reducido, avance])
 
   const cuerpo = useAnimatedStyle(() => ({
-    transform: [
-      { translateX: 2 * k * pulsado.value },
-      { translateY: 2 * k * pulsado.value },
-      { scale: 1 - 0.015 * k * pulsado.value },
-    ],
+    transform: [{ scale: 1 - Math.min(0.035, 5 / Math.max(1, ancho.value)) * k * pulsado.value }],
   }))
   const borde = useAnimatedStyle(() => ({
     opacity: Math.min(1, Math.max(pulsado.value, 0.55 * hover.value)),
@@ -365,15 +312,10 @@ function Boton({
     clearTimeout(confirmacion.current)
     if (mantenerParaConfirmar) avance.value = reducido ? 0 : withTiming(0, { duration: 160 })
   }
-  // La referencia evita renderizar de nuevo cuando llega la misma medida.
+  // El destello usa el ancho real sin guardar cada cambio de tamaño en React.
   const medir = (evento: LayoutChangeEvent): void => {
-    const { width, height } = evento.nativeEvent.layout
-    ancho.value = width
-    const previa = ultimaMedida.current
-    if (previa && Math.abs(previa.ancho - width) < 0.5 && Math.abs(previa.alto - height) < 0.5)
-      return
-    ultimaMedida.current = { ancho: width, alto: height }
-    setMedida(ultimaMedida.current)
+    ancho.value = evento.nativeEvent.layout.width
+    if (!medido) setMedido(true)
   }
 
   return (
@@ -420,88 +362,53 @@ function Boton({
           estilos.cuerpo,
           { minHeight: v.alto },
           compacto && estilos.compacto,
-          // Mientras no hay medida se pinta el rectángulo liso; la forma sustituye al fotograma siguiente.
-          medida === null && { backgroundColor: v.relleno },
+          {
+            backgroundColor: acabado === "marfil" ? marca.marfil : v.relleno,
+            borderRadius: radio,
+            borderWidth: v.trazo ? 1 : 0,
+            borderColor: v.trazo,
+          },
           deshabilitado && !ocupado && estilos.deshabilitado,
           cuerpo,
         ]}
       >
-        {medida !== null && (
-          <Capa medida={medida}>
-            {variante === "principal" ? (
-              <>
-                <Defs>
-                  <LinearGradient id={idDegradado} x1="0" y1="0" x2="1" y2="1">
-                    {PARADAS_ORO.map(([desplazamiento, color]) => (
-                      <Stop key={desplazamiento} offset={desplazamiento} stopColor={color} />
-                    ))}
-                  </LinearGradient>
-                </Defs>
-                <Path d={forma(medida.ancho, medida.alto)} fill={`url(#${idDegradado})`} />
-                <Path
-                  d={forma(medida.ancho, medida.alto, -1)}
-                  fill="none"
-                  stroke="rgba(0,0,0,.22)"
-                  strokeWidth={1}
-                />
-                <Path
-                  d={`M1 ${medida.alto - 1}V1H${medida.ancho - 1}`}
-                  fill="none"
-                  stroke="rgba(255,255,255,.6)"
-                  strokeWidth={1}
-                />
-              </>
-            ) : (
-              <Path
-                d={forma(medida.ancho, medida.alto, -0.75)}
-                fill={v.relleno}
-                stroke={v.trazo}
-                strokeWidth={1.5}
-              />
-            )}
-          </Capa>
+        {variante === "principal" && acabado === "metal" && (
+          <View pointerEvents="none" aria-hidden style={estilos.recorte}>
+            <OroDeMarca />
+          </View>
         )}
-        {medida !== null && mantenerParaConfirmar && (
-          <Animated.View style={[estilos.barra, barra]} testID="boton-barra" pointerEvents="none">
-            <Capa medida={medida}>
-              <Path d={forma(medida.ancho, medida.alto)} fill={v.barra} />
-            </Capa>
-          </Animated.View>
-        )}
-        {medida !== null && (
+        {medido && mantenerParaConfirmar && (
           <Animated.View
-            style={[estilos.capa, borde]}
+            style={[estilos.barra, { backgroundColor: v.barra, borderRadius: 12 }, barra]}
+            testID="boton-barra"
+            pointerEvents="none"
+          />
+        )}
+        {medido && (
+          <Animated.View
+            style={[
+              estilos.capa,
+              {
+                borderRadius: radio,
+                borderWidth: 2,
+                borderColor: v.pulsadoTrazo,
+                backgroundColor: v.pulsadoRelleno,
+              },
+              borde,
+            ]}
             testID="boton-borde"
             pointerEvents="none"
             accessible={false}
             importantForAccessibility="no-hide-descendants"
-          >
-            <Capa medida={medida}>
-              <Path
-                d={forma(medida.ancho, medida.alto, -1.5)}
-                fill={v.pulsadoRelleno ?? "none"}
-                stroke={v.pulsadoTrazo}
-                strokeWidth={3}
-              />
-            </Capa>
-          </Animated.View>
+          />
         )}
-        {medida !== null && Platform.OS === "web" && (
+        {medido && Platform.OS === "web" && (
           <Animated.View
-            style={[estilos.capa, anillo]}
+            style={[estilos.anillo, { borderColor: tema.texto, borderRadius: radio + 4 }, anillo]}
             testID="boton-anillo"
             pointerEvents="none"
             accessible={false}
-          >
-            <Capa medida={medida} margen={MARGEN_ANILLO}>
-              <Path
-                d={forma(medida.ancho, medida.alto, 3)}
-                fill="none"
-                stroke={tema.texto}
-                strokeWidth={2}
-              />
-            </Capa>
-          </Animated.View>
+          />
         )}
         {conDestello && (
           <View
@@ -516,6 +423,9 @@ function Boton({
         <Text
           style={[
             estilos.titulo,
+            variante === "principal" && estilos.principal,
+            flecha && estilos.conFlecha,
+            flecha && acabado === "marfil" && estilos.flechaEnFoto,
             compacto && estilos.tituloCompacto,
             { color: v.texto },
             ocupado && estilos.oculto,
@@ -523,6 +433,20 @@ function Boton({
         >
           {texto}
         </Text>
+        {flecha && !ocupado && (
+          <View aria-hidden style={estilos.flecha}>
+            <Svg width={22} height={22} viewBox="0 0 24 24">
+              <Path
+                d="M3 12h17m-7-7 7 7-7 7"
+                fill="none"
+                stroke={v.texto}
+                strokeWidth={2.5}
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              />
+            </Svg>
+          </View>
+        )}
         {mantenerParaConfirmar && (
           <Text style={[estilos.pista, { color: v.texto }]}>Mantén pulsado</Text>
         )}
@@ -543,13 +467,12 @@ export function BotonEnlace({
   ocupado = false,
   deshabilitado = false,
 }: PropiedadesBoton): React.JSX.Element {
+  const estilos = useEstilos()
   const desactivado = ocupado || deshabilitado
   const reducido = useMovimientoReducido()
   const { pulsado, hover, foco, entrar, salir, eventos } = usePulsacion(reducido, desactivado)
   const subrayado = useAnimatedStyle(() => ({
-    transform: [
-      { scaleX: 0.3 + 0.7 * Math.min(1, Math.max(pulsado.value, hover.value, foco.value)) },
-    ],
+    transform: [{ scaleX: Math.min(1, Math.max(pulsado.value, hover.value, foco.value)) }],
   }))
   return (
     <Pressable
@@ -577,86 +500,98 @@ export function BotonEnlace({
   )
 }
 
-const estilos = StyleSheet.create({
-  cuerpo: {
-    paddingVertical: 12,
-    paddingHorizontal: 20,
-    justifyContent: "center",
-    alignItems: "center",
-  },
-  deshabilitado: { opacity: 0.45 },
-  capa: { ...StyleSheet.absoluteFill },
-  barra: {
-    position: "absolute",
-    left: 0,
-    right: 0,
-    top: 0,
-    bottom: 0,
-    overflow: "hidden",
-    transformOrigin: "0% 50%",
-  },
-  recorte: { ...StyleSheet.absoluteFill, overflow: "hidden" },
-  brillo: {
-    position: "absolute",
-    top: 0,
-    bottom: 0,
-    left: 0,
-    width: 34,
-    backgroundColor: tema.acentoClaro,
-  },
-  titulo: {
-    fontFamily: tema.fuenteTitulo,
-    fontSize: 18,
-    lineHeight: 24,
-    letterSpacing: 1.2,
-    textAlign: "center",
-    textTransform: "uppercase",
-  },
-  pista: {
-    fontFamily: tema.fuenteSemi,
-    fontSize: 11,
-    letterSpacing: 1.4,
-    marginTop: 2,
-    textAlign: "center",
-    textTransform: "uppercase",
-  },
-  oculto: { opacity: 0 },
-  puntos: {
-    ...StyleSheet.absoluteFill,
-    flexDirection: "row",
-    justifyContent: "center",
-    alignItems: "center",
-    gap: 7,
-  },
-  punto: { width: 8, height: 8, transform: [{ skewX: `-${ANGULO}deg` }] },
-  sinContornoWeb: { outlineColor: "transparent" },
-  sinMargen: { marginTop: 0 },
-  compacto: { minHeight: 52, paddingHorizontal: 12 },
-  tituloCompacto: { fontSize: 14, lineHeight: 20, letterSpacing: 0.4 },
-  enlace: {
-    alignSelf: "center",
-    marginTop: 8,
-    minWidth: 48,
-    minHeight: 48,
-    paddingHorizontal: 8,
-    justifyContent: "center",
-    alignItems: "center",
-  },
-  textoEnlace: {
-    color: tema.texto,
-    fontFamily: tema.fuenteSemi,
-    fontSize: 14,
-    letterSpacing: 1.4,
-    textAlign: "center",
-    textTransform: "uppercase",
-  },
-  subrayado: {
-    position: "absolute",
-    left: 0,
-    right: 0,
-    bottom: -4,
-    height: 2,
-    backgroundColor: tema.acento,
-    transformOrigin: "50% 50%",
-  },
-})
+const useEstilos = crearEstilos(({ tema }) =>
+  StyleSheet.create({
+    flecha: { position: "absolute", right: 20 },
+    cuerpo: {
+      paddingVertical: 12,
+      paddingHorizontal: 20,
+      justifyContent: "center",
+      alignItems: "center",
+    },
+    deshabilitado: { opacity: 0.45 },
+    capa: { ...StyleSheet.absoluteFill },
+    barra: {
+      position: "absolute",
+      left: 0,
+      right: 0,
+      top: 0,
+      bottom: 0,
+      overflow: "hidden",
+      transformOrigin: "0% 50%",
+    },
+    anillo: {
+      position: "absolute",
+      top: -4,
+      bottom: -4,
+      left: -4,
+      right: -4,
+      borderWidth: 2,
+    },
+    recorte: { ...StyleSheet.absoluteFill, borderRadius: 999, overflow: "hidden" },
+    brillo: {
+      position: "absolute",
+      top: 0,
+      bottom: 0,
+      left: 0,
+      width: 34,
+      backgroundColor: tema.acentoClaro,
+      opacity: 0.28,
+    },
+    titulo: {
+      fontFamily: tema.fuenteTitulo,
+      fontSize: 17,
+      lineHeight: 24,
+      letterSpacing: -0.3,
+      textAlign: "center",
+    },
+    flechaEnFoto: { paddingLeft: 0, paddingRight: 36 },
+    conFlecha: { paddingHorizontal: 24 },
+    principal: { fontFamily: tema.fuenteDeporte, fontSize: 19, lineHeight: 24, letterSpacing: 0.1 },
+    pista: {
+      fontFamily: tema.fuenteSemi,
+      fontSize: 11,
+      letterSpacing: 1.4,
+      marginTop: 2,
+      textAlign: "center",
+    },
+    oculto: { opacity: 0 },
+    puntos: {
+      ...StyleSheet.absoluteFill,
+      flexDirection: "row",
+      justifyContent: "center",
+      alignItems: "center",
+      gap: 7,
+    },
+    punto: { width: 8, height: 8, transform: [{ skewX: `-${ANGULO}deg` }] },
+    sinContornoWeb: { outlineColor: "transparent" },
+    sinMargen: { marginTop: 0 },
+    compacto: { minHeight: 52, paddingHorizontal: 12 },
+    tituloCompacto: { fontSize: 14, lineHeight: 20, letterSpacing: 0.4 },
+    enlace: {
+      alignSelf: "center",
+      marginTop: 8,
+      minWidth: 48,
+      minHeight: 48,
+      paddingHorizontal: 8,
+      justifyContent: "center",
+      alignItems: "center",
+    },
+    textoEnlace: {
+      color: tema.texto,
+      fontFamily: tema.fuenteSemi,
+      fontSize: 15,
+      letterSpacing: 0,
+      textAlign: "center",
+    },
+    subrayado: {
+      position: "absolute",
+      left: 0,
+      right: 0,
+      bottom: -4,
+      height: 1,
+      backgroundColor: tema.acento,
+      transformOrigin: "50% 50%",
+    },
+  }),
+)

@@ -1,6 +1,6 @@
 import { StyleSheet, Text, View } from "react-native"
 
-import { tema } from "../tema"
+import { crearEstilos, useTema } from "../tema"
 import { Icono, type NombreIcono } from "./iconos"
 
 /**
@@ -16,10 +16,12 @@ export function EstadoVacio({
   titulo: string
   texto: string
 }): React.JSX.Element {
+  const { tema } = useTema()
+  const s = useEstilos()
   return (
     <View style={s.contenedor}>
       <View accessible={false} aria-hidden>
-        <Icono nombre={icono} color={tema.textoTenue} tamano={48} />
+        <Icono nombre={icono} color={tema.acento} tamano={36} />
       </View>
       <Text style={s.titulo} accessibilityRole="header">
         {titulo}
@@ -29,20 +31,24 @@ export function EstadoVacio({
   )
 }
 
-const s = StyleSheet.create({
-  contenedor: { alignItems: "center", gap: 12, paddingVertical: 72, paddingHorizontal: 24 },
-  titulo: {
-    color: tema.texto,
-    fontFamily: tema.fuenteTitulo,
-    fontSize: 24,
-    textTransform: "uppercase",
-  },
-  texto: {
-    color: tema.textoTenue,
-    fontFamily: tema.fuenteTexto,
-    fontSize: 15,
-    lineHeight: 22,
-    textAlign: "center",
-    maxWidth: 320,
-  },
-})
+const useEstilos = crearEstilos(({ tema }) =>
+  StyleSheet.create({
+    contenedor: { alignItems: "center", gap: 12, paddingVertical: 72, paddingHorizontal: 24 },
+    titulo: {
+      color: tema.texto,
+      fontFamily: tema.fuentePortada,
+      fontSize: 32,
+      lineHeight: 40,
+      textAlign: "center",
+      textTransform: "uppercase",
+    },
+    texto: {
+      color: tema.textoTenue,
+      fontFamily: tema.fuenteTexto,
+      fontSize: 15,
+      lineHeight: 22,
+      textAlign: "center",
+      maxWidth: 320,
+    },
+  }),
+)

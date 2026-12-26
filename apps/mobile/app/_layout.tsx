@@ -1,7 +1,9 @@
+import { Apariencia } from "../src/componentes/apariencia"
 import anton from "../assets/fonts/Anton-Regular.ttf"
-import archivo from "../assets/fonts/Archivo-Regular.ttf"
-import archivoSemi from "../assets/fonts/Archivo-SemiBold.ttf"
-import archivoBold from "../assets/fonts/Archivo-Bold.ttf"
+import deporte from "../assets/fonts/ArchivoCondensedBlack.ttf"
+import regular from "../assets/fonts/Inter400.ttf"
+import semi from "../assets/fonts/Inter600.ttf"
+import negrita from "../assets/fonts/Inter700.ttf"
 import {
   DarkTheme,
   Stack,
@@ -19,7 +21,7 @@ import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from "react-native"
 
 import { ProveedorDeSesion, useSesion } from "../src/sesion"
-import { degradadoOro, fondoDeMarca, tema } from "../src/tema"
+import { crearEstilos, useTema } from "../src/tema"
 import { Armazon } from "../src/componentes/armazon"
 import { ProveedorNotificaciones } from "../src/notificaciones/contexto"
 import { PantallaDeCarga } from "../src/componentes/pantalla-de-carga"
@@ -86,7 +88,7 @@ function RedireccionDeSesion(): null {
 
 function PantallaConSesion({ children }: { children: ReactNode }): React.JSX.Element {
   return (
-    <View style={estilos.pantalla}>
+    <View role="main" style={{ flex: 1 }}>
       <RedireccionDeSesion />
       {children}
     </View>
@@ -94,7 +96,25 @@ function PantallaConSesion({ children }: { children: ReactNode }): React.JSX.Ele
 }
 
 function Enrutador(): React.JSX.Element {
+  const { tema, claro } = useTema()
+  const estilos = useEstilos()
   const { estado, sinConexion, reintentar, pedir, salir } = useSesion()
+
+  const navegacion = useMemo(
+    () => ({
+      ...DarkTheme,
+      dark: !claro,
+      colors: {
+        ...DarkTheme.colors,
+        background: "transparent",
+        card: tema.cabecera,
+        text: tema.texto,
+        primary: tema.acento,
+        border: tema.borde,
+      },
+    }),
+    [claro, tema],
+  )
   const segmentos = useSegments()
   const enlaceDeCuenta = RUTAS_DE_CUENTA.includes(segmentos[0] ?? "")
   const consentimiento = useMemo(() => crearApiConsentimiento(pedir), [pedir])
@@ -153,7 +173,7 @@ function Enrutador(): React.JSX.Element {
     )
   // Un cliente da su consentimiento de datos de salud antes de usar la app.
   return (
-    <ThemeProvider value={TEMA_DE_NAVEGACION}>
+    <ThemeProvider value={navegacion}>
       {!enlaceDeCuenta && estado.fase === "dentro" && estado.usuario.rol === "cliente" ? (
         <PuertaConsentimiento
           key={estado.usuario.id}
@@ -169,22 +189,6 @@ function Enrutador(): React.JSX.Element {
   )
 }
 
-/**
- * El tema claro por defecto de la navegación pinta cada pantalla apilada de gris
- * claro (rgb 242) por encima del fondo de marca: el tema oscuro, transparente.
- */
-const TEMA_DE_NAVEGACION = {
-  ...DarkTheme,
-  colors: {
-    ...DarkTheme.colors,
-    background: "transparent",
-    card: tema.cabecera,
-    text: tema.texto,
-    primary: tema.acento,
-    border: tema.borde,
-  },
-}
-
 function EsperaDeSesion({ alComprobar }: { alComprobar: (lista: boolean) => void }): null {
   const { estado } = useSesion()
   useEffect(() => {
@@ -194,12 +198,21 @@ function EsperaDeSesion({ alComprobar }: { alComprobar: (lista: boolean) => void
 }
 
 export default function DisposicionRaiz(): React.JSX.Element {
+  return (
+    <Apariencia>
+      <Raiz />
+    </Apariencia>
+  )
+}
+function Raiz() {
+  const { claro } = useTema()
   const [sesionComprobada, fijarSesionComprobada] = useState(false)
   const [fuentes, errorFuentes] = useFonts({
     Anton: anton,
-    Archivo: archivo,
-    ArchivoSemiBold: archivoSemi,
-    ArchivoBold: archivoBold,
+    ArchivoCondensedBlack: deporte,
+    Inter400: regular,
+    Inter600: semi,
+    Inter700: negrita,
   })
   const fuentesListas = fuentes || !!errorFuentes
   // La sesión se comprueba a la vez que se cargan las fuentes: la pantalla de
@@ -207,7 +220,7 @@ export default function DisposicionRaiz(): React.JSX.Element {
   return (
     <>
       <ProveedorDeSesion>
-        <StatusBar style="light" />
+        <StatusBar style={claro ? "dark" : "light"} />
         {fuentesListas && <Enrutador />}
         <EsperaDeSesion alComprobar={fijarSesionComprobada} />
       </ProveedorDeSesion>
@@ -217,33 +230,34 @@ export default function DisposicionRaiz(): React.JSX.Element {
   )
 }
 
-const estilos = StyleSheet.create({
-  pantalla: { flex: 1 },
-  centrado: {
-    flex: 1,
-    alignItems: "center",
-    justifyContent: "center",
-    padding: 24,
-    ...fondoDeMarca,
-  },
-  // Sin fuentes propias todavía: la carga de fuentes puede no haber terminado.
-  marca: {
-    color: tema.acento,
-    fontSize: 20,
-    letterSpacing: 4,
-    fontWeight: "700",
-    marginBottom: 32,
-  },
-  aviso: { color: tema.texto, fontSize: 16, textAlign: "center" },
-  detalle: { color: tema.textoTenue, fontSize: 13, textAlign: "center", marginTop: 8 },
-  boton: {
-    ...degradadoOro,
-    borderRadius: 14,
-    marginTop: 28,
-    minHeight: 52,
-    paddingHorizontal: 32,
-    justifyContent: "center",
-  },
-  botonPulsado: { opacity: 0.85 },
-  textoBoton: { color: tema.sobreAcento, fontSize: 16, fontWeight: "700" },
-})
+const useEstilos = crearEstilos(({ tema, fondoDeMarca, degradadoOro }) =>
+  StyleSheet.create({
+    centrado: {
+      flex: 1,
+      alignItems: "center",
+      justifyContent: "center",
+      padding: 24,
+      ...fondoDeMarca,
+    },
+    // Sin fuentes propias todavía: la carga de fuentes puede no haber terminado.
+    marca: {
+      color: tema.acento,
+      fontSize: 20,
+      letterSpacing: 4,
+      fontWeight: "700",
+      marginBottom: 32,
+    },
+    aviso: { color: tema.texto, fontSize: 16, textAlign: "center" },
+    detalle: { color: tema.textoTenue, fontSize: 13, textAlign: "center", marginTop: 8 },
+    boton: {
+      ...degradadoOro,
+      borderRadius: 14,
+      marginTop: 28,
+      minHeight: 52,
+      paddingHorizontal: 32,
+      justifyContent: "center",
+    },
+    botonPulsado: { opacity: 0.85 },
+    textoBoton: { color: tema.sobreAcento, fontSize: 16, fontWeight: "700" },
+  }),
+)

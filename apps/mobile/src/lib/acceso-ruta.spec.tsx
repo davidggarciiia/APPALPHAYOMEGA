@@ -36,6 +36,9 @@ async function rellenarContrasenas(): Promise<void> {
 describe("activar cuenta", () => {
   beforeEach(() => {
     mockReplace.mockClear()
+    jest
+      .mocked(useSesion)
+      .mockReturnValue({ estado: { fase: "fuera" } } as ReturnType<typeof useSesion>)
     jest.mocked(useLocalSearchParams).mockReturnValue({ token: "token-del-correo" })
   })
 

@@ -1,11 +1,11 @@
-import type { ReactNode } from "react"
+import { useState, type ReactNode } from "react"
 import { useCanGoBack, usePathname, useRouter, type Href } from "expo-router"
 import { Image, Pressable, StyleSheet, Text, useWindowDimensions, View } from "react-native"
 import { SafeAreaView } from "react-native-safe-area-context"
-import emblema from "../../assets/emblema.png"
+import { AccionHoy, type AccionSesion } from "./accion-hoy"
 import logotipo from "../../assets/logotipo.png"
 import { useSesion } from "../sesion"
-import { fondoDeMarca, tema } from "../tema"
+import { crearEstilos, marca, useTema } from "../tema"
 import { Icono, type NombreIcono } from "./iconos"
 import { BarraPestanas } from "./barra-pestanas"
 import { BotonNotificaciones } from "../notificaciones/contexto"
@@ -31,7 +31,7 @@ const titulos: Record<string, string> = {
   entrenamiento: "Tu plan",
   nutricion: "Nutrición",
   entrenador: "Ficha de cliente",
-  cliente: "Ficha de cliente",
+  cliente: "Cuenta",
   perfil: "Mi perfil",
   progreso: "Progreso",
   nutricionista: "Nutricionista",
@@ -49,6 +49,7 @@ const titulosDeFicha: Record<string, string> = {
   ejercicio: "Ejercicio",
 }
 function tituloDeRuta(ruta: string, principal: string): string | undefined {
+  if (ruta === "/cliente/nuevo") return "Alta"
   if (principal !== "entrenador") return titulos[principal]
   const [, grupo, , apartado] = ruta.split("/").filter(Boolean)
   if (grupo === "sesion") return "Ajustar sesión"
@@ -69,6 +70,9 @@ const ANCHO_ESCRITORIO = 1024
 
 /** Cabecera y destinos reales del perfil, sin pestañas para módulos pendientes. */
 export function Armazon({ children }: { children: ReactNode }): React.JSX.Element {
+  const { tema, claro } = useTema()
+  const s = useEstilos()
+  const [sesionHoy, publicar] = useState<AccionSesion | null>(null)
   const { estado } = useSesion()
   const ruta = usePathname()
   const router = useRouter()
@@ -99,10 +103,37 @@ export function Armazon({ children }: { children: ReactNode }): React.JSX.Elemen
                 : []),
               { ruta: "/perfil", nombre: "Perfil", icono: "perfil" },
             ] satisfies Destino[])
+  const accion = esEntrenador
+    ? {
+        nombre: "Crear rutina",
+        etiqueta: "Crear",
+        pulsar: () => router.push({ pathname: "/rutinas/[id]", params: { id: "nueva" } }),
+      }
+    : esCliente && estado.fase === "dentro"
+      ? ruta !== "/"
+        ? {
+            nombre: "Ir al entrenamiento de hoy",
+            etiqueta: "Hoy",
+            pulsar: () => router.replace("/"),
+          }
+        : sesionHoy
+          ? {
+              nombre: sesionHoy.nombre,
+              etiqueta: sesionHoy.etiqueta,
+              pulsar: () =>
+                router.push({ pathname: "/entrenamiento/[id]", params: { id: sesionHoy.id } }),
+            }
+          : {
+              nombre: "Consultar mis citas",
+              etiqueta: "Citas",
+              pulsar: () => router.push("/reservas"),
+            }
+      : undefined
   const enPrincipal = PRINCIPALES.includes(ruta)
   // A pantalla completa, con su propio botón de volver: la sesión y cada comida.
   const sesionCompleta = esCliente && /^\/(entrenamiento\/[^/]+|nutricion\/comida)$/.test(ruta)
   const cabeceraPropia =
+    principal === "reservas" ||
     principal === "perfil" ||
     (esEntrenador &&
       (/^\/entrenador\/cliente\/[^/]+(?:\/(?:plan|sesiones|progreso|valoraciones|molestias)|\/ejercicio\/[^/]+)?$/.test(
@@ -111,8 +142,9 @@ export function Armazon({ children }: { children: ReactNode }): React.JSX.Elemen
         /^\/entrenamiento\/[^/]+$/.test(ruta)))
   const cabeceraDeMarca =
     enPrincipal &&
-    ((esCliente && ["", "entrenamiento", "nutricion", "progreso"].includes(principal)) ||
-      (esEntrenador && ["", "cartera"].includes(principal)))
+    ((usuario.rol === "nutricionista" && principal === "") ||
+      (esCliente && ["", "entrenamiento", "nutricion", "progreso"].includes(principal)) ||
+      (esEntrenador && ["", "cartera", "catalogo"].includes(principal)))
   const titulo =
     principal === "" && esCliente
       ? `Hola, ${usuario.nombre.split(" ")[0] ?? ""}`
@@ -172,189 +204,207 @@ export function Armazon({ children }: { children: ReactNode }): React.JSX.Elemen
 
   // El contenido mantiene su padre y posición al cambiar de ancho para conservar los borradores.
   return (
-    <View style={[s.raiz, escritorio && s.escritorio]}>
-      {escritorio && (
-        <SafeAreaView edges={["top", "bottom", "left"]} style={s.lateral}>
-          <Image
-            source={logotipo}
-            style={s.logotipo}
-            resizeMode="contain"
-            accessibilityRole="image"
-            accessibilityLabel="Alpha & Omega Training"
-          />
-          <View style={s.menu} accessibilityRole="tablist">
-            {lateral.map((d) => {
-              const activa = ruta === d.ruta || `/${principal}` === d.ruta
-              return (
-                <Pressable
-                  key={String(d.ruta)}
-                  accessibilityRole="tab"
-                  accessibilityState={{ selected: activa }}
-                  accessibilityLabel={d.nombre}
-                  onPress={() => router.replace(d.ruta)}
-                  style={[s.opcionMenu, activa && s.opcionMenuActiva]}
-                >
-                  <Text style={[s.textoMenu, activa && s.textoMenuActivo]}>{d.nombre}</Text>
-                </Pressable>
-              )
-            })}
-          </View>
-          <Pressable
-            style={[s.opcionMenu, s.cuenta, principal === "perfil" && s.opcionMenuActiva]}
-            accessibilityRole="button"
-            accessibilityLabel="Mi cuenta"
-            onPress={() => router.replace("/perfil")}
-          >
-            <Text style={[s.textoMenu, principal === "perfil" && s.textoMenuActivo]}>
-              Mi cuenta
-            </Text>
-          </Pressable>
-        </SafeAreaView>
-      )}
-      <SafeAreaView edges={escritorio ? ["top", "right"] : []} style={s.principalEscritorio}>
-        <SafeAreaView edges={escritorio ? [] : ["top", "left", "right"]} style={s.transparente}>
-          {escritorio ? (
-            <View style={[s.cabecera, s.cabeceraEscritorio]}>
-              <View style={s.fila}>
-                {atras}
-                <View style={s.titulos}>
-                  <Text accessibilityRole="header" style={s.titulo}>
-                    {titulo}
-                  </Text>
-                </View>
-                {avatar}
-              </View>
+    <AccionHoy.Provider value={publicar}>
+      <View style={[s.raiz, escritorio && s.escritorio]}>
+        {escritorio && (
+          <SafeAreaView edges={["top", "bottom", "left"]} role="navigation" style={s.lateral}>
+            <Image
+              source={logotipo}
+              style={s.logotipo}
+              tintColor={claro ? tema.texto : marca.marfil}
+              resizeMode="contain"
+              accessibilityRole="image"
+              accessibilityLabel="Alpha & Omega Training"
+            />
+            <View style={s.menu} accessibilityRole="tablist">
+              {lateral.map((d) => {
+                const activa = ruta === d.ruta || `/${principal}` === d.ruta
+                return (
+                  <Pressable
+                    key={String(d.ruta)}
+                    accessibilityRole="tab"
+                    accessibilityState={{ selected: activa }}
+                    accessibilityLabel={d.nombre}
+                    onPress={() => router.replace(d.ruta)}
+                    style={[s.opcionMenu, activa && s.opcionMenuActiva]}
+                  >
+                    <Icono
+                      nombre={d.icono}
+                      color={activa ? tema.acento : tema.textoTenue}
+                      tamano={20}
+                    />
+                    <Text style={[s.textoMenu, activa && s.textoMenuActivo]}>{d.nombre}</Text>
+                  </Pressable>
+                )
+              })}
             </View>
-          ) : (
-            <>
-              {!sesionCompleta &&
-                !cabeceraPropia &&
-                (cabeceraDeMarca ? (
-                  <View style={s.cabecera}>
-                    <View style={s.fila}>
-                      {esEntrenador && principal === "cartera" ? (
-                        <View />
-                      ) : (
-                        <Image
-                          accessible
-                          source={emblema}
-                          style={s.emblema}
-                          resizeMode="contain"
-                          accessibilityRole="image"
-                          accessibilityLabel="Alpha & Omega Training"
-                        />
-                      )}
-                      {avatar}
-                    </View>
-                    {sinConexion}
-                  </View>
-                ) : (
-                  <View style={s.cabecera}>
-                    <View style={s.fila}>
-                      {atras}
-                      <View style={s.titulos}>
-                        <Text accessibilityRole="header" style={s.titulo} numberOfLines={2}>
-                          {titulo}
-                        </Text>
-                        {sinConexion}
-                      </View>
-                      {avatar}
-                    </View>
-                  </View>
-                ))}
-            </>
-          )}
-        </SafeAreaView>
-        <View style={s.contenido}>{children}</View>
-        {!escritorio && (
-          <SafeAreaView
-            edges={["bottom", "left", "right"]}
-            style={enPrincipal ? s.pie : s.transparente}
-          >
-            {enPrincipal && (
-              <View style={s.navegacion}>
-                <BarraPestanas
-                  destinos={destinos.map((d) => ({ ...d, clave: String(d.ruta) }))}
-                  activa={ruta}
-                  alCambiar={(clave) => router.replace(clave as Href)}
-                />
-              </View>
-            )}
+            <Pressable
+              style={[s.opcionMenu, s.cuenta, principal === "perfil" && s.opcionMenuActiva]}
+              accessibilityRole="button"
+              accessibilityLabel="Mi cuenta"
+              onPress={() => router.replace("/perfil")}
+            >
+              <Text style={[s.textoMenu, principal === "perfil" && s.textoMenuActivo]}>
+                Mi cuenta
+              </Text>
+            </Pressable>
           </SafeAreaView>
         )}
-      </SafeAreaView>
-    </View>
+        <SafeAreaView edges={escritorio ? ["top", "right"] : []} style={s.principalEscritorio}>
+          <SafeAreaView edges={escritorio ? [] : ["top", "left", "right"]} style={s.transparente}>
+            {escritorio ? (
+              <View role="banner" style={[s.cabecera, s.cabeceraEscritorio]}>
+                <View style={s.fila}>
+                  {atras}
+                  <View style={s.titulos}>
+                    <Text accessibilityRole="header" aria-level={1} style={s.titulo}>
+                      {titulo}
+                    </Text>
+                  </View>
+                  {avatar}
+                </View>
+              </View>
+            ) : (
+              <>
+                {!sesionCompleta &&
+                  !cabeceraPropia &&
+                  (cabeceraDeMarca ? (
+                    <View role="banner" style={s.cabecera}>
+                      <View style={s.fila}>
+                        {esEntrenador && principal === "cartera" ? (
+                          <View />
+                        ) : (
+                          <Image
+                            accessible
+                            source={logotipo}
+                            tintColor={claro ? tema.texto : marca.marfil}
+                            style={s.emblema}
+                            resizeMode="contain"
+                            accessibilityRole="image"
+                            accessibilityLabel="Alpha & Omega Training"
+                          />
+                        )}
+                        {avatar}
+                      </View>
+                      {sinConexion}
+                    </View>
+                  ) : (
+                    <View role="banner" style={s.cabecera}>
+                      <View style={s.fila}>
+                        {atras}
+                        <View style={s.titulos}>
+                          <Text accessibilityRole="header" style={s.titulo} numberOfLines={2}>
+                            {titulo}
+                          </Text>
+                          {sinConexion}
+                        </View>
+                        {avatar}
+                      </View>
+                    </View>
+                  ))}
+              </>
+            )}
+          </SafeAreaView>
+          <View style={s.contenido}>{children}</View>
+          {!escritorio && (
+            <SafeAreaView
+              edges={["bottom", "left", "right"]}
+              style={enPrincipal ? s.pie : s.transparente}
+            >
+              {enPrincipal && (
+                <View role="navigation" style={s.navegacion}>
+                  <BarraPestanas
+                    destinos={destinos.map((d) => ({ ...d, clave: String(d.ruta) }))}
+                    accion={accion}
+                    activa={ruta}
+                    alCambiar={(clave) => router.replace(clave as Href)}
+                  />
+                </View>
+              )}
+            </SafeAreaView>
+          )}
+        </SafeAreaView>
+      </View>
+    </AccionHoy.Provider>
   )
 }
 
-const s = StyleSheet.create({
-  raiz: { flex: 1, ...fondoDeMarca },
-  escritorio: { flexDirection: "row" },
-  transparente: { backgroundColor: "transparent" },
-  cabecera: {
-    width: "100%",
-    maxWidth: 820,
-    alignSelf: "center",
-    gap: 20,
-    paddingHorizontal: 20,
-    paddingTop: 20,
-    paddingBottom: 16,
-  },
-  cabeceraEscritorio: { paddingTop: 36 },
-  fila: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 12 },
-  titulos: { flex: 1, gap: 6 },
-  emblema: { width: 31, height: 48 },
-  titulo: {
-    color: tema.texto,
-    fontFamily: tema.fuenteTitulo,
-    fontSize: 34,
-    lineHeight: 38,
-    textTransform: "uppercase",
-  },
-  aviso: { color: tema.aviso, fontFamily: tema.fuenteSemi, fontSize: 13 },
-  avatar: {
-    width: 44,
-    height: 44,
-    backgroundColor: tema.superficie,
-    borderRadius: 12,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  iniciales: { color: tema.acento, fontFamily: tema.fuenteBoton, fontSize: 15 },
-  accionesPerfil: { flexDirection: "row", alignItems: "center", gap: 8 },
-  atras: {
-    width: 44,
-    height: 44,
-    borderRadius: 12,
-    backgroundColor: tema.superficie,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  contenido: { flex: 1, minHeight: 0, width: "100%", maxWidth: 820, alignSelf: "center" },
-  pie: { backgroundColor: tema.cabecera, borderTopColor: tema.borde, borderTopWidth: 1 },
-  navegacion: {
-    flexDirection: "row",
-    maxWidth: 820,
-    width: "100%",
-    alignSelf: "center",
-    minHeight: 68,
-  },
-  lateral: {
-    width: 232,
-    backgroundColor: tema.cabecera,
-    borderRightColor: tema.borde,
-    borderRightWidth: 1,
-    paddingHorizontal: 12,
-    paddingTop: 28,
-    paddingBottom: 20,
-    gap: 32,
-  },
-  logotipo: { width: 168, height: 59, marginHorizontal: 12 },
-  menu: { gap: 2 },
-  opcionMenu: { minHeight: 44, paddingHorizontal: 12, borderRadius: 10, justifyContent: "center" },
-  opcionMenuActiva: { backgroundColor: tema.superficieAlta },
-  textoMenu: { color: tema.textoTenue, fontFamily: tema.fuenteSemi, fontSize: 15 },
-  textoMenuActivo: { color: tema.texto, fontFamily: tema.fuenteBoton },
-  cuenta: { marginTop: "auto" },
-  principalEscritorio: { flex: 1, minWidth: 0 },
-})
+const useEstilos = crearEstilos(({ fondoDeMarca, tema, tipo }) =>
+  StyleSheet.create({
+    raiz: { flex: 1, ...fondoDeMarca },
+    escritorio: { flexDirection: "row" },
+    transparente: { backgroundColor: "transparent" },
+    cabecera: {
+      width: "100%",
+      maxWidth: 820,
+      alignSelf: "center",
+      gap: 20,
+      paddingHorizontal: 20,
+      paddingTop: 12,
+      paddingBottom: 12,
+    },
+    cabeceraEscritorio: { paddingTop: 36 },
+    fila: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 12 },
+    titulos: { flex: 1, gap: 6 },
+    emblema: { width: 124, height: 46 },
+    titulo: {
+      ...tipo.tituloPantalla,
+      fontFamily: tema.fuentePortada,
+      letterSpacing: 0,
+      color: tema.texto,
+    },
+    aviso: { color: tema.aviso, fontFamily: tema.fuenteSemi, fontSize: 13 },
+    avatar: {
+      width: 44,
+      height: 44,
+      backgroundColor: tema.acentoSuave,
+      borderRadius: 22,
+      alignItems: "center",
+      justifyContent: "center",
+    },
+    iniciales: { color: tema.acento, fontFamily: tema.fuenteBoton, fontSize: 15 },
+    accionesPerfil: { flexDirection: "row", alignItems: "center", gap: 8 },
+    atras: {
+      width: 44,
+      height: 44,
+      borderRadius: 12,
+      backgroundColor: tema.superficie,
+      alignItems: "center",
+      justifyContent: "center",
+    },
+    contenido: { flex: 1, minHeight: 0, width: "100%", maxWidth: 820, alignSelf: "center" },
+    pie: { backgroundColor: tema.cabecera, borderTopColor: tema.borde, borderTopWidth: 1 },
+    navegacion: {
+      flexDirection: "row",
+      maxWidth: 820,
+      width: "100%",
+      alignSelf: "center",
+      minHeight: 68,
+    },
+    lateral: {
+      width: 232,
+      backgroundColor: tema.cabecera,
+      borderRightColor: tema.borde,
+      borderRightWidth: 1,
+      paddingHorizontal: 12,
+      paddingTop: 28,
+      paddingBottom: 20,
+      gap: 32,
+    },
+    logotipo: { width: 168, height: 59, marginHorizontal: 12 },
+    menu: { gap: 2 },
+    opcionMenu: {
+      minHeight: 48,
+      paddingHorizontal: 14,
+      borderRadius: 14,
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 14,
+    },
+    opcionMenuActiva: { backgroundColor: tema.acentoSuave },
+    textoMenu: { color: tema.textoTenue, fontFamily: tema.fuenteSemi, fontSize: 15 },
+    textoMenuActivo: { color: tema.acento, fontFamily: tema.fuenteBoton },
+    cuenta: { marginTop: "auto" },
+    principalEscritorio: { flex: 1, minWidth: 0 },
+  }),
+)

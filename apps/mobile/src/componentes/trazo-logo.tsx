@@ -5,7 +5,7 @@ import { useVideoPlayer, VideoView } from "expo-video"
 import emblema from "../../assets/emblema.png"
 import fotograma from "../../assets/video/logo-carga.png"
 import video from "../../assets/video/logo-carga.mp4"
-import { tema } from "../tema"
+import { crearEstilos } from "../tema"
 import { vibrar } from "./botones"
 import { useMovimientoReducido } from "./movimiento"
 
@@ -19,6 +19,7 @@ export function TrazoLogo({
   tamano?: number
   estilo?: StyleProp<ViewStyle>
 }): React.JSX.Element {
+  const estilos = useEstilos()
   const reducido = useMovimientoReducido()
   const [terminado, fijarTerminado] = useState(false)
   const terminar = useCallback(() => fijarTerminado(true), [])
@@ -55,6 +56,7 @@ function Reproductor({
   bucle: boolean
   alTerminar: () => void
 }): React.JSX.Element {
+  const estilos = useEstilos()
   const [empezo, fijarEmpezo] = useState(false)
   const jugador = useVideoPlayer(video, (nuevo) => {
     nuevo.muted = true
@@ -96,8 +98,10 @@ function Reproductor({
   )
 }
 
-const estilos = StyleSheet.create({
-  raiz: { backgroundColor: tema.fondo, overflow: "hidden" },
-  llena: { position: "absolute", top: 0, left: 0, width: "100%", height: "100%" },
-  quieto: { opacity: 0.6 },
-})
+const useEstilos = crearEstilos(({ tema }) =>
+  StyleSheet.create({
+    raiz: { backgroundColor: tema.fondo, overflow: "hidden" },
+    llena: { position: "absolute", top: 0, left: 0, width: "100%", height: "100%" },
+    quieto: { opacity: 0.6 },
+  }),
+)

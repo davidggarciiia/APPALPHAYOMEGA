@@ -17,7 +17,7 @@ import Animated, {
 } from "react-native-reanimated"
 import Svg, { Path } from "react-native-svg"
 
-import { radio, tema } from "../tema"
+import { radio, crearEstilos, useTema } from "../tema"
 import { vibrar } from "./botones"
 import { CURVA, useDestello, useMovimientoReducido } from "./movimiento"
 
@@ -94,6 +94,8 @@ export function FilaSerie({
   alOmitir,
   alRecuperar,
 }: FilaSerieProps): React.JSX.Element {
+  const { tema } = useTema()
+  const s = useEstilos()
   const reducido = useMovimientoReducido()
   const { width, fontScale } = useWindowDimensions()
   const ancho = useSharedValue(0)
@@ -202,13 +204,19 @@ export function FilaSerie({
         delayLongPress={500}
         style={[
           s.celda,
+          pausada && !hecha && !omitida && s.celdaPausada,
           nombre === "rir" && s.rir,
           hecha && s.celdaHecha,
           enfocada === nombre && s.enfocada,
         ]}
       >
         <Text
-          style={[s.valor, vacia && !hecha && enfocada !== nombre && s.sugerido, bajo && s.bajo]}
+          style={[
+            s.valor,
+            vacia && !hecha && enfocada !== nombre && s.sugerido,
+            pausada && !omitida && s.valorPausado,
+            bajo && s.bajo,
+          ]}
         >
           {texto}
         </Text>
@@ -232,11 +240,11 @@ export function FilaSerie({
         onLayout={(evento: LayoutChangeEvent) => {
           ancho.value = evento.nativeEvent.layout.width
         }}
-        style={[s.fila, filaAnimada, omitida && s.omitida, pausada && !omitida && s.pausada]}
+        style={[s.fila, filaAnimada, omitida && s.omitida]}
       >
         <Text
           numberOfLines={1}
-          style={[s.numero, primeraPendiente && !hecha && !omitida && s.numeroActual]}
+          style={[s.numero, primeraPendiente && !hecha && !omitida && !pausada && s.numeroActual]}
         >
           {numero}
         </Text>
@@ -321,92 +329,100 @@ export function FilaSerie({
   )
 }
 
-const s = StyleSheet.create({
-  contenedor: { minHeight: 52 },
-  fila: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 6,
-    paddingVertical: 4,
-    paddingHorizontal: 8,
-    minHeight: 52,
-    borderRadius: radio.campo,
-    overflow: "hidden",
-  },
-  numero: {
-    width: 22,
-    minWidth: 22,
-    color: tema.textoTenue,
-    fontFamily: tema.fuenteSemi,
-    fontSize: 13,
-    textAlign: "center",
-    fontVariant: ["tabular-nums"],
-  },
-  numeroActual: { color: tema.acento },
-  anterior: {
-    width: 52,
-    color: tema.textoTenue,
-    fontFamily: tema.fuenteTexto,
-    fontSize: 13,
-    lineHeight: 16,
-    textAlign: "center",
-    fontVariant: ["tabular-nums"],
-  },
-  celda: {
-    flex: 1,
-    minWidth: 52,
-    minHeight: 44,
-    borderRadius: radio.celda,
-    borderWidth: 1,
-    borderColor: tema.borde,
-    backgroundColor: tema.superficie,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  rir: { flex: 0, width: 44, minWidth: 44 },
-  celdaHecha: { borderColor: "transparent", backgroundColor: "transparent" },
-  enfocada: {
-    borderColor: tema.acento,
-    boxShadow: [
-      { offsetX: 0, offsetY: 0, blurRadius: 0, spreadDistance: 3, color: tema.anilloFoco },
-    ],
-  },
-  valor: {
-    fontFamily: tema.fuenteBoton,
-    fontSize: 17,
-    color: tema.texto,
-    textAlign: "center",
-    fontVariant: ["tabular-nums"],
-  },
-  sugerido: { color: tema.marcador },
-  bajo: { color: tema.aviso },
-  check: {
-    width: 44,
-    minHeight: 44,
-    alignItems: "center",
-    justifyContent: "center",
-    borderRadius: radio.celda,
-    borderWidth: 1.5,
-    borderColor: tema.bordeFuerte,
-  },
-  hecha: { borderColor: tema.exito, backgroundColor: tema.exito },
-  omitida: { opacity: 0.5 },
-  pausada: { opacity: 0.55 },
-  record: {
-    color: tema.acento,
-    fontFamily: tema.fuenteSemi,
-    fontSize: 13,
-    lineHeight: 18,
-    textAlign: "right",
-    paddingHorizontal: 8,
-    fontVariant: ["tabular-nums"],
-  },
-  destello: {
-    position: "absolute",
-    left: 0,
-    top: 0,
-    bottom: 0,
-    width: 34,
-    backgroundColor: tema.acentoClaro,
-  },
-})
+const useEstilos = crearEstilos(({ tema }) =>
+  StyleSheet.create({
+    contenedor: { minHeight: 52 },
+    fila: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 6,
+      paddingVertical: 4,
+      paddingHorizontal: 8,
+      minHeight: 52,
+      borderRadius: radio.campo,
+      overflow: "hidden",
+    },
+    numero: {
+      width: 22,
+      minWidth: 22,
+      color: tema.textoTenue,
+      fontFamily: tema.fuenteSemi,
+      fontSize: 13,
+      textAlign: "center",
+      fontVariant: ["tabular-nums"],
+    },
+    numeroActual: { color: tema.acento },
+    anterior: {
+      width: 52,
+      color: tema.textoTenue,
+      fontFamily: tema.fuenteTexto,
+      fontSize: 13,
+      lineHeight: 16,
+      textAlign: "center",
+      fontVariant: ["tabular-nums"],
+    },
+    celda: {
+      flex: 1,
+      minWidth: 52,
+      minHeight: 44,
+      borderRadius: radio.celda,
+      borderWidth: 1,
+      borderColor: tema.borde,
+      backgroundColor: tema.superficie,
+      alignItems: "center",
+      justifyContent: "center",
+    },
+    rir: { flex: 0, width: 44, minWidth: 44 },
+    celdaHecha: { borderColor: "transparent", backgroundColor: "transparent" },
+    enfocada: {
+      borderColor: tema.acento,
+      boxShadow: [
+        { offsetX: 0, offsetY: 0, blurRadius: 0, spreadDistance: 3, color: tema.anilloFoco },
+      ],
+    },
+    valor: {
+      fontFamily: tema.fuenteBoton,
+      fontSize: 17,
+      color: tema.texto,
+      textAlign: "center",
+      fontVariant: ["tabular-nums"],
+    },
+    sugerido: { color: tema.marcador },
+    bajo: { color: tema.aviso },
+    check: {
+      width: 44,
+      minHeight: 44,
+      alignItems: "center",
+      justifyContent: "center",
+      borderRadius: 22,
+      borderWidth: 1.5,
+      borderColor: tema.bordeFuerte,
+    },
+    hecha: { borderColor: tema.exito, backgroundColor: tema.exito },
+    omitida: { opacity: 0.5 },
+    // El trazo de la celda cambia durante la pausa sin atenuar los números.
+    celdaPausada: {
+      borderStyle: "dashed",
+      borderColor: tema.bordeFuerte,
+      backgroundColor: "transparent",
+    },
+    valorPausado: { color: tema.textoSecundario },
+    record: {
+      color: tema.acento,
+      fontFamily: tema.fuenteSemi,
+      fontSize: 13,
+      lineHeight: 18,
+      textAlign: "right",
+      paddingHorizontal: 8,
+      fontVariant: ["tabular-nums"],
+    },
+    destello: {
+      position: "absolute",
+      left: 0,
+      top: 0,
+      bottom: 0,
+      width: 34,
+      backgroundColor: tema.acentoClaro,
+    },
+  }),
+)

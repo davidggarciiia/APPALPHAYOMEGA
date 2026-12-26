@@ -291,6 +291,25 @@ it("sincroniza la entrada manual al ajustar con ±, incluso después de texto in
   expect(screen.getByRole("button", { name: "Listo" })).toBeEnabled()
 })
 
+it("se integra en el flujo sin tapar la navegación y sube con el teclado", async () => {
+  const eventos = new Map<string, (evento: KeyboardEvent) => void>()
+  jest.spyOn(Keyboard, "addListener").mockImplementation((nombre, escuchar) => {
+    eventos.set(nombre, escuchar)
+    return { remove: () => undefined } as ReturnType<typeof Keyboard.addListener>
+  })
+  await render(<Controlada integrada />)
+  const barra = () => StyleSheet.flatten(screen.getByTestId("barra-ajuste").props.style)
+  expect(barra().position).toBe("relative")
+  await act(() =>
+    eventos.get("keyboardDidShow")?.({
+      endCoordinates: { screenY: 400, height: 400 },
+    } as KeyboardEvent),
+  )
+  expect(barra().bottom).toBeGreaterThan(20)
+  await act(() => eventos.get("keyboardDidHide")?.({} as KeyboardEvent))
+  expect(barra().position).toBe("relative")
+})
+
 it("sube sobre el teclado y retira sus suscripciones al desmontar", async () => {
   const eventos = new Map<string, (evento: KeyboardEvent) => void>()
   const quitar = jest.fn()

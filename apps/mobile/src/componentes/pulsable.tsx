@@ -1,5 +1,6 @@
 import { useEffect, useRef, type ReactNode } from "react"
 import {
+  Platform,
   Pressable,
   StyleSheet,
   type GestureResponderEvent,
@@ -14,7 +15,7 @@ import Animated, {
   withSpring,
 } from "react-native-reanimated"
 
-import { alto, tema } from "../tema"
+import { alto, crearEstilos } from "../tema"
 import { ENTRADA, SALIDA, useMovimientoReducido } from "./movimiento"
 
 const PressableAnimado = Animated.createAnimatedComponent(Pressable)
@@ -33,7 +34,16 @@ export function Pulsable({
   children: ReactNode
   style?: StyleProp<ViewStyle>
 }): React.JSX.Element {
+  const s = useEstilos()
   const reducido = useMovimientoReducido()
+  // En web, selected no es un estado ARIA válido de un botón de alternancia.
+  // role tiene prioridad sobre accessibilityRole, también cuando este se predetermina.
+  const seleccionWeb =
+    Platform.OS === "web" &&
+    (props.role ?? accessibilityRole) === "button" &&
+    typeof accessibilityState?.selected === "boolean"
+      ? { "aria-pressed": accessibilityState.selected }
+      : undefined
   const desactivado = disabled === true || accessibilityState?.disabled === true
   const presionado = useRef(false)
   const pulso = useSharedValue(0)
@@ -49,6 +59,7 @@ export function Pulsable({
   const borde = useAnimatedStyle(() => ({ opacity: pulso.value }))
   return (
     <PressableAnimado
+      {...seleccionWeb}
       {...props}
       disabled={desactivado}
       accessibilityRole={accessibilityRole}
@@ -78,7 +89,9 @@ export function Pulsable({
   )
 }
 
-const s = StyleSheet.create({
-  area: { minWidth: alto.tactil, minHeight: alto.tactil },
-  borde: { ...StyleSheet.absoluteFill, borderWidth: 1.5, borderColor: tema.acento },
-})
+const useEstilos = crearEstilos(({ tema }) =>
+  StyleSheet.create({
+    area: { minWidth: alto.tactil, minHeight: alto.tactil },
+    borde: { ...StyleSheet.absoluteFill, borderWidth: 1.5, borderColor: tema.acento },
+  }),
+)

@@ -19,7 +19,7 @@ import Animated, {
   withTiming,
 } from "react-native-reanimated"
 
-import { radio, tema } from "../tema"
+import { radio, crearEstilos, useTema } from "../tema"
 import { ChipsRir } from "./chips-rir"
 import { CURVA, HOJA, useMovimientoReducido } from "./movimiento"
 import { NumeroGiro } from "./numero-giro"
@@ -45,6 +45,8 @@ export type BarraAjusteProps = {
   maximo?: number
   visible?: boolean
   deshabilitado?: boolean
+  /** Reserva su altura en la pantalla, salvo cuando necesita esquivar el teclado. */
+  integrada?: boolean
   /** Incluye el safe-area inferior cuando la pantalla lo necesita. */
   margenInferior?: number
   /** Contexto y selector de límites del objetivo en el constructor. */
@@ -74,11 +76,14 @@ export function BarraAjuste({
   maximo = Number.MAX_SAFE_INTEGER,
   visible = true,
   deshabilitado = false,
+  integrada = false,
   margenInferior = 20,
   encabezado,
   encima,
   paso: pasoExplicito,
 }: BarraAjusteProps): React.JSX.Element | null {
+  const { tema } = useTema()
+  const s = useEstilos()
   const reducido = useMovimientoReducido()
   const { height: altoVentana, fontScale } = useWindowDimensions()
   const [tecladoY, setTecladoY] = useState<number | null>(null)
@@ -297,6 +302,7 @@ export function BarraAjuste({
       <Text style={s.textoListo}>Listo</Text>
     </Pressable>
   )
+  const teclado = tecladoY === null ? 0 : Math.max(0, altoVentana - tecladoY)
   return (
     <Animated.View
       testID="barra-ajuste"
@@ -304,8 +310,9 @@ export function BarraAjuste({
       accessibilityElementsHidden={!visible}
       importantForAccessibility={visible ? "auto" : "no-hide-descendants"}
       style={[
-        s.contenedor,
-        { bottom: margenInferior + (tecladoY === null ? 0 : Math.max(0, altoVentana - tecladoY)) },
+        integrada && teclado === 0
+          ? [s.integrada, { marginBottom: margenInferior }]
+          : [s.contenedor, { bottom: margenInferior + teclado }],
         animado,
       ]}
     >
@@ -399,67 +406,70 @@ export function BarraAjuste({
   )
 }
 
-const s = StyleSheet.create({
-  contenedor: {
-    position: "absolute",
-    left: 20,
-    right: 20,
-    marginTop: 12,
-  },
-  encima: { marginBottom: 12 },
-  barra: {
-    borderRadius: radio.tarjeta,
-    borderWidth: 1,
-    borderColor: tema.bordeDestacado,
-    backgroundColor: tema.barraAjuste,
-    padding: 12,
-    gap: 8,
-  },
-  fila: { flexDirection: "row", gap: 8, alignItems: "center", flexWrap: "wrap" },
-  paso: {
-    minWidth: 52,
-    minHeight: 52,
-    alignItems: "center",
-    justifyContent: "center",
-    backgroundColor: tema.superficieAlta,
-    borderRadius: radio.celda,
-  },
-  signo: { color: tema.acento, fontSize: 30, fontFamily: tema.fuenteTexto },
-  valor: { flex: 1, minWidth: 0, alignItems: "center", overflow: "hidden" },
-  cifra: {
-    minHeight: 44,
-    minWidth: 44,
-    width: "100%",
-    justifyContent: "center",
-    alignItems: "center",
-  },
-  anchoCompleto: { width: "100%" },
-  numero: {
-    color: tema.texto,
-    fontFamily: tema.fuenteTitulo,
-    fontSize: 30,
-    lineHeight: 36,
-    textAlign: "center",
-    minHeight: 44,
-    minWidth: 44,
-    padding: 0,
-    fontVariant: ["tabular-nums"],
-  },
-  etiqueta: {
-    color: tema.textoTenue,
-    fontFamily: tema.fuenteSemi,
-    fontSize: 11,
-    letterSpacing: 1.2,
-    textAlign: "center",
-  },
-  listo: {
-    minWidth: 52,
-    minHeight: 52,
-    paddingHorizontal: 8,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  textoListo: { color: tema.acento, fontFamily: tema.fuenteSemi, fontSize: 13 },
-  deshabilitado: { opacity: 0.45 },
-  error: { color: tema.aviso, fontFamily: tema.fuenteTexto, fontSize: 13 },
-})
+const useEstilos = crearEstilos(({ tema }) =>
+  StyleSheet.create({
+    integrada: { position: "relative", marginHorizontal: 20, marginTop: 8 },
+    contenedor: {
+      position: "absolute",
+      left: 20,
+      right: 20,
+      marginTop: 12,
+    },
+    encima: { marginBottom: 12 },
+    barra: {
+      borderRadius: radio.tarjeta,
+      borderWidth: 1,
+      borderColor: tema.bordeDestacado,
+      backgroundColor: tema.barraAjuste,
+      padding: 12,
+      gap: 8,
+    },
+    fila: { flexDirection: "row", gap: 8, alignItems: "center", flexWrap: "wrap" },
+    paso: {
+      minWidth: 52,
+      minHeight: 52,
+      alignItems: "center",
+      justifyContent: "center",
+      backgroundColor: tema.superficieAlta,
+      borderRadius: radio.celda,
+    },
+    signo: { color: tema.acento, fontSize: 30, fontFamily: tema.fuenteTexto },
+    valor: { flex: 1, minWidth: 0, alignItems: "center", overflow: "hidden" },
+    cifra: {
+      minHeight: 44,
+      minWidth: 44,
+      width: "100%",
+      justifyContent: "center",
+      alignItems: "center",
+    },
+    anchoCompleto: { width: "100%" },
+    numero: {
+      color: tema.texto,
+      fontFamily: tema.fuenteTitulo,
+      fontSize: 30,
+      lineHeight: 36,
+      textAlign: "center",
+      minHeight: 44,
+      minWidth: 44,
+      padding: 0,
+      fontVariant: ["tabular-nums"],
+    },
+    etiqueta: {
+      color: tema.textoTenue,
+      fontFamily: tema.fuenteSemi,
+      fontSize: 11,
+      letterSpacing: 1.2,
+      textAlign: "center",
+    },
+    listo: {
+      minWidth: 52,
+      minHeight: 52,
+      paddingHorizontal: 8,
+      alignItems: "center",
+      justifyContent: "center",
+    },
+    textoListo: { color: tema.acento, fontFamily: tema.fuenteSemi, fontSize: 13 },
+    deshabilitado: { opacity: 0.45 },
+    error: { color: tema.aviso, fontFamily: tema.fuenteTexto, fontSize: 13 },
+  }),
+)

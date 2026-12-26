@@ -1,13 +1,14 @@
-import { render, screen } from "@testing-library/react-native"
+import { fireEvent, render, screen } from "@testing-library/react-native"
 
 import Inicio from "../app/index"
 import { useSesion } from "./sesion"
 import { useEntrenamiento } from "./entrenamiento/use-entrenamiento"
 
+const mockPush = jest.fn()
 jest.mock("expo-router", () => {
   const React = jest.requireActual<typeof import("react")>("react")
   return {
-    useRouter: () => ({ push: jest.fn() }),
+    useRouter: () => ({ push: mockPush }),
     useFocusEffect: (efecto: () => void | (() => void)) => React.useEffect(efecto, [efecto]),
   }
 })
@@ -37,3 +38,31 @@ it.each(["comprobando", "fuera", "local"])(
     expect(plan).not.toHaveBeenCalled()
   },
 )
+
+it("nutrición abre una dieta asignada sin pasar por la lista completa", async () => {
+  const pedir = jest.fn().mockResolvedValue({
+    total: 4,
+    usuarios: ["Paula", "Marcos", "Esther", "Isaac"].map((nombre, i) => ({
+      id: String(i),
+      nombre,
+      apellidos: "Soler",
+      email: `cliente${i}@ejemplo.test`,
+      rol: "cliente",
+      estado: "activo",
+    })),
+  })
+  jest.mocked(useSesion).mockReturnValue({
+    estado: { fase: "dentro", usuario: { id: "nutri", rol: "nutricionista", nombre: "David" } },
+    pedir,
+    salir: jest.fn(),
+  } as unknown as ReturnType<typeof useSesion>)
+  await render(<Inicio />)
+  await fireEvent.press(await screen.findByText("Paula Soler"))
+  expect(mockPush).toHaveBeenCalledWith({
+    pathname: "/nutricion/cliente/[id]",
+    params: { id: "0", nombre: "Paula Soler" },
+  })
+  expect(screen.queryByText("Isaac Soler")).toBeNull()
+  expect(screen.getByText("4 clientes asignados")).toBeOnTheScreen()
+  expect(pedir).toHaveBeenCalledTimes(1)
+})

@@ -230,10 +230,14 @@ it("permite deshacer y remarcar sin repetir el destello del récord", async () =
   expect(screen.getByRole("checkbox")).toBeChecked()
 })
 
-it("en pausa se ve apagada y sus controles avisan de que tocarlos continúa", async () => {
+it("en pausa conserva el contraste y distingue las celdas que permiten continuar", async () => {
   const alEnfocar = jest.fn()
   await render(<FilaSerie {...props} pausada alEnfocar={alEnfocar} />)
-  expect(screen.getByTestId("fila-serie")).toHaveStyle({ opacity: 0.55 })
+  expect(screen.getByTestId("fila-serie")).not.toHaveStyle({ opacity: 0.55 })
+  expect(screen.getByRole("button", { name: /^Peso — Sentadilla/ })).toHaveStyle({
+    borderStyle: "dashed",
+  })
+  expect(screen.getByText("60")).toHaveStyle({ color: tema.textoSecundario })
   expect(screen.getByRole("checkbox")).toHaveProp(
     "accessibilityHint",
     "Entrenamiento en pausa. Toca para continuar",

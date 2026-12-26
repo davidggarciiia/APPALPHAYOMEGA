@@ -19,7 +19,7 @@ import { Icono } from "./componentes/iconos"
 import { faltaDe } from "./lib/errores"
 import { ErrorDeRed } from "./lib/http"
 import type { PeticionAutenticada } from "./lib/peticion-autenticada"
-import { degradadoOro, radio, tema } from "./tema"
+import { radio, crearEstilos, useTema } from "./tema"
 
 /** La puerta sustituye a la pila entera, así que no hereda la zona segura de `Armazon`. */
 const BORDES = ["top", "bottom", "left", "right"] as const
@@ -67,6 +67,8 @@ export function PantallaConsentimiento({
   aceptar: () => Promise<void>
   salir: () => void
 }): React.JSX.Element {
+  const { degradadoOro, tema } = useTema()
+  const s = useEstilos()
   const [marcado, setMarcado] = useState(false)
   const [error, setError] = useState("")
   const [ocupado, setOcupado] = useState(false)
@@ -138,6 +140,8 @@ export function PuertaConsentimiento({
   salir: () => void
   children: ReactNode
 }): React.JSX.Element {
+  const { tema } = useTema()
+  const s = useEstilos()
   const [estado, setEstado] = useState<"comprobando" | "pendiente" | "listo" | "error">(
     "comprobando",
   )
@@ -214,6 +218,8 @@ export function PuertaConsentimiento({
  * confirmación y explica qué pasa; retirarlo vuelve a mostrar el texto.
  */
 export function TarjetaConsentimiento(): React.JSX.Element | null {
+  const { tema } = useTema()
+  const s = useEstilos()
   const consentimiento = useConsentimiento()
   const [confirmando, setConfirmando] = useState(false)
   const [ocupado, setOcupado] = useState(false)
@@ -269,39 +275,41 @@ export function TarjetaConsentimiento(): React.JSX.Element | null {
   )
 }
 
-const s = StyleSheet.create({
-  pantalla: { flex: 1, backgroundColor: tema.fondo },
-  contenido: { padding: 24, gap: 16, maxWidth: 560, width: "100%", alignSelf: "center" },
-  vacio: { flex: 1 },
-  centrado: { alignItems: "center", justifyContent: "center", backgroundColor: tema.fondo },
-  titulo: {
-    color: tema.texto,
-    fontFamily: tema.fuenteTitulo,
-    fontSize: 30,
-    textTransform: "uppercase",
-  },
-  texto: { color: tema.texto, fontFamily: tema.fuenteTexto, fontSize: 15, lineHeight: 22 },
-  flexible: { flex: 1 },
-  fila: { flexDirection: "row", gap: 12, alignItems: "center", minHeight: 44 },
-  casilla: {
-    width: 28,
-    height: 28,
-    borderRadius: 8,
-    borderWidth: 2,
-    borderColor: tema.bordeFuerte,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  casillaMarcada: { borderColor: "transparent" },
-  tarjeta: {
-    padding: 16,
-    borderRadius: radio.tarjeta,
-    borderColor: tema.borde,
-    borderWidth: 1,
-    backgroundColor: tema.superficie,
-    gap: 8,
-  },
-  tituloTarjeta: { color: tema.texto, fontSize: 15, fontFamily: tema.fuenteBoton },
-  consentimientoAceptado: { backgroundColor: tema.exito, borderColor: tema.exito },
-  ayuda: { color: tema.textoTenue, fontSize: 13, lineHeight: 18, fontFamily: tema.fuenteTexto },
-})
+const useEstilos = crearEstilos(({ tema }) =>
+  StyleSheet.create({
+    pantalla: { flex: 1, backgroundColor: tema.fondo },
+    contenido: { padding: 24, gap: 16, maxWidth: 560, width: "100%", alignSelf: "center" },
+    vacio: { flex: 1 },
+    centrado: { alignItems: "center", justifyContent: "center", backgroundColor: tema.fondo },
+    titulo: {
+      color: tema.texto,
+      fontFamily: tema.fuenteTitulo,
+      fontSize: 30,
+      textTransform: "uppercase",
+    },
+    texto: { color: tema.texto, fontFamily: tema.fuenteTexto, fontSize: 15, lineHeight: 22 },
+    flexible: { flex: 1 },
+    fila: { flexDirection: "row", gap: 12, alignItems: "center", minHeight: 44 },
+    casilla: {
+      width: 28,
+      height: 28,
+      borderRadius: 8,
+      borderWidth: 2,
+      borderColor: tema.bordeFuerte,
+      alignItems: "center",
+      justifyContent: "center",
+    },
+    casillaMarcada: { borderColor: "transparent" },
+    tarjeta: {
+      padding: 16,
+      borderRadius: radio.tarjeta,
+      borderColor: tema.borde,
+      borderWidth: 1,
+      backgroundColor: tema.superficie,
+      gap: 8,
+    },
+    tituloTarjeta: { color: tema.texto, fontSize: 15, fontFamily: tema.fuenteBoton },
+    consentimientoAceptado: { backgroundColor: tema.exito, borderColor: tema.exito },
+    ayuda: { color: tema.textoTenue, fontSize: 13, lineHeight: 18, fontFamily: tema.fuenteTexto },
+  }),
+)

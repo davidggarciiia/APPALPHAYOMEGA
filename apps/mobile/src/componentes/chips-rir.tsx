@@ -1,6 +1,6 @@
 import { Pressable, StyleSheet, Text, View } from "react-native"
 
-import { radio, tema } from "../tema"
+import { radio, crearEstilos } from "../tema"
 
 export type ChipsRirProps = {
   valor: number | null
@@ -18,6 +18,7 @@ export function ChipsRir({
   etiqueta = "Repeticiones en reserva",
   deshabilitado = false,
 }: ChipsRirProps): React.JSX.Element {
+  const s = useEstilos()
   return (
     <View style={s.opciones} accessibilityRole="radiogroup" accessibilityLabel={etiqueta}>
       {[0, 1, 2, 3, 4, 5].map((rir) => {
@@ -51,29 +52,31 @@ export function ChipsRir({
   )
 }
 
-const s = StyleSheet.create({
-  opciones: { flexDirection: "row", flexWrap: "wrap", gap: 6 },
-  chip: {
-    minWidth: 46,
-    minHeight: 48,
-    flexGrow: 1,
-    borderRadius: radio.celda,
-    borderWidth: 1,
-    borderColor: tema.bordeFuerte,
-    backgroundColor: tema.superficie,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  elegido: { backgroundColor: tema.acentoSuave, borderColor: tema.acento },
-  objetivo: { borderColor: tema.acento, borderStyle: "dashed" },
-  bajo: { borderColor: tema.aviso, borderStyle: "dashed" },
-  texto: {
-    color: tema.texto,
-    fontFamily: tema.fuenteSemi,
-    fontSize: 17,
-    fontVariant: ["tabular-nums"],
-  },
-  textoElegido: { color: tema.acento },
-  textoBajo: { color: tema.aviso },
-  deshabilitado: { opacity: 0.5 },
-})
+const useEstilos = crearEstilos(({ tema }) =>
+  StyleSheet.create({
+    opciones: { flexDirection: "row", flexWrap: "wrap", gap: 6 },
+    chip: {
+      minWidth: 46,
+      minHeight: 48,
+      flexGrow: 1,
+      borderRadius: radio.celda,
+      borderWidth: 1,
+      borderColor: tema.bordeFuerte,
+      backgroundColor: tema.superficie,
+      alignItems: "center",
+      justifyContent: "center",
+    },
+    elegido: { backgroundColor: tema.acentoSuave, borderColor: tema.acento },
+    objetivo: { borderColor: tema.acento, borderStyle: "dashed" },
+    bajo: { borderColor: tema.aviso, borderStyle: "dashed" },
+    texto: {
+      color: tema.texto,
+      fontFamily: tema.fuenteSemi,
+      fontSize: 17,
+      fontVariant: ["tabular-nums"],
+    },
+    textoElegido: { color: tema.acento },
+    textoBajo: { color: tema.aviso },
+    deshabilitado: { opacity: 0.5 },
+  }),
+)

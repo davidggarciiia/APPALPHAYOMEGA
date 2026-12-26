@@ -222,3 +222,9 @@ it("rechaza una fecha inválida sin llamar a la API y permite vaciarla", async (
     ),
   )
 })
+
+it("permite consultar citas y saldo desde el perfil", async () => {
+  await render(<Perfil />)
+  await fireEvent.press(await screen.findByRole("button", { name: /^Mis citas/ }))
+  expect(mockPush).toHaveBeenCalledWith("/reservas")
+})

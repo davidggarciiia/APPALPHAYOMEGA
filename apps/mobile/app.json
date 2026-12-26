@@ -24,7 +24,7 @@
           "image": "./assets/video/logo-carga.png",
           "imageWidth": 288,
           "resizeMode": "contain",
-          "backgroundColor": "#0E0D0B"
+          "backgroundColor": "#08090A"
         }
       ],
       "expo-font",

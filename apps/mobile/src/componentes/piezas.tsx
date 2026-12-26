@@ -14,7 +14,7 @@ import Animated, {
   withSpring,
 } from "react-native-reanimated"
 
-import { alto, espacio, radio, tema } from "../tema"
+import { alto, espacio, radio, crearEstilos } from "../tema"
 import { INDICADOR, useMovimientoReducido } from "./movimiento"
 
 export function Chip({
@@ -30,6 +30,7 @@ export function Chip({
   deshabilitado?: boolean
   etiqueta?: string
 }): React.JSX.Element {
+  const s = useEstilos()
   return (
     <Pressable
       accessibilityRole="button"
@@ -58,6 +59,7 @@ export function Pestanas<T extends string>({
   bloquearCambio?: boolean
   variante?: "subrayado" | "pil"
 }): React.JSX.Element {
+  const s = useEstilos()
   const reducido = useMovimientoReducido()
   const scroll = useRef<ScrollViewInstance>(null)
   const [medidas, fijarMedidas] = useState<Record<string, { x: number; width: number }>>({})
@@ -122,7 +124,11 @@ export function Pestanas<T extends string>({
                   : { ...previas, [opcion.valor]: { x: posicion, width } },
               )
             }}
-            style={[s.pestana, pil && s.pestanaSegmentada]}
+            style={({ pressed }) => [
+              s.pestana,
+              pil && s.pestanaSegmentada,
+              (pressed || (bloquearCambio && !elegida)) && s.deshabilitado,
+            ]}
           >
             <Text style={[s.textoPestana, elegida && s.textoActivo]}>{opcion.texto}</Text>
           </Pressable>
@@ -141,6 +147,7 @@ export function Tarjeta({
   children: ReactNode
   variante?: VarianteTarjeta
 }): React.JSX.Element {
+  const s = useEstilos()
   return (
     <View
       testID="tarjeta"
@@ -163,6 +170,7 @@ export function Fila({
   children: ReactNode
   primera?: boolean
 }): React.JSX.Element {
+  const s = useEstilos()
   return (
     <View testID="tarjeta-fila" style={[s.fila, !primera && s.separada]}>
       {children}
@@ -170,62 +178,72 @@ export function Fila({
   )
 }
 
-const s = StyleSheet.create({
-  chip: {
-    minHeight: 40,
-    paddingHorizontal: espacio[16],
-    borderRadius: radio.pastilla,
-    borderWidth: 1,
-    borderColor: tema.bordeFuerte,
-    justifyContent: "center",
-    backgroundColor: tema.superficie,
-  },
-  chipActivo: { backgroundColor: tema.acentoSuave, borderColor: tema.acento },
-  textoChip: {
-    color: tema.textoTenue,
-    fontFamily: tema.fuenteSemi,
-    fontSize: 12,
-    textTransform: "uppercase",
-  },
-  deshabilitado: { opacity: 0.5 },
-  pestanas: { flexGrow: 0, borderBottomWidth: 1, borderBottomColor: tema.borde },
-  filaPestanas: { flexDirection: "row", gap: espacio[24] },
-  pestana: { minWidth: alto.tactil, minHeight: alto.tactil, justifyContent: "center" },
-  textoPestana: { color: tema.textoTenue, fontFamily: tema.fuenteSemi, fontSize: 16 },
-  textoActivo: { color: tema.acento },
-  indicador: {
-    position: "absolute",
-    left: 0,
-    bottom: 0,
-    width: 1,
-    height: 2,
-    backgroundColor: tema.acento,
-    transformOrigin: "left center",
-  },
-  segmentado: { borderBottomWidth: 0, borderRadius: radio.campo, backgroundColor: tema.superficie },
-  filaSegmentada: { flexGrow: 1, gap: espacio[4] },
-  pestanaSegmentada: {
-    flex: 1,
-    alignItems: "center",
-    paddingHorizontal: espacio[12],
-    borderRadius: radio.campo,
-  },
-  segmentoActivo: {
-    backgroundColor: tema.superficieAlta,
-    top: 0,
-    height: "100%",
-    borderRadius: radio.campo,
-  },
-  tarjeta: { backgroundColor: tema.superficie, borderRadius: radio.tarjeta, padding: espacio[16] },
-  lista: { padding: 0, paddingHorizontal: espacio[16] },
-  destacada: { borderWidth: 1, borderColor: tema.bordeDestacado },
-  aviso: { borderWidth: 1, borderColor: tema.avisoBorde },
-  fila: {
-    minHeight: 56,
-    paddingVertical: espacio[12],
-    flexDirection: "row",
-    gap: espacio[12],
-    alignItems: "center",
-  },
-  separada: { borderTopWidth: 1, borderTopColor: tema.borde },
-})
+const useEstilos = crearEstilos(({ tema }) =>
+  StyleSheet.create({
+    chip: {
+      minHeight: 40,
+      paddingHorizontal: espacio[16],
+      borderRadius: radio.pastilla,
+      borderWidth: 1,
+      borderColor: tema.bordeFuerte,
+      justifyContent: "center",
+      backgroundColor: tema.superficie,
+    },
+    chipActivo: { backgroundColor: tema.acentoSuave, borderColor: tema.acento },
+    textoChip: {
+      color: tema.textoTenue,
+      fontFamily: tema.fuenteSemi,
+      fontSize: 14,
+    },
+    deshabilitado: { opacity: 0.5 },
+    pestanas: { flexGrow: 0, borderBottomWidth: 1, borderBottomColor: tema.borde },
+    filaPestanas: { flexDirection: "row", gap: espacio[24] },
+    pestana: { minWidth: alto.tactil, minHeight: alto.tactil, justifyContent: "center" },
+    textoPestana: { color: tema.textoTenue, fontFamily: tema.fuenteSemi, fontSize: 16 },
+    textoActivo: { color: tema.acento },
+    indicador: {
+      position: "absolute",
+      left: 0,
+      bottom: 0,
+      width: 1,
+      height: 2,
+      backgroundColor: tema.acento,
+      transformOrigin: "left center",
+    },
+    segmentado: {
+      borderBottomWidth: 0,
+      borderRadius: radio.campo,
+      backgroundColor: tema.superficie,
+    },
+    filaSegmentada: { flexGrow: 1, gap: espacio[4] },
+    pestanaSegmentada: {
+      flexGrow: 1,
+      flexShrink: 0,
+      alignItems: "center",
+      paddingHorizontal: espacio[12],
+      borderRadius: radio.campo,
+    },
+    segmentoActivo: {
+      backgroundColor: tema.superficieAlta,
+      top: 0,
+      height: "100%",
+      borderRadius: radio.campo,
+    },
+    tarjeta: {
+      backgroundColor: tema.superficie,
+      borderRadius: radio.tarjeta,
+      padding: espacio[16],
+    },
+    lista: { padding: 0, paddingHorizontal: espacio[16] },
+    destacada: { borderWidth: 1, borderColor: tema.bordeDestacado },
+    aviso: { borderWidth: 1, borderColor: tema.avisoBorde },
+    fila: {
+      minHeight: 56,
+      paddingVertical: espacio[12],
+      flexDirection: "row",
+      gap: espacio[12],
+      alignItems: "center",
+    },
+    separada: { borderTopWidth: 1, borderTopColor: tema.borde },
+  }),
+)

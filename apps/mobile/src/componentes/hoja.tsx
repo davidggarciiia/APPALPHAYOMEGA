@@ -19,20 +19,24 @@ import Animated, {
 } from "react-native-reanimated"
 import { useSafeAreaInsets } from "react-native-safe-area-context"
 
-import { alto, espacio, radio, tema, tipo } from "../tema"
+import { alto, espacio, radio, crearEstilos } from "../tema"
 import { CURVA, HOJA, useMovimientoReducido } from "./movimiento"
 
 export function Hoja({
   visible,
   alCerrar,
   titulo,
+  listaPropia = false,
   children,
 }: {
   visible: boolean
   alCerrar: () => void
   titulo?: string
+  /** El hijo ya administra su desplazamiento vertical (p. ej., FlatList). */
+  listaPropia?: boolean
   children: ReactNode
 }): React.JSX.Element {
+  const s = useEstilos()
   const reducido = useMovimientoReducido()
   const insets = useSafeAreaInsets()
   const { height } = useWindowDimensions()
@@ -82,6 +86,7 @@ export function Hoja({
   return (
     <Modal
       testID="hoja-modal"
+      {...(Platform.OS === "web" ? { "aria-label": titulo || "Opciones" } : {})}
       visible={montada}
       transparent
       animationType="none"
@@ -113,7 +118,8 @@ export function Hoja({
             s.hoja,
             {
               maxHeight: height - insets.top - espacio[20],
-              paddingBottom: espacio[28] + insets.bottom,
+              ...(listaPropia && { height: height * 0.94 }),
+              paddingBottom: (listaPropia ? espacio[12] : espacio[28]) + insets.bottom,
             },
             hoja,
           ]}
@@ -138,54 +144,64 @@ export function Hoja({
               </Text>
             </Pressable>
           </View>
-          <ScrollView
-            testID="hoja-scroll"
-            style={s.scroll}
-            keyboardShouldPersistTaps="handled"
-            keyboardDismissMode="on-drag"
-          >
-            {visible ? children : contenido.current}
-          </ScrollView>
+          {listaPropia ? (
+            visible ? (
+              children
+            ) : (
+              contenido.current
+            )
+          ) : (
+            <ScrollView
+              testID="hoja-scroll"
+              style={s.scroll}
+              keyboardShouldPersistTaps="handled"
+              keyboardDismissMode="on-drag"
+            >
+              {visible ? children : contenido.current}
+            </ScrollView>
+          )}
         </Animated.View>
       </KeyboardAvoidingView>
     </Modal>
   )
 }
 
-const s = StyleSheet.create({
-  modal: { flex: 1, justifyContent: "flex-end" },
-  fondo: { ...StyleSheet.absoluteFill, backgroundColor: tema.scrim },
-  hoja: {
-    flexShrink: 1,
-    borderTopLeftRadius: radio.hoja,
-    borderTopRightRadius: radio.hoja,
-    borderTopWidth: 1,
-    borderColor: tema.bordeDestacado,
-    backgroundColor: tema.superficie,
-    paddingTop: espacio[12],
-    paddingHorizontal: espacio[20],
-  },
-  scroll: { flexGrow: 0, flexShrink: 1 },
-  asa: {
-    width: 40,
-    height: 4,
-    borderRadius: 2,
-    backgroundColor: tema.bordeFuerte,
-    alignSelf: "center",
-  },
-  cabecera: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: espacio[12],
-    marginBottom: espacio[12],
-  },
-  titulo: { ...tipo.titulo, flex: 1, color: tema.texto },
-  flexible: { flex: 1 },
-  cerrar: {
-    width: alto.tactil,
-    height: alto.tactil,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  cruz: { color: tema.texto, fontSize: 28, lineHeight: 32 },
-})
+const useEstilos = crearEstilos(({ tema, tipo }) =>
+  StyleSheet.create({
+    modal: { flex: 1, justifyContent: "flex-end" },
+    fondo: { ...StyleSheet.absoluteFill, backgroundColor: tema.scrim },
+    hoja: {
+      flexShrink: 1,
+      borderTopLeftRadius: radio.hoja,
+      borderTopRightRadius: radio.hoja,
+      borderTopWidth: 1,
+      borderColor: tema.bordeDestacado,
+      backgroundColor: tema.superficie,
+      paddingTop: espacio[12],
+      paddingHorizontal: espacio[20],
+    },
+    scroll: { flexGrow: 0, flexShrink: 1 },
+    asa: {
+      width: 40,
+      height: 4,
+      borderRadius: 2,
+      backgroundColor: tema.bordeFuerte,
+      alignSelf: "center",
+    },
+    cabecera: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: espacio[12],
+      marginBottom: espacio[12],
+    },
+    titulo: { ...tipo.titulo, flex: 1, color: tema.texto },
+    flexible: { flex: 1 },
+    cerrar: {
+      width: alto.tactil,
+      height: alto.tactil,
+      alignItems: "center",
+      justifyContent: "center",
+    },
+    cruz: { color: tema.texto, fontSize: 28, lineHeight: 32 },
+  }),
+)
