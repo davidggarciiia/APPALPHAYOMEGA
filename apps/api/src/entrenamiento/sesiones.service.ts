@@ -4,8 +4,6 @@ import {
   comparacionDeRevision,
   ComparacionRevisionSchema,
   type ComparacionRevision,
-  estimar1RM,
-  mejorSerieDeSesion,
   PrescripcionSchema,
   ResultadoEntrenamientoSchema,
   SesionClienteSchema,
@@ -19,7 +17,6 @@ import {
   type SemanaFicha,
   type ActividadResultados,
   type ApoyoRegistro,
-  type SerieRegistrada,
   type SesionCliente,
   type SesionEntrenador,
 } from "@alpha-omega/shared"
@@ -28,6 +25,7 @@ import { agendaPublica, fechaSql, sumarDias } from "../agenda/fechas.js"
 import type { IdentidadVerificada } from "../identity/peticion.js"
 import { PrismaService } from "../prisma/prisma.service.js"
 import { leerDocumento } from "./documentos.js"
+import { leerFuerza } from "./fuerza.js"
 import { actividadFicha, actividadResultados } from "./actividad-ficha.js"
 import { marcaAnterior } from "./marcas-anteriores.js"
 import { semanaPersonal } from "./semana-personal.js"
@@ -309,72 +307,15 @@ export class SesionesService {
     }
   }
 
-  /**
-   * «Fuerza»: mejor serie de E1 por ejercicio principal y sesión enviada,
-   * con su estimación de Epley, por frecuencia de registro.
-   */
-  async fuerza(identidad: IdentidadVerificada, clienteId: string): Promise<ProgresionFuerza> {
+  async fuerza(
+    identidad: IdentidadVerificada,
+    clienteId: string,
+    conRir = false,
+  ): Promise<ProgresionFuerza> {
     this.comprobarAcceso(identidad, clienteId)
-    const cliente = await this.prisma.usuario.findFirst({
-      where: { id: clienteId, rol: "cliente" },
-      select: { id: true },
-    })
-    if (!cliente) throw new NotFoundException("Cliente no disponible")
-    const enviadas = await this.prisma.sesionEntrenamiento.findMany({
-      where: { clienteId, resultado: { not: DbNull } },
-      select: { agenda: true, resultado: true, version: true },
-      orderBy: [{ agenda: { fechaActual: "desc" } }, { id: "asc" }],
-      take: 200,
-    })
-    const porEjercicio = new Map<
-      string,
-      { nombre: string; puntos: ProgresionFuerza["ejercicios"][number]["puntos"] }
-    >()
-    for (const enviada of enviadas.reverse()) {
-      const resultado = leerDocumento(
-        enviada.resultado,
-        ResultadoEntrenamientoSchema,
-        enviada.version,
-      )
-      const fecha = agendaPublica(enviada.agenda).fechaActual
-      const hechas = new Map(
-        resultado.series.flatMap((s) => (s.hecha ? [[s.serieId, s.valores] as const] : [])),
-      )
-      const ejerciciosEnSesion = new Map<string, { nombre: string; series: SerieRegistrada[] }>()
-      for (const ejercicio of resultado.prescripcion.ejercicios) {
-        if ((ejercicio.seccion ?? "principal") !== "principal") continue
-        const entrada = ejerciciosEnSesion.get(ejercicio.ejercicioId) ?? {
-          nombre: ejercicio.nombre,
-          series: [],
-        }
-        for (const serie of ejercicio.series) {
-          const valores = hechas.get(serie.id)
-          if (valores) entrada.series.push({ ...valores, serieId: serie.id, hecha: true })
-        }
-        ejerciciosEnSesion.set(ejercicio.ejercicioId, entrada)
-      }
-      for (const [ejercicioId, { nombre, series }] of ejerciciosEnSesion) {
-        const mejor = mejorSerieDeSesion(series)
-        const estimado = estimar1RM(mejor)
-        if (!mejor || estimado === null) continue
-        const entrada = porEjercicio.get(ejercicioId) ?? {
-          nombre,
-          puntos: [],
-        }
-        entrada.nombre = nombre
-        entrada.puntos.push({
-          fecha,
-          pesoKg: mejor.pesoKg!,
-          repeticiones: mejor.repeticiones!,
-          estimado,
-        })
-        porEjercicio.set(ejercicioId, entrada)
-      }
-    }
-    const ejercicios = [...porEjercicio.entries()]
-      .map(([ejercicioId, datos]) => ({ ejercicioId, ...datos }))
-      .sort((a, b) => b.puntos.length - a.puntos.length)
-    return { ejercicios }
+    const fuerza = await leerFuerza(this.prisma, clienteId, conRir)
+    if (!fuerza) throw new NotFoundException("Cliente no disponible")
+    return fuerza
   }
 
   async actividadResultados(

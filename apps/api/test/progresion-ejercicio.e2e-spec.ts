@@ -18,6 +18,17 @@ describe("Progresión de todos los ejercicios del cliente", () => {
     await entorno?.cerrar()
   })
 
+  it("distingue al cliente sin envíos del identificador que no existe", async () => {
+    const { app, ids, como } = entorno
+    const obtener = (id: string) =>
+      request(app.getHttpServer())
+        .get(`/entrenamiento/clientes/${id}/fuerza`)
+        .set(como("entrenador"))
+        .set("Prefer", "fuerza-con-rir")
+    expect((await obtener(ids.otro).expect(200)).body).toEqual({ ejercicios: [] })
+    await obtener(randomUUID()).expect(404)
+  })
+
   it("devuelve más de seis ejercicios enviados y excluye las series de los borradores", async () => {
     const { app, como, ids, prisma } = entorno
     const http = app.getHttpServer()
@@ -61,13 +72,13 @@ describe("Progresión de todos los ejercicios del cliente", () => {
       revisionBorrador: 0,
       registro: {
         notas: null,
-        series: prescritos.slice(desde, hasta).map((ejercicio) => ({
+        series: prescritos.slice(desde, hasta).map((ejercicio, i) => ({
           serieId: ejercicio.series[0]!.id,
           tipoMedicion: "repeticiones",
           pesoKg: 30,
           repeticiones: 10,
           hecha: true,
-          rir: 2,
+          rir: i === 6 ? null : i,
         })),
       },
     })
@@ -94,6 +105,29 @@ describe("Progresión de todos los ejercicios del cliente", () => {
       ejercicios.slice(0, 7).map((ejercicio) => ejercicio.id),
     )
     expect(fuerza.ejercicios.every(({ puntos }) => puntos[0]?.estimado === 40)).toBe(true)
+    expect(fuerza.ejercicios.every(({ puntos }) => !("rir" in puntos[0]!))).toBe(true)
+    const ruta = `/entrenamiento/clientes/${ids.cliente}/fuerza`
+    for (const rol of ["cliente", "entrenador"]) {
+      const res = await request(http)
+        .get(ruta)
+        .set(como(rol))
+        .set("Prefer", "fuerza-con-rir")
+        .expect(200)
+      expect(res.headers["cache-control"]).toContain("no-store")
+      const conRir = ProgresionFuerzaSchema.parse(res.body)
+      expect(conRir.ejercicios).toHaveLength(7)
+      expect(conRir.ejercicios.map((e) => e.puntos[0])).toEqual(
+        fuerza.ejercicios.map(({ puntos }, i) => ({ ...puntos[0], rir: i === 6 ? null : i })),
+      )
+      expect(JSON.stringify(res.body)).not.toMatch(
+        /serieId|indicaciones|prescripcion|notas|borrador/,
+      )
+    }
+    await request(http)
+      .get(`/entrenamiento/clientes/${ids.otro}/fuerza`)
+      .set(como("cliente"))
+      .set("Prefer", "fuerza-con-rir")
+      .expect(404)
     const { resultados } = ListadoResultadosSchema.parse(
       (
         await request(http)
@@ -145,7 +179,7 @@ describe("Progresión de todos los ejercicios del cliente", () => {
           series: series.map(({ id, ...valores }, n) =>
             n === 1
               ? { ...valores, serieId: id, hecha: false, omitida: true }
-              : { ...valores, serieId: id, hecha: true, rir: null },
+              : { ...valores, serieId: id, hecha: true, rir: n === 3 ? 0 : 4 },
           ),
         },
       })
@@ -161,6 +195,16 @@ describe("Progresión de todos los ejercicios del cliente", () => {
     expect(fuerza.ejercicios.find((e) => e.ejercicioId === ids.ejercicio)?.puntos).toEqual([
       { fecha: "2026-09-21", pesoKg: 62.5, repeticiones: 7, estimado: 77.1 },
     ])
+    const esfuerzo = await request(http)
+      .get(`/entrenamiento/clientes/${ids.cliente}/fuerza`)
+      .set(como("cliente"))
+      .set("Prefer", "fuerza-con-rir")
+      .expect(200)
+    expect(
+      ProgresionFuerzaSchema.parse(esfuerzo.body).ejercicios.find(
+        (e) => e.ejercicioId === ids.ejercicio,
+      )?.puntos,
+    ).toEqual([{ fecha: "2026-09-21", pesoKg: 62.5, repeticiones: 7, estimado: 77.1, rir: 0 }])
     const resumen = ResumenSemanalSchema.parse(
       (
         await request(http)
@@ -252,5 +296,67 @@ describe("Progresión de todos los ejercicios del cliente", () => {
       repeticiones: 10,
       estimado: 53.3,
     })
+  })
+  it("en dos sesiones del mismo día mantiene el orden de envío y el RIR correspondiente", async () => {
+    const { app, ids, como, plan } = entorno
+    const http = app.getHttpServer()
+    const datos = plan()
+    datos.semanaInicial = "2026-10-05"
+    datos.patron.sesiones = [plan(), plan()].map((p, i) => {
+      const s = p.patron.sesiones[0]!
+      s.nombre = i ? "Tarde" : "Mañana"
+      s.ejercicios[0]!.series = s.ejercicios[0]!.series.slice(0, 1)
+      return s
+    })
+    const asignado = PlanAsignadoSchema.parse(
+      (
+        await request(http)
+          .post(`/entrenamiento/clientes/${ids.cliente}/planes`)
+          .set(como("entrenador"))
+          .send(datos)
+          .expect(201)
+      ).body,
+    )
+    // El identificador menor se envía primero. Ordenar por UUID inverso pondría
+    // por delante la marca más reciente aunque ambas compartan día de agenda.
+    const sesiones = asignado.sesiones
+      .map((s, i) => ({
+        id: s.agenda.id,
+        serieId: datos.patron.sesiones[i]!.ejercicios[0]!.series[0]!.id,
+      }))
+      .sort((a, b) => a.id.localeCompare(b.id))
+    for (const [i, s] of sesiones.entries()) {
+      await request(http)
+        .post(`/entrenamiento/sesiones/${s.id}/enviar`)
+        .set(como("cliente"))
+        .send({
+          operacionId: randomUUID(),
+          revisionPrescripcion: 0,
+          revisionBorrador: 0,
+          registro: {
+            notas: null,
+            series: [
+              {
+                serieId: s.serieId,
+                tipoMedicion: "repeticiones",
+                pesoKg: 50,
+                repeticiones: 8,
+                hecha: true,
+                rir: i ? 5 : 0,
+              },
+            ],
+          },
+        })
+        .expect(200)
+    }
+    const respuesta = await request(http)
+      .get(`/entrenamiento/clientes/${ids.cliente}/fuerza`)
+      .set(como("cliente"))
+      .set("Prefer", "fuerza-con-rir")
+      .expect(200)
+    const puntos = ProgresionFuerzaSchema.parse(respuesta.body).ejercicios.find(
+      (e) => e.ejercicioId === ids.ejercicio,
+    )!.puntos
+    expect(puntos.filter((p) => p.fecha === datos.semanaInicial).map((p) => p.rir)).toEqual([0, 5])
   })
 })

@@ -1,5 +1,6 @@
 import { z } from "zod"
 import { FechaAgendaSchema, RevisionSchema } from "./agenda"
+import { RirSchema } from "./entrenamiento"
 
 /**
  * Seguimiento del cliente del diseño: el registro de cada día (peso en ayunas,
@@ -241,11 +242,16 @@ export const PaginaPruebasSchema = z.strictObject({
 })
 export type PaginaPruebas = z.infer<typeof PaginaPruebasSchema>
 
+/** Se pide explícitamente para que las versiones anteriores sigan recibiendo el formato original. */
+export const PREFERENCIA_FUERZA_RIR = "fuerza-con-rir"
+
 /** Mejor serie de un ejercicio en una sesión enviada, para «Fuerza». */
 export const PuntoDeFuerzaSchema = z.strictObject({
   fecha: FechaAgendaSchema,
   pesoKg: z.number(),
   repeticiones: z.number().int(),
+  /** Esfuerzo anotado en esa misma serie. El 5 se presenta como 5+. */
+  rir: RirSchema.nullable().optional(),
   /** Estimación de Epley: peso × (1 + reps / 30). */
   estimado: z.number(),
 })

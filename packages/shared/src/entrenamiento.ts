@@ -47,7 +47,7 @@ export type SeriePrescrita = z.infer<typeof SeriePrescritaSchema>
 export const SECCIONES_DE_SESION = ["calentamiento", "principal", "circuito", "final"] as const
 export const SeccionDeSesionSchema = z.enum(SECCIONES_DE_SESION)
 export type SeccionDeSesion = z.infer<typeof SeccionDeSesionSchema>
-const RirSchema = z.number().int().min(0).max(5)
+export const RirSchema = z.number().int().min(0).max(5)
 const TextoCorto = (max: number) => z.string().trim().min(1).max(max)
 const RangoRirSchema = z
   .strictObject({ min: RirSchema, max: RirSchema })

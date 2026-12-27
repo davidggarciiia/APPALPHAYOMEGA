@@ -529,3 +529,14 @@ test("sugerencia: sin subida prescrita usa 5 kg inferior y 2,5 kg superior", () 
     incrementoKg: 1.25,
   })
 })
+
+test("Fuerza conserva el formato anterior y admite solo el RIR de la escala del registro", () => {
+  const base = { fecha: "2026-09-21", pesoKg: 62.5, repeticiones: 7, estimado: 77.1 }
+  const esquema = progresion.PuntoDeFuerzaSchema
+  assert.deepEqual(esquema.parse(base), base)
+  for (const rir of [null, 0, 1, 2, 3, 4, 5])
+    assert.deepEqual(esquema.parse({ ...base, rir }), { ...base, rir })
+  for (const rir of [-1, 0.5, 6, "5+"])
+    assert.equal(esquema.safeParse({ ...base, rir }).success, false)
+  assert.equal(esquema.safeParse({ ...base, notas: "privadas" }).success, false)
+})

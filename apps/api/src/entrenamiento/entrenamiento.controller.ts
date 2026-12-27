@@ -44,6 +44,7 @@ import {
   PREFERENCIA_ENTREGAS,
   type ActividadResultados,
   PREFERENCIA_INICIOS,
+  PREFERENCIA_FUERZA_RIR,
   type PlanAsignado,
   type SesionCliente,
   type EstadoSesionCliente,
@@ -241,12 +242,18 @@ export class EntrenamientoController {
   }
 
   @Roles("cliente", "entrenador")
+  @Header("Cache-Control", "private, no-store")
   @Get("clientes/:clienteId/fuerza")
   fuerza(
     @Req() peticion: PeticionAutenticada,
     @Param("clienteId", new EntradaApiPipe(z.uuid())) clienteId: string,
+    @Headers("prefer") preferencia?: string,
   ): Promise<ProgresionFuerza> {
-    return this.sesiones.fuerza(this.actor(peticion), clienteId)
+    return this.sesiones.fuerza(
+      this.actor(peticion),
+      clienteId,
+      preferencia === PREFERENCIA_FUERZA_RIR,
+    )
   }
 
   @Roles("entrenador")
