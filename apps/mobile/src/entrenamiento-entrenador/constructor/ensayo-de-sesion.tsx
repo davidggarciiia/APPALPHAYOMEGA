@@ -1,6 +1,6 @@
 import type { EjercicioPrescrito, GrupoMuscular, Prescripcion } from "@alpha-omega/shared"
 import { useMemo, useRef, useState } from "react"
-import { FlatList, StyleSheet, Text, View } from "react-native"
+import { StyleSheet, Text, View } from "react-native"
 
 import { AvisoDeshacer } from "../../componentes/aviso-deshacer"
 import { BarraAjuste } from "../../componentes/barra-ajuste"
@@ -14,6 +14,7 @@ import {
 } from "../../entrenamiento/sesion/campos-serie"
 import { porSecciones } from "../../entrenamiento/sesion/modelo"
 import { RegistroGuiado } from "../../entrenamiento/sesion/registro-guiado"
+import { TablaDelBloque } from "../../entrenamiento/tabla-del-bloque"
 import { TablaSeries, type DeshacerSerie, type FocoSerie } from "../../entrenamiento/tabla-series"
 import { crearEstilos } from "../../tema"
 
@@ -38,6 +39,8 @@ export function EnsayoDeSesion({
   const [tabla, verTabla] = useState(false)
   const [series, actualizar] = useState(() => desdePrescripcion(prescripcion).series)
   const [foco, enfocar] = useState<Foco | null>(null)
+  const [serieElegida, verSerie] = useState<string>()
+  const registros = useMemo(() => new Map(series.map((f) => [f.serieId, f])), [series])
   const [aviso, avisar] = useState<Aviso | null>(null)
   const [error, explicar] = useState<{ id: string; mensaje: string } | null>(null)
   // La guía se vuelve a montar al cambiar de ejercicio. El bloqueo sigue en la sesión.
@@ -45,11 +48,15 @@ export function EnsayoDeSesion({
   const secuencia = useRef(0)
   const actuales = useRef(series)
   const grupo = grupos.find((g) => g.seccion === (ejercicio.seccion ?? "principal"))!
-  const elegirEjercicio = (destino: EjercicioPrescrito) => {
+  const volverAGuia = (destino: EjercicioPrescrito) => {
     elegir(destino)
     enfocar(null)
     explicar(null)
     verTabla(false)
+  }
+  const elegirEjercicio = (destino: EjercicioPrescrito) => {
+    verSerie(undefined)
+    volverAGuia(destino)
   }
   const editar = (nuevo: FocoSerie | null) => {
     const original = actuales.current.find((serie) => serie.serieId === nuevo?.serieId)
@@ -78,10 +85,15 @@ export function EnsayoDeSesion({
     return true
   }
   const notificar = (nuevo: DeshacerSerie) => avisar({ ...nuevo, id: ++secuencia.current })
-  const real = series.find((r) => r.serieId === foco?.serieId)
+  const real = foco && registros.get(foco.serieId)
   const ajuste =
     foco && real
-      ? ajusteDeSerie(ejercicio, real, foco.celda, cargaDePartida(ejercicio, series, real.serieId))
+      ? ajusteDeSerie(
+          ejercicio,
+          real,
+          foco.celda,
+          cargaDePartida(ejercicio, registros, real.serieId),
+        )
       : null
   const avisoVisible = aviso && !ajuste && (
     <AvisoDeshacer
@@ -107,29 +119,43 @@ export function EnsayoDeSesion({
           <Text style={s.titulo}>Prueba de registro</Text>
           <Text style={s.aviso}>Al salir se descartan las series.</Text>
         </View>
-        {tabla && <Enlace texto="Una serie" onPress={() => elegirEjercicio(ejercicio)} />}
+        {tabla && <Enlace texto="Una serie" onPress={() => volverAGuia(ejercicio)} />}
       </View>
       {tabla ? (
         <>
-          <FlatList
-            data={grupo.ejercicios}
-            keyExtractor={(e) => e.id}
-            initialNumToRender={4}
-            maxToRenderPerBatch={4}
-            windowSize={5}
-            keyboardShouldPersistTaps="handled"
-            contentContainerStyle={s.lista}
-            renderItem={({ item }) => (
+          <TablaDelBloque
+            key={grupo.seccion}
+            ejercicios={grupo.ejercicios}
+            actual={ejercicio}
+            anteriores={grupos
+              .slice(0, grupos.indexOf(grupo))
+              .reduce((acc, g) => acc + g.ejercicios.length, 0)}
+            total={prescripcion.ejercicios.length}
+            porId={registros}
+            cabecera={null}
+            pie={null}
+            elegir={elegir}
+            enfocar={volverAGuia}
+            tabla={(item, etiqueta) => (
               <TablaSeries
                 ejercicio={item}
+                etiquetaEjercicio={etiqueta}
                 series={series}
+                indiceSeries={registros}
+                enCurso={item.id === ejercicio.id ? serieElegida : null}
                 bloqueado={!!foco}
-                cambiar={cambiar}
+                cambiar={(id, cambio) => {
+                  if (!cambiar(id, cambio)) return false
+                  elegir(item)
+                  verSerie(id)
+                  return true
+                }}
                 factorCarga={prescripcion.fase?.ajustes.factorCarga}
                 verTecnica={() => tecnica(item)}
                 enfocada={item.id === ejercicio.id ? foco : null}
                 enfocar={(serieId, celda) => {
                   elegir(item)
+                  verSerie(serieId)
                   editar({ serieId, celda })
                 }}
                 avisarDeshacer={notificar}
@@ -147,6 +173,8 @@ export function EnsayoDeSesion({
           ejercicio={ejercicio}
           prescripcion={prescripcion}
           series={series}
+          indiceSeries={registros}
+          serieInicial={serieElegida}
           zonas={zonas}
           bloqueado={false}
           noTerminar={false}
@@ -156,7 +184,8 @@ export function EnsayoDeSesion({
           enfocar={editar}
           cambiar={cambiar}
           seleccionar={elegirEjercicio}
-          tabla={() => {
+          tabla={(id) => {
+            verSerie(id)
             enfocar(null)
             verTabla(true)
           }}
@@ -216,6 +245,5 @@ const useEstilos = crearEstilos(({ tema }) =>
     textos: { flex: 1, minWidth: 0, gap: 3 },
     titulo: { fontFamily: tema.fuenteBoton, color: tema.acento, fontSize: 15 },
     aviso: { fontFamily: tema.fuenteTexto, color: tema.textoSecundario, fontSize: 13 },
-    lista: { paddingHorizontal: 18, paddingBottom: 24, gap: 24 },
   }),
 )

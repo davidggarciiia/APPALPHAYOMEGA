@@ -1967,6 +1967,15 @@ it("prueba técnica, kilos y RIR en memoria, vuelve al mismo día y no cambia la
   await pulsar(/^Registrar serie 1 .*RIR 3/)
   expect(await screen.findByRole("button", { name: /^Registrar serie 2/ })).toBeEnabled()
   expect(screen.queryByText("Terminar y enviar")).toBeNull()
+  await fireEvent.press(screen.getByRole("radio", { name: "RIR 0, por debajo del objetivo" }))
+  await pulsar("Más opciones")
+  await pulsar("Ver tabla del bloque")
+  expect(
+    await screen.findByRole("button", { name: /^RIR — Press banca, serie 2: 0/ }),
+  ).toBeEnabled()
+  await pulsar("Una serie")
+  expect(await screen.findByRole("button", { name: /^Registrar serie 2 .*RIR 0/ })).toBeEnabled()
+  expect(screen.getByRole("radio", { name: "RIR 0, por debajo del objetivo" })).toBeChecked()
   await pulsar("Volver a la vista del cliente")
   await pulsar("Probar registro Fuerza")
   expect(screen.getByRole("radio", { name: "RIR 3" })).not.toBeChecked()
