@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react"
-import { StyleSheet, Text, View } from "react-native"
+import { Platform, StyleSheet, Text, View } from "react-native"
 import {
   ETIQUETA_DE_ZONA,
   type ComparacionEjercicio,
@@ -13,11 +13,13 @@ import { Pulsable } from "../componentes/pulsable"
 import { AvisoDeError, BotonEnlace } from "../componentes/formulario"
 import type { ApiEntrenamiento } from "../entrenamiento/api"
 import { PrescripcionVisible } from "../entrenamiento/resultado"
-import { espacio, crearEstilos } from "../tema"
+import { espacio, crearEstilos, useTema } from "../tema"
 import { ErrorDePermiso, ErrorDeSesion } from "../lib/http"
 import type { ApoyoRevision } from "./use-revision-sesion"
 import { ComentariosRevision, type AvisarDeComentario } from "./comentarios-revision"
 import { BloqueRevision } from "./bloque-revision"
+import { IndiceDeRevision } from "./indice-revision"
+import { Icono } from "../componentes/iconos"
 import { resumenRevision, type IndiceRevision } from "./resumen-revision"
 import { DialogoResponder, textoDeMolestia } from "./ficha/atencion"
 import { localizarMarca, localizarPrescrito } from "./marca-revision"
@@ -27,6 +29,10 @@ export function EjerciciosRevision({
   resultado,
   apoyo,
   indice,
+  menu,
+  cerrarMenu,
+  alSaltar,
+  borradores,
   avisar,
   marca,
   prescrito,
@@ -39,6 +45,10 @@ export function EjerciciosRevision({
   resultado: ResultadoEntrenamiento
   apoyo?: ApoyoRevision
   indice?: IndiceRevision
+  menu?: boolean
+  cerrarMenu?: () => void
+  alSaltar?: () => void
+  borradores?: ReadonlySet<string>
   avisar?: AvisarDeComentario
   marca?: string
   prescrito?: string
@@ -49,6 +59,7 @@ export function EjerciciosRevision({
   sinAcceso: (causa: unknown) => void
 }): React.JSX.Element {
   const s = useEstilos()
+  const { tema } = useTema()
   const [comentarios, setComentarios] = useState<ComentarioSesion[]>(() => apoyo?.comentarios ?? [])
   const [molestias, setMolestias] = useState<Molestia[]>(() => apoyo?.molestias ?? [])
   const [comparaciones, setComparaciones] = useState<ComparacionEjercicio[]>(
@@ -163,11 +174,21 @@ export function EjerciciosRevision({
     }
   }
   const [restaurada, restaurar] = useState<string | null>(null)
-  const origen = prescrito ?? marca
-  const destacada = useMemo(
-    () => (prescrito ? localizarPrescrito(resultado, prescrito) : localizarMarca(resultado, marca)),
-    [resultado, marca, prescrito],
-  )
+  const [salto, ir] = useState<{ id: string; vez: number }>()
+  const elegir = (id: string) => {
+    if (!mapa.porId.has(id)) return
+    if (menu) cerrarMenu?.()
+    ir((anterior) => ({ id, vez: (anterior?.vez ?? 0) + 1 }))
+    alSaltar?.()
+  }
+  const origen = salto ? "indice-" + salto.vez : (prescrito ?? marca)
+  const destacada = useMemo(() => {
+    if (salto) {
+      const fila = mapa.porId.get(salto.id)
+      return fila ? { ejercicio: salto.id, numero: fila.numero, total: mapa.filas.length } : null
+    }
+    return prescrito ? localizarPrescrito(resultado, prescrito) : localizarMarca(resultado, marca)
+  }, [mapa, resultado, marca, prescrito, salto])
   const prioritaria = destacada && restaurada !== origen ? destacada : null
   const porEjercicio = useMemo(() => {
     const porSerie = new Map(comparaciones.map((fila) => [fila.serieId, fila]))
@@ -227,8 +248,39 @@ export function EjerciciosRevision({
     }
     return { generales, incidencias, mensajes }
   }, [mapa, molestias, comentarios])
+  const pendientes = molestias.filter(
+    (m) =>
+      m.estado === "abierta" && m.ejercicioPrescritoId && mapa.porId.has(m.ejercicioPrescritoId),
+  )
+  const siguiente = pendientes.find((m) => m.ejercicioPrescritoId !== prioritaria?.ejercicio)
+  const etiqueta =
+    pendientes.length === 1
+      ? "Ver 1 molestia pendiente"
+      : `Ver ${pendientes.length} molestias pendientes`
   return (
     <View style={s.contenido}>
+      {menu !== undefined && cerrarMenu && (
+        <IndiceDeRevision
+          visible={menu}
+          cerrar={cerrarMenu}
+          elegir={elegir}
+          filas={mapa.filas}
+          incidencias={incidencias}
+          mensajes={mensajes}
+          borradores={borradores ?? VACIO}
+        />
+      )}
+      {siguiente?.ejercicioPrescritoId && mapa.filas.length > 3 && (
+        <Pulsable
+          accessibilityLabel={Platform.OS === "web" ? undefined : etiqueta}
+          style={s.pendiente}
+          onPress={() => elegir(siguiente.ejercicioPrescritoId!)}
+        >
+          <Icono nombre="aviso" color={tema.aviso} tamano={20} />
+          <Text style={s.pendienteTexto}>{etiqueta}</Text>
+          <Icono nombre="adelante" color={tema.aviso} tamano={16} />
+        </Pulsable>
+      )}
       {error !== "" && (
         <View>
           <AvisoDeError mensaje={error} />
@@ -240,9 +292,9 @@ export function EjerciciosRevision({
         </View>
       )}
       {prioritaria && (
-        <Aparicion style={s.origen}>
+        <Aparicion key={origen} style={s.origen}>
           <Text style={s.posicion}>
-            {prescrito ? "Ejercicio" : "Mejor serie · Ejercicio"} {prioritaria.numero}/
+            {salto || prescrito ? "Ejercicio" : "Mejor serie · Ejercicio"} {prioritaria.numero}/
             {prioritaria.total}
           </Text>
           <Pulsable onPress={() => restaurar(origen ?? null)} style={s.comentar}>
@@ -308,9 +360,21 @@ export function EjerciciosRevision({
   )
 }
 
+const VACIO: ReadonlySet<string> = new Set()
 const useEstilos = crearEstilos(({ tipo, tema }) =>
   StyleSheet.create({
     contenido: { gap: espacio[16] },
+    pendiente: {
+      minHeight: 46,
+      flexDirection: "row",
+      alignItems: "center",
+      paddingHorizontal: 12,
+      paddingVertical: 8,
+      backgroundColor: tema.superficie,
+      gap: 9,
+      borderRadius: 12,
+    },
+    pendienteTexto: { ...tipo.secundario, flex: 1, color: tema.aviso, fontFamily: tema.fuenteSemi },
     origen: {
       flexDirection: "row",
       alignItems: "center",

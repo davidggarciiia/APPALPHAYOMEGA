@@ -1,12 +1,21 @@
 import { useCallback, useEffect, useMemo, useRef, useState, memo } from "react"
 import { useRouter } from "expo-router"
-import { KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text, View } from "react-native"
+import {
+  KeyboardAvoidingView,
+  Platform,
+  ScrollView,
+  type ScrollViewInstance,
+  StyleSheet,
+  Text,
+  View,
+} from "react-native"
 import { SafeAreaView } from "react-native-safe-area-context"
 
 import type { ApiEntrenamiento } from "../entrenamiento/api"
 import { AvisoDeError, BotonEnlace } from "../componentes/formulario"
 import { Esqueleto, GrupoEsqueletos } from "../componentes/esqueleto"
 import { Icono } from "../componentes/iconos"
+import { FlechaDesplegable } from "../componentes/flecha-desplegable"
 import { espacio, crearEstilos, useTema } from "../tema"
 import { useRevisionSesion } from "./use-revision-sesion"
 import { cierreAlDesplazar } from "../componentes/cierre-teclado"
@@ -27,21 +36,24 @@ const diaDeSesion = new Intl.DateTimeFormat("es-ES", {
   timeZone: "UTC",
 })
 function useSalidaDeComentarios(activa: boolean) {
-  const estados = useRef(new Map<string | null, EstadoComentario>())
-  const [estado, cambiar] = useState<EstadoComentario>("limpio")
+  const [estados, cambiar] = useState<ReadonlyMap<string | null, EstadoComentario>>(() => new Map())
   const avisar = useCallback((id: string | null, actual: EstadoComentario) => {
-    const lista = estados.current
-    if (actual === "limpio") lista.delete(id)
-    else lista.set(id, actual)
-    cambiar(
-      !lista.size ? "limpio" : [...lista.values()].includes("pendiente") ? "pendiente" : "borrador",
-    )
+    cambiar((anterior) => {
+      if ((anterior.get(id) ?? "limpio") === actual) return anterior
+      const lista = new Map(anterior)
+      if (actual === "limpio") lista.delete(id)
+      else lista.set(id, actual)
+      return lista
+    })
   }, [])
   useEffect(() => {
-    if (activa) return
-    estados.current.clear()
-    cambiar("limpio")
+    if (!activa) cambiar((anterior) => (anterior.size ? new Map() : anterior))
   }, [activa])
+  const estado = !estados.size
+    ? "limpio"
+    : [...estados.values()].includes("pendiente")
+      ? "pendiente"
+      : "borrador"
   const { proteger, proteccion } = useSalidaProtegida(
     activa && estado !== "limpio",
     estado === "pendiente"
@@ -59,7 +71,7 @@ function useSalidaDeComentarios(activa: boolean) {
           cancelar: "Seguir escribiendo",
         },
   )
-  return { avisar, proteger, proteccion }
+  return { avisar, proteger, proteccion, estados }
 }
 
 type Propiedades = {
@@ -97,7 +109,22 @@ function RevisionSesion({
   }
   const fecha = sesion && diaDeSesion.format(new Date(`${sesion.agenda.fechaActual}T00:00:00Z`))
   const indice = useMemo(() => (resultado ? resumenRevision(resultado) : undefined), [resultado])
-  const { avisar, proteger, proteccion } = useSalidaDeComentarios(!!resultado)
+  const { avisar, proteger, proteccion, estados } = useSalidaDeComentarios(!!resultado)
+  const scroll = useRef<ScrollViewInstance>(null)
+  const [menu, mostrarMenu] = useState<boolean>()
+  const cerrarMenu = useCallback(() => mostrarMenu(false), [])
+  const ajustarPosicion = useCallback(() => {
+    // La lista se reordena debajo del selector. No animar todo el trayecto de vuelta.
+    scroll.current?.scrollTo({ y: 0, animated: false })
+  }, [])
+  useEffect(() => {
+    if (!resultado) mostrarMenu(undefined)
+  }, [resultado])
+  const borradores = useMemo(
+    () =>
+      menu ? new Set([...estados.keys()].filter((id): id is string => id !== null)) : undefined,
+    [menu, estados],
+  )
   // Solo las API anteriores necesitan el nombre recibido de la pantalla de origen.
   const nombreVisible = sesion ? sesion.nombreCliente || nombreCliente?.trim() || "Cliente" : ""
   const resumen =
@@ -125,8 +152,19 @@ function RevisionSesion({
           <Text style={[s.tenue, s.cliente]} numberOfLines={2}>
             {nombreVisible}
           </Text>
+          {indice && indice.filas.length > 3 && (
+            <Pulsable
+              onPress={() => mostrarMenu(true)}
+              accessibilityState={{ expanded: !!menu }}
+              style={s.indice}
+            >
+              <Text style={s.etiquetaIndice}>{indice.filas.length} ejercicios</Text>
+              <FlechaDesplegable abierta={!!menu} />
+            </Pulsable>
+          )}
         </View>
         <ScrollView
+          ref={scroll}
           style={s.pantalla}
           contentContainerStyle={s.contenido}
           keyboardShouldPersistTaps="handled"
@@ -159,6 +197,10 @@ function RevisionSesion({
               {resultado ? (
                 <Ejercicios
                   indice={indice}
+                  menu={menu}
+                  cerrarMenu={cerrarMenu}
+                  alSaltar={ajustarPosicion}
+                  borradores={borradores}
                   avisar={avisar}
                   resultado={resultado}
                   apoyo={apoyo}
@@ -221,6 +263,23 @@ const useEstilos = crearEstilos(({ tipo, tema }) =>
   StyleSheet.create({
     pantalla: { flex: 1 },
     avance: { height: 3, backgroundColor: tema.borde, borderRadius: 2, overflow: "hidden" },
+    indice: {
+      minHeight: 44,
+      backgroundColor: tema.superficie,
+      maxWidth: "50%",
+      flexDirection: "row",
+      alignItems: "center",
+      paddingHorizontal: 10,
+      gap: 6,
+      borderRadius: 14,
+    },
+    etiquetaIndice: {
+      ...tipo.secundario,
+      ...tipo.cifras,
+      color: tema.acento,
+      fontFamily: tema.fuenteSemi,
+      flexShrink: 1,
+    },
     barraSuperior: {
       maxWidth: 820,
       width: "100%",

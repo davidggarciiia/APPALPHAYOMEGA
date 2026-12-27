@@ -8,7 +8,7 @@ import { Pulsable } from "../componentes/pulsable"
 import type { ApiEntrenamiento } from "../entrenamiento/api"
 import { valoresDeFila } from "../entrenamiento/resultado"
 import { rirLegible } from "../entrenamiento/rir"
-import { resumenPrescrito } from "../entrenamiento/sesion/modelo"
+import { resumenPrescrito, textoRir } from "../entrenamiento/sesion/modelo"
 import { crearEstilos, useTema } from "../tema"
 import {
   ComentariosRevision,
@@ -37,10 +37,11 @@ type Propiedades = {
 
 function detalleBreve(fila: FilaRevision): string {
   const primera = fila.primera
-  const avance = `${fila.hechas}/${fila.ejercicio.series.length} series`
-  if (!primera) return fila.omitidas === fila.ejercicio.series.length ? "Todas omitidas" : avance
-  const rir = primera.rir == null ? "" : " · RIR " + rirLegible(primera.rir)
-  return `${avance} · 1.ª hecha · ${valoresDeFila(primera)}${rir}`
+  if (!primera)
+    return fila.omitidas === fila.ejercicio.series.length ? "Todas omitidas" : "Sin completar"
+  const { valores, numero } = primera
+  const rir = valores.rir == null ? "" : " · RIR " + rirLegible(valores.rir)
+  return `Serie ${numero} · ${valoresDeFila(valores)}${rir}`
 }
 
 /** El editor pertenece a este bloque de la pauta, incluso si hay dos con idéntico nombre. */
@@ -78,19 +79,36 @@ export function BloqueRevision({
       ? "Continuar comentario sobre "
       : "Comentar "
   const mostrarPosicion = plegable || fila.repetido || fila.seccion !== "Principal"
-  const resumen = extendida ? resumenPrescrito(e) : detalleBreve(fila)
+  const prevision = resumenPrescrito(e)
+  const resumen = extendida
+    ? prevision.includes(" / ")
+      ? [`${e.series.length} series`, textoRir(e.rir), e.descanso].filter(Boolean).join(" · ")
+      : prevision
+    : detalleBreve(fila)
+  const insignia = mostrarPosicion && fontScale <= 1.35
   const cabecera = (
     <>
-      <MiniaturaEjercicio nombre={e.nombre} compacta />
+      <View>
+        <MiniaturaEjercicio nombre={e.nombre} compacta />
+        {insignia && <Text style={s.orden}>{numero}</Text>}
+      </View>
       <View style={s.identidad}>
-        {mostrarPosicion && (
+        {mostrarPosicion && (!insignia || fila.seccion !== "Principal") && (
           <Text style={s.posicion}>
-            {numero} · {fila.seccion}
+            {!insignia ? numero + " · " : ""}
+            {fila.seccion}
           </Text>
         )}
-        <Text style={s.nombre} accessibilityRole="header">
-          {e.nombre}
-        </Text>
+        <View style={s.nombreYCantidad}>
+          <Text style={s.nombre} accessibilityRole="header">
+            {e.nombre}
+          </Text>
+          {!extendida && (
+            <Text style={[s.cuenta, fila.hechas < e.series.length && s.aviso]}>
+              {fila.hechas}/{e.series.length}
+            </Text>
+          )}
+        </View>
         <Text style={s.detalle}>{resumen}</Text>
         {!extendida && pendientes > 0 && (
           <Text style={s.aviso}>
@@ -119,7 +137,7 @@ export function BloqueRevision({
             accessibilityLabel={
               Platform.OS === "web"
                 ? undefined
-                : `Ejercicio ${numero}, ${fila.seccion}, ${e.nombre}. ${resumen.replace("RIR 5+", "RIR 5 o más")}${pendientes ? ". Molestias pendientes: " + pendientes : ""}${comentarios.length ? ". Comentarios: " + comentarios.length : ""}${hayTexto ? ". Comentario sin enviar" : ""}`
+                : `Ejercicio ${numero}, ${fila.seccion}, ${e.nombre}. ${fila.hechas} de ${e.series.length} series. ${resumen.replace("RIR 5+", "RIR 5 o más")}${pendientes ? ". Molestias pendientes: " + pendientes : ""}${comentarios.length ? ". Comentarios: " + comentarios.length : ""}${hayTexto ? ". Comentario sin enviar" : ""}`
             }
             onPress={() => {
               if (extendida) cerrar(preferencia)
@@ -194,7 +212,31 @@ const useEstilos = crearEstilos(({ tipo, tema }) =>
       borderRadius: 10,
     },
     identidad: { flex: 1, minWidth: 0, gap: 3 },
-    nombre: { ...tipo.titulo, color: tema.texto, fontSize: 18, lineHeight: 22 },
+    nombreYCantidad: { flexDirection: "row", alignItems: "center", gap: 6 },
+    nombre: {
+      ...tipo.titulo,
+      color: tema.texto,
+      fontSize: 18,
+      lineHeight: 22,
+      flex: 1,
+      minWidth: 0,
+    },
+    cuenta: { ...tipo.secundario, ...tipo.cifras, color: tema.textoSecundario },
+    orden: {
+      position: "absolute",
+      bottom: -3,
+      right: -3,
+      minWidth: 20,
+      paddingHorizontal: 3,
+      borderRadius: 6,
+      overflow: "hidden",
+      backgroundColor: tema.superficie,
+      color: tema.acento,
+      fontFamily: tema.fuenteBoton,
+      textAlign: "center",
+      fontSize: 12,
+      lineHeight: 18,
+    },
     posicion: { fontFamily: tema.fuenteSemi, fontSize: 12, lineHeight: 16, color: tema.acento },
     detalle: { ...tipo.secundario, ...tipo.cifras },
     aviso: { ...tipo.secundario, color: tema.aviso },

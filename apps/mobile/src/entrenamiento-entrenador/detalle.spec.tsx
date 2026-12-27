@@ -1091,3 +1091,154 @@ it("si llega la confirmación mientras se decide si salir, cierra el aviso sin a
   await fireEvent.press(screen.getByRole("button", { name: "Volver" }))
   expect(salir).toHaveBeenCalledTimes(1)
 })
+
+function sesionExtensa() {
+  const ejercicios = Array.from({ length: 12 }, (_, i) => ({
+    ...sesion.prescripcion.ejercicios[0]!,
+    id: "prescrito-" + i,
+    ejercicioId: i === 0 || i === 11 ? "remo" : "ejercicio-" + i,
+    nombre: i === 0 || i === 11 ? "Remo con barra" : "Alternativa " + (i + 1),
+    seccion: i === 0 ? ("calentamiento" as const) : ("principal" as const),
+    series: Array.from({ length: 9 }, (_, j) => ({
+      id: "s-" + i + "-" + j,
+      tipoMedicion: "repeticiones" as const,
+      pesoKg: 50,
+      repeticiones: 8,
+    })),
+  }))
+  const prescripcion = { ...sesion.prescripcion, ejercicios }
+  const resultado: ResultadoEntrenamiento = {
+    ...resultadoBase,
+    prescripcion,
+    series: ejercicios
+      .flatMap((e, i) =>
+        e.series.map((s, j) =>
+          j === 0 && i === 11
+            ? { serieId: s.id, hecha: false as const, omitida: true as const }
+            : {
+                serieId: s.id,
+                hecha: true as const,
+                valores: {
+                  tipoMedicion: "repeticiones" as const,
+                  pesoKg: 50 + i,
+                  repeticiones: 7 + j,
+                  rir: j === 0 ? 0 : 5,
+                },
+              },
+        ),
+      )
+      .reverse(),
+  }
+  return { prescripcion, resultado }
+}
+
+it("llega por nombre o número al bloque repetido, conserva el primer borrador y permite volver a elegir el mismo", async () => {
+  const { prescripcion, resultado } = sesionExtensa()
+  const comentar = jest.fn(async (_: string, datos: Parameters<ApiEntrenamiento["comentar"]>[1]) =>
+    comentario(datos.texto, datos.ejercicioPrescritoId),
+  )
+  const api = crearApi({
+    leerEntrenador: async () => ({ ...sesion, prescripcion }),
+    resultado: async () => resultado,
+    comentar,
+  })
+  await render(
+    <DetalleEntrenador
+      id={sesion.agenda.id}
+      api={api}
+      nombreCliente="Marta"
+      salir={jest.fn()}
+      nuevoId={() => "o"}
+    />,
+  )
+  const ir = async () =>
+    fireEvent.press(await screen.findByRole("button", { name: "12 ejercicios" }))
+  expect(await screen.findByText(/98 de 99 series/)).toBeOnTheScreen()
+  expect(screen.getAllByLabelText(/^Serie \d+\. Hecho:/)).toHaveLength(4)
+  await fireEvent.press(
+    screen.getByRole("button", { name: "Comentar Remo con barra, ejercicio 1" }),
+  )
+  await fireEvent.changeText(
+    screen.getByLabelText("Comentario sobre Remo con barra, ejercicio 1"),
+    "Para el calentamiento",
+  )
+  await ir()
+  const filtro = screen.getByLabelText("Buscar ejercicio en esta sesión")
+  await fireEvent.changeText(filtro, "BÁRRA REMO")
+  expect(screen.getAllByRole("button", { name: /^Ir al ejercicio/ })).toHaveLength(2)
+  await fireEvent.press(screen.getByRole("button", { name: /^Ir al ejercicio 12, Remo con barra/ }))
+  await waitFor(() => expect(screen.queryByLabelText("Buscar ejercicio en esta sesión")).toBeNull())
+  expect(screen.getByText("Ejercicio 12/12")).toBeOnTheScreen()
+  expect(screen.queryByLabelText(/Serie de la búsqueda/)).toBeNull()
+  expect(screen.getByLabelText(/Serie 1. Hecho: Omitida/)).toBeOnTheScreen()
+  await fireEvent.press(screen.getByRole("button", { name: "Ver las 9 series de Remo con barra" }))
+  expect(screen.getAllByLabelText(/^Serie \d+\. Hecho:/)).toHaveLength(9)
+  await fireEvent.press(
+    screen.getByRole("button", { name: "Comentar Remo con barra, ejercicio 12" }),
+  )
+  await fireEvent.changeText(
+    screen.getByLabelText("Comentario sobre Remo con barra, ejercicio 12"),
+    "Solo para el último",
+  )
+  await fireEvent.press(
+    screen.getByRole("button", { name: "Enviar comentario sobre Remo con barra, ejercicio 12" }),
+  )
+  expect(comentar).toHaveBeenLastCalledWith(sesion.agenda.id, {
+    operacionId: "o",
+    texto: "Solo para el último",
+    ejercicioPrescritoId: "prescrito-11",
+  })
+  await fireEvent.press(screen.getByRole("button", { name: "Orden original" }))
+  expect(screen.getByLabelText("Comentario sobre Remo con barra, ejercicio 1")).toHaveDisplayValue(
+    "Para el calentamiento",
+  )
+  await ir()
+  await fireEvent.changeText(screen.getByLabelText("Buscar ejercicio en esta sesión"), "12")
+  expect(screen.getAllByRole("button", { name: /^Ir al ejercicio/ })).toHaveLength(1)
+  await fireEvent.press(screen.getByRole("button", { name: /^Ir al ejercicio 12, Remo con barra/ }))
+  await waitFor(() => expect(screen.queryByLabelText("Buscar ejercicio en esta sesión")).toBeNull())
+  expect(screen.getByText("Ejercicio 12/12")).toBeOnTheScreen()
+  expect(screen.getByText("Solo para el último")).toBeOnTheScreen()
+})
+
+it("localiza una molestia pendiente en un bloque cerrado y no muestra un aviso falso después de responder", async () => {
+  const { prescripcion, resultado } = sesionExtensa()
+  const molestia = {
+    id: "m",
+    sesionId: resultado.sesionId,
+    clienteId: sesion.agenda.clienteId,
+    ejercicioPrescritoId: "prescrito-6",
+    zona: "hombro",
+    intensidad: 3,
+    nivel: "ambar",
+    sintomas: [],
+    estado: "abierta",
+    ejercicio: "Alternativa 7",
+    serie: 1,
+    nota: null,
+  } as unknown as Molestia
+  const atenderMolestia = jest.fn(async () => ({
+    ...molestia,
+    estado: "atendida",
+    respuesta: "Comentémoslo hoy.",
+  }))
+  const api = crearApi({
+    leerEntrenador: async () => ({ ...sesion, prescripcion }),
+    resultado: async () => resultado,
+    molestias: async () => ({ molestias: [molestia], total: 1 }),
+    atenderMolestia,
+  })
+  await render(<DetalleEntrenador id={sesion.agenda.id} api={api} nombreCliente="Marta" />)
+  await fireEvent.press(await screen.findByRole("button", { name: "Ver 1 molestia pendiente" }))
+  expect(screen.getByText("Ejercicio 7/12")).toBeOnTheScreen()
+  expect(screen.getByText("Pendiente de ti")).toBeOnTheScreen()
+  await fireEvent.press(screen.getByRole("button", { name: /^Responder:/ }))
+  await fireEvent.changeText(
+    screen.getByLabelText("Respuesta para el cliente"),
+    "Comentémoslo hoy.",
+  )
+  await fireEvent.press(screen.getByRole("button", { name: "Enviar respuesta" }))
+  expect(atenderMolestia).toHaveBeenCalledTimes(1)
+  await fireEvent.press(screen.getByRole("button", { name: "Orden original" }))
+  expect(screen.queryByRole("button", { name: "Ver 1 molestia pendiente" })).toBeNull()
+})

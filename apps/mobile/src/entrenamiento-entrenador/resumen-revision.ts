@@ -13,7 +13,7 @@ export type FilaRevision = {
   clave: string
   repetido: boolean
   hechas: number
-  primera?: ValoresEjecutados
+  primera?: { numero: number; valores: ValoresEjecutados }
   omitidas: number
 }
 
@@ -34,13 +34,13 @@ export function resumenRevision(resultado: ResultadoEntrenamiento): IndiceRevisi
   let hechas = 0,
     total = 0
   const filas = ejercicios.map((ejercicio, i): FilaRevision => {
-    let primera: ValoresEjecutados | undefined
+    let primera: FilaRevision["primera"]
     let completadas = 0,
       omitidas = 0
-    for (const s of ejercicio.series) {
+    for (const [posicion, s] of ejercicio.series.entries()) {
       const real = porSerie.get(s.id)
       if (real?.hecha) {
-        primera ??= real.valores
+        primera ??= { numero: posicion + 1, valores: real.valores }
         completadas++
       } else if (real?.omitida) omitidas++
     }
