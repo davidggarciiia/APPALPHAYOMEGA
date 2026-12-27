@@ -146,7 +146,7 @@ it("muestra estado de E1, kg y Epley semanal, pedido y series; navega sin accion
   await fireEvent.press(screen.getByRole("button", { name: "Ajustar RIR pedido" }))
   expect(p.ajustar).toHaveBeenCalledWith("press")
   await fireEvent.press(sesion)
-  expect(p.abrirSesion).toHaveBeenCalledWith("sesion-0", "David García")
+  expect(p.abrirSesion).toHaveBeenCalledWith("sesion-0", "David García", "prescrito")
   await fireEvent.press(screen.getByRole("button", { name: "Ver más sesiones" }))
   expect(screen.getAllByTestId("sesion-progresion")).toHaveLength(5)
 })
@@ -445,4 +445,71 @@ it("una denegación tardía también retira la copia si una consulta falló ante
   await act(async () => denegar(new ErrorDePermiso()))
   await waitFor(() => expect(screen.queryByText("60 kg × 10")).toBeNull())
   expect(screen.queryByRole("button", { name: "Reintentar" })).toBeNull()
+})
+
+it("recorre semanas de fuerza, conserva la pauta más reciente y salta de vuelta al último dato", async () => {
+  const p = propiedades()
+  const progresionEjercicio = jest.fn(async () => detalleDelEjercicio())
+  await render(<ProgresionEjercicio {...p} api={{ ...p.api, progresionEjercicio }} />)
+  await screen.findByText("60 kg × 10")
+  expect(screen.getByText("RIR 5+")).toBeOnTheScreen()
+  expect(screen.getByRole("button", { name: "Semana siguiente con datos" })).toBeDisabled()
+  await fireEvent.press(screen.getByRole("button", { name: "Semana anterior con datos" }))
+  expect(screen.getByText("57,5 kg × 10")).toBeOnTheScreen()
+  expect(screen.getByText("76,7 kg")).toBeOnTheScreen()
+  expect(screen.getByText("RIR 0")).toBeOnTheScreen()
+  expect(screen.getByText("Sin semana anterior")).toBeOnTheScreen()
+  expect(screen.getByRole("button", { name: "Semana anterior con datos" })).toBeDisabled()
+  await fireEvent.press(screen.getByRole("button", { name: "Ajustar RIR pedido" }))
+  expect(p.ajustar).toHaveBeenCalledWith("press")
+  await fireEvent.press(screen.getByRole("button", { name: "Volver a la última semana" }))
+  expect(screen.getByText("60 kg × 10")).toBeOnTheScreen()
+  expect(progresionEjercicio).toHaveBeenCalledTimes(1)
+})
+it("omite semanas ausentes y conserva la fecha de la mejor serie al elegir con la gráfica", async () => {
+  const p = propiedades(0)
+  p.seguimiento.fuerza.mockResolvedValue({
+    ejercicios: [
+      {
+        ejercicioId: "press",
+        nombre: "Press inclinado",
+        puntos: [
+          { fecha: "2025-12-28", pesoKg: 50, repeticiones: 8, estimado: 63.3, rir: null },
+          { fecha: "2026-03-19", pesoKg: 52.5, repeticiones: 10, estimado: 70, rir: 2 },
+          { fecha: "2026-03-20", pesoKg: 51, repeticiones: 10, estimado: 68, rir: 0 },
+        ],
+      },
+    ],
+  })
+  await render(<ProgresionEjercicio {...p} />)
+  await screen.findByText("52,5 kg × 10")
+  expect(screen.getByText("19 mar 2026")).toBeOnTheScreen()
+  expect(screen.getByText("2 de 2")).toBeOnTheScreen()
+  await fireEvent.press(screen.getByRole("button", { name: "Semana anterior con datos" }))
+  expect(screen.getByText("28 dic 2025")).toBeOnTheScreen()
+  expect(screen.getByText("50 kg × 8")).toBeOnTheScreen()
+  expect(screen.getByText("RIR —")).toBeOnTheScreen()
+  expect(screen.getByText("1 de 2")).toBeOnTheScreen()
+  await fireEvent.press(screen.getByRole("button", { name: "Semana siguiente con datos" }))
+  expect(screen.getByText("19 mar 2026")).toBeOnTheScreen()
+})
+it("en dos bloques del mismo ejercicio entra directamente en el de mayor carga", async () => {
+  const p = propiedades(1)
+  const d = datos(1)
+  const primera = d.resultados[0]!.resultado
+  primera.prescripcion.ejercicios.push({
+    ...primera.prescripcion.ejercicios[0]!,
+    id: "otra-pauta",
+    series: [{ id: "d", tipoMedicion: "repeticiones", pesoKg: 70, repeticiones: 6 }],
+  })
+  primera.series.push({
+    serieId: "d",
+    hecha: true,
+    valores: { tipoMedicion: "repeticiones", pesoKg: 70, repeticiones: 6, rir: 5 },
+  })
+  p.api.resultados.mockResolvedValue({ resultados: d.resultados })
+  await render(<ProgresionEjercicio {...p} />)
+  await screen.findByText("70 kg × 6")
+  await fireEvent.press(screen.getByTestId("sesion-progresion"))
+  expect(p.abrirSesion).toHaveBeenCalledWith("sesion-0", "David García", "otra-pauta")
 })

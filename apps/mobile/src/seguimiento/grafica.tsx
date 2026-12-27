@@ -201,6 +201,10 @@ export function Grafica({
   )
 
   const seleccionado = seleccion ? dibujo.linea[seleccion.indice] : undefined
+  const etiqueta =
+    seleccionado && seleccion && puntos[seleccion.indice]
+      ? { ...seleccionado, valor: puntos[seleccion.indice]!.valor }
+      : undefined
   const longitud = dibujo.longitud
   const trazoAnimado = useAnimatedProps(() => ({
     strokeDashoffset: longitud * (1 - progreso.value),
@@ -304,8 +308,8 @@ export function Grafica({
                 />
                 {comparacion && (
                   <PuntoFinal
-                    cx={dibujo.final.x}
-                    cy={dibujo.final.y}
+                    cx={seleccionado?.x ?? dibujo.final.x}
+                    cy={seleccionado?.y ?? dibujo.final.y}
                     r={11}
                     fill={tema.acento}
                     fillOpacity={0.14}
@@ -325,15 +329,19 @@ export function Grafica({
                 )}
                 {comparacion && (
                   <TextoSvg
-                    testID="grafica-valor-final"
-                    x={dibujo.final.x - 10}
-                    y={Math.max(14, dibujo.final.y - 12)}
-                    textAnchor="end"
+                    testID={etiqueta ? "grafica-valor-seleccionado" : "grafica-valor-final"}
+                    x={
+                      etiqueta && etiqueta.x < ancho / 2
+                        ? etiqueta.x + 10
+                        : (etiqueta?.x ?? dibujo.final.x) - 10
+                    }
+                    y={Math.max(14, (etiqueta?.y ?? dibujo.final.y) - 12)}
+                    textAnchor={etiqueta && etiqueta.x < ancho / 2 ? "start" : "end"}
                     fontFamily={tema.fuenteTexto}
                     fontSize={12}
                     fill={tema.acento}
                   >
-                    {numero(puntos.at(-1)!.valor)}
+                    {numero(etiqueta?.valor ?? puntos.at(-1)!.valor)}
                   </TextoSvg>
                 )}
                 {!seleccionado && (

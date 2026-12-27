@@ -39,10 +39,10 @@ it("conecta la ficha, el ajuste de RIR y la revisión con el cliente y ejercicio
     pathname: "/entrenador/cliente/[id]/plan",
     params: { id: "cliente", ejercicioId: "press" },
   })
-  props.abrirSesion("sesion", "David García")
+  props.abrirSesion("sesion", "David García", "bloque-3")
   expect(mockRouter.push).toHaveBeenCalledWith({
     pathname: "/entrenamiento/[id]",
-    params: { id: "sesion", nombre: "David García" },
+    params: { id: "sesion", nombre: "David García", prescrito: "bloque-3" },
   })
 })
 

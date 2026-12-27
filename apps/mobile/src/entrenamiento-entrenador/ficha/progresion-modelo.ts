@@ -1,6 +1,7 @@
 import {
   estimar1RM,
   mejorSerieDeSemana,
+  mejorSerieDeSesion,
   type EjercicioPrescrito,
   type ListadoResultados,
   type ProgresionFuerza,
@@ -29,6 +30,17 @@ export type SesionDelEjercicio = {
   rirPorSerie: Record<string, EjercicioPrescrito["rir"]>
   /** Distingue varias apariciones sin romper la estadística conjunta de la sesión. */
   partes?: { ejercicio: EjercicioPrescrito; series: SerieRegistrada[] }[]
+}
+
+/** La revisión navega por el ID prescrito. Si un mismo ejercicio se repite,
+ * la mejor serie identifica el bloque. Para tiempo o distancia prima el primero hecho. */
+export function prescritoDeSesion(sesion: SesionDelEjercicio): string {
+  const mejor = mejorSerieDeSesion(sesion.series) ?? sesion.series.find((s) => s.hecha)
+  if (!mejor) return sesion.ejercicio.id
+  return (
+    sesion.partes?.find((p) => p.series.some((s) => s.serieId === mejor.serieId))?.ejercicio.id ??
+    sesion.ejercicio.id
+  )
 }
 
 export function esEjercicioDeProgresion(

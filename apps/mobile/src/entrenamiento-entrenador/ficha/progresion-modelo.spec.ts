@@ -5,6 +5,7 @@ import {
   conRirDelHistorial,
   historialDelEjercicio,
   indexarHistorial,
+  prescritoDeSesion,
   semanasDeFuerza,
   type SesionDelEjercicio,
 } from "./progresion-modelo"
@@ -241,4 +242,27 @@ it("separa dos bloques del mismo ejercicio, sus RIR y los movimientos ajenos en 
   })
   expect(indice.get("remo")![0]!.series.map((s) => s.serieId)).toEqual(["remo"])
   expect(indexarHistorial(resultados, new Set()).size).toBe(0)
+  expect(prescritoDeSesion(indice.get("press")![0]!)).toBe("pesada")
+})
+
+it("si solo se hizo un bloque por tiempo abre ese, y si no se hizo ninguno abre el primero", () => {
+  const inicial = {
+    serieId: "a",
+    hecha: false,
+    omitida: true,
+    tipoMedicion: "tiempo",
+    segundos: 15,
+  }
+  const posterior = { serieId: "b", hecha: true, tipoMedicion: "tiempo", segundos: 20 }
+  const sesion = {
+    ejercicio: { id: "primero" },
+    series: [inicial, posterior],
+    partes: [
+      { ejercicio: { id: "primero" }, series: [inicial] },
+      { ejercicio: { id: "segundo" }, series: [posterior] },
+    ],
+  } as SesionDelEjercicio
+  expect(prescritoDeSesion(sesion)).toBe("segundo")
+  posterior.hecha = false
+  expect(prescritoDeSesion(sesion)).toBe("primero")
 })

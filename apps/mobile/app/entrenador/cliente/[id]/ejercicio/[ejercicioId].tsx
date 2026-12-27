@@ -47,8 +47,8 @@ export default function ProgresionDelEjercicio(): React.JSX.Element {
           ajustar={(ejercicioId) =>
             abrirDetalle({ pathname: "/entrenador/cliente/[id]/plan", params: { id, ejercicioId } })
           }
-          abrirSesion={(id, nombre) =>
-            abrirDetalle({ pathname: "/entrenamiento/[id]", params: { id, nombre } })
+          abrirSesion={(id, nombre, prescrito) =>
+            abrirDetalle({ pathname: "/entrenamiento/[id]", params: { id, nombre, prescrito } })
           }
         />
       ) : (

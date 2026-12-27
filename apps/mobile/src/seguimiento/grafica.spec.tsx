@@ -247,3 +247,34 @@ it("en poco espacio diferencia el año en los dos extremos", async () => {
     "1 mar 2026",
   ])
 })
+
+it("al revisar otra semana desplaza también la etiqueta y retira el halo del último dato", async () => {
+  const grafica = (indice: number) => (
+    <Grafica
+      puntos={semanas}
+      tendencia={[]}
+      comparacion={estimados}
+      descripcion="Mejor serie semanal"
+      izquierda="12 oct"
+      derecha="26 oct"
+      seleccion={{ indice, elegir: jest.fn() }}
+    />
+  )
+  const vista = await render(grafica(0))
+  await fireEvent(screen.getByRole("image"), "layout", {
+    nativeEvent: { layout: { width: 330, height: 156 } },
+  })
+  const valor = () => screen.getByTestId("grafica-valor-seleccionado", decorativo)
+  expect(screen.queryByTestId("grafica-valor-final", decorativo)).toBeNull()
+  expect(valor().children).toEqual([
+    expect.objectContaining({ props: expect.objectContaining({ content: "57,5" }) }),
+  ])
+  await vista.rerender(grafica(1))
+  expect(valor().children).toEqual([
+    expect.objectContaining({ props: expect.objectContaining({ content: "60" }) }),
+  ])
+  await vista.rerender(grafica(2))
+  expect(valor().children).toEqual([
+    expect.objectContaining({ props: expect.objectContaining({ content: "62,5" }) }),
+  ])
+})

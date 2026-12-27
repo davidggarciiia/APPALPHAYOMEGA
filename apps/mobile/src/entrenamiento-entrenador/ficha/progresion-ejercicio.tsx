@@ -1,7 +1,7 @@
 import { useCallback, useMemo, useState } from "react"
 import { useFocusEffect } from "expo-router"
 import { Platform, StyleSheet, Text, View, useWindowDimensions } from "react-native"
-import { compararSemanas, estadoDeProgresion } from "@alpha-omega/shared"
+import { estadoDeProgresion } from "@alpha-omega/shared"
 import { AvisoDeError, BotonSecundario } from "../../componentes/formulario"
 import { Esqueleto, GrupoEsqueletos } from "../../componentes/esqueleto"
 import { Pulsable } from "../../componentes/pulsable"
@@ -14,12 +14,14 @@ import {
   type ProgresionLeida,
   type FuentesDeEjercicio,
 } from "./leer-progresion"
-import { Grafica } from "../../seguimiento/grafica"
+import { MarcaSemanal } from "./marca-semanal"
+import { MiniaturaProgresion, fotoDeProgresion } from "../../entrenamiento/miniatura-progresion"
+import { rirLegible } from "../../entrenamiento/rir"
+import { Aparicion } from "../../componentes/aparicion"
 import { alto, radio, crearEstilos } from "../../tema"
-import { DeltaProgresion, EstadoProgresion } from "./lista-progresion"
+import { EstadoProgresion } from "./lista-progresion"
 import {
-  conRirDelHistorial,
-  decimal,
+  prescritoDeSesion,
   pautaDelEjercicio,
   serieLegible,
   semanasDeFuerza,
@@ -29,7 +31,7 @@ import {
 type Propiedades = FuentesDeEjercicio & {
   volver: () => void
   ajustar: (ejercicioId: string) => void
-  abrirSesion: (sesionId: string, nombre: string) => void
+  abrirSesion: (sesionId: string, nombre: string, prescrito: string) => void
 }
 const NINGUNA: SesionDelEjercicio[] = []
 export function ProgresionEjercicio(props: Propiedades): React.JSX.Element {
@@ -86,10 +88,10 @@ function ProgresionActual({
     () => semanasDeFuerza(fuerza?.puntos ?? [], historial),
     [fuerza, historial],
   )
-  const ultima = semanas.at(-1)
-  const anterior = semanas.at(-2)
-  const comparacion = compararSemanas(ultima?.serie ?? null, anterior?.serie ?? null)
   const ejercicio = historial[0]?.ejercicio
+  const etiqueta = fuerza?.nombre ?? ejercicio?.nombre ?? "Ejercicio"
+  const estado = useMemo(() => estadoDeProgresion(historial), [historial])
+  const foto = useMemo(() => fotoDeProgresion(etiqueta), [etiqueta])
   const nombre = datos?.nombre ?? ""
   const doble =
     ejercicio &&
@@ -105,7 +107,7 @@ function ProgresionActual({
     <View style={s.contenido}>
       <View style={s.barra}>
         <BotonAtras etiqueta="Volver a la ficha" onPress={volver} />
-        <Text style={s.tenue}>{nombre}</Text>
+        <Text style={[s.tenue, { flex: 1 }]}>{nombre}</Text>
       </View>
       {error && (
         <View style={s.grupo}>
@@ -130,79 +132,44 @@ function ProgresionActual({
           </View>
         )
       ) : (
-        <View style={s.contenido}>
-          <Text style={s.titulo} accessibilityRole="header">
-            {(fuerza?.nombre ?? ejercicio?.nombre ?? "Ejercicio").toLocaleUpperCase("es")}
-          </Text>
-          <View style={s.insignias}>
-            <EstadoProgresion estado={estadoDeProgresion(historial)} />
-            {doble && <Text style={s.insignia}>Doble progresión</Text>}
-          </View>
-          {doble && mismoTope ? (
-            <Text style={s.tenue}>
-              Tope de {tope[0]} reps con RIR {ejercicio.rir?.min} en todas las series.
-            </Text>
-          ) : null}
-          {ultima && (
-            <View style={s.hero}>
-              <Text style={s.micro}>Mejor serie · {fechaLegible(ultima.fecha)}</Text>
-              <View style={s.resumen}>
-                <Text style={s.mejor}>
-                  {decimal(ultima.serie.pesoKg!)} kg × {ultima.serie.repeticiones}
-                </Text>
-                <DeltaProgresion comparacion={comparacion} />
-              </View>
-              <Grafica
-                puntos={semanas.map((p) => ({ fecha: p.semana, valor: p.serie.pesoKg! }))}
-                tendencia={[]}
-                comparacion={semanas.map((p) => ({ fecha: p.semana, valor: p.estimado }))}
-                descripcion={`${fuerza?.nombre ?? ejercicio?.nombre ?? "Ejercicio"}: mejor serie semanal y 1RM estimado en kg. ${semanas.map((p) => `${p.semana}: ${decimal(p.serie.pesoKg!)} kg; 1RM ${decimal(p.estimado)} kg`).join(". ")}`}
-                izquierda={semanas[0]!.semana}
-                derecha={ultima.semana}
-                animar
-              />
-              {semanas.length > 1 && (
-                <View style={s.leyenda}>
-                  <Text style={s.oro}>━ Mejor serie · kg</Text>
-                  <Text style={s.tenue}>┄ 1RM estimado · kg</Text>
+        <Aparicion style={s.contenido}>
+          <View style={s.identidad}>
+            {foto && <MiniaturaProgresion nombre={etiqueta} foto={foto} />}
+            <View style={s.flex}>
+              <Text style={s.titulo} accessibilityRole="header">
+                {etiqueta.toLocaleUpperCase("es")}
+              </Text>
+              {(estado || doble) && (
+                <View style={s.insignias}>
+                  <EstadoProgresion estado={estado} />
+                  {doble && <Text style={s.insignia}>Doble progresión</Text>}
                 </View>
               )}
             </View>
+          </View>
+          {semanas.length > 0 && (
+            <MarcaSemanal nombre={etiqueta} semanas={semanas} historial={historial} />
           )}
-          {(ejercicio || ultima) && (
+          {ejercicio && (
             <View style={s.tarjeta}>
-              {ejercicio && (
-                <View style={s.fila}>
-                  <View style={s.flex}>
-                    <Text style={s.tenue}>Pedido</Text>
-                    <Text style={s.texto}>{pautaDelEjercicio(ejercicio)}</Text>
-                  </View>
-                  {!error && !actualizando && (
-                    <Enlace
-                      texto="Ajustar"
-                      etiqueta="Ajustar RIR pedido"
-                      onPress={() => ajustar(ejercicioId)}
-                    />
-                  )}
-                </View>
-              )}
-              {ultima && (
-                <View style={s.fila}>
-                  <View style={s.flex}>
-                    <Text style={s.tenue}>1RM estimado</Text>
-                    <Text style={s.texto}>{ultima.estimado.toFixed(1).replace(".", ",")} kg</Text>
-                  </View>
-                  <DeltaProgresion comparacion={comparacion} estimado />
-                </View>
-              )}
               <View style={s.fila}>
-                <Text style={s.tenue}>Semana anterior</Text>
-                <Text style={s.texto}>
-                  {anterior
-                    ? `${serieLegible(anterior.serie)} · RIR ${conRirDelHistorial(anterior, historial)?.rir ?? "—"}`
-                    : "Sin semana anterior"}
-                </Text>
+                <View style={s.flex}>
+                  <Text style={s.tenue}>Última pauta registrada</Text>
+                  <Text style={s.texto}>{pautaDelEjercicio(ejercicio)}</Text>
+                </View>
+                {!error && !actualizando && (
+                  <Enlace
+                    texto="Ajustar"
+                    etiqueta="Ajustar RIR pedido"
+                    onPress={() => ajustar(ejercicioId)}
+                  />
+                )}
               </View>
+              {doble && mismoTope ? (
+                <Text style={s.tope}>
+                  Tope de {tope[0]} reps con RIR {ejercicio.rir?.min} en todas las series.
+                </Text>
+              ) : null}
             </View>
           )}
           <View style={s.grupo}>
@@ -213,7 +180,7 @@ function ProgresionActual({
                   <SesionProgresion
                     key={sesion.sesionId}
                     sesion={sesion}
-                    abrir={() => abrirSesion(sesion.sesionId, nombre)}
+                    abrir={() => abrirSesion(sesion.sesionId, nombre, prescritoDeSesion(sesion))}
                   />
                 ))}
                 {limite < historial.length && (
@@ -228,7 +195,7 @@ function ProgresionActual({
               <Text style={s.tenue}>Aún sin sesiones de este ejercicio.</Text>
             )}
           </View>
-        </View>
+        </Aparicion>
       )}
     </View>
   )
@@ -250,7 +217,7 @@ function SesionProgresion({
       const resumen = series
         .map(
           (serie, i) =>
-            `Serie ${i + 1}, ${serieLegible(serie)}${serie.hecha ? `, RIR ${serie.rir ?? "sin registrar"}` : ""}`,
+            `Serie ${i + 1}, ${serieLegible(serie)}${serie.hecha ? `, RIR ${rirLegible(serie.rir, "voz")}` : ""}`,
         )
         .join(". ")
       return (
@@ -299,7 +266,7 @@ function SesionProgresion({
                 accessibilityLabel={
                   Platform.OS === "web"
                     ? undefined
-                    : `Serie ${i + 1}, ${serieLegible(serie)}${serie.hecha ? `, RIR ${serie.rir ?? "sin registrar"}` : ""}`
+                    : `Serie ${i + 1}, ${serieLegible(serie)}${serie.hecha ? `, RIR ${rirLegible(serie.rir, "voz")}` : ""}`
                 }
               >
                 <Text style={[s.valor, !serie.hecha && s.tenue]}>{serieLegible(serie)}</Text>
@@ -314,7 +281,7 @@ function SesionProgresion({
                         : null,
                     ]}
                   >
-                    RIR {serie.rir === 5 ? "5+" : (serie.rir ?? "—")}
+                    RIR {rirLegible(serie.rir)}
                   </Text>
                 )}
               </View>
@@ -328,10 +295,11 @@ function SesionProgresion({
 
 const useEstilos = crearEstilos(({ tipo, tema }) =>
   StyleSheet.create({
-    contenido: { gap: 24 },
+    contenido: { gap: 18 },
+    identidad: { flexDirection: "row", alignItems: "center", gap: 10 },
     grupo: { gap: 12 },
     barra: { minHeight: alto.barraSuperior, flexDirection: "row", alignItems: "center", gap: 12 },
-    titulo: { ...tipo.tituloPantalla, color: tema.texto },
+    titulo: { ...tipo.tituloPantalla, fontSize: 29, lineHeight: 34, color: tema.texto },
     tenue: tipo.secundario,
     texto: { ...tipo.cuerpo, color: tema.texto, ...tipo.cifras },
     micro: { ...tipo.micro, color: tema.textoTenue },
@@ -342,24 +310,7 @@ const useEstilos = crearEstilos(({ tipo, tema }) =>
       padding: 8,
       borderRadius: radio.celda,
     },
-    hero: {
-      backgroundColor: tema.superficie,
-      borderRadius: radio.tarjeta,
-      borderWidth: 1,
-      borderColor: tema.bordeDestacado,
-      padding: 16,
-      gap: 16,
-    },
-    resumen: {
-      flexDirection: "row",
-      flexWrap: "wrap",
-      gap: 8,
-      alignItems: "center",
-      justifyContent: "space-between",
-    },
-    mejor: { ...tipo.heroCompacto, fontSize: 48, lineHeight: 52, ...tipo.cifras },
-    leyenda: { flexDirection: "row", flexWrap: "wrap", gap: 16 },
-    oro: { ...tipo.secundario, color: tema.acento },
+    tope: { ...tipo.secundario, paddingBottom: 14 },
     tarjeta: {
       backgroundColor: tema.superficie,
       borderRadius: radio.tarjeta,
@@ -372,10 +323,8 @@ const useEstilos = crearEstilos(({ tipo, tema }) =>
       alignItems: "center",
       justifyContent: "space-between",
       gap: 12,
-      borderBottomWidth: 1,
-      borderBottomColor: tema.borde,
     },
-    flex: { flex: 1, gap: 4 },
+    flex: { flex: 1, minWidth: 0, gap: 5 },
     sesion: { backgroundColor: tema.superficie, borderRadius: radio.tarjeta, padding: 16, gap: 16 },
     cabeceraSesion: { gap: 4 },
     parte: { gap: 8 },
