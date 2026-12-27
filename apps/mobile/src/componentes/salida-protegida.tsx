@@ -75,6 +75,7 @@ export function useSalidaProtegida(
         )}
         <Dialogo
           visible={preguntando}
+          descarte
           titulo={textos.titulo}
           texto={textos.texto}
           confirmar={textos.confirmar}

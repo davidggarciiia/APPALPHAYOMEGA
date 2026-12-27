@@ -78,6 +78,7 @@ export function Dialogo({
   alCancelar,
   hoja = false,
   peligro = false,
+  descarte = false,
   ocupado = false,
   children,
 }: {
@@ -90,6 +91,8 @@ export function Dialogo({
   alCancelar: () => void
   hoja?: boolean
   peligro?: boolean
+  /** Al poder perder cambios, continuar la edición es la acción inicial y destacada. */
+  descarte?: boolean
   ocupado?: boolean
   children?: ReactNode
 }): React.JSX.Element {
@@ -131,7 +134,7 @@ export function Dialogo({
       : [{ scale: reducido ? 1 : 0.96 + 0.04 * apertura.value }],
   }))
   const scrim = useAnimatedStyle(() => ({ opacity: fondo.value }))
-  const Confirmar = peligro ? BotonDestructivo : BotonPrincipal
+  const Confirmar = peligro || descarte ? BotonDestructivo : BotonPrincipal
   return (
     <Modal
       testID="dialogo-modal"
@@ -160,8 +163,16 @@ export function Dialogo({
             </Text>
             <Text style={s.texto}>{texto}</Text>
             {children}
+            {descarte && (
+              <BotonPrincipal
+                texto={cancelar}
+                onPress={alCancelar}
+                deshabilitado={ocupado}
+                sinMargen
+              />
+            )}
             <Confirmar texto={confirmar} onPress={alConfirmar} ocupado={ocupado} sinMargen />
-            {desdeAbajo ? (
+            {descarte ? null : desdeAbajo ? (
               <BotonEnlace texto={cancelar} onPress={alCancelar} deshabilitado={ocupado} />
             ) : (
               <BotonSecundario
