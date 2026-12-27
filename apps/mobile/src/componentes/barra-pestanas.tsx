@@ -169,7 +169,7 @@ function Pestana({
       accessibilityLabel={destino.nombre}
       accessibilityState={{ selected: activa, ...(cargando && { busy: true }) }}
       onPress={alPulsar}
-      style={s.destino}
+      style={({ pressed }) => [s.destino, pressed && s.elegida]}
     >
       {cargando ? (
         <Icono nombre="reloj" color={tema.acento} />
@@ -227,6 +227,7 @@ const useEstilos = crearEstilos(({ tema, claro }) =>
     pulsado: { transform: [{ scale: 0.94 }] },
     barra: { flexDirection: "row", minHeight: alto.barraPestanas, width: "100%" },
     indicador: { position: "absolute", top: 0, left: 0, width: 32, height: 3 },
+    elegida: { backgroundColor: tema.suave, borderRadius: 12 },
     destino: {
       flex: 1,
       minWidth: 0,

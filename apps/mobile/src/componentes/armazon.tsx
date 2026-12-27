@@ -7,6 +7,7 @@ import logotipo from "../../assets/logotipo.png"
 import { useSesion } from "../sesion"
 import { crearEstilos, marca, useTema } from "../tema"
 import { Icono, type NombreIcono } from "./iconos"
+import { ContenidoSeccion } from "./contenido-seccion"
 import { useAbrirSeccion } from "./use-abrir-seccion"
 import { Aviso } from "./aviso"
 import { Pulsable } from "./pulsable"
@@ -337,7 +338,10 @@ export function Armazon({ children }: { children: ReactNode }): React.JSX.Elemen
               </>
             )}
           </SafeAreaView>
-          <View style={s.contenido}>
+          <ContenidoSeccion
+            indice={enPrincipal ? destinos.findIndex((d) => d.ruta === ruta) : -1}
+            style={s.contenido}
+          >
             {children}
             {reintentar && (
               <View style={s.avisoSeccion}>
@@ -348,7 +352,7 @@ export function Armazon({ children }: { children: ReactNode }): React.JSX.Elemen
                 />
               </View>
             )}
-          </View>
+          </ContenidoSeccion>
           {!escritorio && (
             <SafeAreaView
               edges={["bottom", "left", "right"]}
@@ -451,6 +455,6 @@ const useEstilos = crearEstilos(({ fondoDeMarca, tema, tipo }) =>
     textoMenu: { color: tema.textoTenue, fontFamily: tema.fuenteSemi, fontSize: 15 },
     textoMenuActivo: { color: tema.acento, fontFamily: tema.fuenteBoton },
     cuenta: { marginTop: "auto" },
-    principalEscritorio: { flex: 1, minWidth: 0 },
+    principalEscritorio: { flex: 1, minWidth: 0, overflow: "hidden" },
   }),
 )
