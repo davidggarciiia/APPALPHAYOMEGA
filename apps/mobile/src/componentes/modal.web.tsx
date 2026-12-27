@@ -61,7 +61,7 @@ function useAislamiento(id?: VentanaAbierta) {
 export function PlanoPrincipal({ children }: { children: ReactNode }): React.JSX.Element {
   const aislamiento = useAislamiento()
   return (
-    <View role="main" style={{ flex: 1 }} {...aislamiento}>
+    <View style={{ flex: 1 }} {...aislamiento}>
       {children}
     </View>
   )

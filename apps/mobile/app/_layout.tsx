@@ -89,10 +89,10 @@ function RedireccionDeSesion(): null {
 
 function PantallaConSesion({ children }: { children: ReactNode }): React.JSX.Element {
   return (
-    <PlanoPrincipal>
+    <View role="main" style={{ flex: 1 }}>
       <RedireccionDeSesion />
       {children}
-    </PlanoPrincipal>
+    </View>
   )
 }
 
@@ -222,7 +222,11 @@ function Raiz() {
     <>
       <ProveedorDeSesion>
         <StatusBar style={claro ? "dark" : "light"} />
-        {fuentesListas && <Enrutador />}
+        {fuentesListas && (
+          <PlanoPrincipal>
+            <Enrutador />
+          </PlanoPrincipal>
+        )}
         <EsperaDeSesion alComprobar={fijarSesionComprobada} />
       </ProveedorDeSesion>
       {/* La intro vive fuera del árbol que se remonta al cambiar de cuenta. */}
