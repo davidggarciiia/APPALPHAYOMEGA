@@ -18,7 +18,7 @@ import type { ApiMedios } from "./medios-api"
 import { agrupar, AVANCE, parejaInicial, VISTAS, VISTAS_ESTANDAR, type Grupo } from "./poses"
 import { ParDeFotos } from "./superposicion-fotos"
 import { Pulsable } from "../componentes/pulsable"
-import { Hoja } from "../componentes/hoja"
+import { SelectorFechaFoto } from "./selector-fecha-foto"
 import { Icono } from "../componentes/iconos"
 
 type Api = Pick<ApiMedios, "acceso" | "borrar">
@@ -424,7 +424,7 @@ function PanelFoto({
   pedirBorrado: (etiqueta: string) => void
   reintentarBorrado: () => void
 }): React.JSX.Element {
-  const { degradadoOro, tema } = useTema()
+  const { tema } = useTema()
   const [mostrarFechas, mostrar] = useState(false)
   const fechaElegida = grupo.rotulos.get(foto.id)!
   const tituloSelector = `Fecha de la ${hueco} foto`
@@ -453,49 +453,14 @@ function PanelFoto({
             </View>
           </Pulsable>
           {mostrarFechas && (
-            <Hoja visible titulo={tituloSelector} alCerrar={() => mostrar(false)}>
-              <View
-                accessibilityRole="radiogroup"
-                accessibilityLabel={`Opciones de la ${hueco} foto`}
-                style={s.fechas}
-              >
-                {[...grupo.fotos].reverse().map((f) => {
-                  const opcion = grupo.rotulos.get(f.id)!
-                  const marcada = f.id === foto.id
-                  // La fecha que ya ocupa la otra foto no se compara consigo misma.
-                  const ocupada = f.id === otra.id
-                  return (
-                    <Pressable
-                      key={f.id}
-                      accessibilityRole="radio"
-                      aria-checked={marcada}
-                      accessibilityLabel={
-                        retirada(f) ? `${opcion.accesible}, foto retirada` : opcion.accesible
-                      }
-                      accessibilityState={{ checked: marcada, disabled: ocupada }}
-                      disabled={ocupada}
-                      onPress={() => {
-                        mostrar(false)
-                        elegir(f.id)
-                      }}
-                      style={[
-                        s.fecha,
-                        marcada && [s.fechaElegida, degradadoOro],
-                        ocupada && s.fechaOcupada,
-                      ]}
-                    >
-                      <Text style={[s.textoFecha, marcada && s.textoFechaElegida]}>
-                        {opcion.texto}
-                      </Text>
-                      {ocupada && <Text style={s.autor}>Ya elegida en la otra foto</Text>}
-                      {retirada(f) && (
-                        <Text style={[s.autor, marcada && s.textoFechaElegida]}>Foto retirada</Text>
-                      )}
-                    </Pressable>
-                  )
-                })}
-              </View>
-            </Hoja>
+            <SelectorFechaFoto
+              grupo={grupo}
+              hueco={hueco}
+              elegida={foto.id}
+              ocupada={otra.id}
+              elegir={elegir}
+              cerrar={() => mostrar(false)}
+            />
           )}
         </>
       )}
@@ -885,21 +850,6 @@ const useEstilos = crearEstilos(({ tema }) =>
     },
     desplegar: { transform: [{ rotate: "90deg" }] },
     elegida: { color: tema.acento, fontFamily: tema.fuenteSemi, fontSize: 14, flexShrink: 1 },
-    fechas: { gap: 8 },
-    fecha: {
-      minHeight: 48,
-      paddingHorizontal: 14,
-      paddingVertical: 10,
-      gap: 4,
-      borderRadius: 12,
-      borderWidth: 1,
-      borderColor: tema.bordeFuerte,
-      justifyContent: "center",
-    },
-    fechaElegida: { borderColor: "transparent" },
-    fechaOcupada: { backgroundColor: tema.superficieAlta, borderColor: tema.borde },
-    textoFecha: { color: tema.texto, fontFamily: tema.fuenteSemi, fontSize: 14 },
-    textoFechaElegida: { color: tema.sobreAcento, fontFamily: tema.fuenteBoton },
     rotulo: { color: tema.texto, fontFamily: tema.fuenteBoton, fontSize: 16 },
     autor: { color: tema.textoTenue, fontFamily: tema.fuenteTexto, fontSize: 13 },
     marco: {

@@ -1137,3 +1137,53 @@ it("en la ficha compacta solo ofrece eliminar al desplegar los detalles y exige 
   ).toBeTruthy()
   expect(api.borrar).not.toHaveBeenCalled()
 })
+
+describe("elegir una toma entre muchas fechas", () => {
+  const fotos = Array.from({ length: 37 }, (_, i) =>
+    foto(i + 1, {
+      fechaToma: new Date(Date.UTC(2026, 1, 6 - i)).toISOString().slice(0, 10),
+      autor: i === 18 ? { ...ENTRENADORA, nombre: "Ángeles" } : CLIENTA,
+      estado: i === 16 ? "eliminado" : "disponible",
+    }),
+  )
+
+  it("limita los controles, pagina e identifica la fecha ya ocupada", async () => {
+    const api = apiFalsa()
+    await render(<ComparadorFotos fotos={fotos} api={api} puedeBorrar={nadie} />)
+    const opciones = within(await abrirFechas("primera"))
+    expect(opciones.getAllByRole("radio")).toHaveLength(12)
+    expect(opciones.getByRole("radio", { name: "6 feb 2026" })).toMatchObject({
+      props: { accessibilityState: { disabled: true } },
+    })
+    await fireEvent.press(screen.getByRole("button", { name: "Fechas anteriores" }))
+    const anteriores = within(await abrirFechas("primera"))
+    expect(anteriores.getByRole("radio", { name: "21 ene 2026, foto retirada" })).toBeTruthy()
+    await fireEvent.press(screen.getByRole("button", { name: "Fechas más recientes" }))
+    expect(
+      within(await abrirFechas("primera")).getByRole("radio", { name: "6 feb 2026" }),
+    ).toMatchObject({ props: { accessibilityState: { disabled: true } } })
+    expect(api.acceso).toHaveBeenCalledTimes(2)
+  })
+
+  it("busca por fecha, mes o autor sin descargar imágenes al teclear", async () => {
+    const api = apiFalsa()
+    await render(<ComparadorFotos fotos={fotos} api={api} puedeBorrar={nadie} />)
+    await abrirFechas("primera")
+    const campo = screen.getByLabelText("Buscar por fecha o autor")
+    for (const q of ["19/1", "19 enero 2026", "19 ene", "2026-01-19", "angeles"]) {
+      await fireEvent.changeText(campo, q)
+      const filas = within(await abrirFechas("primera"))
+      expect(filas.getAllByRole("radio")).toHaveLength(1)
+      expect(filas.getByRole("radio", { name: "19 ene 2026" })).toBeTruthy()
+    }
+    await fireEvent.changeText(campo, "19 febrero 2025")
+    expect(screen.getByText("No hay fotos que coincidan.")).toBeTruthy()
+    expect(api.acceso).toHaveBeenCalledTimes(2)
+    await fireEvent.changeText(campo, "19/01/2026")
+    await fireEvent.press(
+      within(await abrirFechas("primera")).getByRole("radio", { name: "19 ene 2026" }),
+    )
+    expect(await screen.findByLabelText("Frente, 19 ene 2026")).toBeTruthy()
+    expect(api.acceso).toHaveBeenCalledTimes(3)
+  })
+})
