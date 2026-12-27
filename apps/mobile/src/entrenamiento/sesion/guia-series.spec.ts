@@ -173,3 +173,10 @@ describe("disposición del registro", () => {
     expect(registroEnDosColumnas({ width, height, fontScale })).toBe(esperada)
   })
 })
+
+it("distingue el cero de un RIR sin indicar y conserva el extremo abierto", () => {
+  const datos = { peso: "52,5", valor: "9" }
+  expect(marcaDeSerie("repeticiones", datos, 0)).toBe("52,5 kg × 9 · RIR 0")
+  expect(marcaDeSerie("repeticiones", datos, 5)).toBe("52,5 kg × 9 · RIR 5+")
+  expect(marcaDeSerie("repeticiones", datos, null)).toBe("52,5 kg × 9")
+})

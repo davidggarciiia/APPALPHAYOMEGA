@@ -16,6 +16,7 @@ const PLAZO = 5000
 /** El contenedor de la pantalla lo coloca sobre la barra de ajuste. */
 export function AvisoDeshacer({
   mensaje,
+  detalle,
   alDeshacer,
   alExpirar,
   visible = true,
@@ -25,6 +26,7 @@ export function AvisoDeshacer({
   iniciadoEn,
 }: {
   mensaje: string
+  detalle?: string | null
   alDeshacer: () => void
   alExpirar?: () => void
   visible?: boolean
@@ -115,11 +117,20 @@ export function AvisoDeshacer({
     transform: [{ translateY: estatico ? 0 : 24 * (1 - apertura.value) }],
   }))
   const linea = useAnimatedStyle(() => ({ transform: [{ scaleX: avance.value }] }))
-  if (!visible || fase === "oculta") return null
+  if (!visible || detalle === null || fase === "oculta") return null
   return (
     <Animated.View style={[s.aviso, entrada]} accessibilityLiveRegion="polite">
       <View style={s.fila}>
-        <Text style={s.texto}>{mensaje}</Text>
+        {detalle ? (
+          <View style={s.resumen}>
+            <Text numberOfLines={1} style={s.titulo}>
+              {mensaje}
+            </Text>
+            <Text style={s.dato}>{detalle}</Text>
+          </View>
+        ) : (
+          <Text style={s.texto}>{mensaje}</Text>
+        )}
         <Pressable
           accessibilityRole="button"
           accessibilityLabel="Deshacer"
@@ -163,6 +174,20 @@ const useEstilos = crearEstilos(({ tema }) =>
       alignItems: "center",
       gap: espacio[12],
       paddingHorizontal: espacio[16],
+    },
+    resumen: { flex: 1, minWidth: 0, gap: 2, paddingVertical: 6 },
+    titulo: {
+      fontFamily: tema.fuenteSemi,
+      color: tema.textoSecundario,
+      fontSize: 13,
+      lineHeight: 17,
+    },
+    dato: {
+      fontFamily: tema.fuenteBoton,
+      color: tema.texto,
+      fontSize: 15,
+      lineHeight: 20,
+      fontVariant: ["tabular-nums"],
     },
     texto: {
       flex: 1,

@@ -2229,6 +2229,79 @@ describe("RegistroCliente · sesión y envío en un toque", () => {
       expect(copiaGuardada().edicion.series[2].rir).toBeUndefined()
     })
 
+    it("identifica el registro al avanzar y actualiza el RIR corregido sin alargar Deshacer", async () => {
+      await abrir()
+      jest.useFakeTimers()
+      try {
+        const marcar = (n: string) => fireEvent.press(screen.getByRole("radio", { name: n }))
+        const tocar = (name: string | RegExp) =>
+          fireEvent.press(screen.getByRole("button", { name }))
+        await marcar("RIR 2")
+        await tocar(/^Registrar serie 1/)
+        expect(screen.getByText("Serie 1 · Press banca")).toBeOnTheScreen()
+        expect(screen.getByText("40 kg × 8 · RIR 2")).toBeOnTheScreen()
+        await act(() => jest.advanceTimersByTime(2800))
+        await tocar(/^Serie 1, registrada/)
+        await marcar("RIR 0")
+        expect(screen.getByText("40 kg × 8 · RIR 0")).toBeOnTheScreen()
+        expect(screen.queryByText("40 kg × 8 · RIR 2")).toBeNull()
+        await act(() => jest.advanceTimersByTime(2250))
+        expect(screen.queryByRole("button", { name: "Deshacer" })).toBeNull()
+        expect(copiaGuardada().edicion.series[0]).toMatchObject({ hecha: true, rir: 0 })
+      } finally {
+        jest.useRealTimers()
+      }
+    })
+
+    it("el doble toque al pasar a Sentadilla no registra la primera serie del ejercicio nuevo", async () => {
+      const pauta = crearPauta()
+      pauta.prescripcion.ejercicios[0]!.series = [original.series[0]!]
+      const api = await abrir(pauta)
+      jest.useFakeTimers()
+      try {
+        const tocar = (name: string | RegExp) =>
+          fireEvent.press(screen.getByRole("button", { name }))
+        await tocar(/^Registrar serie 1/)
+        await act(() => jest.advanceTimersByTime(450))
+        await tocar("Siguiente · Sentadilla")
+        await act(() => jest.advanceTimersByTime(95))
+        await tocar(/^Registrar serie 1 — Sentadilla/)
+        expect(
+          screen.getByRole("button", { name: /^Registrar serie 1 — Sentadilla/ }),
+        ).toBeEnabled()
+        await act(() => jest.advanceTimersByTime(520))
+        expect(copiaGuardada().edicion.series[1].hecha).toBe(false)
+        await tocar(/^Registrar serie 1 — Sentadilla/)
+        await act(() => jest.advanceTimersByTime(520))
+        expect(copiaGuardada().edicion.series[1].hecha).toBe(true)
+        expect(api.enviar).not.toHaveBeenCalled()
+      } finally {
+        jest.useRealTimers()
+      }
+    })
+
+    it("ajustar el RIR permite confirmar sin esperar al terminar el cambio de ejercicio", async () => {
+      const pauta = crearPauta()
+      pauta.prescripcion.ejercicios[0]!.series = [original.series[0]!]
+      const api = await abrir(pauta)
+      jest.useFakeTimers()
+      try {
+        const tocar = (name: string | RegExp) =>
+          fireEvent.press(screen.getByRole("button", { name }))
+        await tocar(/^Registrar serie 1/)
+        await act(() => jest.advanceTimersByTime(450))
+        await tocar("Siguiente · Sentadilla")
+        await act(() => jest.advanceTimersByTime(95))
+        await fireEvent.press(screen.getByRole("radio", { name: "RIR 2" }))
+        await tocar(/^Registrar serie 1 — Sentadilla/)
+        await act(() => jest.advanceTimersByTime(520))
+        expect(copiaGuardada().edicion.series[1]).toMatchObject({ hecha: true, rir: 2 })
+        expect(api.enviar).not.toHaveBeenCalled()
+      } finally {
+        jest.useRealTimers()
+      }
+    })
+
     it("respeta el RIR final y solo cambia de ejercicio cuando se confirma el nombre", async () => {
       const pauta = crearPauta()
       pauta.prescripcion.ejercicios[0]!.series = [original.series[0]!]

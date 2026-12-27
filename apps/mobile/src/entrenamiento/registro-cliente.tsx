@@ -299,6 +299,8 @@ export function RegistroCliente({
   const [deshacer, setDeshacer] = useState<
     (DeshacerSerie & { id: number; iniciadoEn: number }) | null
   >(null)
+  // La guía se vuelve a montar al cambiar de ejercicio. El bloqueo sigue en la sesión.
+  const ultimaPulsacion = useRef(-Infinity)
   const avisoId = useRef(0)
   const intentoSerie = useRef(0)
   const reducido = useMovimientoReducido()
@@ -995,6 +997,7 @@ export function RegistroCliente({
       key={deshacer.id}
       id={deshacer.id}
       mensaje={deshacer.mensaje}
+      detalle={deshacer.detalle?.(edicion.series)}
       alDeshacer={() => {
         setDeshacer(null)
         deshacer.deshacer()
@@ -1164,6 +1167,7 @@ export function RegistroCliente({
       </View>
       {guiada && individual ? (
         <RegistroGuiado
+          ultimaPulsacion={ultimaPulsacion}
           key={individual.id}
           ejercicio={individual}
           grupos={grupos}

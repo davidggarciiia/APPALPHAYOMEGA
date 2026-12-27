@@ -39,10 +39,12 @@ export type SerieGuiada = {
 export function marcaDeSerie(
   tipo: SeriePrescrita["tipoMedicion"],
   valores: ValoresDeSerie,
+  rir?: number | null,
 ): string {
   const peso = valores.peso ? valores.peso + " kg × " : ""
   const sufijo = tipo === "repeticiones" && peso ? "" : " " + ETIQUETAS[tipo].unidad
-  return peso + valores.valor + sufijo
+  const esfuerzo = rir == null ? "" : " · RIR " + (rir === 5 ? "5+" : rir)
+  return peso + valores.valor + sufijo + esfuerzo
 }
 
 function valoresAnteriores(previos: ValoresEjecutados, conPeso: boolean): ValoresDeSerie | null {

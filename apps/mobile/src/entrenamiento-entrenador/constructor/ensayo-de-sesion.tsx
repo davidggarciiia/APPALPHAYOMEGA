@@ -40,6 +40,8 @@ export function EnsayoDeSesion({
   const [foco, enfocar] = useState<Foco | null>(null)
   const [aviso, avisar] = useState<Aviso | null>(null)
   const [error, explicar] = useState<{ id: string; mensaje: string } | null>(null)
+  // La guía se vuelve a montar al cambiar de ejercicio. El bloqueo sigue en la sesión.
+  const ultimaPulsacion = useRef(-Infinity)
   const secuencia = useRef(0)
   const actuales = useRef(series)
   const grupo = grupos.find((g) => g.seccion === (ejercicio.seccion ?? "principal"))!
@@ -86,6 +88,7 @@ export function EnsayoDeSesion({
       key={aviso.id}
       id={aviso.id}
       mensaje={aviso.mensaje}
+      detalle={aviso.detalle?.(series)}
       alExpirar={() => avisar(null)}
       alDeshacer={() => {
         avisar(null)
@@ -138,6 +141,7 @@ export function EnsayoDeSesion({
         </>
       ) : (
         <RegistroGuiado
+          ultimaPulsacion={ultimaPulsacion}
           key={ejercicio.id}
           grupos={grupos}
           ejercicio={ejercicio}

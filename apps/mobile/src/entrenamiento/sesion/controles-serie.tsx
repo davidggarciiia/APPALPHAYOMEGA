@@ -96,14 +96,12 @@ export function ControlDeValor({
   cambiar,
   escribir,
   bloqueado,
-  compacto: reducido,
 }: {
   ejercicio: EjercicioPrescrito
   serie: SerieGuiada
   celda: "peso" | "cantidad"
   cambiar: (valor: Partial<SerieReal>) => void
   escribir: () => void
-  compacto: boolean
   bloqueado: boolean
 }): React.JSX.Element {
   const s = useEstilos()
@@ -167,7 +165,9 @@ export function ControlDeValor({
         ? "Distancia (m)"
         : "Repeticiones"
   const doble = registroEnDosColumnas({ width, height, fontScale })
-  const compacto = height < 755 || (reducido && height < 915)
+  // La geometría depende de la pantalla, no de la posición de la serie.
+  const compacto = height < 915
+  const altoMinimo = (doble ? 58 : compacto ? 66 : 77) * fontScale
   // Con texto muy ampliado la cifra tiene toda la fila y los dos pasos quedan juntos.
   const dosFilas = fontScale > 1.45 || (texto.length > 6 && width < 360)
   return (
@@ -191,7 +191,12 @@ export function ControlDeValor({
           Platform.OS === "web" ? undefined : `${etiqueta} ${texto || "Anotar"} — ${contexto}`
         }
         onPress={escribir}
-        style={({ pressed }) => [s.centro, dosFilas && s.todaLaFila, pressed && s.pulsado]}
+        style={({ pressed }) => [
+          s.centro,
+          { minHeight: altoMinimo },
+          dosFilas && s.todaLaFila,
+          pressed && s.pulsado,
+        ]}
       >
         <Text style={s.campo}>{etiqueta}</Text>
         {!texto ? (
@@ -324,7 +329,7 @@ const useEstilos = crearEstilos(({ tema, tipo }) =>
       lineHeight: 59,
       textAlign: "center",
     },
-    numeroPequeno: { fontSize: 41, lineHeight: 48 },
+    numeroPequeno: { fontSize: 44, lineHeight: 48 },
     numeroLateral: { fontSize: 35, lineHeight: 40 },
     largo: { fontSize: 29, lineHeight: 38 },
     escribir: { color: tema.acento, fontFamily: tema.fuenteBoton, fontSize: 17 },

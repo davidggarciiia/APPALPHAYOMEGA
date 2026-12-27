@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from "react"
+import { useEffect, useState, type ReactNode, type RefObject } from "react"
 import {
   AccessibilityInfo,
   Pressable,
@@ -21,6 +21,7 @@ import { PortadaEjercicio } from "./identidad-ejercicio"
 import { detalleDeCircuito, type Seccion } from "./modelo"
 
 type Props = {
+  ultimaPulsacion: RefObject<number>
   grupos: Seccion[]
   ejercicio: EjercicioPrescrito
   zonas: ReadonlyMap<string, GrupoMuscular>
@@ -95,6 +96,7 @@ function Indicaciones({
 
 /** Una serie a la vez. El borrador y la validación pertenecen al mismo control que la tabla. */
 export function RegistroGuiado({
+  ultimaPulsacion,
   grupos,
   ejercicio,
   zonas,
@@ -129,7 +131,6 @@ export function RegistroGuiado({
   const [detalle, abrir] = useState<"marcas" | "opciones" | null>(null)
   const [sinFoto, mostrarContexto] = useState(false)
   const [confirmacion, confirmar] = useState("")
-  const ultimaPulsacion = useRef(-Infinity)
   useEffect(() => {
     if (foco) elegir(foco.serieId)
   }, [foco])
@@ -183,9 +184,7 @@ export function RegistroGuiado({
       ? real
       : undefined
   const siguiente = proximoEjercicio(orden, indice, series)
-  const resumen = marcaDeSerie(prescrita.tipoMedicion, valores)
-  const marca =
-    resumen + (paraRir?.rir != null ? " · RIR " + (paraRir.rir === 5 ? "5+" : paraRir.rir) : "")
+  const marca = marcaDeSerie(prescrita.tipoMedicion, valores, paraRir?.rir)
   const ajustar = (cambio: Partial<SerieReal>, serieId = real.serieId): void => {
     if (bloqueado) return
     // Una edición deliberada ya distingue el próximo registro de un doble toque.
@@ -201,7 +200,16 @@ export function RegistroGuiado({
     if (!cambiar(real.serieId, cambio)) return
     const mensaje = `Serie ${numero} ${omitir ? "omitida" : "registrada"}`
     vibrar(omitir ? "suave" : "exito")
-    avisar({ mensaje, deshacer: () => cambiar(real.serieId, { hecha: false, omitida: undefined }) })
+    avisar({
+      mensaje: `Serie ${numero} · ${ejercicio.nombre}`,
+      detalle: (registros) => {
+        const registrada = registros.find((r) => r.serieId === real.serieId)
+        if (omitir) return registrada?.omitida ? "Omitida" : null
+        if (!registrada?.hecha) return null
+        return marcaDeSerie(prescrita.tipoMedicion, registrada, registrada.rir)
+      },
+      deshacer: () => cambiar(real.serieId, { hecha: false, omitida: undefined }),
+    })
     const proxima = ejercicio.series.findIndex((p) => p.id !== real.serieId && restantes.has(p.id))
     AccessibilityInfo.announceForAccessibility(
       mensaje +
@@ -217,7 +225,8 @@ export function RegistroGuiado({
   const accion = (): void => {
     // Los toques rápidos no deben confirmar la serie siguiente por accidente.
     const ahora = Date.now()
-    if (ahora - ultimaPulsacion.current < 360) return
+    const intervalo = ahora - ultimaPulsacion.current
+    if (intervalo >= 0 && intervalo < 360) return
     ultimaPulsacion.current = ahora
     if (corregir) enfocar(corregir)
     else if (!resuelta) registrar(false)
@@ -322,18 +331,12 @@ export function RegistroGuiado({
         </Pressable>
       ) : (
         <>
-          {real.hecha && (
-            <Text style={s.hecha} accessibilityLiveRegion="polite">
-              Serie {numero} registrada · Los cambios se guardan al editar
-            </Text>
-          )}
           <View style={s.valores}>
             {conPeso && (
               <ControlDeValor
                 ejercicio={ejercicio}
                 serie={serie}
                 celda="peso"
-                compacto={numero > 1}
                 cambiar={ajustar}
                 bloqueado={bloqueado || !!foco}
                 escribir={() => enfocar({ serieId: real.serieId, celda: "peso" })}
@@ -344,7 +347,6 @@ export function RegistroGuiado({
               ejercicio={ejercicio}
               serie={serie}
               celda="cantidad"
-              compacto={numero > 1}
               cambiar={ajustar}
               bloqueado={bloqueado || !!foco}
               escribir={() => enfocar({ serieId: real.serieId, celda: "cantidad" })}
@@ -388,6 +390,11 @@ export function RegistroGuiado({
             </Text>
           )}
         </>
+      )}
+      {real.hecha && (
+        <Text style={s.hecha} accessibilityLiveRegion="polite">
+          Serie {numero} registrada · Los cambios se guardan al editar
+        </Text>
       )}
       {record && (
         <Text accessibilityLiveRegion="polite" style={s.hecha}>

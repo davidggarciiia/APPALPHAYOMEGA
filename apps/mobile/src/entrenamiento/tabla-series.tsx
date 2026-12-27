@@ -36,7 +36,12 @@ import {
 } from "./sesion/campos-serie"
 export { ajusteDeSerie, cargaDePartida, cantidadObjetivo } from "./sesion/campos-serie"
 export type FocoSerie = { serieId: string; celda: CeldaSerie }
-export type DeshacerSerie = { mensaje: string; deshacer: () => void }
+export type DeshacerSerie = {
+  mensaje: string
+  /** Una corrección durante los cinco segundos se lee del registro actual. */
+  detalle?: (series: readonly SerieReal[]) => string | null
+  deshacer: () => void
+}
 export type RecordPersonal = { serieId: string; mejora: string }
 
 function cabecera(series: SerieConDistancia[]): string {
