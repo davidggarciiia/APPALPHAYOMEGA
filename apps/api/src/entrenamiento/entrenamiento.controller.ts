@@ -32,6 +32,8 @@ import {
   type GuardarBorrador,
   type EnviarEntrenamiento,
   type Borrador,
+  type ConfirmacionBorrador,
+  PREFERENCIA_CONFIRMACION_BORRADOR,
   type ResultadoEntrenamiento,
   ConsultarSemanaSchema,
   type AsignarPlan,
@@ -139,6 +141,7 @@ export class EntrenamientoController {
 
   @Roles("cliente")
   @Get("sesiones/:id/borrador")
+  @Header("Cache-Control", "private, no-store")
   borrador(
     @Req() peticion: PeticionAutenticada,
     @Param("id", new EntradaApiPipe(z.uuid())) id: string,
@@ -148,12 +151,22 @@ export class EntrenamientoController {
 
   @Roles("cliente")
   @Put("sesiones/:id/borrador")
-  guardar(
+  @Header("Cache-Control", "private, no-store")
+  async guardar(
     @Req() peticion: PeticionAutenticada,
     @Param("id", new EntradaApiPipe(z.uuid())) id: string,
     @Body(new EntradaApiPipe(GuardarBorradorSchema)) datos: GuardarBorrador,
-  ): Promise<Borrador> {
-    return this.registros.guardar(this.actor(peticion), id, datos)
+    @Headers("prefer") preferencia?: string,
+  ): Promise<Borrador | ConfirmacionBorrador> {
+    const guardado = await this.registros.guardar(this.actor(peticion), id, datos)
+    if (preferencia !== PREFERENCIA_CONFIRMACION_BORRADOR) return guardado
+    return {
+      sesionId: id,
+      operacionId: datos.operacionId,
+      revision: guardado.revision,
+      revisionPrescripcion: guardado.revisionPrescripcion,
+      actualizadoEn: guardado.actualizadoEn,
+    }
   }
 
   @Roles("cliente")

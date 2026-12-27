@@ -289,3 +289,78 @@ it("consulta la revisión por sesión con cancelación y distingue una pauta vig
   expect(new Headers(opciones?.headers).get("Prefer")).toBe("revision-entrenador")
   expect(opciones?.signal).toBeDefined()
 })
+
+describe("Confirmación del borrador de entrenamiento", () => {
+  const sesionId = "10000000-0000-4000-8000-000000000001"
+  const operacionId = "10000000-0000-4000-8000-000000000002"
+  const acuse = {
+    sesionId,
+    operacionId,
+    revision: 13,
+    revisionPrescripcion: 3,
+    actualizadoEn: "2026-10-28T10:00:00.000Z",
+  }
+  const editar = () => ({
+    operacionId,
+    revisionBorrador: 12,
+    revisionPrescripcion: 3,
+    registro: {
+      notas: "Antes de la pausa",
+      series: [
+        {
+          serieId: "10000000-0000-4000-8000-000000000003",
+          tipoMedicion: "repeticiones" as const,
+          pesoKg: 52.5,
+          repeticiones: 9,
+          hecha: true,
+          rir: 0,
+        },
+      ],
+    },
+  })
+  it("restaura la copia exacta que salió del teléfono aunque el deportista siga editando", async () => {
+    const datos = editar()
+    fetchMock.mockResolvedValueOnce(new Response(JSON.stringify(acuse)))
+    const operacion = api.guardar(sesionId, datos)
+    datos.registro.series[0]!.pesoKg = 55
+    datos.registro.series[0]!.rir = 5
+    datos.registro.notas = "Después de la pausa"
+    const recibida = await operacion
+    expect(recibida).toEqual({
+      revision: 13,
+      revisionPrescripcion: 3,
+      actualizadoEn: acuse.actualizadoEn,
+      registro: editar().registro,
+    })
+    const [ruta, opciones] = fetchMock.mock.calls[0]!
+    expect(String(ruta)).toContain(`/entrenamiento/sesiones/${sesionId}/borrador`)
+    expect(opciones?.method).toBe("PUT")
+    expect(new Headers(opciones?.headers).get("Prefer")).toBe("confirmacion-borrador")
+    expect(JSON.parse(String(opciones?.body))).toEqual(editar())
+  })
+  it("usa el documento confirmado por el servidor anterior sin otra petición", async () => {
+    const anterior = {
+      revision: 13,
+      revisionPrescripcion: 3,
+      actualizadoEn: acuse.actualizadoEn,
+      registro: { ...editar().registro, notas: "Guardado" },
+    }
+    fetchMock.mockResolvedValueOnce(new Response(JSON.stringify(anterior)))
+    await expect(api.guardar(sesionId, editar())).resolves.toEqual(anterior)
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+  })
+  it.each([
+    { sesionId: operacionId },
+    { operacionId: sesionId },
+    { revision: 12 },
+    { revision: 14 },
+    { revisionPrescripcion: 2 },
+    { actualizadoEn: "ayer" },
+    { operacionId: undefined },
+    { registro: editar().registro },
+  ])("no confirma una respuesta desfasada, incompleta o de otra petición %p", async (cambio) => {
+    fetchMock.mockResolvedValueOnce(new Response(JSON.stringify({ ...acuse, ...cambio })))
+    await expect(api.guardar(sesionId, editar())).rejects.toThrow()
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+  })
+})

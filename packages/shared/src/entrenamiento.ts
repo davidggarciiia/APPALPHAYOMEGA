@@ -562,6 +562,16 @@ export const BorradorSchema = z.strictObject({
 })
 export type Borrador = z.infer<typeof BorradorSchema>
 
+// El PUT guarda el registro validado sin transformarlo. El cliente que conserva
+// esa copia puede pedir solo la confirmación y cotejarla antes de avanzar.
+export const PREFERENCIA_CONFIRMACION_BORRADOR = "confirmacion-borrador"
+export const ConfirmacionBorradorSchema = BorradorSchema.omit({ registro: true }).extend({
+  sesionId: z.uuid(),
+  operacionId: z.uuid(),
+})
+export type ConfirmacionBorrador = z.infer<typeof ConfirmacionBorradorSchema>
+export const RespuestaBorradorSchema = ConfirmacionBorradorSchema.or(BorradorSchema)
+
 const CamposSesionPublica = {
   agenda: SesionProgramadaSchema,
   prescripcion: PrescripcionSchema,

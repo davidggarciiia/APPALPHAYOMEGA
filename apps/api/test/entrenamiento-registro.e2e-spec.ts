@@ -544,6 +544,59 @@ describe("Borrador privado y envío atómico", () => {
     await request(app.getHttpServer()).get(`${base}/resultado`).set(como("entrenador")).expect(404)
   })
 
+  it("confirma la operación solicitada sin volver a transmitir el registro ni perder el reintento", async () => {
+    const { id, base, borrador } = await preparar()
+    const { app, como } = entorno
+    const guardar = (
+      datos: GuardarBorrador,
+      rol = "cliente",
+      preferencia = "confirmacion-borrador",
+    ) =>
+      request(app.getHttpServer())
+        .put(`${base}/borrador`)
+        .set(como(rol))
+        .set("Prefer", preferencia)
+        .send(datos)
+    const inicial = await guardar(borrador).expect(200).expect("Cache-Control", "private, no-store")
+    expect(inicial.body).toEqual({
+      sesionId: id,
+      operacionId: borrador.operacionId,
+      revision: 1,
+      revisionPrescripcion: 0,
+      actualizadoEn: expect.any(String),
+    })
+    const siguiente = {
+      ...borrador,
+      operacionId: randomUUID(),
+      revisionBorrador: 1,
+      registro: { ...borrador.registro, notas: "Segunda versión" },
+    }
+    expect((await guardar(siguiente).expect(200)).body.revision).toBe(2)
+    expect((await guardar(borrador).expect(200)).body).toEqual(inicial.body)
+    const antigua = await guardar(borrador, "cliente", "desconocida").expect(200)
+    expect(antigua.body).toEqual({
+      registro: borrador.registro,
+      revision: 1,
+      revisionPrescripcion: 0,
+      actualizadoEn: inicial.body.actualizadoEn,
+    })
+    await guardar({ ...borrador, registro: siguiente.registro }).expect(409)
+    await guardar({ ...borrador, operacionId: randomUUID() }).expect(409)
+    await guardar(borrador, "entrenador").expect(403)
+    await guardar(borrador, "otro").expect(404)
+    const actual = await request(app.getHttpServer())
+      .get(`${base}/borrador`)
+      .set(como("cliente"))
+      .expect(200)
+    expect(actual.body).toMatchObject({ revision: 2, registro: siguiente.registro })
+    await request(app.getHttpServer())
+      .post(`${base}/enviar`)
+      .set(como("cliente"))
+      .send({ ...siguiente, revisionBorrador: 2, operacionId: randomUUID() })
+      .expect(200)
+    await guardar(siguiente).expect(409)
+  })
+
   it("dos dispositivos no se pisan y una operación no acepta un cuerpo distinto", async () => {
     const { base, borrador } = await preparar()
     const { app, como } = entorno

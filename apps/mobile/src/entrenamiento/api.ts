@@ -20,7 +20,8 @@ import {
   LecturaEstadoClienteSchema,
   type LecturaEstadoCliente,
   SesionEntrenadorSchema,
-  BorradorSchema,
+  PREFERENCIA_CONFIRMACION_BORRADOR,
+  RespuestaBorradorSchema,
   GuardarBorradorSchema,
   EnviarEntrenamientoSchema,
   ResultadoEntrenamientoSchema,
@@ -188,11 +189,29 @@ export function crearApiEntrenamiento(pedir: PeticionAutenticada): ApiEntrenamie
         { signal, headers: { Prefer: PREFERENCIA_REVISION } },
       )
     },
-    guardar: (id, datos) =>
-      pedir(`/entrenamiento/sesiones/${encodeURIComponent(id)}/borrador`, BorradorSchema, {
-        method: "PUT",
-        body: JSON.stringify(GuardarBorradorSchema.parse(datos)),
-      }),
+    guardar: async (id, datos) => {
+      // La copia validada que se envía puede quedar por detrás de la edición en pantalla.
+      const peticion = GuardarBorradorSchema.parse(datos)
+      const respuesta = await pedir(
+        `/entrenamiento/sesiones/${encodeURIComponent(id)}/borrador`,
+        RespuestaBorradorSchema,
+        {
+          method: "PUT",
+          headers: { Prefer: PREFERENCIA_CONFIRMACION_BORRADOR },
+          body: JSON.stringify(peticion),
+        },
+      )
+      const { revision, revisionPrescripcion, actualizadoEn } = respuesta
+      if (
+        revision !== peticion.revisionBorrador + 1 ||
+        revisionPrescripcion !== peticion.revisionPrescripcion ||
+        ("operacionId" in respuesta &&
+          (respuesta.sesionId !== id || respuesta.operacionId !== peticion.operacionId))
+      )
+        throw new Error("No se pudo confirmar esta versión del entrenamiento.")
+      if ("registro" in respuesta) return respuesta
+      return { revision, revisionPrescripcion, actualizadoEn, registro: peticion.registro }
+    },
     enviar: (id, datos) =>
       pedir(
         `/entrenamiento/sesiones/${encodeURIComponent(id)}/enviar`,
