@@ -78,6 +78,45 @@ const ejercicio: EjercicioPrescrito = {
 }
 
 describe("D2 · tabla completa y barra compartida", () => {
+  it("la última serie conserva su número, kilo y RIR al consultar las anteriores", async () => {
+    const prescritas = Array.from({ length: 30 }, (_, n) => ({
+      id: `${serieId}-${n + 1}`,
+      tipoMedicion: "repeticiones" as const,
+      repeticiones: n + 1,
+      pesoKg: 60 + n,
+    }))
+    const cambiar = jest.fn()
+    const props = {
+      ejercicio: {
+        ...ejercicio,
+        tipoCarga: "conCargaExterna" as const,
+        modoRir: "cadaSerie" as const,
+        series: prescritas,
+      },
+      series: prescritas.map(({ id, repeticiones, pesoKg }) => ({
+        serieId: id,
+        hecha: false,
+        peso: String(pesoKg),
+        valor: String(repeticiones),
+        rir: 0,
+      })),
+      enCurso: prescritas[29]!.id,
+      bloqueado: false,
+      cambiar,
+    }
+    await render(<TablaSeries {...props} />)
+    const etiqueta = "Peso — Plancha, serie 30: 89"
+    expect(screen.getByRole("button", { name: etiqueta })).toBeEnabled()
+    expect(screen.getByRole("button", { name: "RIR — Plancha, serie 30: 0" })).toBeEnabled()
+    expect(screen.queryByTestId("serie-lista-" + prescritas[0]!.id)).toBeNull()
+    await fireEvent.press(screen.getByRole("button", { name: /^Ver las 28 series anteriores/ }))
+    expect(screen.getByRole("button", { name: "Peso — Plancha, serie 1: 60" })).toBeEnabled()
+    expect(screen.getByRole("button", { name: etiqueta })).toBeEnabled()
+    await screen.rerender(<TablaSeries {...props} enCurso={prescritas[24]!.id} />)
+    expect(screen.getAllByTestId("fila-serie")).toHaveLength(30)
+    expect(cambiar).not.toHaveBeenCalled()
+  })
+
   it.each([
     [390, 1, true],
     [360, 1, true],

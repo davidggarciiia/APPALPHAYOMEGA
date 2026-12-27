@@ -77,6 +77,7 @@ import { BarraAjuste, type BorradorManual } from "../componentes/barra-ajuste"
 import { Esqueleto, GrupoEsqueletos } from "../componentes/esqueleto"
 import { useMovimientoReducido } from "../componentes/movimiento"
 import { cargaSugeridaDeFase, textoDeAjustes } from "./plan/ajustes-fase"
+import { serieParaReanudar } from "./sesion/guia-series"
 import { RegistroGuiado } from "./sesion/registro-guiado"
 import { TablaDelBloque } from "./tabla-del-bloque"
 import { Pulsable } from "../componentes/pulsable"
@@ -391,7 +392,12 @@ export function RegistroCliente({
               : undefined
           const primera =
             lista?.find((e) => e.series.some((s) => !cerradas.has(s.id))) ?? lista?.[0]
-          setAislado(elegido?.id ?? (conGuia ? (primera?.id ?? null) : null))
+          const destino = elegido ?? (conGuia ? primera : undefined)
+          setAislado(destino?.id ?? null)
+          if (conGuia && destino) {
+            const serieId = serieParaReanudar(destino, local.edicion.series)
+            setVistaTabla(serieId ? { ejercicioId: destino.id, serieId } : null)
+          }
         }
         if (recuperando && c.documento && sesionDeRecords !== c.documento.sesion) {
           // Recuperar cambia la sesión; editar conserva su identidad, incluso con disco lento.
@@ -1273,6 +1279,7 @@ export function RegistroCliente({
           grupos={grupos}
           prescripcion={prescripcion}
           series={edicion.series}
+          indiceSeries={porId}
           zonas={zonas}
           anterior={anteriores.get(individual.id)}
           incremento={sugerencias.get(individual.id)}

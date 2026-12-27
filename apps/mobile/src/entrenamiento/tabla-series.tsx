@@ -1,4 +1,4 @@
-import { useEffect } from "react"
+import { useEffect, useState } from "react"
 import { Pressable, StyleSheet, Text, View, useWindowDimensions } from "react-native"
 import Animated, {
   cancelAnimation,
@@ -14,6 +14,7 @@ import { Anillo } from "../componentes/anillo"
 import { ChipsRir } from "../componentes/chips-rir"
 import { FilaSerie, anchoAnterior, type CeldaSerie } from "../componentes/fila-serie"
 import { Icono } from "../componentes/iconos"
+import { Pulsable } from "../componentes/pulsable"
 import { useMovimientoReducido } from "../componentes/movimiento"
 import { crearEstilos, useTema } from "../tema"
 import {
@@ -151,6 +152,16 @@ export function TablaSeries({
     const real = porId.get(prescrita.id)
     return !real?.hecha && !real?.omitida
   })
+  // Solo al llegar desde la guía. No replegar la tabla mientras se corrigen las cifras.
+  const [recorte, mostrarTodo] = useState(() => {
+    const indice = enCurso ? ejercicio.series.findIndex((f) => f.id === enCurso) : -1
+    return indice >= 4 ? { ejercicio: ejercicio.id, desde: indice - 1 } : null
+  })
+  const desde =
+    recorte?.ejercicio === ejercicio.id &&
+    ejercicio.series.findIndex((f) => f.id === (enfocada?.serieId ?? enCurso)) >= recorte.desde
+      ? recorte.desde
+      : 0
   const ultimaHecha = serieDeRirFinal(ejercicio, porId)
   const inactivo = bloqueado || pausado
   const rirEnfocado = enfocada?.celda === "rir" && porId.get(enfocada.serieId)
@@ -262,6 +273,15 @@ export function TablaSeries({
           )}
         </View>
       </View>
+      {desde > 0 && (
+        <Pulsable
+          style={s.anteriores}
+          onPress={() => mostrarTodo(null)}
+          accessibilityLabel={`Ver las ${desde} series anteriores de ${etiquetaEjercicio}`}
+        >
+          <Text style={s.verTodas}>{`Ver las ${desde} series anteriores`}</Text>
+        </Pulsable>
+      )}
       <View style={s.columnas} accessible={false}>
         <Text accessibilityLabel="Serie" numberOfLines={1} style={[s.etiqueta, s.numero]}>
           #
@@ -275,7 +295,8 @@ export function TablaSeries({
         <View style={s.marca} />
       </View>
       <Animated.View style={validacion}>
-        {ejercicio.series.map((prescrita, n) => {
+        {ejercicio.series.slice(desde).map((prescrita, i) => {
+          const n = i + desde
           const real = porId.get(prescrita.id)
           // Sin detalle (servidor antiguo) no atribuimos la mejor marca a todas las filas.
           const previa = anterior?.series?.find(
@@ -296,7 +317,12 @@ export function TablaSeries({
               </Text>
             )
           return (
-            <View key={prescrita.id} testID={`serie-lista-${prescrita.id}`}>
+            <View
+              key={prescrita.id}
+              testID={`serie-lista-${prescrita.id}`}
+              style={prescrita.id === enCurso && s.seleccion}
+            >
+              {prescrita.id === enCurso && <View pointerEvents="none" style={s.indicador} />}
               <FilaSerie
                 numero={n + 1}
                 etiqueta={etiquetaEjercicio}
@@ -395,6 +421,31 @@ const useEstilos = crearEstilos(({ tema }) =>
     enlaceFoco: { flex: 1, flexDirection: "row", gap: 6, paddingHorizontal: 6, borderRadius: 14 },
     accionTexto: { fontFamily: tema.fuenteSemi, color: tema.texto, fontSize: 14, flexShrink: 1 },
     bloque: { gap: 8 },
+    anteriores: {
+      minHeight: 44,
+      alignItems: "center",
+      justifyContent: "center",
+      borderRadius: 12,
+      borderWidth: 1,
+      borderColor: tema.borde,
+      paddingHorizontal: 8,
+    },
+    verTodas: {
+      fontFamily: tema.fuenteSemi,
+      fontSize: 14,
+      color: tema.acento,
+      textAlign: "center",
+    },
+    seleccion: { borderRadius: 9, backgroundColor: tema.acentoSuave },
+    indicador: {
+      position: "absolute",
+      left: -6,
+      top: 8,
+      bottom: 8,
+      width: 3,
+      borderRadius: 2,
+      backgroundColor: tema.acento,
+    },
     cabecera: { flexDirection: "row", alignItems: "flex-start", gap: 4 },
     titulos: { flex: 1, gap: 4 },
     nombre: {

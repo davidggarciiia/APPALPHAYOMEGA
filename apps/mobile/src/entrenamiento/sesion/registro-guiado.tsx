@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode, type RefObject } from "react"
+import { useEffect, useMemo, useState, type ReactNode, type RefObject } from "react"
 import {
   AccessibilityInfo,
   Pressable,
@@ -16,7 +16,8 @@ import { RirRegistro } from "./rir-registro"
 import { crearEstilos } from "../../tema"
 import type { DeshacerSerie, FocoSerie, RecordPersonal } from "../tabla-series"
 import { completarSerie, decimal, modoDeRir, type SerieReal } from "./campos-serie"
-import { ControlDeValor, ReferenciasDeSerie, SelectorDeSerie } from "./controles-serie"
+import { SelectorDeSerie } from "./selector-de-serie"
+import { ControlDeValor, ReferenciasDeSerie } from "./controles-serie"
 import { marcaDeSerie, proximoEjercicio, registroEnDosColumnas, serieGuiada } from "./guia-series"
 import { PortadaEjercicio } from "./identidad-ejercicio"
 import { detalleDeCircuito, type Seccion } from "./modelo"
@@ -28,6 +29,7 @@ type Props = {
   zonas: ReadonlyMap<string, GrupoMuscular>
   prescripcion: Prescripcion
   series: SerieReal[]
+  indiceSeries?: ReadonlyMap<string, SerieReal>
   anterior?: Anterior
   incremento?: number
   bloqueado: boolean
@@ -105,6 +107,7 @@ export function RegistroGuiado({
   zonas,
   prescripcion,
   series,
+  indiceSeries,
   anterior,
   incremento,
   bloqueado,
@@ -144,11 +147,15 @@ export function RegistroGuiado({
     const tiempo = setTimeout(() => confirmar(""), 2600)
     return () => clearTimeout(tiempo)
   }, [confirmacion])
-  const orden = grupos.flatMap((g) => g.ejercicios)
+  const orden = useMemo(() => grupos.flatMap((g) => g.ejercicios), [grupos])
+  const registros = useMemo(
+    () => indiceSeries ?? new Map(series.map((s) => [s.serieId, s])),
+    [indiceSeries, series],
+  )
   const indice = orden.findIndex((e) => e.id === ejercicio.id)
   const bloque = ejercicio.seccion ?? "principal"
   const factor = prescripcion.fase?.ajustes.factorCarga
-  const serie = serieGuiada(ejercicio, series, foco?.serieId ?? elegida, anterior, factor)
+  const serie = serieGuiada(ejercicio, registros, foco?.serieId ?? elegida, anterior, factor)
   const alternar = (id: string | null): void => {
     enfocar(null)
     confirmar("")
@@ -177,8 +184,11 @@ export function RegistroGuiado({
       </View>
     )
   const { numero, prescrita, real, valores, conPeso, sugerencia } = serie
-  const restantes = new Set(series.filter((r) => !r.hecha && !r.omitida).map((r) => r.serieId))
-  const pendiente = ejercicio.series.findIndex((p) => restantes.has(p.id))
+  const queda = (id: string) => {
+    const dato = registros.get(id)
+    return !!dato && !dato.hecha && !dato.omitida
+  }
+  const pendiente = ejercicio.series.findIndex((p) => queda(p.id))
   const modo = modoDeRir(ejercicio)
   const final = modo === "alFinalizarEjercicio" && pendiente < 0
   const paraRir = final
@@ -188,7 +198,7 @@ export function RegistroGuiado({
         (ejercicio.modoRir || ejercicio.rir || prescrita.tipoMedicion === "repeticiones")
       ? real
       : undefined
-  const siguiente = proximoEjercicio(orden, indice, series)
+  const siguiente = pendiente < 0 ? proximoEjercicio(orden, indice, series) : undefined
   const marca = marcaDeSerie(prescrita.tipoMedicion, valores, paraRir?.rir)
   const ajustar = (cambio: Partial<SerieReal>, serieId = real.serieId): void => {
     if (bloqueado) return
@@ -215,7 +225,7 @@ export function RegistroGuiado({
       },
       deshacer: () => cambiar(real.serieId, { hecha: false, omitida: undefined }),
     })
-    const proxima = ejercicio.series.findIndex((p) => p.id !== real.serieId && restantes.has(p.id))
+    const proxima = ejercicio.series.findIndex((p) => p.id !== real.serieId && queda(p.id))
     AccessibilityInfo.announceForAccessibility(
       mensaje +
         ", " +
@@ -311,7 +321,7 @@ export function RegistroGuiado({
       />
       <SelectorDeSerie
         ejercicio={ejercicio}
-        series={series}
+        registros={registros}
         actual={prescrita.id}
         seleccionar={alternar}
       />

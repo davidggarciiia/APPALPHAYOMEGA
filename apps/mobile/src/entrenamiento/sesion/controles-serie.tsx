@@ -2,8 +2,6 @@ import type { EjercicioPrescrito } from "@alpha-omega/shared"
 import { useLayoutEffect, useRef } from "react"
 import { Platform, Pressable, StyleSheet, Text, View, useWindowDimensions } from "react-native"
 import Animated from "react-native-reanimated"
-import { ConfirmarSeleccion } from "../../componentes/confirmar-seleccion"
-import { useSubrayado } from "../../componentes/subrayado"
 import { useAjusteContinuo } from "../../componentes/use-ajuste-continuo"
 import { useCambioNumerico } from "../../componentes/transiciones"
 import { pasoDeAjuste } from "../../componentes/barra-ajuste"
@@ -18,76 +16,6 @@ import {
   type SerieGuiada,
   type ValoresDeSerie,
 } from "./guia-series"
-
-export function SelectorDeSerie({
-  ejercicio,
-  series,
-  actual,
-  seleccionar,
-}: {
-  ejercicio: EjercicioPrescrito
-  series: readonly SerieReal[]
-  actual: string
-  seleccionar: (id: string) => void
-}): React.JSX.Element {
-  const s = useEstilos()
-  const { tema } = useTema()
-  const { width, height, fontScale } = useWindowDimensions()
-  const subrayado = useSubrayado(actual)
-  const reales = new Map(series.map((serie) => [serie.serieId, serie]))
-  const ancho = registroEnDosColumnas({ width, height, fontScale }) ? 304 : width
-  const breve = ejercicio.series.length > Math.floor((ancho - 36) / (88 * fontScale))
-  return (
-    <View style={s.series}>
-      {ejercicio.series.map(({ id, tipoMedicion }, i) => {
-        const real = reales.get(id)
-        const activa = id === actual
-        const estado = real?.hecha
-          ? "registrada, " +
-            marcaDeSerie(tipoMedicion, real) +
-            (real.rir == null ? "" : ", RIR " + (real.rir === 5 ? "5 o más" : real.rir))
-          : real?.omitida
-            ? "omitida"
-            : "pendiente"
-        return (
-          <Pressable
-            key={id}
-            onLayout={(evento) => subrayado.medir(id, evento)}
-            accessibilityRole="button"
-            aria-pressed={Platform.OS === "web" ? activa : undefined}
-            accessibilityLabel={`Serie ${i + 1}, ${estado} — ${ejercicio.nombre}`}
-            accessibilityState={{ selected: activa }}
-            style={({ pressed }) => [
-              s.serie,
-              real?.hecha && s.hecha,
-              activa && subrayado.estatico && s.activa,
-              pressed && s.pulsado,
-            ]}
-            onPress={() => seleccionar(id)}
-          >
-            {real?.hecha && (
-              <ConfirmarSeleccion>
-                <Icono nombre="hecho" tamano={16} color={activa ? tema.acento : tema.exito} />
-              </ConfirmarSeleccion>
-            )}
-            <Text
-              style={[
-                s.serieTexto,
-                real?.hecha && s.textoHecha,
-                real?.omitida && s.omitida,
-                activa && s.textoActiva,
-              ]}
-            >
-              {breve ? "" : "Serie "}
-              {i + 1}
-            </Text>
-          </Pressable>
-        )
-      })}
-      {subrayado.linea}
-    </View>
-  )
-}
 
 export function ControlDeValor({
   ejercicio,
@@ -267,31 +195,6 @@ export function ReferenciasDeSerie({
 
 const useEstilos = crearEstilos(({ tema, tipo }) =>
   StyleSheet.create({
-    series: { flexDirection: "row", flexWrap: "wrap", gap: 6 },
-    serie: {
-      flexGrow: 1,
-      flexShrink: 1,
-      flexBasis: 46,
-      minWidth: 44,
-      minHeight: 50,
-      borderBottomWidth: 2,
-      borderColor: tema.borde,
-      justifyContent: "center",
-      alignItems: "center",
-      gap: 3,
-      flexDirection: "row",
-    },
-    serieTexto: {
-      fontFamily: tema.fuenteSemi,
-      fontSize: 14,
-      color: tema.textoSecundario,
-      flexShrink: 1,
-    },
-    hecha: { borderColor: tema.exitoBorde },
-    textoHecha: { color: tema.exito },
-    omitida: { textDecorationLine: "line-through" },
-    activa: { borderColor: tema.acento },
-    textoActiva: { fontFamily: tema.fuenteBoton, color: tema.acento },
     control: {
       flexDirection: "row",
       alignItems: "center",

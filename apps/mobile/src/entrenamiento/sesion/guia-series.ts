@@ -58,15 +58,47 @@ function valoresAnteriores(previos: ValoresEjecutados, conPeso: boolean): Valore
   return { valor: String(cantidad), peso: previos.pesoKg == null ? "" : decimal(previos.pesoKg) }
 }
 
+/** Las copias anteriores no llevan un cursor de serie. Solo se recupera una posición
+ * inequívoca del ejercicio que corresponde. Si hay varias se mantiene el orden pautado. */
+export function serieParaReanudar(
+  ejercicio: EjercicioPrescrito,
+  series: readonly SerieReal[],
+): string | undefined {
+  const propias = new Map(ejercicio.series.map((s) => [s.id, s]))
+  let distinta: string | undefined
+  let conDatos: string | undefined
+  let cantidad = 0
+  for (const real of series) {
+    if (real.hecha || real.omitida) continue
+    const pauta = propias.get(real.serieId)
+    if (!pauta) continue
+    const peso = real.peso.trim()
+    const medida = real.valor.trim()
+    if (!peso && !medida && real.rir == null) continue
+    conDatos = real.serieId
+    cantidad++
+    // Algunos borradores ya traen las dosis propuestas en todas las posiciones.
+    if (
+      real.rir != null ||
+      (peso && Number(peso.replace(",", ".")) !== pauta.pesoKg) ||
+      (medida && Number(medida) !== cantidadObjetivo(pauta))
+    ) {
+      if (distinta) return undefined
+      distinta = real.serieId
+    }
+  }
+  return distinta ?? (cantidad === 1 ? conDatos : undefined)
+}
+
 /** La selección se resuelve en la instancia prescrita, nunca por nombre ni por posición global. */
 export function serieGuiada(
   ejercicio: EjercicioPrescrito,
-  series: readonly SerieReal[],
+  series: readonly SerieReal[] | ReadonlyMap<string, SerieReal>,
   elegida: string | null,
   anterior?: Anterior,
   factorCarga?: number,
 ): SerieGuiada | null {
-  const registros = new Map(series.map((s) => [s.serieId, s]))
+  const registros = "get" in series ? series : new Map(series.map((s) => [s.serieId, s]))
   const primero = ejercicio.series.find((s) => {
     const real = registros.get(s.id)
     return !real?.hecha && !real?.omitida
@@ -86,7 +118,7 @@ export function serieGuiada(
   const ultima = anterior?.ejercicioId === ejercicio.ejercicioId ? anterior : undefined
   const cargaDeFase = cargaSugeridaDeFase(ejercicio, factorCarga, ultima?.valores, tipo)
   const sugerencia = conPeso
-    ? cargaDePartida(ejercicio, series, prescrita.id, cargaDeFase, ultima)
+    ? cargaDePartida(ejercicio, registros, prescrita.id, cargaDeFase, ultima)
     : null
   const valores = {
     peso: conPeso ? real.peso || (sugerencia == null ? "" : decimal(sugerencia)) : "",

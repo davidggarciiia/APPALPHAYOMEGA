@@ -2,7 +2,13 @@ import type { Anterior, EjercicioPrescrito } from "@alpha-omega/shared"
 import { describe, it, expect } from "@jest/globals"
 import { desdePrescripcion } from "../registro-modelo"
 import { cargaDePartida } from "./campos-serie"
-import { proximoEjercicio, serieGuiada, marcaDeSerie, registroEnDosColumnas } from "./guia-series"
+import {
+  serieParaReanudar,
+  proximoEjercicio,
+  serieGuiada,
+  marcaDeSerie,
+  registroEnDosColumnas,
+} from "./guia-series"
 import { indiceDeSesion } from "./selector-sesion"
 import { materialDelEjercicio } from "../../catalogo-ejercicios/material-ejercicio"
 import { imagenDeEjercicio } from "./imagenes-ejercicio"
@@ -199,4 +205,42 @@ it("consultar por ID conserva la prioridad de las cargas y excluye las omitidas 
   expect(cargaDePartida(ejercicio, indice, "otra", 45, previa)).toBe(0)
   datos[0]!.peso = ""
   expect(cargaDePartida(ejercicio, indice, "otra", 45, previa)).toBe(45)
+})
+
+describe("Reanudar una serie de la guía", () => {
+  it.each([{ rir: 0 }, { rir: 5 }, { peso: "0" }, { peso: "22,5" }, { valor: "13" }])(
+    "reconoce un único valor propio %j",
+    (cambio) => {
+      const series = preparar()
+      Object.assign(series[2]!, cambio)
+      expect(serieParaReanudar(remo, series)).toBe("c")
+      series[2]!.hecha = true
+      expect(serieParaReanudar(remo, series)).toBeUndefined()
+      series[2]!.hecha = false
+      series[2]!.omitida = true
+      expect(serieParaReanudar(remo, series)).toBeUndefined()
+    },
+  )
+
+  it("distingue la única edición de la pauta ya rellenada, aunque incluya segundos", () => {
+    const series = preparar()
+    Object.assign(series[0]!, { peso: "20,0", valor: "10" })
+    series[1]!.valor = "30"
+    series[2]!.valor = "8"
+    expect(serieParaReanudar(remo, series)).toBeUndefined()
+    series[1]!.valor = "35"
+    expect(serieParaReanudar(remo, series)).toBe("b")
+    series[2]!.rir = 0
+    expect(serieParaReanudar(remo, series)).toBeUndefined()
+  })
+
+  it("no cruza datos de otra aparición y deja intacta la propuesta si hay dos ediciones", () => {
+    const series = preparar()
+    series.push({ ...series[0]!, serieId: "otro", rir: 0, valor: "6" })
+    expect(serieParaReanudar(remo, series)).toBeUndefined()
+    series[1]!.valor = "30"
+    expect(serieParaReanudar(remo, series)).toBe("b")
+    series[2]!.valor = "8"
+    expect(serieParaReanudar(remo, series)).toBeUndefined()
+  })
 })
