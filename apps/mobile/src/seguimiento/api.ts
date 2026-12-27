@@ -34,13 +34,18 @@ import type { PeticionAutenticada } from "../lib/peticion-autenticada"
 import { LIMITE_PAGINA, historicoCompleto, ordenMedidas, ordenPruebas } from "./paginas"
 
 export type ApiSeguimiento = {
-  configuracion: (clienteId: string) => Promise<ConfiguracionSeguimiento>
+  configuracion: (clienteId: string, signal?: AbortSignal) => Promise<ConfiguracionSeguimiento>
   guardarConfiguracion: (
     clienteId: string,
     datos: GuardarConfiguracionSeguimiento,
   ) => Promise<ConfiguracionSeguimiento>
   cambiarDia: (clienteId: string, fecha: string, cambio: CambiarDia) => Promise<DiaDeSeguimiento>
-  dias: (clienteId: string, desde: string, hasta: string) => Promise<ListadoDias>
+  dias: (
+    clienteId: string,
+    desde: string,
+    hasta: string,
+    signal?: AbortSignal,
+  ) => Promise<ListadoDias>
   resumenMedidas?: (clienteId: string, signal?: AbortSignal) => Promise<ResumenMedidas>
   cinturaDia?: (clienteId: string, fecha: string, signal?: AbortSignal) => Promise<CinturaDia>
   /** Todas las medidas, de la más antigua a la más reciente; rechaza si falta alguna página. */
@@ -70,8 +75,8 @@ export function crearApiSeguimiento(pedir: PeticionAutenticada): ApiSeguimiento 
     `${base(clienteId)}/${historico}/pagina?limite=${LIMITE_PAGINA}` +
     (cursor === undefined ? "" : `&cursor=${encodeURIComponent(cursor)}`)
   return {
-    configuracion: (clienteId) =>
-      pedir(`${base(clienteId)}/configuracion`, ConfiguracionSeguimientoSchema),
+    configuracion: (clienteId, signal) =>
+      pedir(`${base(clienteId)}/configuracion`, ConfiguracionSeguimientoSchema, { signal }),
     guardarConfiguracion: (clienteId, datos) =>
       pedir(`${base(clienteId)}/configuracion`, ConfiguracionSeguimientoSchema, {
         method: "PUT",
@@ -82,10 +87,11 @@ export function crearApiSeguimiento(pedir: PeticionAutenticada): ApiSeguimiento 
         method: "PUT",
         body: JSON.stringify(CambiarDiaSchema.parse(cambio)),
       }),
-    dias: (clienteId, desde, hasta) =>
+    dias: (clienteId, desde, hasta, signal) =>
       pedir(
         `${base(clienteId)}/dias?desde=${encodeURIComponent(desde)}&hasta=${encodeURIComponent(hasta)}`,
         ListadoDiasSchema,
+        { signal },
       ),
     resumenMedidas: (clienteId, signal) =>
       pedir(`${base(clienteId)}/medidas/resumen`, ResumenMedidasSchema, { signal }),

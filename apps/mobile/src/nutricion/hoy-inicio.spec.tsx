@@ -893,3 +893,83 @@ describe("sueño en horas y minutos", () => {
     expect(screen.getByLabelText("Minutos")).toHaveProp("value", "5")
   })
 })
+
+describe("recuperación del registro diario", () => {
+  const fuentes = () => ({
+    ...apis(dieta([{ nombre: "Hierro", dosis: "" }]), {
+      fecha: hoyAgenda(),
+      pesoKg: 76.3,
+      pasos: 230,
+      suenoMin: null,
+      creatina: null,
+      suplementos: [],
+    }),
+    objetivoPasos: null,
+    clienteId: CLIENTE,
+  })
+  it("permite volver a cargar sin salir y respeta lo ya visible si solo falta red", async () => {
+    const props = fuentes()
+    const vista = await render(<HoyInicio {...props} />)
+    await screen.findByText("76,3 kg")
+    props.seguimiento.dias.mockRejectedValueOnce(new ErrorDeRed())
+    await vista.rerender(<HoyInicio {...props} seguimiento={{ ...props.seguimiento }} />)
+    const boton = await screen.findByRole("button", { name: "Reintentar" })
+    expect(screen.getByText("76,3 kg")).toBeTruthy()
+    await fireEvent.press(boton)
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Reintentar" })).toBeNull())
+    expect(props.seguimiento.dias).toHaveBeenCalledTimes(3)
+    expect(screen.getByText("76,3 kg")).toBeTruthy()
+  })
+  it.each([new ErrorDePermiso(), new ErrorDeSesion()])(
+    "retira también la edición en curso si se pierde el acceso al actualizar (%s)",
+    async (fallo) => {
+      const props = fuentes()
+      const vista = await render(<HoyInicio {...props} />)
+      await fireEvent.press(await screen.findByRole("button", { name: /Peso: 76/ }))
+      await fireEvent.changeText(screen.getByLabelText("Peso (kg)"), "81")
+      props.seguimiento.configuracion.mockRejectedValueOnce(fallo)
+      await vista.rerender(<HoyInicio {...props} seguimiento={{ ...props.seguimiento }} />)
+      await screen.findByText(/permiso para acceder|sesión ha caducado/)
+      expect(screen.queryByDisplayValue("81")).toBeNull()
+      expect(screen.queryByText("76,3 kg")).toBeNull()
+      expect(screen.queryByText("Hierro")).toBeNull()
+      expect(screen.queryByRole("button", { name: "Reintentar" })).toBeNull()
+    },
+  )
+  it("un guardado que llega después de perder el permiso no vuelve a mostrar los datos", async () => {
+    const props = fuentes()
+    const vista = await render(<HoyInicio {...props} />)
+    let terminar!: () => void
+    const lento = new Promise<void>((listo) => {
+      terminar = listo
+    })
+    const anterior = props.seguimiento.cambiarDia.getMockImplementation()!
+    props.seguimiento.cambiarDia.mockImplementationOnce(async (...args) => {
+      await lento
+      return anterior(...args)
+    })
+    await fireEvent.press(await screen.findByRole("button", { name: /Peso: 76/ }))
+    await fireEvent.changeText(screen.getByLabelText("Peso (kg)"), "81")
+    await fireEvent.press(screen.getByRole("button", { name: "Guardar" }))
+    props.seguimiento.dias.mockRejectedValueOnce(new ErrorDePermiso())
+    await vista.rerender(<HoyInicio {...props} seguimiento={{ ...props.seguimiento }} />)
+    await screen.findByText(/permiso para acceder/)
+    await act(async () => terminar())
+    expect(screen.queryByText("81,0 kg")).toBeNull()
+    expect(screen.queryByText("76,3 kg")).toBeNull()
+    expect(screen.queryByText("Hierro")).toBeNull()
+    expect(screen.queryByDisplayValue("81")).toBeNull()
+  })
+  it("un rechazo al guardar cierra la edición y oculta los demás indicadores", async () => {
+    const props = fuentes()
+    await render(<HoyInicio {...props} />)
+    props.seguimiento.cambiarDia.mockRejectedValueOnce(new ErrorDePermiso())
+    await fireEvent.press(await screen.findByRole("button", { name: /Peso: 76/ }))
+    await fireEvent.changeText(screen.getByLabelText("Peso (kg)"), "81")
+    await fireEvent.press(screen.getByRole("button", { name: "Guardar" }))
+    await screen.findByText(/permiso para acceder/)
+    expect(screen.queryByText("76,3 kg")).toBeNull()
+    expect(screen.queryByText("Hierro")).toBeNull()
+    expect(screen.queryByDisplayValue("81")).toBeNull()
+  })
+})

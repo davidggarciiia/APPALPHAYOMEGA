@@ -17,7 +17,7 @@ import { Esqueleto, GrupoEsqueletos } from "../componentes/esqueleto"
 import { Icono } from "../componentes/iconos"
 import { almacenDispositivo } from "../entrenamiento/almacen-dispositivo"
 import { Dialogo } from "../entrenamiento/sesion/controles"
-import { faltaDe } from "../lib/errores"
+import { faltaDe, type Falta } from "../lib/errores"
 import { espacio, radio, crearEstilos, useTema } from "../tema"
 import { leerCinturaDia } from "../seguimiento/resumen-medidas"
 import type { ApiSeguimiento } from "../seguimiento/api"
@@ -173,81 +173,119 @@ function HoyDeCuenta({
   const versionCintura = useRef(0)
   const diaSemana = new Date(`${hoy}T00:00:00Z`).getUTCDay() || 7
 
+  const [falloCarga, setFalloCarga] = useState<Falta | null>(null)
+  const [intento, setIntento] = useState(0)
+  // Una denegación invalida todas las lecturas y guardados anteriores del día.
+  const acceso = useRef(0)
+  const retirarAcceso = useCallback((fallo: Falta) => {
+    acceso.current += 1
+    operacionCintura.current = null
+    setEditando(null)
+    setTexto("")
+    setMinutosTexto("")
+    setError("")
+    setDia(null)
+    setDiaCargado(false)
+    setCintura(undefined)
+    setConfiguracion(null)
+    setSuplementos([])
+    setSuplementosDeCopia(false)
+    setFalloCarga(fallo)
+  }, [])
+
   useFocusEffect(
     useCallback(() => {
-      let vigente = true
       const peticion = new AbortController()
-      // Sin vaciar lo ya mostrado: al volver a Inicio la tarjeta de Hoy se recarga en
-      // silencio en lugar de quedarse en blanco y rellenarse (parpadeo en el caso más frecuente).
-      setError("")
+      const { signal } = peticion
+      const version = acceso.current
+      const vigente = () => !signal.aborted && version === acceso.current
+      const fallo = (causa: unknown, respaldo: string, actual = true) => {
+        if (!vigente()) return
+        const falta = faltaDe(causa, respaldo)
+        if (!falta.reintentable) {
+          retirarAcceso(falta)
+          peticion.abort()
+        } else if (actual) setFalloCarga(falta)
+      }
+      // Al volver a Inicio mantenemos la tarjeta mientras se actualiza.
+      setFalloCarga(null)
       seguimiento
-        .configuracion(clienteId)
+        .configuracion(clienteId, signal)
         .then((configuracion) => {
-          if (!vigente) return
+          if (!vigente()) return
           setConfiguracion(configuracion)
-          const diaSemana = new Date(`${hoy}T00:00:00Z`).getUTCDay() || 7
           if (!pedidosDeHoy(configuracion, diaSemana).includes("cintura")) {
             setCintura(undefined)
             return
           }
           const lecturaCintura = versionCintura.current
-          leerCinturaDia(seguimiento, clienteId, hoy, peticion.signal)
+          leerCinturaDia(seguimiento, clienteId, hoy, signal)
             .then((cintura) => {
-              if (vigente && lecturaCintura === versionCintura.current) setCintura(cintura)
+              if (vigente() && lecturaCintura === versionCintura.current) setCintura(cintura)
             })
-            .catch(() => {
-              if (vigente && lecturaCintura === versionCintura.current)
-                setError("No se pudo cargar la cintura de hoy. Revisa la conexión.")
-            })
+            .catch((causa) =>
+              fallo(
+                causa,
+                "No se pudo cargar la cintura de hoy. Revisa la conexión.",
+                lecturaCintura === versionCintura.current,
+              ),
+            )
         })
-        .catch(() => {
-          if (vigente) setError("No se pudo cargar el seguimiento pautado. Revisa la conexión.")
-        })
+        .catch((causa) =>
+          fallo(causa, "No se pudo cargar el seguimiento pautado. Revisa la conexión."),
+        )
       const lecturaDia = versionDia.current
       seguimiento
-        .dias(clienteId, hoy, hoy)
+        .dias(clienteId, hoy, hoy, signal)
         .then(({ dias }) => {
-          if (vigente && lecturaDia === versionDia.current) {
+          if (vigente() && lecturaDia === versionDia.current) {
             setDia(dias[0] ?? null)
             setDiaCargado(true)
           }
         })
-        .catch(() => {
-          if (vigente && lecturaDia === versionDia.current)
-            setError("No se pudieron cargar los registros de hoy. Revisa la conexión.")
-        })
+        .catch((causa) =>
+          fallo(
+            causa,
+            "No se pudieron cargar los registros de hoy. Revisa la conexión.",
+            lecturaDia === versionDia.current,
+          ),
+        )
       nutricion
-        .vigente(clienteId)
+        .vigente(clienteId, signal)
         .then(({ dieta }) => {
-          if (!vigente) return
+          if (!vigente()) return
           verificarTitular(dieta, clienteId)
           setSuplementos(dieta?.documento.suplementos ?? [])
           setSuplementosDeCopia(false)
         })
-        .catch(async (fallo) => {
-          if (!vigente) return
-          const copia = await copiaTrasFallo(fallo, almacenDispositivo, clienteId)
-          if (!vigente) return
+        .catch(async (causa) => {
+          if (!vigente()) return
+          const copia = await copiaTrasFallo(causa, almacenDispositivo, clienteId)
+          if (!vigente()) return
           setSuplementos(copia?.dieta?.documento.suplementos ?? [])
           setSuplementosDeCopia(copia !== null)
         })
-      return () => {
-        vigente = false
-        peticion.abort()
-      }
-    }, [seguimiento, nutricion, clienteId, hoy]),
+      return () => peticion.abort()
+    }, [seguimiento, nutricion, clienteId, hoy, diaSemana, intento, retirarAcceso]),
   )
 
-  const guardarCon = async (accion: () => Promise<void>): Promise<boolean> => {
+  const guardarCon = async (
+    accion: (vigente: () => boolean) => Promise<void>,
+  ): Promise<boolean> => {
     if (guardando.current) return false
+    const version = acceso.current
+    const vigente = () => version === acceso.current
     guardando.current = true
     setOcupado(true)
     setError("")
     try {
-      await accion()
-      return true
+      await accion(vigente)
+      return vigente()
     } catch (fallo) {
-      setError(faltaDe(fallo, "No se pudo guardar. Revisa la conexión.").texto)
+      if (!vigente()) return false
+      const falta = faltaDe(fallo, "No se pudo guardar. Revisa la conexión.")
+      if (falta.reintentable) setError(falta.texto)
+      else retirarAcceso(falta)
       return false
     } finally {
       guardando.current = false
@@ -256,17 +294,18 @@ function HoyDeCuenta({
   }
   const guardar = async (cambio: CambiarDia): Promise<boolean> =>
     diaCargado &&
-    guardarCon(async () => {
+    guardarCon(async (vigente) => {
       // Solo las escrituras del día invalidan su recarga; la cintura va por medidas.
       versionDia.current += 1
       try {
-        setDia(await seguimiento.cambiarDia(clienteId, hoy, cambio))
+        const actualizado = await seguimiento.cambiarDia(clienteId, hoy, cambio)
+        if (vigente()) setDia(actualizado)
       } finally {
         versionDia.current += 1
       }
     })
   const guardarCintura = (cinturaCm: number): Promise<boolean> =>
-    guardarCon(async () => {
+    guardarCon(async (vigente) => {
       if (operacionCintura.current?.cm !== cinturaCm)
         operacionCintura.current = { id: randomUUID(), cm: cinturaCm }
       versionCintura.current += 1
@@ -279,6 +318,7 @@ function HoyDeCuenta({
           grasaPct: null,
           alturaCm: null,
         })
+        if (!vigente()) return
         operacionCintura.current = null
         setCintura(medida.cinturaCm)
       } finally {
@@ -331,7 +371,7 @@ function HoyDeCuenta({
     </Pulsable>
   )
   const edicion = editando ? EDICION[editando] : null
-  const cargandoInicial = (!configuracion || !diaCargado) && error === ""
+  const cargandoInicial = (!configuracion || !diaCargado) && !falloCarga
 
   return (
     <View style={s.contenido}>
@@ -433,9 +473,17 @@ function HoyDeCuenta({
         configuracion &&
         indicadoresHoy.length === 0 &&
         suplementos.length === 0 &&
+        !falloCarga &&
         error === "" && (
           <Text style={s.dosis}>Hoy no tienes registros pautados en esta pantalla.</Text>
         )}
+      {falloCarga && (
+        <Aviso
+          tipo="error"
+          mensaje={falloCarga.texto}
+          alReintentar={falloCarga.reintentable ? () => setIntento((n) => n + 1) : undefined}
+        />
+      )}
       {ocupado && (
         <Text style={s.anuncio} accessibilityLiveRegion="polite">
           Guardando…
@@ -450,7 +498,10 @@ function HoyDeCuenta({
         confirmar="Guardar"
         ocupado={ocupado}
         cancelar="Cancelar"
-        alCancelar={() => setEditando(null)}
+        alCancelar={() => {
+          setError("")
+          setEditando(null)
+        }}
         alConfirmar={() => {
           if (!editando) return
           const cambio = leer(editando, texto, minutosTexto)

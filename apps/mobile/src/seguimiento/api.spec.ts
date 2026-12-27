@@ -28,10 +28,12 @@ describe("API de seguimiento", () => {
         CONFIGURACION_SEGUIMIENTO_INICIAL,
     )
     const api = crearApiSeguimiento(pedir as unknown as PeticionAutenticada)
-    expect(await api.configuracion(CLIENTE)).toEqual(CONFIGURACION_SEGUIMIENTO_INICIAL)
+    const { signal } = new AbortController()
+    expect(await api.configuracion(CLIENTE, signal)).toEqual(CONFIGURACION_SEGUIMIENTO_INICIAL)
     expect(pedir).toHaveBeenCalledWith(
       `/seguimiento/clientes/${CLIENTE}/configuracion`,
       expect.anything(),
+      { signal },
     )
     await api.guardarConfiguracion(CLIENTE, CONFIGURACION_SEGUIMIENTO_INICIAL)
     expect(pedir).toHaveBeenCalledWith(
@@ -327,5 +329,16 @@ describe("lecturas breves de medidas", () => {
       await expect(leerCinturaDia(seguimiento, CLIENTE, "2026-09-24")).rejects.toBe(error)
       expect(pedir).toHaveBeenCalledTimes(2)
     },
+  )
+})
+
+it("propaga la señal de salida también a los días", async () => {
+  const pedir = pedirEnOrden([{ dias: [] }])
+  const { signal } = new AbortController()
+  await api(pedir).dias(CLIENTE, "2026-03-16", "2026-03-16", signal)
+  expect(pedir).toHaveBeenCalledWith(
+    RUTA + "/dias?desde=2026-03-16&hasta=2026-03-16",
+    expect.anything(),
+    { signal },
   )
 })
