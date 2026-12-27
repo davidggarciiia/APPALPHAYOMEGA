@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react"
-import { Pressable, StyleSheet, Text, View } from "react-native"
+import { StyleSheet, Text, View } from "react-native"
 import {
   ETIQUETA_DE_ZONA,
   type ComparacionEjercicio,
@@ -16,14 +16,18 @@ import { PrescripcionVisible } from "../entrenamiento/resultado"
 import { espacio, crearEstilos } from "../tema"
 import { ErrorDePermiso, ErrorDeSesion } from "../lib/http"
 import type { ApoyoRevision } from "./use-revision-sesion"
-import { ComentariosRevision } from "./comentarios-revision"
+import { ComentariosRevision, type AvisarDeComentario } from "./comentarios-revision"
+import { BloqueRevision } from "./bloque-revision"
+import { resumenRevision, type IndiceRevision } from "./resumen-revision"
 import { DialogoResponder, textoDeMolestia } from "./ficha/atencion"
 import { localizarMarca, localizarPrescrito } from "./marca-revision"
-import { CompararSeries, leerComparacion } from "./comparacion-revision"
+import { leerComparacion } from "./comparacion-revision"
 
 export function EjerciciosRevision({
   resultado,
   apoyo,
+  indice,
+  avisar,
   marca,
   prescrito,
   clienteId,
@@ -34,6 +38,8 @@ export function EjerciciosRevision({
 }: {
   resultado: ResultadoEntrenamiento
   apoyo?: ApoyoRevision
+  indice?: IndiceRevision
+  avisar?: AvisarDeComentario
   marca?: string
   prescrito?: string
   clienteId: string
@@ -48,7 +54,7 @@ export function EjerciciosRevision({
   const [comparaciones, setComparaciones] = useState<ComparacionEjercicio[]>(
     () => apoyo?.comparacion.ejercicios ?? [],
   )
-  const [abiertos, setAbiertos] = useState<ReadonlySet<string>>(new Set())
+  const mapa = useMemo(() => indice ?? resumenRevision(resultado), [indice, resultado])
   const [error, setError] = useState("")
   const [intento, setIntento] = useState(0)
   const [respondiendo, setRespondiendo] = useState<Molestia | null>(null)
@@ -177,19 +183,6 @@ export function EjerciciosRevision({
   }, [comparaciones, resultado.prescripcion])
   const publicado = (nuevo: ComentarioSesion): void =>
     setComentarios((lista) => [...lista.filter((c) => c.id !== nuevo.id), nuevo])
-  const comentariosDe = (ejercicioId?: string, nombre = nombreCliente): React.JSX.Element => (
-    <ComentariosRevision
-      sesionId={resultado.sesionId}
-      ejercicioId={ejercicioId}
-      nombre={nombre}
-      comentarios={comentarios}
-      abierto={!ejercicioId || abiertos.has(ejercicioId)}
-      api={api}
-      publicado={publicado}
-      sinAcceso={sinAcceso}
-      nuevoId={nuevoId}
-    />
-  )
   const avisoMolestia = (m: Molestia): React.JSX.Element => (
     <View key={m.id} style={s.molestia}>
       <Text style={s.aviso}>
@@ -211,10 +204,29 @@ export function EjerciciosRevision({
       )}
     </View>
   )
-  const ejercicios = new Set(resultado.prescripcion.ejercicios.map((e) => e.id))
-  const generales = molestias.filter(
-    (m) => !m.ejercicioPrescritoId || !ejercicios.has(m.ejercicioPrescritoId),
-  )
+  const { generales, incidencias, mensajes } = useMemo(() => {
+    const incidencias = new Map<string, Molestia[]>()
+    const mensajes = new Map<string, ComentarioSesion[]>()
+    const generales: Molestia[] = []
+    for (const m of molestias) {
+      const id = m.ejercicioPrescritoId
+      if (!id || !mapa.porId.has(id)) {
+        generales.push(m)
+        continue
+      }
+      const lista = incidencias.get(id) ?? []
+      lista.push(m)
+      incidencias.set(id, lista)
+    }
+    for (const c of comentarios) {
+      const id = c.ejercicioPrescritoId
+      if (!id) continue
+      const lista = mensajes.get(id) ?? []
+      lista.push(c)
+      mensajes.set(id, lista)
+    }
+    return { generales, incidencias, mensajes }
+  }, [mapa, molestias, comentarios])
   return (
     <View style={s.contenido}>
       {error !== "" && (
@@ -245,31 +257,48 @@ export function EjerciciosRevision({
         resultado={resultado}
         revision={{
           destacada: prioritaria ?? undefined,
-          cabecera: (e) => (
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel={`Comentar ${e.nombre}`}
-              accessibilityState={{ expanded: abiertos.has(e.id) }}
-              onPress={() => setAbiertos((previos) => new Set([...previos, e.id]))}
-              style={s.comentar}
-            >
-              <Text style={s.enlace}>Comentar</Text>
-            </Pressable>
-          ),
-          pie: (e) => {
-            const comparacion = porEjercicio.get(e.id)
+          bloque: (e, tabla) => {
+            const fila = mapa.porId.get(e.id)!
+            const preferencia = prioritaria
+              ? prioritaria.ejercicio === e.id
+                ? origen
+                : undefined
+              : fila.numero === 1
+                ? "inicio"
+                : undefined
             return (
-              <View style={s.pie}>
-                {comparacion && <CompararSeries nombre={e.nombre} datos={comparacion} />}
-                {molestias.filter((m) => m.ejercicioPrescritoId === e.id).map(avisoMolestia)}
-                {comentariosDe(e.id, e.nombre)}
-              </View>
+              <BloqueRevision
+                fila={fila}
+                plegable={mapa.extensa}
+                preferencia={preferencia}
+                sesionId={resultado.sesionId}
+                comentarios={mensajes.get(e.id) ?? []}
+                comparacion={porEjercicio.get(e.id)}
+                molestias={incidencias.get(e.id) ?? []}
+                aviso={avisoMolestia}
+                api={api}
+                publicado={publicado}
+                sinAcceso={sinAcceso}
+                nuevoId={nuevoId}
+                avisar={avisar}
+              >
+                {tabla}
+              </BloqueRevision>
             )
           },
         }}
       />
       {generales.map(avisoMolestia)}
-      {comentariosDe()}
+      <ComentariosRevision
+        sesionId={resultado.sesionId}
+        nombre={nombreCliente}
+        comentarios={comentarios}
+        api={api}
+        publicado={publicado}
+        sinAcceso={sinAcceso}
+        nuevoId={nuevoId}
+        avisar={avisar}
+      />
       <DialogoResponder
         molestia={respondiendo}
         cerrar={() => setRespondiendo(null)}
@@ -295,8 +324,6 @@ const useEstilos = crearEstilos(({ tipo, tema }) =>
     posicion: { fontFamily: tema.fuenteSemi, fontSize: 13, color: tema.texto, paddingVertical: 8 },
     orden: { fontFamily: tema.fuenteBoton, fontSize: 13, color: tema.acento },
     comentar: { minWidth: 68, minHeight: 44, justifyContent: "center", alignItems: "flex-end" },
-    enlace: { ...tipo.secundario, color: tema.textoSecundario },
-    pie: { gap: espacio[8] },
     proxima: { ...tipo.secundario },
     aviso: { ...tipo.secundario, color: tema.aviso },
     molestia: { gap: espacio[4] },

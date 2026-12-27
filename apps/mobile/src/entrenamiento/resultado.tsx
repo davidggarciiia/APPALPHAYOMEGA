@@ -1,5 +1,6 @@
-import type { ReactNode } from "react"
+import { Fragment, memo, useMemo, useState, type ReactNode } from "react"
 import { StyleSheet, Text, View, useWindowDimensions } from "react-native"
+import { Pulsable } from "../componentes/pulsable"
 import { MiniaturaEjercicio } from "../catalogo-ejercicios/miniatura-ejercicio"
 import type { Registro, ResultadoEntrenamiento, ValoresEjecutados } from "@alpha-omega/shared"
 import type {
@@ -79,8 +80,7 @@ export function PrescripcionVisible({
   /** La revisión usa las mismas filas, con la prescripción delante y acciones por ejercicio. */
   revision?: {
     destacada?: { ejercicio: string; serie?: string; deBusqueda?: boolean }
-    cabecera?: (ejercicio: EjercicioConDistancia) => ReactNode
-    pie?: (ejercicio: EjercicioConDistancia) => ReactNode
+    bloque?: (ejercicio: EjercicioConDistancia, tabla: ReactNode) => ReactNode
   }
 }): React.JSX.Element {
   const estilos = useEstilos()
@@ -94,152 +94,53 @@ export function PrescripcionVisible({
   const visibles = elegida
     ? [elegida, ...ejercicios.filter((e) => e.id !== elegida.id)]
     : ejercicios
-  const reales = new Map(resultado?.series.map((serie) => [serie.serieId, serie]))
-  const comprometidas = new Map(
-    !resultado ? registro?.series.map((serie) => [serie.serieId, serie]) : undefined,
+  const reales = useMemo(
+    () => new Map(resultado?.series.map((serie) => [serie.serieId, serie])),
+    [resultado?.series],
+  )
+  const comprometidas = useMemo(
+    () => new Map(!resultado ? registro?.series.map((serie) => [serie.serieId, serie]) : undefined),
+    [resultado, registro?.series],
   )
   const notas = resultado ? resultado.notas : registro?.notas
   return (
     <View style={estilos.contenedor}>
-      {visibles.map((e) => (
-        <View key={e.id} style={estilos.ejercicio}>
-          <View style={estilos.cabecera}>
-            {width >= 360 && fontScale <= 1.3 && <MiniaturaEjercicio nombre={e.nombre} compacta />}
-            <View style={estilos.textos}>
-              <Text
-                style={[estilos.nombre, revision && estilos.nombreRevision]}
-                accessibilityRole="header"
-              >
-                {e.nombre}
-              </Text>
-              {revision && <Text style={estilos.indicaciones}>{resumenPrescrito(e)}</Text>}
-            </View>
-            {revision?.cabecera?.(e)}
-          </View>
-          {e.indicaciones && <Text style={estilos.indicaciones}>{e.indicaciones}</Text>}
-          <View style={estilos.lista}>
-            <View style={[estilos.columnas, compacta && estilos.estrecha]} accessible={false}>
-              <Text
-                style={[
-                  estilos.micro,
-                  estilos.numero,
-                  revision && estilos.numeroRevision,
-                  compacta && estilos.numeroEstrecho,
-                ]}
-              >
-                {revision && !compacta ? "SERIE" : "Nº"}
-              </Text>
-              {revision && <Text style={[estilos.micro, estilos.objetivo]}>PRESCRITO</Text>}
-              <Text style={[estilos.micro, estilos.hecho]}>HECHO</Text>
-              {!revision && <Text style={[estilos.micro, estilos.objetivo]}>OBJETIVO</Text>}
-              <Text style={[estilos.micro, estilos.rir]}>RIR</Text>
-            </View>
-            {e.series.map((s, n) => {
-              const esMarca = destacada?.serie === s.id && elegida?.id === e.id
-              const avisoMarca = destacada?.deBusqueda
-                ? ". Serie de la búsqueda"
-                : ". Mejor serie de la sesión"
-              const recibida = reales.get(s.id)
-              const comprometida = comprometidas.get(s.id)
-              const real = recibida ?? comprometida
-              const omitida = real && !real.hecha && real.omitida
-              const valores = recibida?.hecha
-                ? recibida.valores
-                : comprometida?.hecha
-                  ? comprometida
-                  : undefined
-              const hecho = valores
-                ? valoresDeFila(valores)
-                : omitida
-                  ? "Omitida"
-                  : resultado || registro
-                    ? "Sin hacer"
-                    : "—"
-              const objetivo = valoresDeFila(s)
-              const rir = valores?.rir
-              const rango = e.rir
-                ? e.rir.min === e.rir.max
-                  ? String(e.rir.min)
-                  : `${e.rir.min}–${e.rir.max}`
-                : null
-              const etiquetaRir = `RIR ${rir === 5 ? "5 o más" : (rir ?? "sin registrar")}${rango ? `, objetivo ${rango}` : ""}`
-              const cantidad = valores ? cantidadDe(valores) : null
-              const minimo = cantidadDe(s)
-              const bajo =
-                valores &&
-                (valores.tipoMedicion !== s.tipoMedicion ||
-                  (cantidad !== null && minimo !== null && cantidad < minimo) ||
-                  (rir != null && e.rir && rir < e.rir.min))
-              const cumple = valores && !bajo && (!e.rir || rir != null)
-              const delta =
-                valores?.pesoKg != null && s.pesoKg !== null && valores.pesoKg > s.pesoKg
-                  ? valores.pesoKg - s.pesoKg
-                  : null
-              return (
-                <View
-                  key={s.id}
-                  accessible
-                  accessibilityRole="text"
-                  accessibilityLabel={`Serie ${n + 1}. Hecho: ${hecho}. Objetivo: ${objetivo}. ${etiquetaRir}${esMarca ? avisoMarca : ""}${revision && valores ? (bajo ? ". Por debajo del objetivo" : cumple ? ". Cumple el objetivo" : "") : ""}`}
-                  style={[
-                    estilos.renglon,
-                    compacta && estilos.estrecha,
-                    (revision ? cumple : real?.hecha) && estilos.filaHecha,
-                    revision && bajo && estilos.filaBaja,
-                    esMarca && estilos.seleccionada,
-                    omitida && estilos.omitida,
-                  ]}
+      {visibles.map((e) => {
+        const tabla = (
+          <TablaDeSeries
+            e={e}
+            compacta={compacta}
+            revision={!!revision}
+            resumible={!!revision?.bloque}
+            conDatos={!!(resultado || registro)}
+            reales={reales}
+            comprometidas={comprometidas}
+            seleccion={elegida?.id === e.id ? destacada?.serie : undefined}
+            deBusqueda={elegida?.id === e.id && destacada?.deBusqueda}
+          />
+        )
+        if (revision?.bloque) return <Fragment key={e.id}>{revision.bloque(e, tabla)}</Fragment>
+        return (
+          <View key={e.id} style={estilos.ejercicio}>
+            <View style={estilos.cabecera}>
+              {width >= 360 && fontScale <= 1.3 && (
+                <MiniaturaEjercicio nombre={e.nombre} compacta />
+              )}
+              <View style={estilos.textos}>
+                <Text
+                  style={[estilos.nombre, revision && estilos.nombreRevision]}
+                  accessibilityRole="header"
                 >
-                  <Text
-                    style={[
-                      estilos.indicaciones,
-                      estilos.numero,
-                      revision && estilos.numeroRevision,
-                      compacta && estilos.numeroEstrecho,
-                    ]}
-                  >
-                    {n + 1}
-                    {esMarca ? " ★" : ""}
-                  </Text>
-                  {revision && (
-                    <Text style={[estilos.indicaciones, estilos.objetivo]}>{objetivo}</Text>
-                  )}
-                  <View style={estilos.hecho}>
-                    <Text
-                      style={[
-                        estilos.valor,
-                        compacta && estilos.valorEstrecho,
-                        !real?.hecha && estilos.indicaciones,
-                      ]}
-                    >
-                      {hecho}
-                    </Text>
-                    {revision && delta !== null && (
-                      <Text style={estilos.delta}>
-                        +{String(Number(delta.toFixed(2))).replace(".", ",")}
-                      </Text>
-                    )}
-                  </View>
-                  {!revision && (
-                    <Text style={[estilos.indicaciones, estilos.objetivo]}>{objetivo}</Text>
-                  )}
-                  <Text
-                    accessibilityLabel={etiquetaRir}
-                    style={[
-                      estilos.valor,
-                      estilos.rir,
-                      rir != null && e.rir && rir < e.rir.min && estilos.aviso,
-                    ]}
-                  >
-                    {rir == null ? "—" : rir === 5 ? "5+" : rir}
-                  </Text>
-                </View>
-              )
-            })}
+                  {e.nombre}
+                </Text>
+                {revision && <Text style={estilos.indicaciones}>{resumenPrescrito(e)}</Text>}
+              </View>
+            </View>
+            {e.indicaciones && <Text style={estilos.indicaciones}>{e.indicaciones}</Text>}
+            {tabla}
           </View>
-          {revision?.pie?.(e)}
-        </View>
-      ))}
+        )
+      })}
       {notas && !revision && (
         <View style={estilos.notas}>
           <Text style={estilos.nombre}>Notas del entrenamiento</Text>
@@ -249,6 +150,168 @@ export function PrescripcionVisible({
     </View>
   )
 }
+
+/** Aislar las filas evita reconstruirlas al comentar o desplegar otra comparación. */
+const TablaDeSeries = memo(function TablaDeSeries({
+  e,
+  compacta,
+  revision,
+  resumible,
+  conDatos,
+  reales,
+  comprometidas,
+  seleccion,
+  deBusqueda,
+}: {
+  e: EjercicioConDistancia
+  compacta: boolean
+  revision: boolean
+  resumible: boolean
+  conDatos: boolean
+  reales: ReadonlyMap<string, ResultadoConDistancia["series"][number]>
+  comprometidas: ReadonlyMap<string, Registro["series"][number]>
+  seleccion?: string
+  deBusqueda?: boolean
+}) {
+  const estilos = useEstilos()
+  const [mostrarTodas, verTodas] = useState(false)
+  const plegar =
+    resumible &&
+    e.series.length > 6 &&
+    !mostrarTodas &&
+    (!seleccion || e.series.slice(0, 4).some((s) => s.id === seleccion))
+  const series = plegar ? e.series.slice(0, 4) : e.series
+  return (
+    <>
+      <View style={estilos.lista}>
+        <View style={[estilos.columnas, compacta && estilos.estrecha]} accessible={false}>
+          <Text
+            style={[
+              estilos.micro,
+              estilos.numero,
+              revision && estilos.numeroRevision,
+              compacta && estilos.numeroEstrecho,
+            ]}
+          >
+            {revision && !compacta ? "SERIE" : "Nº"}
+          </Text>
+          {revision && <Text style={[estilos.micro, estilos.objetivo]}>PRESCRITO</Text>}
+          <Text style={[estilos.micro, estilos.hecho]}>HECHO</Text>
+          {!revision && <Text style={[estilos.micro, estilos.objetivo]}>OBJETIVO</Text>}
+          <Text style={[estilos.micro, estilos.rir]}>RIR</Text>
+        </View>
+        {series.map((s, n) => {
+          const esMarca = seleccion === s.id
+          const avisoMarca = deBusqueda ? ". Serie de la búsqueda" : ". Mejor serie de la sesión"
+          const recibida = reales.get(s.id)
+          const comprometida = comprometidas.get(s.id)
+          const real = recibida ?? comprometida
+          const omitida = real && !real.hecha && real.omitida
+          const valores = recibida?.hecha
+            ? recibida.valores
+            : comprometida?.hecha
+              ? comprometida
+              : undefined
+          const hecho = valores
+            ? valoresDeFila(valores)
+            : omitida
+              ? "Omitida"
+              : conDatos
+                ? "Sin hacer"
+                : "—"
+          const objetivo = valoresDeFila(s)
+          const rir = valores?.rir
+          const rango = e.rir
+            ? e.rir.min === e.rir.max
+              ? String(e.rir.min)
+              : `${e.rir.min}–${e.rir.max}`
+            : null
+          const etiquetaRir = `RIR ${rir === 5 ? "5 o más" : (rir ?? "sin registrar")}${rango ? `, objetivo ${rango}` : ""}`
+          const cantidad = valores ? cantidadDe(valores) : null
+          const minimo = cantidadDe(s)
+          const bajo =
+            valores &&
+            (valores.tipoMedicion !== s.tipoMedicion ||
+              (cantidad !== null && minimo !== null && cantidad < minimo) ||
+              (rir != null && e.rir && rir < e.rir.min))
+          const cumple = valores && !bajo && (!e.rir || rir != null)
+          const delta =
+            valores?.pesoKg != null && s.pesoKg !== null && valores.pesoKg > s.pesoKg
+              ? valores.pesoKg - s.pesoKg
+              : null
+          return (
+            <View
+              key={s.id}
+              accessible
+              accessibilityRole="text"
+              accessibilityLabel={`Serie ${n + 1}. Hecho: ${hecho}. Objetivo: ${objetivo}. ${etiquetaRir}${esMarca ? avisoMarca : ""}${revision && valores ? (bajo ? ". Por debajo del objetivo" : cumple ? ". Cumple el objetivo" : "") : ""}`}
+              style={[
+                estilos.renglon,
+                compacta && estilos.estrecha,
+                (revision ? cumple : real?.hecha) && estilos.filaHecha,
+                revision && bajo && estilos.filaBaja,
+                esMarca && estilos.seleccionada,
+                omitida && estilos.omitida,
+              ]}
+            >
+              <Text
+                style={[
+                  estilos.indicaciones,
+                  estilos.numero,
+                  revision && estilos.numeroRevision,
+                  compacta && estilos.numeroEstrecho,
+                ]}
+              >
+                {n + 1}
+                {esMarca ? " ★" : ""}
+              </Text>
+              {revision && <Text style={[estilos.indicaciones, estilos.objetivo]}>{objetivo}</Text>}
+              <View style={estilos.hecho}>
+                <Text
+                  style={[
+                    estilos.valor,
+                    compacta && estilos.valorEstrecho,
+                    !real?.hecha && estilos.indicaciones,
+                  ]}
+                >
+                  {hecho}
+                </Text>
+                {revision && delta !== null && (
+                  <Text style={estilos.delta}>
+                    +{String(Number(delta.toFixed(2))).replace(".", ",")}
+                  </Text>
+                )}
+              </View>
+              {!revision && (
+                <Text style={[estilos.indicaciones, estilos.objetivo]}>{objetivo}</Text>
+              )}
+              <Text
+                accessibilityLabel={etiquetaRir}
+                style={[
+                  estilos.valor,
+                  estilos.rir,
+                  rir != null && e.rir && rir < e.rir.min && estilos.aviso,
+                ]}
+              >
+                {rir == null ? "—" : rir === 5 ? "5+" : rir}
+              </Text>
+            </View>
+          )
+        })}
+      </View>
+
+      {plegar && (
+        <Pulsable
+          accessibilityLabel={`Ver las ${e.series.length} series de ${e.nombre}`}
+          onPress={() => verTodas(true)}
+          style={estilos.verTodas}
+        >
+          <Text style={estilos.mas}>Ver las {e.series.length} series</Text>
+        </Pulsable>
+      )}
+    </>
+  )
+})
 
 const useEstilos = crearEstilos(({ tipo, tema }) =>
   StyleSheet.create({
@@ -260,6 +323,14 @@ const useEstilos = crearEstilos(({ tipo, tema }) =>
     nombreRevision: { ...tipo.titulo },
     indicaciones: { ...tipo.secundario, ...tipo.cifras },
     lista: { gap: espacio[4] },
+    verTodas: {
+      minHeight: alto.tactil,
+      alignItems: "center",
+      justifyContent: "center",
+      borderRadius: radio.celda,
+      backgroundColor: tema.superficie,
+    },
+    mas: { ...tipo.secundario, color: tema.acento, fontFamily: tema.fuenteSemi },
     columnas: {
       flexDirection: "row",
       gap: espacio[8],

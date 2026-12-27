@@ -48,6 +48,12 @@ export function useSalidaProtegida(
     setAutorizacion("ejecutar")
   }
   useEffect(() => {
+    // Una respuesta pendiente puede confirmar el último cambio con el diálogo abierto.
+    if (!preguntando || sinGuardar || autorizacion !== null) return
+    salida.current = null
+    setPreguntando(false)
+  }, [preguntando, sinGuardar, autorizacion])
+  useEffect(() => {
     if (autorizacion === "ejecutar") {
       const accion = salida.current
       salida.current = null
@@ -74,7 +80,7 @@ export function useSalidaProtegida(
           <GuardaDeRuta activa={sinGuardar && autorizacion === null} preguntar={proteger} />
         )}
         <Dialogo
-          visible={preguntando}
+          visible={preguntando && sinGuardar}
           descarte
           titulo={textos.titulo}
           texto={textos.texto}

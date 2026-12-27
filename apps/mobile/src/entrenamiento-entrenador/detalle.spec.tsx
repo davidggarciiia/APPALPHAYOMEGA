@@ -993,3 +993,101 @@ describe("sondeo del detalle (T-18)", () => {
     expect(leerEntrenador).toHaveBeenCalledTimes(1)
   })
 })
+
+it("abre el editor del ejercicio con foco y protege por separado sus borradores y el general", async () => {
+  const salir = jest.fn()
+  const comentar = jest.fn(async (_: string, datos: Parameters<ApiEntrenamiento["comentar"]>[1]) =>
+    comentario(datos.texto, datos.ejercicioPrescritoId),
+  )
+  const api = crearApi({
+    leerEntrenador: async () => sesion,
+    resultado: async () => resultadoBase,
+    comentar,
+  })
+  await render(
+    <DetalleEntrenador
+      id={sesion.agenda.id}
+      api={api}
+      nombreCliente="Marta"
+      salir={salir}
+      nuevoId={() => "operacion"}
+    />,
+  )
+  await fireEvent.press(await screen.findByRole("button", { name: "Comentar Plancha" }))
+  const campo = screen.getByLabelText("Comentario sobre Plancha")
+  expect(campo).toHaveProp("autoFocus", true)
+  expect(screen.getByLabelText("Comentario para Marta").props.autoFocus).toBeFalsy()
+  await fireEvent.changeText(campo, "Revisar el apoyo")
+  await fireEvent.press(screen.getByRole("button", { name: "Ocultar comentario sobre Plancha" }))
+  expect(screen.queryByLabelText("Comentario sobre Plancha")).toBeNull()
+  await fireEvent.changeText(screen.getByLabelText("Comentario para Marta"), "Buen trabajo")
+  await fireEvent.press(screen.getByRole("button", { name: "Enviar comentario general" }))
+  await fireEvent.press(screen.getByRole("button", { name: "Volver" }))
+  expect(salir).not.toHaveBeenCalled()
+  expect(screen.getByText("¿Salir sin enviar?")).toBeOnTheScreen()
+  await fireEvent.press(screen.getByRole("button", { name: "Seguir escribiendo" }))
+  await fireEvent.press(screen.getByRole("button", { name: "Continuar comentario sobre Plancha" }))
+  expect(screen.getByLabelText("Comentario sobre Plancha")).toHaveDisplayValue("Revisar el apoyo")
+  await fireEvent.press(screen.getByRole("button", { name: "Enviar comentario sobre Plancha" }))
+  expect(comentar).toHaveBeenCalledTimes(2)
+  expect(screen.getByText("Revisar el apoyo")).toBeOnTheScreen()
+  await fireEvent.press(screen.getByRole("button", { name: "Volver" }))
+  expect(salir).toHaveBeenCalledTimes(1)
+})
+it("salir sin enviar descarta el comentario local sin crear ninguna operación", async () => {
+  const salir = jest.fn()
+  const comentar = jest.fn()
+  const api = crearApi({
+    leerEntrenador: async () => sesion,
+    resultado: async () => resultadoBase,
+    comentar,
+  })
+  await render(
+    <DetalleEntrenador id={sesion.agenda.id} api={api} nombreCliente="Marta" salir={salir} />,
+  )
+  await fireEvent.changeText(await screen.findByLabelText("Comentario para Marta"), "Sin enviar")
+  await fireEvent.press(screen.getByRole("button", { name: "Volver" }))
+  expect(salir).not.toHaveBeenCalled()
+  await fireEvent.press(screen.getByRole("button", { name: "Salir sin enviar" }))
+  expect(comentar).not.toHaveBeenCalled()
+  expect(salir).toHaveBeenCalledTimes(1)
+})
+
+it("si llega la confirmación mientras se decide si salir, cierra el aviso sin abandonar la revisión", async () => {
+  const salir = jest.fn()
+  let terminar!: (dato: ComentarioSesion) => void
+  const comentar = jest.fn(
+    () =>
+      new Promise<ComentarioSesion>((aceptar) => {
+        terminar = aceptar
+      }),
+  )
+  const api = crearApi({
+    leerEntrenador: async () => sesion,
+    resultado: async () => resultadoBase,
+    comentar,
+  })
+  await render(
+    <DetalleEntrenador
+      id={sesion.agenda.id}
+      api={api}
+      nombreCliente="Marta"
+      salir={salir}
+      nuevoId={() => "o"}
+    />,
+  )
+  await fireEvent.changeText(
+    await screen.findByLabelText("Comentario para Marta"),
+    "Comentario lento",
+  )
+  await fireEvent.press(screen.getByRole("button", { name: "Enviar comentario general" }))
+  await fireEvent.press(screen.getByRole("button", { name: "Volver" }))
+  expect(screen.getByText("¿Salir con un envío pendiente?")).toBeOnTheScreen()
+  await act(async () => terminar(comentario("Comentario lento")))
+  expect(screen.queryByText(/¿Salir/)).toBeNull()
+  expect(screen.getByText("Enviado")).toBeOnTheScreen()
+  expect(salir).not.toHaveBeenCalled()
+  expect(comentar).toHaveBeenCalledTimes(1)
+  await fireEvent.press(screen.getByRole("button", { name: "Volver" }))
+  expect(salir).toHaveBeenCalledTimes(1)
+})

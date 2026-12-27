@@ -1,13 +1,6 @@
+import { useCallback, useEffect, useMemo, useRef, useState, memo } from "react"
 import { useRouter } from "expo-router"
-import {
-  KeyboardAvoidingView,
-  Platform,
-  Pressable,
-  ScrollView,
-  StyleSheet,
-  Text,
-  View,
-} from "react-native"
+import { KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text, View } from "react-native"
 import { SafeAreaView } from "react-native-safe-area-context"
 
 import type { ApiEntrenamiento } from "../entrenamiento/api"
@@ -17,9 +10,57 @@ import { Icono } from "../componentes/iconos"
 import { espacio, crearEstilos, useTema } from "../tema"
 import { useRevisionSesion } from "./use-revision-sesion"
 import { cierreAlDesplazar } from "../componentes/cierre-teclado"
-import { resumenDeResultado } from "./ficha-modelo"
+import { useSalidaProtegida } from "../componentes/salida-protegida"
+import { Avance } from "../componentes/avance"
+import { Pulsable } from "../componentes/pulsable"
+import { textoDeResumen } from "./ficha-modelo"
+import { resumenRevision } from "./resumen-revision"
+import type { EstadoComentario } from "./comentarios-revision"
 import { PautaPendiente } from "./pauta-pendiente"
 import { EjerciciosRevision } from "./ejercicios-revision"
+
+const Ejercicios = memo(EjerciciosRevision)
+const diaDeSesion = new Intl.DateTimeFormat("es-ES", {
+  weekday: "short",
+  day: "numeric",
+  month: "short",
+  timeZone: "UTC",
+})
+function useSalidaDeComentarios(activa: boolean) {
+  const estados = useRef(new Map<string | null, EstadoComentario>())
+  const [estado, cambiar] = useState<EstadoComentario>("limpio")
+  const avisar = useCallback((id: string | null, actual: EstadoComentario) => {
+    const lista = estados.current
+    if (actual === "limpio") lista.delete(id)
+    else lista.set(id, actual)
+    cambiar(
+      !lista.size ? "limpio" : [...lista.values()].includes("pendiente") ? "pendiente" : "borrador",
+    )
+  }, [])
+  useEffect(() => {
+    if (activa) return
+    estados.current.clear()
+    cambiar("limpio")
+  }, [activa])
+  const { proteger, proteccion } = useSalidaProtegida(
+    activa && estado !== "limpio",
+    estado === "pendiente"
+      ? {
+          titulo: "¿Salir con un envío pendiente?",
+          texto:
+            "El comentario podría llegar aunque salgas. Se perderán los demás borradores de esta sesión.",
+          confirmar: "Salir de la sesión",
+          cancelar: "Seguir aquí",
+        }
+      : {
+          titulo: "¿Salir sin enviar?",
+          texto: "Se perderán los comentarios que aún no hayas enviado.",
+          confirmar: "Salir sin enviar",
+          cancelar: "Seguir escribiendo",
+        },
+  )
+  return { avisar, proteger, proteccion }
+}
 
 type Propiedades = {
   id: string
@@ -54,17 +95,18 @@ function RevisionSesion({
     if (router.canGoBack()) router.back()
     else router.replace("/cartera")
   }
-  const fecha =
-    sesion &&
-    new Intl.DateTimeFormat("es-ES", {
-      weekday: "short",
-      day: "numeric",
-      month: "short",
-      timeZone: "UTC",
-    }).format(new Date(`${sesion.agenda.fechaActual}T00:00:00Z`))
+  const fecha = sesion && diaDeSesion.format(new Date(`${sesion.agenda.fechaActual}T00:00:00Z`))
+  const indice = useMemo(() => (resultado ? resumenRevision(resultado) : undefined), [resultado])
+  const { avisar, proteger, proteccion } = useSalidaDeComentarios(!!resultado)
   // Solo las API anteriores necesitan el nombre recibido de la pantalla de origen.
   const nombreVisible = sesion ? sesion.nombreCliente || nombreCliente?.trim() || "Cliente" : ""
-  const resumen = resultado && resumenDeResultado(resultado)
+  const resumen =
+    resultado &&
+    indice &&
+    textoDeResumen(resultado, indice.hechas, indice.total).replace(
+      /^0 min(?= · |$)/,
+      "Menos de 1 min",
+    )
   return (
     <SafeAreaView edges={["left", "right"]} style={s.pantalla}>
       <KeyboardAvoidingView
@@ -72,14 +114,14 @@ function RevisionSesion({
         behavior={Platform.OS === "ios" ? "padding" : "height"}
       >
         <View style={s.barraSuperior}>
-          <Pressable
+          <Pulsable
             accessibilityRole="button"
             accessibilityLabel="Volver"
-            onPress={volver}
+            onPress={() => proteger(volver)}
             style={s.volver}
           >
             <Icono nombre="atras" tamano={20} color={tema.texto} />
-          </Pressable>
+          </Pulsable>
           <Text style={[s.tenue, s.cliente]} numberOfLines={2}>
             {nombreVisible}
           </Text>
@@ -107,10 +149,17 @@ function RevisionSesion({
                     .filter(Boolean)
                     .join(" · ")}
                 </Text>
+                {indice && indice.total > 0 && (
+                  <View style={s.avance}>
+                    <Avance actual={indice.hechas} total={indice.total} />
+                  </View>
+                )}
               </View>
               {resultado?.notas && <Text style={s.nota}>«{resultado.notas}»</Text>}
               {resultado ? (
-                <EjerciciosRevision
+                <Ejercicios
+                  indice={indice}
+                  avisar={avisar}
                   resultado={resultado}
                   apoyo={apoyo}
                   marca={marca}
@@ -144,6 +193,7 @@ function RevisionSesion({
           )}
         </ScrollView>
       </KeyboardAvoidingView>
+      {proteccion}
     </SafeAreaView>
   )
 }
@@ -170,14 +220,25 @@ function EsqueletoRevision(): React.JSX.Element {
 const useEstilos = crearEstilos(({ tipo, tema }) =>
   StyleSheet.create({
     pantalla: { flex: 1 },
+    avance: { height: 3, backgroundColor: tema.borde, borderRadius: 2, overflow: "hidden" },
     barraSuperior: {
+      maxWidth: 820,
+      width: "100%",
+      alignSelf: "center",
       minHeight: 56,
       flexDirection: "row",
       alignItems: "center",
       gap: espacio[8],
       paddingHorizontal: espacio[20],
     },
-    volver: { width: 44, height: 44, justifyContent: "center", alignItems: "flex-start" },
+    volver: {
+      width: 44,
+      height: 44,
+      justifyContent: "center",
+      alignItems: "center",
+      borderRadius: 22,
+      backgroundColor: tema.superficie,
+    },
     contenido: {
       padding: espacio[20],
       paddingTop: espacio[12],
@@ -187,7 +248,7 @@ const useEstilos = crearEstilos(({ tipo, tema }) =>
       alignSelf: "center",
     },
     sesion: { gap: espacio[24] },
-    cliente: { flexShrink: 1 },
+    cliente: { flex: 1, color: tema.texto, fontFamily: tema.fuenteSemi, fontSize: 15 },
     cabecera: { gap: espacio[8] },
     titulo: { ...tipo.tituloPantalla, color: tema.texto },
     tenue: { ...tipo.secundario, ...tipo.cifras },

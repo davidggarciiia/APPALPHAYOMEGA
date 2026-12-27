@@ -1,11 +1,13 @@
-import { useState } from "react"
-import { Platform, Pressable, StyleSheet, Text, View } from "react-native"
+import { memo, useState } from "react"
+import { Platform, StyleSheet, Text, View } from "react-native"
 import { comparacionDeRevision, type ComparacionEjercicio } from "@alpha-omega/shared"
-import { Icono } from "../componentes/iconos"
+import { Aparicion } from "../componentes/aparicion"
+import { Pulsable } from "../componentes/pulsable"
+import { FlechaDesplegable } from "../componentes/flecha-desplegable"
 import type { ApiEntrenamiento } from "../entrenamiento/api"
 import { kg } from "../entrenamiento/sesion/modelo"
 import { ErrorDelServidor } from "../lib/http"
-import { crearEstilos, useTema } from "../tema"
+import { crearEstilos } from "../tema"
 
 /** Las versiones anteriores de la API sólo ofrecen la lista de resultados. */
 export async function leerComparacion(
@@ -43,7 +45,7 @@ const fechaCorta = new Intl.DateTimeFormat("es-ES", {
   timeZone: "UTC",
 })
 
-export function CompararSeries({
+export const CompararSeries = memo(function CompararSeries({
   nombre,
   datos,
 }: {
@@ -51,7 +53,6 @@ export function CompararSeries({
   datos: ComparacionEjercicio
 }): React.JSX.Element | null {
   const [abierta, abrir] = useState(false)
-  const { tema } = useTema()
   const s = useEstilos()
   const [actual, anterior] = datos.marcas
   if (!actual || !anterior) return null
@@ -59,7 +60,7 @@ export function CompararSeries({
   const referencia = abierta ? "Mejor serie por sesión" : "Anterior · " + valor(anterior)
   return (
     <View style={s.grupo}>
-      <Pressable
+      <Pulsable
         accessibilityRole="button"
         accessibilityLabel={
           Platform.OS === "web" ? undefined : `${etiqueta} en ${nombre}. ${referencia}`
@@ -67,7 +68,7 @@ export function CompararSeries({
         accessibilityState={{ expanded: abierta }}
         accessibilityHint="Compara kilos, repeticiones y RIR con sesiones anteriores"
         onPress={() => abrir((v) => !v)}
-        style={({ pressed }) => [s.resumen, pressed && s.pulsado]}
+        style={s.resumen}
       >
         <Text
           style={[
@@ -79,12 +80,10 @@ export function CompararSeries({
           {etiqueta}
         </Text>
         <Text style={s.anterior}>{referencia}</Text>
-        <View aria-hidden style={abierta ? s.arriba : s.abajo}>
-          <Icono nombre="adelante" tamano={15} color={tema.textoSecundario} />
-        </View>
-      </Pressable>
+        <FlechaDesplegable abierta={abierta} />
+      </Pulsable>
       {abierta && (
-        <View style={s.tabla}>
+        <Aparicion style={s.tabla}>
           {datos.marcas.map((marca, indice) => {
             const fecha =
               fechaCorta.format(new Date(marca.fecha + "T00:00:00Z")) +
@@ -110,16 +109,17 @@ export function CompararSeries({
               </View>
             )
           })}
-        </View>
+        </Aparicion>
       )}
     </View>
   )
-}
+})
 
 const useEstilos = crearEstilos(({ tema, tipo }) =>
   StyleSheet.create({
     grupo: { backgroundColor: tema.superficie, borderRadius: 12 },
     resumen: {
+      borderRadius: 12,
       flexDirection: "row",
       alignItems: "center",
       flexWrap: "wrap",
@@ -128,7 +128,7 @@ const useEstilos = crearEstilos(({ tema, tipo }) =>
       gap: 8,
       minHeight: 44,
     },
-    pulsado: { opacity: 0.72 },
+
     etiqueta: { fontFamily: tema.fuenteBoton, fontSize: 13, color: tema.texto },
     sube: { color: tema.exito },
     baja: { color: tema.aviso },
@@ -140,8 +140,6 @@ const useEstilos = crearEstilos(({ tema, tipo }) =>
       minWidth: 96,
       textAlign: "right",
     },
-    arriba: { transform: [{ rotate: "-90deg" }] },
-    abajo: { transform: [{ rotate: "90deg" }] },
     tabla: { paddingHorizontal: 10, paddingBottom: 6 },
     fila: {
       flexDirection: "row",

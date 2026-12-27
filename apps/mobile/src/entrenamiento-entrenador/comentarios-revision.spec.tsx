@@ -58,3 +58,39 @@ it("separa el borrador y la operación de dos sesiones durante un reintento inci
   expect(publicado).toHaveBeenNthCalledWith(1, expect.objectContaining({ sesionId: "B" }))
   expect(publicado).toHaveBeenNthCalledWith(2, expect.objectContaining({ sesionId: "A" }))
 })
+
+it.each([
+  ["B", "e1"],
+  ["A", "e2"],
+])(
+  "no publica una respuesta de otra sesión o bloque (%s, %s)",
+  async (sesionId, ejercicioPrescritoId) => {
+    const comentar = jest.fn(async () => ({
+      id: "c",
+      sesionId,
+      ejercicioPrescritoId,
+      ejercicio: "Remo",
+      texto: "Ajeno",
+      creadoEn: "2026-10-29T10:00:00Z",
+      autor: { id: "entrenador", nombre: "Eva", rol: "entrenador" },
+    }))
+    const publicado = jest.fn()
+    const sinAcceso = jest.fn()
+    await render(
+      <ComentariosRevision
+        sesionId="A"
+        ejercicioId="e1"
+        nombre="Remo"
+        comentarios={[]}
+        api={{ comentar } as unknown as ApiEntrenamiento}
+        publicado={publicado}
+        sinAcceso={sinAcceso}
+        nuevoId={() => "o"}
+      />,
+    )
+    await fireEvent.changeText(screen.getByLabelText("Comentario sobre Remo"), "Hola")
+    await fireEvent.press(screen.getByRole("button", { name: "Enviar comentario sobre Remo" }))
+    expect(publicado).not.toHaveBeenCalled()
+    expect(sinAcceso).toHaveBeenCalledTimes(1)
+  },
+)
