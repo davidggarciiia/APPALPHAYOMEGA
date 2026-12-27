@@ -40,17 +40,29 @@ export function Pulsable({
     disabled: desactivado,
   }
   if (Platform.OS === "web") {
-    const alterna =
-      (props.role ?? accessibilityRole) === "button" &&
-      typeof accessibilityState?.selected === "boolean"
     return (
-      <RespuestaWeb
-        {...base}
-        {...(alterna ? { "aria-pressed": accessibilityState?.selected } : {})}
-      />
+      <RespuestaWeb {...estadoWeb(props.role ?? accessibilityRole, accessibilityState)} {...base} />
     )
   }
   return <RespuestaNativa {...base} />
+}
+
+/** React Native Web filtra accessibilityState. Traducir también false evita
+ * opciones sin estado y conserva el valor durante un cambio de selección. */
+export function estadoWeb(
+  rol: PressableProps["role"] | PressableProps["accessibilityRole"],
+  estado: PressableProps["accessibilityState"],
+): Pick<PressableProps, "aria-busy" | "aria-expanded" | "aria-selected" | "aria-checked"> & {
+  "aria-pressed"?: boolean
+} {
+  const { checked, busy, expanded, selected } = estado ?? {}
+  return {
+    ...(checked !== undefined && { "aria-checked": checked }),
+    ...(expanded !== undefined && { "aria-expanded": expanded }),
+    ...(busy !== undefined && { "aria-busy": busy }),
+    ...(rol === "button" && typeof selected === "boolean" && { "aria-pressed": selected }),
+    ...(rol === "tab" && typeof selected === "boolean" && { "aria-selected": selected }),
+  }
 }
 
 // En web el navegador interpola la escala. Mantener el contorno dentro de la

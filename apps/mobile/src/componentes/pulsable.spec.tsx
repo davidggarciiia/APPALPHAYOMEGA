@@ -4,7 +4,7 @@ import { cancelAnimation, withSpring } from "react-native-reanimated"
 
 import { tema } from "../tema"
 import { ENTRADA, SALIDA } from "./movimiento"
-import { Pulsable } from "./pulsable"
+import { Pulsable, estadoWeb } from "./pulsable"
 
 jest.mock("react-native-reanimated", () => {
   const React = jest.requireActual<typeof import("react")>("react")
@@ -188,3 +188,18 @@ it("en la primera fila nativa el borde redondea únicamente las esquinas superio
     borderTopRightRadius: 18,
   })
 })
+
+it.each([true, false])(
+  "en web expone la selección y los paneles incluso con un valor negativo (%s)",
+  (activo) => {
+    for (const rol of ["switch", "radio", "checkbox"] as const) {
+      expect(estadoWeb(rol, { checked: activo })).toEqual({ "aria-checked": activo })
+    }
+    expect(estadoWeb("button", { expanded: activo, busy: activo })).toEqual({
+      "aria-expanded": activo,
+      "aria-busy": activo,
+    })
+    expect(estadoWeb("tab", { selected: activo })).toEqual({ "aria-selected": activo })
+    expect(estadoWeb("button", undefined)).toEqual({})
+  },
+)
