@@ -37,6 +37,17 @@ function contenidoDe(texto: string | null): string | null {
   return JSON.stringify(ordenar(JSON.parse(texto)))
 }
 
+/** Siempre se ha leído y descifrado el documento actual bajo el candado de la cuenta.
+ * En el caso habitual se guardó con el mismo orden y basta comparar la cadena completa.
+ * Al reabrir, el esquema puede haber reordenado propiedades. La posición de cada serie
+ * y los valores nulos siguen siendo significativos. */
+function coincideVersion(actual: string | null, anterior: string | null, nuevo: string): boolean {
+  if (actual === anterior || actual === nuevo) return true
+  if (actual === null) return false
+  const contenido = contenidoDe(actual)
+  return contenido === contenidoDe(anterior) || contenido === contenidoDe(nuevo)
+}
+
 export type PersistenciaCifrada = {
   leer: (cuenta: string, clave: string) => Promise<string | null>
   escribir: (cuenta: string, clave: string, valor: string) => Promise<void>
@@ -102,7 +113,7 @@ export function crearAlmacenLocal(
         try {
           const valor = await persistencia.leer(cuenta, clave)
           if (valor === null) {
-            lecturas.set(nombreLectura(cuenta, clave), null)
+            if (clave.startsWith("sesion-")) lecturas.set(nombreLectura(cuenta, clave), null)
             return null
           }
           const texto = await cifrado.descifrar(cuenta, clave, valor)
@@ -110,39 +121,38 @@ export function crearAlmacenLocal(
           const datos = z
             .strictObject({ version: z.literal(1), datos: esquema })
             .parse(documento).datos
-          lecturas.set(nombreLectura(cuenta, clave), contenidoDe(texto))
+          if (clave.startsWith("sesion-")) lecturas.set(nombreLectura(cuenta, clave), texto)
           return datos
         } catch (error) {
           throw new ErrorDeCopiaLocal("leer", error)
         }
       }),
     guardar: (cuenta, clave, datos, version) => {
-      // Capturar el valor antes de entrar en cola; el llamante puede seguir editando.
+      // Capturar ambas versiones antes de entrar en cola. El llamante puede seguir editando.
       const documento = JSON.stringify({ version: 1, datos })
+      const sesion = clave.startsWith("sesion-")
+      const esperada =
+        !sesion || version === undefined
+          ? undefined
+          : version.anterior === null
+            ? null
+            : JSON.stringify({ version: 1, datos: version.anterior })
       const epoca = epocas.get(cuenta)
       return ejecutar(cuenta, async () => {
         if (cerradas.has(cuenta) || epoca !== epocas.get(cuenta))
           throw new Error("La cuenta local se ha cerrado")
         const nombre = nombreLectura(cuenta, clave)
-        if (clave.startsWith("sesion-") && (version !== undefined || lecturas.has(nombre))) {
+        const anterior = esperada === undefined ? lecturas.get(nombre) : esperada
+        if (sesion && anterior !== undefined) {
           const guardado = await persistencia.leer(cuenta, clave)
-          const actual = contenidoDe(
-            guardado === null ? null : await cifrado.descifrar(cuenta, clave, guardado),
-          )
-          const anterior =
-            version === undefined
-              ? lecturas.get(nombre)
-              : version.anterior === null
-                ? null
-                : contenidoDe(JSON.stringify({ version: 1, datos: version.anterior }))
-          if (actual !== anterior && actual !== contenidoDe(documento))
-            throw new ConflictoDeEdicionLocal()
+          const actual = guardado === null ? null : await cifrado.descifrar(cuenta, clave, guardado)
+          if (!coincideVersion(actual, anterior, documento)) throw new ConflictoDeEdicionLocal()
         }
         const valor = await cifrado.cifrar(cuenta, clave, documento)
         if (cerradas.has(cuenta) || epoca !== epocas.get(cuenta))
           throw new Error("La cuenta local se ha cerrado")
         await persistencia.escribir(cuenta, clave, valor)
-        lecturas.set(nombre, contenidoDe(documento))
+        if (sesion) lecturas.set(nombre, documento)
       })
     },
     borrar: (cuenta, clave) =>
@@ -160,9 +170,9 @@ export function crearAlmacenLocal(
           cifrado.olvidar(cuenta),
         ])
         const fallo = resultados.find((r) => r.status === "rejected")
-        if (fallo?.status === "rejected") throw fallo.reason
         for (const clave of lecturas.keys())
           if (clave.startsWith(`${cuenta}/`)) lecturas.delete(clave)
+        if (fallo?.status === "rejected") throw fallo.reason
       })
     },
   }

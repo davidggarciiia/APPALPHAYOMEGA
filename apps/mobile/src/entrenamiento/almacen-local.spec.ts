@@ -1,5 +1,10 @@
 import { z } from "zod"
-import { crearAlmacenLocal, type PersistenciaCifrada, type Cifrado } from "./almacen-local"
+import {
+  crearAlmacenLocal,
+  ConflictoDeEdicionLocal,
+  type PersistenciaCifrada,
+  type Cifrado,
+} from "./almacen-local"
 
 function memoria() {
   const filas = new Map<string, string>()
@@ -129,4 +134,80 @@ it("una lectura diferida no entrega datos después de cerrar la cuenta", async (
   liberar(JSON.stringify({ version: 1, datos: "privado" }))
   await expect(lectura).rejects.toThrow("cerrado")
   await cierre
+})
+
+it("captura el estado anterior y el nuevo antes de entrar en cola", async () => {
+  const { persistencia, cifrado } = memoria()
+  const a = crearAlmacenLocal(persistencia, cifrado)
+  const anterior = { series: [{ peso: 0, rir: 0 }] }
+  const siguiente = { series: [{ peso: 27.5, rir: 5 }] }
+  const clave = "sesion-inmutable"
+  await a.guardar(CUENTA, clave, anterior, { anterior: null })
+  const pendiente = a.guardar(CUENTA, clave, siguiente, { anterior })
+  anterior.series[0]!.peso = 100
+  siguiente.series[0]!.peso = 90
+  await expect(pendiente).resolves.toBeUndefined()
+  expect(await a.leer(CUENTA, clave, z.unknown())).toEqual({ series: [{ peso: 27.5, rir: 5 }] })
+})
+
+it("no acepta que una mutación posterior haga coincidir artificialmente una edición antigua", async () => {
+  const { persistencia, cifrado } = memoria()
+  const a = crearAlmacenLocal(persistencia, cifrado)
+  const clave = "sesion-simultanea"
+  const datos = { serie: 4, peso: 45, rir: 5 }
+  await a.guardar(CUENTA, clave, datos, { anterior: null })
+  const anterior = { ...datos, rir: 0 }
+  const intento = a.guardar(CUENTA, clave, { ...datos, peso: 35 }, { anterior })
+  anterior.rir = 5
+  await expect(intento).rejects.toThrow(ConflictoDeEdicionLocal)
+  expect(await a.leer(CUENTA, clave, z.unknown())).toEqual(datos)
+})
+
+it("respeta el orden de series, los ceros y los reintentos idénticos aunque cambie el orden de campos", async () => {
+  const { persistencia, cifrado } = memoria()
+  const a = crearAlmacenLocal(persistencia, cifrado)
+  const b = crearAlmacenLocal(persistencia, cifrado)
+  const clave = "sesion-orden"
+  const original = {
+    series: [
+      { id: "s1", peso: 0, rir: 0 },
+      { id: "s2", peso: 27.5, rir: 5 },
+    ],
+    revision: 1,
+  }
+  await a.guardar(CUENTA, clave, original, { anterior: null })
+  const orden = {
+    revision: 1,
+    series: [
+      { rir: 0, peso: 0, id: "s1" },
+      { id: "s2", rir: 5, peso: 27.5 },
+    ],
+  }
+  await expect(b.guardar(CUENTA, clave, orden, { anterior: null })).resolves.toBeUndefined()
+  const siguiente = { ...original, revision: 2 }
+  await expect(a.guardar(CUENTA, clave, siguiente, { anterior: original })).resolves.toBeUndefined()
+  const invertida = { ...siguiente, series: siguiente.series.slice().reverse() }
+  await expect(b.guardar(CUENTA, clave, original, { anterior: invertida })).rejects.toThrow(
+    ConflictoDeEdicionLocal,
+  )
+  const distinto = { ...siguiente, series: [{ id: "s1", peso: 0, rir: null }, siguiente.series[1]] }
+  await expect(b.guardar(CUENTA, clave, original, { anterior: distinto })).rejects.toThrow(
+    ConflictoDeEdicionLocal,
+  )
+  expect(await a.leer(CUENTA, clave, z.unknown())).toEqual(siguiente)
+})
+
+it("no reescribe si el archivo actual no puede leerse o hay que autenticarlo de nuevo", async () => {
+  const { persistencia, cifrado } = memoria()
+  const a = crearAlmacenLocal(persistencia, cifrado)
+  const clave = "sesion-danada"
+  const datos = { revision: 1 }
+  await a.guardar(CUENTA, clave, datos, { anterior: null })
+  const escritura = jest.spyOn(persistencia, "escribir")
+  jest.spyOn(cifrado, "descifrar").mockRejectedValueOnce(new Error("No disponible"))
+  await expect(a.guardar(CUENTA, clave, datos, { anterior: datos })).rejects.toThrow(
+    "No disponible",
+  )
+  expect(escritura).not.toHaveBeenCalled()
+  expect(await a.leer(CUENTA, clave, z.unknown())).toEqual(datos)
 })
