@@ -1,7 +1,6 @@
 import { useEffect, useState } from "react"
 import {
   ActivityIndicator,
-  Modal,
   Platform,
   Pressable,
   ScrollView,
@@ -9,6 +8,7 @@ import {
   Text,
   View,
 } from "react-native"
+import { Modal } from "../componentes/modal"
 import { SafeAreaView } from "react-native-safe-area-context"
 import type { Ejercicio } from "@alpha-omega/shared"
 

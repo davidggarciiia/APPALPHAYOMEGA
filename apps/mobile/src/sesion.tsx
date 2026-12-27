@@ -9,7 +9,8 @@ import {
   Fragment,
   type ReactNode,
 } from "react"
-import { Modal, Platform, Text, View } from "react-native"
+import { Platform, Text, View } from "react-native"
+import { Modal } from "./componentes/modal"
 import type { Credenciales, Sesion, UsuarioPublico } from "@alpha-omega/shared"
 import { borrarTokenRefresco, guardarTokenRefresco, leerTokenRefresco } from "./lib/almacen-seguro"
 import {
@@ -383,6 +384,7 @@ export function ProveedorDeSesion({ children }: { children: ReactNode }): React.
       )}
       <Modal
         visible={confirmandoSalida}
+        {...(Platform.OS === "web" ? { "aria-label": "Hay cambios sin confirmar" } : {})}
         transparent
         onRequestClose={() => setConfirmandoSalida(false)}
       >

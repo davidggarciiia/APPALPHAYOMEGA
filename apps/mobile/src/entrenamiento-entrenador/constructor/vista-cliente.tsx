@@ -8,7 +8,8 @@ import type {
 } from "@alpha-omega/shared"
 import { aplicarAjustesDeFase, faseDeSemana } from "@alpha-omega/shared"
 import { useMemo, useState } from "react"
-import { Modal, Platform, ScrollView, StyleSheet, Text, View } from "react-native"
+import { Platform, ScrollView, StyleSheet, Text, View } from "react-native"
+import { Modal } from "../../componentes/modal"
 import { SafeAreaView } from "react-native-safe-area-context"
 
 import type { ApiDeCatalogo } from "../../catalogo-ejercicios/api"

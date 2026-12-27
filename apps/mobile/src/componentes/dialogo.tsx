@@ -1,7 +1,6 @@
 import { useEffect, useMemo, useRef, type ReactNode } from "react"
 import {
   KeyboardAvoidingView,
-  Modal,
   PanResponder,
   Platform,
   ScrollView,
@@ -10,6 +9,7 @@ import {
   View,
   useWindowDimensions,
 } from "react-native"
+import { Modal } from "./modal"
 import { SafeAreaView } from "react-native-safe-area-context"
 import Animated, {
   type SharedValue,

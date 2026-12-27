@@ -1,5 +1,4 @@
 import {
-  Modal,
   Platform,
   Pressable,
   ScrollView,
@@ -8,6 +7,7 @@ import {
   View,
   useWindowDimensions,
 } from "react-native"
+import { Modal } from "../../componentes/modal"
 import { SafeAreaView } from "react-native-safe-area-context"
 import type { ReactNode } from "react"
 import type { EjercicioPrescrito, Prescripcion, ResumenSesion } from "@alpha-omega/shared"
@@ -182,7 +182,12 @@ function DetalleSesion({
   )
   if (vistaPrevia) return contenido
   return (
-    <Modal visible animationType="none" onRequestClose={cerrar}>
+    <Modal
+      visible
+      animationType="none"
+      onRequestClose={cerrar}
+      {...(Platform.OS === "web" ? { "aria-label": resumen.nombre } : {})}
+    >
       <SafeAreaView style={s.pantallaDetalle}>
         <ScrollView>{contenido}</ScrollView>
       </SafeAreaView>

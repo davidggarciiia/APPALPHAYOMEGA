@@ -3,7 +3,6 @@ import { randomUUID } from "expo-crypto"
 import { useFocusEffect } from "expo-router"
 import {
   FlatList,
-  Modal,
   Platform,
   Pressable,
   ScrollView,
@@ -12,6 +11,7 @@ import {
   Text,
   View,
 } from "react-native"
+import { Modal } from "../componentes/modal"
 import { SafeAreaView } from "react-native-safe-area-context"
 import type {
   ConfiguracionSeguimiento,

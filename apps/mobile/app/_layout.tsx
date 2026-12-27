@@ -22,6 +22,7 @@ import { ActivityIndicator, Pressable, StyleSheet, Text, View } from "react-nati
 
 import { ProveedorDeSesion, useSesion } from "../src/sesion"
 import { crearEstilos, useTema } from "../src/tema"
+import { PlanoPrincipal } from "../src/componentes/modal"
 import { Armazon } from "../src/componentes/armazon"
 import { ProveedorNotificaciones } from "../src/notificaciones/contexto"
 import { PantallaDeCarga } from "../src/componentes/pantalla-de-carga"
@@ -88,10 +89,10 @@ function RedireccionDeSesion(): null {
 
 function PantallaConSesion({ children }: { children: ReactNode }): React.JSX.Element {
   return (
-    <View role="main" style={{ flex: 1 }}>
+    <PlanoPrincipal>
       <RedireccionDeSesion />
       {children}
-    </View>
+    </PlanoPrincipal>
   )
 }
 

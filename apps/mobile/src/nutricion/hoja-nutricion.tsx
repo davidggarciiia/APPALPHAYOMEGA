@@ -1,5 +1,6 @@
 import type { ReactNode } from "react"
-import { Modal, Platform, ScrollView, StyleSheet, Text, View } from "react-native"
+import { Platform, ScrollView, StyleSheet, Text, View } from "react-native"
+import { Modal } from "../componentes/modal"
 import { SafeAreaView } from "react-native-safe-area-context"
 import { Pulsable } from "../componentes/pulsable"
 import { useMovimientoReducido } from "../componentes/movimiento"
