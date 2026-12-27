@@ -161,7 +161,7 @@ export function pautaDelEjercicio(e: EjercicioPrescrito): string {
     .join(" · ")
 }
 
-export function serieLegible(serie: SerieRegistrada): string {
+export function serieLegible(serie: SerieRegistrada, incluirKg = false): string {
   if (!serie.hecha) return serie.omitida ? "Omitida" : "Sin hacer"
   const cantidad =
     serie.tipoMedicion === "repeticiones"
@@ -169,7 +169,7 @@ export function serieLegible(serie: SerieRegistrada): string {
       : serie.tipoMedicion === "tiempo"
         ? `${serie.segundos} s`
         : `${serie.metros} m`
-  return `${serie.pesoKg === null ? "" : `${decimal(serie.pesoKg)} × `}${cantidad}`
+  return `${serie.pesoKg === null ? "" : `${decimal(serie.pesoKg)}${incluirKg ? " kg" : ""} × `}${cantidad}`
 }
 
 export const decimal = (n: number): string => String(n).replace(".", ",")

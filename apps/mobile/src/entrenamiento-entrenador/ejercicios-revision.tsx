@@ -8,6 +8,8 @@ import {
   type ResultadoEntrenamiento,
 } from "@alpha-omega/shared"
 
+import { Aparicion } from "../componentes/aparicion"
+import { Pulsable } from "../componentes/pulsable"
 import { AvisoDeError, BotonEnlace } from "../componentes/formulario"
 import type { ApiEntrenamiento } from "../entrenamiento/api"
 import { PrescripcionVisible } from "../entrenamiento/resultado"
@@ -15,12 +17,13 @@ import { espacio, crearEstilos } from "../tema"
 import { ErrorDePermiso, ErrorDeSesion } from "../lib/http"
 import { ComentariosRevision } from "./comentarios-revision"
 import { DialogoResponder, textoDeMolestia } from "./ficha/atencion"
-import { localizarMarca } from "./marca-revision"
+import { localizarMarca, localizarPrescrito } from "./marca-revision"
 import { CompararSeries, leerComparacion } from "./comparacion-revision"
 
 export function EjerciciosRevision({
   resultado,
   marca,
+  prescrito,
   clienteId,
   nombreCliente,
   api,
@@ -29,6 +32,7 @@ export function EjerciciosRevision({
 }: {
   resultado: ResultadoEntrenamiento
   marca?: string
+  prescrito?: string
   clienteId: string
   nombreCliente: string
   api: ApiEntrenamiento
@@ -117,8 +121,12 @@ export function EjerciciosRevision({
     }
   }
   const [restaurada, restaurar] = useState<string | null>(null)
-  const destacada = useMemo(() => localizarMarca(resultado, marca), [resultado, marca])
-  const prioritaria = destacada && restaurada !== marca ? destacada : null
+  const origen = prescrito ?? marca
+  const destacada = useMemo(
+    () => (prescrito ? localizarPrescrito(resultado, prescrito) : localizarMarca(resultado, marca)),
+    [resultado, marca, prescrito],
+  )
+  const prioritaria = destacada && restaurada !== origen ? destacada : null
   const porEjercicio = useMemo(() => {
     const porSerie = new Map(comparaciones.map((fila) => [fila.serieId, fila]))
     const indice = new Map<string, ComparacionEjercicio>()
@@ -184,20 +192,17 @@ export function EjerciciosRevision({
         </View>
       )}
       {prioritaria && (
-        <View style={s.origen}>
+        <Aparicion style={s.origen}>
           <Text style={s.posicion}>
-            Mejor serie · Ejercicio {prioritaria.numero}/{prioritaria.total}
+            {prescrito ? "Ejercicio" : "Mejor serie · Ejercicio"} {prioritaria.numero}/
+            {prioritaria.total}
           </Text>
-          <Pressable
-            onPress={() => restaurar(marca ?? null)}
-            accessibilityRole="button"
-            style={s.comentar}
-          >
+          <Pulsable onPress={() => restaurar(origen ?? null)} style={s.comentar}>
             <Text style={s.orden}>
               {prioritaria.numero > 1 ? "Orden original" : "Ver sin destacar"}
             </Text>
-          </Pressable>
-        </View>
+          </Pulsable>
+        </Aparicion>
       )}
       <PrescripcionVisible
         prescripcion={resultado.prescripcion}

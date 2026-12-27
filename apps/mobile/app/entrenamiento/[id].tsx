@@ -9,10 +9,11 @@ import { useTema } from "../../src/tema"
 
 export default function DetalleEntrenamiento(): React.JSX.Element {
   const { tema } = useTema()
-  const { id, nombre, marca } = useLocalSearchParams<{
+  const { id, nombre, marca, prescrito } = useLocalSearchParams<{
     id: string
     nombre?: string
     marca?: string
+    prescrito?: string
   }>()
   const { estado } = useSesion()
   const api = useEntrenamiento()
@@ -39,6 +40,7 @@ export default function DetalleEntrenamiento(): React.JSX.Element {
         id={id}
         api={api}
         marca={typeof marca === "string" ? marca : undefined}
+        prescrito={typeof prescrito === "string" ? prescrito : undefined}
         nombreCliente={typeof nombre === "string" ? nombre : undefined}
         salir={volver}
       />

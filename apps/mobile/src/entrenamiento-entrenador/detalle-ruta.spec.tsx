@@ -7,7 +7,7 @@ import { useSesion } from "../sesion"
 const mockRouter = { back: jest.fn(), canGoBack: () => false, replace: jest.fn() }
 const mockApi = {}
 jest.mock("expo-router", () => ({
-  useLocalSearchParams: () => ({ id: "sesion", nombre: "David" }),
+  useLocalSearchParams: () => ({ id: "sesion", nombre: "David", prescrito: "segundo" }),
   useRouter: () => mockRouter,
 }))
 jest.mock("../entrenamiento/use-entrenamiento", () => ({ useEntrenamiento: () => mockApi }))
@@ -21,7 +21,12 @@ it("abre la revisión con nombre del cliente y volver a Cartera si no hay histor
   } as ReturnType<typeof useSesion>)
   await render(<DetalleEntrenamiento />)
   const props = jest.mocked(DetalleEntrenador).mock.calls.at(-1)![0]
-  expect(props).toMatchObject({ id: "sesion", nombreCliente: "David", api: mockApi })
+  expect(props).toMatchObject({
+    id: "sesion",
+    nombreCliente: "David",
+    prescrito: "segundo",
+    api: mockApi,
+  })
   expect(props.salir).toEqual(expect.any(Function))
   props.salir?.()
   expect(mockRouter.replace).toHaveBeenCalledWith("/cartera")

@@ -134,6 +134,14 @@ const DURACION_MAXIMA_MS = 5 * 60 * 60 * 1000
 export function resumenDeResultado(resultado: ResultadoEntrenamiento): string {
   const trabajo = new Set(seriesDeTrabajo(resultado.prescripcion))
   const hechas = resultado.series.filter((s) => s.hecha && trabajo.has(s.serieId)).length
+  return textoDeResumen(resultado, hechas, trabajo.size)
+}
+
+export function textoDeResumen(
+  resultado: ResultadoEntrenamiento,
+  hechas: number,
+  total: number,
+): string {
   const dura =
     resultado.tiempoActivoSegundos !== undefined
       ? resultado.tiempoActivoSegundos * 1000
@@ -148,7 +156,7 @@ export function resumenDeResultado(resultado: ResultadoEntrenamiento): string {
         )
       : null,
     resultado.cierre ? `RPE ${resultado.cierre.esfuerzo}` : null,
-    trabajo.size > 0 ? `${hechas} de ${trabajo.size} series` : null,
+    total > 0 ? `${hechas} de ${total} series` : null,
   ]
     .filter(Boolean)
     .join(" · ")

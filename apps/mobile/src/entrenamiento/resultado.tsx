@@ -78,7 +78,7 @@ export function PrescripcionVisible({
   registro?: Registro
   /** La revisión usa las mismas filas, con la prescripción delante y acciones por ejercicio. */
   revision?: {
-    destacada?: { ejercicio: string; serie: string }
+    destacada?: { ejercicio: string; serie?: string; deBusqueda?: boolean }
     cabecera?: (ejercicio: EjercicioConDistancia) => ReactNode
     pie?: (ejercicio: EjercicioConDistancia) => ReactNode
   }
@@ -136,6 +136,9 @@ export function PrescripcionVisible({
             </View>
             {e.series.map((s, n) => {
               const esMarca = destacada?.serie === s.id && elegida?.id === e.id
+              const avisoMarca = destacada?.deBusqueda
+                ? ". Serie de la búsqueda"
+                : ". Mejor serie de la sesión"
               const recibida = reales.get(s.id)
               const comprometida = comprometidas.get(s.id)
               const real = recibida ?? comprometida
@@ -177,7 +180,7 @@ export function PrescripcionVisible({
                   key={s.id}
                   accessible
                   accessibilityRole="text"
-                  accessibilityLabel={`Serie ${n + 1}. Hecho: ${hecho}. Objetivo: ${objetivo}. ${etiquetaRir}${esMarca ? ". Mejor serie de la sesión" : ""}${revision && valores ? (bajo ? ". Por debajo del objetivo" : cumple ? ". Cumple el objetivo" : "") : ""}`}
+                  accessibilityLabel={`Serie ${n + 1}. Hecho: ${hecho}. Objetivo: ${objetivo}. ${etiquetaRir}${esMarca ? avisoMarca : ""}${revision && valores ? (bajo ? ". Por debajo del objetivo" : cumple ? ". Cumple el objetivo" : "") : ""}`}
                   style={[
                     estilos.renglon,
                     compacta && estilos.estrecha,

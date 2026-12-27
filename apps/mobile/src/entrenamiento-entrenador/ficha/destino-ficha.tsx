@@ -123,7 +123,11 @@ function ContenidoDestino(
       : router.replace({ pathname: "/entrenador/cliente/[id]", params: { id: clienteId } })
   const nombre = datos ? [datos.ficha.nombre, datos.ficha.apellidos].filter(Boolean).join(" ") : ""
   const abrir = useCallback(
-    (id: string): void => router.push({ pathname: "/entrenamiento/[id]", params: { id, nombre } }),
+    (id: string, prescrito?: string): void =>
+      router.push({
+        pathname: "/entrenamiento/[id]",
+        params: { id, nombre, ...(prescrito && { prescrito }) },
+      }),
     [router, nombre],
   )
   const cabecera = (

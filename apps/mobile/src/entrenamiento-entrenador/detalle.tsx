@@ -29,6 +29,7 @@ type Propiedades = {
   api: ApiEntrenamiento
   nombreCliente?: string
   marca?: string
+  prescrito?: string
   salir?: () => void
   nuevoId?: () => string
 }
@@ -42,6 +43,7 @@ function RevisionSesion({
   api,
   nombreCliente,
   marca,
+  prescrito,
   salir,
   nuevoId,
 }: Propiedades): React.JSX.Element {
@@ -197,6 +199,7 @@ function RevisionSesion({
                 <EjerciciosRevision
                   resultado={resultado}
                   marca={marca}
+                  prescrito={prescrito}
                   clienteId={sesion.agenda.clienteId}
                   nombreCliente={nombreVisible}
                   api={api}

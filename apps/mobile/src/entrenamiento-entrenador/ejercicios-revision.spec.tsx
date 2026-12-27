@@ -98,68 +98,87 @@ it.each([
   },
 )
 
-it("lleva a la marca seleccionada, destaca su serie y conserva el orden y las notas al restaurar", async () => {
-  const ejercicio = (id: string, ejercicioId: string, nombre: string, seccion = "principal") => ({
-    id,
-    ejercicioId,
-    nombre,
-    compuesto: true,
-    seccion,
-    indicaciones: null,
-    series: [{ id: "s-" + id, tipoMedicion: "repeticiones", pesoKg: 50, repeticiones: 8 }],
-  })
-  const ejercicios = [
-    ejercicio("a", "remo", "Remo previo", "calentamiento"),
-    ejercicio("b", "banca", "Press de banca"),
-    ejercicio("c", "remo", "Remo ligero"),
-    ejercicio("d", "remo", "Remo pesado"),
-  ]
-  const resultado = {
-    sesionId: "dia",
-    enviadoEn: "2026-10-28T15:00:00Z",
-    revisionPrescripcion: 0,
-    notas: null,
-    prescripcion: { nombre: "Fuerza", ejercicios },
-    series: ejercicios.map((e, i) => ({
-      serieId: e.series[0]!.id,
-      hecha: true,
-      valores: {
-        tipoMedicion: "repeticiones",
-        pesoKg: [90, 80, 62.5, 62.5][i],
-        repeticiones: i === 3 ? 10 : 8,
-        rir: i === 3 ? 0 : 3,
-      },
-    })),
-  } as ListadoResultados["resultados"][number]["resultado"]
-  const api = {
-    comentarios: async () => ({ comentarios: [] }),
-    molestias: async () => ({ molestias: [], total: 0 }),
-    resultados: async () => ({ resultados: [] }),
-    comentar: jest.fn(),
-  } as unknown as ApiEntrenamiento
-  await render(
-    <EjerciciosRevision
-      marca="remo"
-      resultado={resultado}
-      clienteId="cliente"
-      nombreCliente="Clara"
-      api={api}
-      sinAcceso={jest.fn()}
-    />,
-  )
-  expect(await screen.findByText("Mejor serie · Ejercicio 4/4")).toBeOnTheScreen()
-  expect(screen.getAllByRole("header")[0]).toHaveTextContent("Remo pesado")
-  expect(screen.getByLabelText(/RIR 0.*Mejor serie de la sesión/)).toBeOnTheScreen()
-  await fireEvent.press(screen.getByRole("button", { name: "Comentar Remo pesado" }))
-  await fireEvent.changeText(
-    screen.getByLabelText("Comentario sobre Remo pesado"),
-    "Revisar el agarre",
-  )
-  await fireEvent.press(screen.getByRole("button", { name: "Orden original" }))
-  expect(screen.getAllByRole("header")[0]).toHaveTextContent("Remo previo")
-  expect(screen.queryByLabelText(/Mejor serie de la sesión/)).toBeNull()
-  expect(screen.getByLabelText("Comentario sobre Remo pesado")).toHaveDisplayValue(
-    "Revisar el agarre",
-  )
-  expect(api.comentar).not.toHaveBeenCalled()
-})
+it.each([
+  {
+    marca: "remo",
+    prescrito: undefined,
+    titulo: "Mejor serie · Ejercicio 4/4",
+    nombre: "Remo pesado",
+    etiqueta: /RIR 0.*Mejor serie de la sesión/,
+  },
+  {
+    marca: undefined,
+    prescrito: "c",
+    titulo: "Ejercicio 3/4",
+    nombre: "Remo ligero",
+    etiqueta: /RIR 3.*Serie de la búsqueda/,
+  },
+])(
+  "lleva a $nombre, destaca su serie y conserva el orden y las notas al restaurar",
+  async ({ marca, prescrito, titulo, nombre, etiqueta }) => {
+    const ejercicio = (id: string, ejercicioId: string, nombre: string, seccion = "principal") => ({
+      id,
+      ejercicioId,
+      nombre,
+      compuesto: true,
+      seccion,
+      indicaciones: null,
+      series: [{ id: "s-" + id, tipoMedicion: "repeticiones", pesoKg: 50, repeticiones: 8 }],
+    })
+    const ejercicios = [
+      ejercicio("a", "remo", "Remo previo", "calentamiento"),
+      ejercicio("b", "banca", "Press de banca"),
+      ejercicio("c", "remo", "Remo ligero"),
+      ejercicio("d", "remo", "Remo pesado"),
+    ]
+    const resultado = {
+      sesionId: "dia",
+      enviadoEn: "2026-10-28T15:00:00Z",
+      revisionPrescripcion: 0,
+      notas: null,
+      prescripcion: { nombre: "Fuerza", ejercicios },
+      series: ejercicios.map((e, i) => ({
+        serieId: e.series[0]!.id,
+        hecha: true,
+        valores: {
+          tipoMedicion: "repeticiones",
+          pesoKg: [90, 80, 62.5, 62.5][i],
+          repeticiones: i === 3 ? 10 : 8,
+          rir: i === 3 ? 0 : 3,
+        },
+      })),
+    } as ListadoResultados["resultados"][number]["resultado"]
+    const api = {
+      comentarios: async () => ({ comentarios: [] }),
+      molestias: async () => ({ molestias: [], total: 0 }),
+      resultados: async () => ({ resultados: [] }),
+      comentar: jest.fn(),
+    } as unknown as ApiEntrenamiento
+    await render(
+      <EjerciciosRevision
+        marca={marca}
+        prescrito={prescrito}
+        resultado={resultado}
+        clienteId="cliente"
+        nombreCliente="Clara"
+        api={api}
+        sinAcceso={jest.fn()}
+      />,
+    )
+    expect(await screen.findByText(titulo)).toBeOnTheScreen()
+    expect(screen.getAllByRole("header")[0]).toHaveTextContent(nombre)
+    expect(screen.getByLabelText(etiqueta)).toBeOnTheScreen()
+    await fireEvent.press(screen.getByRole("button", { name: "Comentar " + nombre }))
+    await fireEvent.changeText(
+      screen.getByLabelText("Comentario sobre " + nombre),
+      "Revisar el agarre",
+    )
+    await fireEvent.press(screen.getByRole("button", { name: "Orden original" }))
+    expect(screen.getAllByRole("header")[0]).toHaveTextContent("Remo previo")
+    expect(screen.queryByLabelText(etiqueta)).toBeNull()
+    expect(screen.getByLabelText("Comentario sobre " + nombre)).toHaveDisplayValue(
+      "Revisar el agarre",
+    )
+    expect(api.comentar).not.toHaveBeenCalled()
+  },
+)
