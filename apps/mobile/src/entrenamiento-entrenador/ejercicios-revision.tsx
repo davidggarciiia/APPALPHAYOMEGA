@@ -15,7 +15,7 @@ import type { ApiEntrenamiento } from "../entrenamiento/api"
 import { PrescripcionVisible } from "../entrenamiento/resultado"
 import { espacio, crearEstilos, useTema } from "../tema"
 import { ErrorDePermiso, ErrorDeSesion } from "../lib/http"
-import type { ApoyoRevision } from "./use-revision-sesion"
+import { leerAnotaciones, avisoDeApoyo, type ApoyoRevision } from "./anotaciones-sesion"
 import { ComentariosRevision, type AvisarDeComentario } from "./comentarios-revision"
 import { BloqueRevision } from "./bloque-revision"
 import { IndiceDeRevision } from "./indice-revision"
@@ -23,7 +23,6 @@ import { Icono } from "../componentes/iconos"
 import { resumenRevision, type IndiceRevision } from "./resumen-revision"
 import { DialogoResponder, textoDeMolestia } from "./ficha/atencion"
 import { localizarMarca, localizarPrescrito } from "./marca-revision"
-import { leerComparacion } from "./comparacion-revision"
 
 export function EjerciciosRevision({
   resultado,
@@ -63,10 +62,11 @@ export function EjerciciosRevision({
   const [comentarios, setComentarios] = useState<ComentarioSesion[]>(() => apoyo?.comentarios ?? [])
   const [molestias, setMolestias] = useState<Molestia[]>(() => apoyo?.molestias ?? [])
   const [comparaciones, setComparaciones] = useState<ComparacionEjercicio[]>(
-    () => apoyo?.comparacion.ejercicios ?? [],
+    () => apoyo?.comparacion?.ejercicios ?? [],
   )
   const mapa = useMemo(() => indice ?? resumenRevision(resultado), [indice, resultado])
-  const [error, setError] = useState("")
+  const [error, setError] = useState(() => avisoDeApoyo(apoyo))
+  const apoyoInicial = useRef(apoyo)
   const [intento, setIntento] = useState(0)
   const [respondiendo, setRespondiendo] = useState<Molestia | null>(null)
   const versionMolestias = useRef(0)
@@ -78,74 +78,42 @@ export function EjerciciosRevision({
     }
   }, [])
   useEffect(() => {
-    if (apoyo) return
-    let vigente = true
+    if (apoyo?.esperando || (apoyo && intento === 0 && apoyo === apoyoInicial.current)) return
     const lectura = new AbortController()
     const version = versionMolestias.current
-    const vigilar = async <T,>(promesa: Promise<T>): Promise<T> => {
-      try {
-        return await promesa
-      } catch (causa) {
-        if (vigente && (causa instanceof ErrorDePermiso || causa instanceof ErrorDeSesion)) {
-          vigente = false
-          lectura.abort()
-          setComentarios([])
-          setMolestias([])
-          setComparaciones([])
-          setRespondiendo(null)
-          sinAcceso(causa)
-        }
-        throw causa
-      }
+    const denegar = (causa: unknown) => {
+      lectura.abort()
+      setComentarios([])
+      setMolestias([])
+      setComparaciones([])
+      setRespondiendo(null)
+      sinAcceso(causa)
     }
-    void Promise.allSettled([
-      vigilar(
-        api.comentarios(resultado.sesionId, lectura.signal).then((lista) => {
-          if (lista.comentarios.some((c) => c.sesionId !== resultado.sesionId))
-            throw new ErrorDePermiso()
-          return lista
-        }),
-      ),
-      vigilar(
-        api.molestias(clienteId, "todas", lectura.signal).then((lista) => {
-          if (lista.molestias.some((m) => m.clienteId !== clienteId)) throw new ErrorDePermiso()
-          return lista
-        }),
-      ),
-      vigilar(
-        leerComparacion(
-          api,
-          clienteId,
-          resultado.sesionId,
-          resultado.revisionPrescripcion,
-          lectura.signal,
-        ),
-      ),
-    ]).then(([c, m, h]) => {
-      if (!vigente) return
-      if (c.status === "fulfilled")
-        setComentarios((anteriores) => {
-          const lista = new Map(
-            c.value.comentarios.map((comentario) => [comentario.id, comentario]),
+    const cargar =
+      apoyo && intento === 0
+        ? Promise.resolve(apoyo)
+        : leerAnotaciones(
+            api,
+            clienteId,
+            resultado.sesionId,
+            resultado.revisionPrescripcion,
+            lectura.signal,
+            denegar,
           )
-          anteriores.forEach((comentario) => lista.set(comentario.id, comentario))
+    void cargar.then((dato) => {
+      if (lectura.signal.aborted) return
+      const { comentarios, molestias, comparacion } = dato
+      if (comentarios)
+        setComentarios((previos) => {
+          const lista = new Map(comentarios.map((c) => [c.id, c]))
+          for (const c of previos) lista.set(c.id, c)
           return [...lista.values()]
         })
-      if (m.status === "fulfilled" && version === versionMolestias.current)
-        setMolestias(
-          m.value.molestias.filter((molestia) => molestia.sesionId === resultado.sesionId),
-        )
-      if (h.status === "fulfilled") setComparaciones(h.value)
-      setError(
-        c.status === "rejected" || m.status === "rejected" || h.status === "rejected"
-          ? "No se pudieron cargar los comentarios, las molestias o la progresión."
-          : "",
-      )
+      if (molestias && version === versionMolestias.current) setMolestias(molestias)
+      if (comparacion) setComparaciones(comparacion.ejercicios)
+      setError(avisoDeApoyo(dato))
     })
-    return () => {
-      vigente = false
-      lectura.abort()
-    }
+    return () => lectura.abort()
   }, [
     api,
     apoyo,

@@ -790,6 +790,94 @@ describe("sondeo del detalle (T-18)", () => {
     expect(api.comentarios).toHaveBeenCalledTimes(1)
   })
 
+  it("en la API anterior solicita referencias al confirmar la entrega, sin esperar al documento de series", async () => {
+    let terminar!: (r: ResultadoEntrenamiento) => void
+    const resultado = jest.fn(
+      () =>
+        new Promise<ResultadoEntrenamiento>((ok) => {
+          terminar = ok
+        }),
+    )
+    const api = crearApi({ revision: jest.fn().mockResolvedValue(sesion), resultado })
+    await render(<DetalleEntrenador id={sesion.agenda.id} api={api} />)
+    expect(resultado).toHaveBeenCalledTimes(1)
+    expect(api.comentarios).toHaveBeenCalledTimes(1)
+    expect(api.molestias).toHaveBeenCalledTimes(1)
+    expect(api.resultados).toHaveBeenCalledTimes(1)
+    await act(async () => terminar(resultadoBase))
+    expect(screen.getByText("Plancha")).toBeOnTheScreen()
+    expect(api.comentarios).toHaveBeenCalledTimes(1)
+    expect(api.resultados).toHaveBeenCalledTimes(1)
+  })
+  it("una anotación lenta del servidor anterior no bloquea la tabla ni reemplaza lo que se escribe", async () => {
+    let terminar!: (c: { comentarios: ComentarioSesion[] }) => void
+    const comentarios = jest.fn(
+      () =>
+        new Promise<{ comentarios: ComentarioSesion[] }>((ok) => {
+          terminar = ok
+        }),
+    )
+    const api = crearApi({
+      revision: jest.fn().mockResolvedValue(sesion),
+      resultado: jest.fn().mockResolvedValue(resultadoBase),
+      comentarios,
+    })
+    await render(<DetalleEntrenador id={sesion.agenda.id} api={api} nombreCliente="Marta" />)
+    await act(async () => jest.advanceTimersByTime(110))
+    expect(screen.getByText("Plancha")).toBeOnTheScreen()
+    await fireEvent.press(screen.getByRole("button", { name: "Comentar Plancha" }))
+    await fireEvent.changeText(screen.getByLabelText("Comentario sobre Plancha"), "Borrador local")
+    await act(async () => jest.advanceTimersByTime(10500))
+    expect(comentarios).toHaveBeenCalledTimes(1)
+    await act(async () => terminar({ comentarios: [comentario("Respuesta pendiente")] }))
+    expect(screen.getByText("Respuesta pendiente")).toBeOnTheScreen()
+    expect(screen.getByLabelText("Comentario sobre Plancha")).toHaveDisplayValue("Borrador local")
+    expect(api.resultado).toHaveBeenCalledTimes(1)
+  })
+  it("revocar acceso a un comentario del servidor anterior cancela un resultado que sigue cargando", async () => {
+    const resultado = jest.fn().mockImplementation(() => new Promise(() => {}))
+    let revocar!: (error: Error) => void
+    const api = crearApi({
+      revision: jest.fn().mockResolvedValue(sesion),
+      resultado,
+      comentarios: jest.fn().mockImplementation(
+        () =>
+          new Promise((_, no) => {
+            revocar = no
+          }),
+      ),
+    })
+    await render(<DetalleEntrenador id={sesion.agenda.id} api={api} />)
+    expect(resultado).toHaveBeenCalledTimes(1)
+    await act(async () => revocar(new ErrorDePermiso()))
+    expect(screen.getByRole("alert")).toHaveTextContent(/No tienes permiso/)
+    expect(screen.queryByText("Plancha")).toBeNull()
+    expect(resultado.mock.calls[0]![1].aborted).toBe(true)
+  })
+  it("al fallar una lectura auxiliar antigua entrega las demás y el reintento no vuelve a pedir la sesión", async () => {
+    const molestias = jest
+      .fn()
+      .mockRejectedValueOnce(new Error("Sin respuesta"))
+      .mockResolvedValue({ molestias: [], total: 0 })
+    const api = crearApi({
+      revision: jest.fn().mockResolvedValue(sesion),
+      resultado: jest.fn().mockResolvedValue(resultadoBase),
+      molestias,
+      comentarios: jest
+        .fn()
+        .mockResolvedValue({ comentarios: [comentario("Pregunta del cliente")] }),
+    })
+    await render(<DetalleEntrenador id={sesion.agenda.id} api={api} />)
+    expect(screen.getByText("Plancha")).toBeOnTheScreen()
+    expect(screen.getByText("Pregunta del cliente")).toBeOnTheScreen()
+    await fireEvent.press(
+      screen.getByRole("button", { name: "Reintentar comentarios y molestias" }),
+    )
+    expect(molestias).toHaveBeenCalledTimes(2)
+    expect(api.resultado).toHaveBeenCalledTimes(1)
+    expect(screen.getAllByText("Pregunta del cliente")).toHaveLength(1)
+    expect(screen.queryByRole("alert")).toBeNull()
+  })
   it("cancela al salir y no solicita otra revisión si está en segundo plano", async () => {
     const actividad = jest.spyOn(AppState, "addEventListener")
     const revision = jest.fn().mockImplementation(() => new Promise(() => {}))

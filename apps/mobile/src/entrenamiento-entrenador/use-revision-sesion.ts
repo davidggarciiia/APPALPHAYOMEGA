@@ -10,10 +10,8 @@ import type { ApiEntrenamiento } from "../entrenamiento/api"
 import { faltaDe } from "../lib/errores"
 import { ErrorDePermiso, ErrorDeSesion } from "../lib/http"
 
-export type ApoyoRevision = Pick<
-  Extract<RevisionEntrenador, { vista: "enviada" }>,
-  "comentarios" | "molestias" | "comparacion"
->
+import { leerAnotaciones, type ApoyoRevision } from "./anotaciones-sesion"
+
 type Datos = {
   sesion?: SesionEntrenador
   resultado?: ResultadoEntrenamiento
@@ -79,7 +77,9 @@ async function lecturaAnterior(
   primera: SesionEntrenador | undefined,
   signal: AbortSignal,
   denegar: (causa: unknown) => void,
+  mostrar: (datos: Datos) => void,
 ): Promise<Datos> {
+  let anotaciones: Promise<ApoyoRevision> | undefined
   const vigilar = async <T>(promesa: Promise<T>): Promise<T> => {
     try {
       return await promesa
@@ -91,6 +91,16 @@ async function lecturaAnterior(
   const lectura = vigilar(
     (primera ? Promise.resolve(primera) : api.leerEntrenador(id, signal)).then((s) => {
       validarDestino(id, anterior.sesion, s)
+      if (api.revision && s.enviadoEn && !signal.aborted) {
+        anotaciones = leerAnotaciones(
+          api,
+          s.agenda.clienteId,
+          id,
+          s.revisionPrescripcion,
+          signal,
+          denegar,
+        )
+      }
       return s
     }),
   )
@@ -115,10 +125,21 @@ async function lecturaAnterior(
     (!sesion.enviadoEn || sesion.revisionPrescripcion !== entrega.revisionPrescripcion)
   )
     throw new ErrorDePermiso()
-  return {
+  const basico: Datos = {
     sesion,
     resultado: entrega,
     error: s.status === "rejected" || r.status === "rejected" ? fallo : "",
+  }
+  if (!anotaciones || !entrega || signal.aborted) return basico
+  // Publicar el conjunto en un solo cambio cuando las respuestas llegan juntas.
+  // Si la red tarda, la tabla ya permite leer y escribir mientras tanto.
+  const limite = setTimeout(() => {
+    if (!signal.aborted) mostrar({ ...basico, apoyo: { esperando: true } })
+  }, 80)
+  try {
+    return { ...basico, apoyo: await anotaciones }
+  } finally {
+    clearTimeout(limite)
   }
 }
 
@@ -153,7 +174,12 @@ export function useRevisionSesion(
     },
     [guardar],
   )
-  const completada = !!(datos.sesion?.enviadoEn && datos.resultado && !datos.error)
+  const completada = !!(
+    datos.sesion?.enviadoEn &&
+    datos.resultado &&
+    !datos.error &&
+    !datos.apoyo?.esperando
+  )
   useFocusEffect(
     useCallback(() => {
       if (completada || bloqueado.current) return
@@ -183,12 +209,26 @@ export function useRevisionSesion(
             primera = lectura
             clasica = true
           }
-          const nueva = await lecturaAnterior(id, api, anterior, primera, signal, retirarAcceso)
-          if (!signal.aborted) guardar(nueva)
+          const nueva = await lecturaAnterior(
+            id,
+            api,
+            anterior,
+            primera,
+            signal,
+            retirarAcceso,
+            guardar,
+          )
+          if (!signal.aborted) {
+            if (nueva.error) solicitud.abort()
+            guardar(nueva)
+          }
         } catch (causa) {
           if (signal.aborted) return
           if (permiso(causa)) retirarAcceso(causa)
-          else guardar({ ...anterior, error: fallo })
+          else {
+            solicitud.abort()
+            guardar({ ...anterior, error: fallo })
+          }
         } finally {
           if (peticion.current === solicitud) {
             peticion.current = null
