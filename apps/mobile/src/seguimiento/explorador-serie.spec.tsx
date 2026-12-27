@@ -56,3 +56,30 @@ it("sitúa el indicador en la toma tocada y permite volver con los botones", asy
   await fireEvent.press(screen.getByRole("button", { name: "Dato siguiente" }))
   expect(screen.getByLabelText("Dato 2 de 4, 1 mar 2026, 10,02 mm")).toBeOnTheScreen()
 })
+
+it("sigue el arrastre horizontal y no cambia el valor al recorrer la página en vertical", async () => {
+  await render(
+    vista(Array.from({ length: 10 }, (_, i) => ({ fecha: `2026-03-${10 + i}`, valor: i }))),
+  )
+  await fireEvent(screen.getByRole("image"), "layout", {
+    nativeEvent: { layout: { width: 330, height: 140 } },
+  })
+  const zona = screen.getByTestId("elegir-punto", { includeHiddenElements: true })
+  const tocar = (evento: string, x: number, y: number, dedos = 1) =>
+    fireEvent(zona, evento, {
+      nativeEvent: { locationX: x, locationY: y, touches: Array(dedos).fill({}) },
+    })
+  await tocar("touchStart", 301, 30)
+  await tocar("touchMove", 271, 120)
+  await tocar("touchMove", 60, 121)
+  await tocar("touchEnd", 60, 121)
+  expect(screen.getByLabelText(/^Dato 10 de 10/)).toBeOnTheScreen()
+  await tocar("touchStart", 295, 34)
+  await tocar("touchMove", 172, 40)
+  expect(screen.getByLabelText(/^Dato 5 de 10/)).toBeOnTheScreen()
+  await tocar("touchMove", 56, 80)
+  expect(screen.getByLabelText(/^Dato 1 de 10/)).toBeOnTheScreen()
+  await tocar("touchMove", 140, 88, 2)
+  await tocar("touchMove", 300, 90)
+  expect(screen.getByLabelText(/^Dato 1 de 10/)).toBeOnTheScreen()
+})

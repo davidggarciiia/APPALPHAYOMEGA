@@ -1,12 +1,5 @@
 import { useEffect, useId, useMemo, useRef, useState } from "react"
-import {
-  Pressable,
-  StyleSheet,
-  Text,
-  View,
-  useWindowDimensions,
-  type LayoutChangeEvent,
-} from "react-native"
+import { StyleSheet, Text, View, useWindowDimensions, type LayoutChangeEvent } from "react-native"
 import Animated, {
   cancelAnimation,
   useAnimatedProps,
@@ -24,7 +17,9 @@ import Svg, {
   Text as TextoSvg,
 } from "react-native-svg"
 
-import { CURVA, useEstadoMovimiento } from "../componentes/movimiento"
+import { crearTrazo } from "./trazado"
+import { ZonaGrafica } from "./zona-grafica"
+import { CURVA, DURACION, useEstadoMovimiento } from "../componentes/movimiento"
 import { fechaCorta } from "../entrenamiento/plan/modelo"
 import { crearEstilos, useTema } from "../tema"
 
@@ -104,10 +99,21 @@ export function Grafica({
   const conEje = unidad !== undefined && !comparacion
   const id = `area-${useId().replace(/[^a-zA-Z0-9]/g, "")}`
   const dibujo = useMemo(() => {
-    const series = [...puntos, ...(comparacion ?? tendencia)]
-    const valores = series.map((p) => p.valor)
-    const minimo = Math.min(...valores)
-    const maximo = Math.max(...valores)
+    const otra = comparacion ?? tendencia
+    const dias = comparacion ? new Set<string>() : null
+    let inicio = "",
+      fin = "",
+      minimo = Infinity,
+      maximo = -Infinity
+    for (const serie of otra === puntos ? [puntos] : [puntos, otra]) {
+      for (const punto of serie) {
+        if (!inicio || punto.fecha < inicio) inicio = punto.fecha
+        if (!fin || punto.fecha > fin) fin = punto.fecha
+        if (punto.valor < minimo) minimo = punto.valor
+        if (punto.valor > maximo) maximo = punto.valor
+        dias?.add(punto.fecha)
+      }
+    }
     const rango = Math.max((maximo - minimo) / 3, 0.1)
     const base = 10 ** Math.floor(Math.log10(rango))
     const paso = ([1, 2, 5, 10].find((n) => n * base >= rango) ?? 10) * base
@@ -117,9 +123,9 @@ export function Grafica({
       comparacion && Number.isFinite(min)
         ? Array.from({ length: Math.round((max - min) / paso) + 1 }, (_, i) => min + i * paso)
         : []
-    const fechas = [...new Set(series.map((p) => p.fecha))].sort()
-    const primera = Date.parse(fechas[0] ?? "")
-    const ultima = Date.parse(fechas[fechas.length - 1] ?? "")
+    const fechas = dias ? [...dias].sort() : inicio ? [inicio, fin] : []
+    const primera = Date.parse(inicio)
+    const ultima = Date.parse(fin)
     const izquierdo = comparacion ? 30 : conEje ? EJE_VALORES : MARGEN
     const derecho = comparacion ? 12 : MARGEN
     const x = (fecha: string): number =>
@@ -131,17 +137,14 @@ export function Grafica({
           ((Date.parse(fecha) - primera) / (ultima - primera)) * (ancho - izquierdo - derecho)
     const y = (valor: number): number =>
       max === min ? alto / 2 : MARGEN + (1 - (valor - min) / (max - min)) * (alto - 2 * MARGEN)
-    const linea = (comparacion ? puntos : tendencia.length > 1 ? tendencia : puntos).map((p) => ({
-      x: x(p.fecha),
-      y: y(p.valor),
-    }))
-    const trazo = linea.map((p, i) => `${i === 0 ? "M" : "L"}${p.x} ${p.y}`).join(" ")
-    let longitud = 0
-    for (let i = 1; i < linea.length; i++) {
-      const anterior = linea[i - 1]!
-      const actual = linea[i]!
-      longitud += Math.hypot(actual.x - anterior.x, actual.y - anterior.y)
-    }
+    const linea =
+      ancho <= 0
+        ? []
+        : (comparacion ? puntos : tendencia.length > 1 ? tendencia : puntos).map((p) => ({
+            x: x(p.fecha),
+            y: y(p.valor),
+          }))
+    const { trazo, longitud } = crearTrazo(linea, ancho)
     const principio = linea[0]
     const final = linea.at(-1)
     return {
@@ -159,6 +162,8 @@ export function Grafica({
     }
   }, [puntos, tendencia, comparacion, alto, ancho, conEje, fontScale])
 
+  // En la vista interactiva se puede cambiar de periodo sin esperar a que termine el dibujo.
+  const duracion = seleccion ? DURACION.lento : 900
   useEffect(() => {
     if (!listo || ancho <= 0 || puntos.length < 2) return
     const clave = `${dibujo.trazo}|${dibujo.trazoComparacion}|${reducido}|${animar}`
@@ -169,12 +174,13 @@ export function Grafica({
     progreso.value = reducido || !animar ? 1 : 0
     opacidadComparacion.value = reducido || !animar ? 1 : 0
     if (!reducido && animar) {
-      progreso.value = withTiming(1, { duration: 900, easing: CURVA.entrada })
+      progreso.value = withTiming(1, { duration: duracion, easing: CURVA.entrada })
       if (comparacion)
         opacidadComparacion.value = withTiming(1, { duration: 200, easing: CURVA.entrada })
     }
   }, [
     dibujo.trazo,
+    duracion,
     dibujo.trazoComparacion,
     ancho,
     puntos.length,
@@ -306,15 +312,17 @@ export function Grafica({
                     animatedProps={finalAnimado}
                   />
                 )}
-                <PuntoFinal
-                  cx={dibujo.final.x}
-                  cy={dibujo.final.y}
-                  r={7}
-                  fill={tema.superficie}
-                  stroke={tema.acento}
-                  strokeWidth={2}
-                  animatedProps={finalAnimado}
-                />
+                {!seleccionado && (
+                  <PuntoFinal
+                    cx={dibujo.final.x}
+                    cy={dibujo.final.y}
+                    r={7}
+                    fill={tema.superficie}
+                    stroke={tema.acento}
+                    strokeWidth={2}
+                    animatedProps={finalAnimado}
+                  />
+                )}
                 {comparacion && (
                   <TextoSvg
                     testID="grafica-valor-final"
@@ -328,13 +336,15 @@ export function Grafica({
                     {numero(puntos.at(-1)!.valor)}
                   </TextoSvg>
                 )}
-                <PuntoFinal
-                  cx={dibujo.final.x}
-                  cy={dibujo.final.y}
-                  r={3}
-                  fill={tema.acento}
-                  animatedProps={finalAnimado}
-                />
+                {!seleccionado && (
+                  <PuntoFinal
+                    cx={dibujo.final.x}
+                    cy={dibujo.final.y}
+                    r={3}
+                    fill={tema.acento}
+                    animatedProps={finalAnimado}
+                  />
+                )}
                 {seleccionado && (
                   <G>
                     <Line
@@ -366,28 +376,7 @@ export function Grafica({
           )}
         </View>
         {seleccion && ancho > 0 && dibujo.final && (
-          <Pressable
-            style={StyleSheet.absoluteFill}
-            testID="elegir-punto"
-            aria-hidden
-            accessibilityRole="none"
-            accessibilityLabel="Elegir punto en la gráfica"
-            accessible={false}
-            focusable={false}
-            onPress={({ nativeEvent: { locationX, locationY } }) => {
-              let menor = Infinity
-              let indice = 0
-              dibujo.linea.forEach(({ x, y }, i) => {
-                // Prima el día bajo el dedo. En la misma fecha distingue las tomas por altura.
-                const distancia = Math.abs(x - locationX) + Math.abs(y - locationY) * 0.1
-                if (distancia < menor) {
-                  menor = distancia
-                  indice = i
-                }
-              })
-              seleccion.elegir(indice)
-            }}
-          />
+          <ZonaGrafica linea={dibujo.linea} seleccion={seleccion} />
         )}
       </View>
       <View
