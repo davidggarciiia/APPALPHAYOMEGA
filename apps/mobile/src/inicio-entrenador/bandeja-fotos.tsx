@@ -16,7 +16,7 @@ import { plazoDeFotos, fechaDeFoto } from "../seguimiento/estado-fotos"
 import { crearEstilos, espacio, marca, oscuro, radio, useTema } from "../tema"
 import { nombreCliente, normalizar } from "./actividad-semanal"
 import { useSubrayado } from "../componentes/subrayado"
-import { Actualizar } from "./actualizar"
+import { Actualizar } from "../componentes/actualizar"
 import { useBandejaFotos } from "./use-bandeja-fotos"
 
 type Cliente = BandejaFotos["clientes"][number]

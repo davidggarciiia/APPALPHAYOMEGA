@@ -71,7 +71,7 @@ function pintar(
 it("deja el grupo vacío en Notificaciones cuando no hay avisos", async () => {
   const api = servidor([])
   await pintar(api)
-  await waitFor(() => expect(api.avisos).toHaveBeenCalledWith(CLIENTE))
+  await waitFor(() => expect(api.avisos).toHaveBeenCalledWith(CLIENTE, expect.any(AbortSignal)))
   expect(screen.queryByText(/Avisos de seguimiento/)).toBeNull()
   expect(screen.queryByRole("alert")).toBeNull()
 })

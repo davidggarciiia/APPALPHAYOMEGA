@@ -22,7 +22,7 @@ import { useAbrirSeccion } from "./use-abrir-seccion"
 import { Aviso } from "./aviso"
 import { Pulsable } from "./pulsable"
 import { BarraPestanas } from "./barra-pestanas"
-import { BotonNotificaciones } from "../notificaciones/contexto"
+import { ActualizarAvisos, BotonNotificaciones } from "../notificaciones/contexto"
 
 type Destino = { ruta: Href; nombre: string; icono: NombreIcono }
 const entrenador: Destino[] = [
@@ -203,9 +203,11 @@ export function Armazon({ children }: { children: ReactNode }): React.JSX.Elemen
       </Pressable>
     ) : null
   const avatar =
-    perfil && principal !== "notificaciones" ? (
+    principal === "notificaciones" ? (
+      <ActualizarAvisos />
+    ) : perfil ? (
       <View style={s.accionesPerfil}>
-        <BotonNotificaciones />
+        <BotonNotificaciones abrir={() => detalle("/notificaciones")} />
         {perfil}
       </View>
     ) : null
@@ -310,7 +312,7 @@ export function Armazon({ children }: { children: ReactNode }): React.JSX.Elemen
                 </Text>
               </Pulsable>
               {estado.fase === "dentro" && principal !== "notificaciones" && (
-                <BotonNotificaciones />
+                <BotonNotificaciones abrir={() => detalle("/notificaciones")} />
               )}
             </View>
           </SafeAreaView>
@@ -328,6 +330,7 @@ export function Armazon({ children }: { children: ReactNode }): React.JSX.Elemen
                       </Text>
                       {sinConexion}
                     </View>
+                    {principal === "notificaciones" && <ActualizarAvisos />}
                   </View>
                 </View>
               )

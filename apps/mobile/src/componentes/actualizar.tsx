@@ -1,7 +1,7 @@
 import { ActivityIndicator, StyleSheet, View } from "react-native"
 import Svg, { Path } from "react-native-svg"
-import { useMovimientoReducido } from "../componentes/movimiento"
-import { Pulsable } from "../componentes/pulsable"
+import { useMovimientoReducido } from "./movimiento"
+import { Pulsable } from "./pulsable"
 import { alto, crearEstilos, marca, useTema } from "../tema"
 
 export function Actualizar({
@@ -27,7 +27,11 @@ export function Actualizar({
       onPress={actualizar}
     >
       {ocupado && !reducido ? (
-        <ActivityIndicator size="small" color={sobreFoto ? marca.luz : tema.acento} />
+        <ActivityIndicator
+          accessibilityLabel={etiqueta}
+          size="small"
+          color={sobreFoto ? marca.luz : tema.acento}
+        />
       ) : (
         <View aria-hidden>
           <Svg width={21} height={21} viewBox="0 0 24 24">

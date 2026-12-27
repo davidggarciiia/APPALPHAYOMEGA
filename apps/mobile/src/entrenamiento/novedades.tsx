@@ -1,27 +1,33 @@
 import { useCallback, useRef, useState } from "react"
 import { useFocusEffect } from "expo-router"
-import { Platform, Pressable, StyleSheet, Text, View } from "react-native"
+import { Platform, StyleSheet, Text, View } from "react-native"
 import type { ListadoNovedades, NovedadEntrenamiento } from "@alpha-omega/shared"
 import type { ApiEntrenamiento } from "./api"
 import { AvisoDeError, BotonEnlace } from "../componentes/formulario"
 import { tiempoRelativo } from "../lib/tiempo-relativo"
+import { Pulsable } from "../componentes/pulsable"
+import { comprobarDestinatario } from "../notificaciones/cargar"
 import { espacio, radio, crearEstilos } from "../tema"
 
-function descripcion(novedad: NovedadEntrenamiento): string {
+export function descripcionNovedad(novedad: NovedadEntrenamiento, agrupada = false): string {
   const sesion = novedad.sesionNombre
+  const sujeto = (accion: string) =>
+    agrupada && novedad.autor.id === novedad.clienteId
+      ? accion.charAt(0).toUpperCase() + accion.slice(1)
+      : novedad.autor.nombre + " " + accion
   switch (novedad.tipo) {
     case "entrenamiento_enviado":
-      return `${novedad.autor.nombre} envió ${sesion}`
+      return sujeto(`envió ${sesion}`)
     case "sesion_revisada":
       return ""
     case "comentario":
-      return `${novedad.autor.nombre} comentó ${sesion}`
+      return sujeto(`comentó ${sesion}`)
     case "molestia":
-      return `${novedad.autor.nombre} comunicó una molestia en ${sesion}`
+      return sujeto(`comunicó una molestia en ${sesion}`)
     case "molestia_atendida":
-      return `${novedad.autor.nombre} respondió a una molestia en ${sesion}`
+      return sujeto(`respondió a una molestia en ${sesion}`)
     case "fecha_cambiada":
-      return `${novedad.autor.nombre} cambió el día de ${sesion}`
+      return sujeto(`cambió el día de ${sesion}`)
   }
 }
 
@@ -33,7 +39,11 @@ export function NovedadesEntrenamiento({
   inicial,
   alLeer,
   accesoRevocado,
+  agrupadas = false,
+  bloqueado = false,
 }: {
+  agrupadas?: boolean
+  bloqueado?: boolean
   clienteId: string
   api: ApiEntrenamiento
   abrir: (sesionId: string) => void
@@ -42,17 +52,20 @@ export function NovedadesEntrenamiento({
   accesoRevocado?: (causa: unknown) => boolean
 }): React.JSX.Element | null {
   const s = useEstilos()
-  const [novedades, setNovedades] = useState<NovedadEntrenamiento[]>([])
-  const [total, setTotal] = useState(0)
-  const [sinLeer, setSinLeer] = useState(0)
+  const [novedades, setNovedades] = useState<NovedadEntrenamiento[]>(inicial?.novedades ?? [])
+  const [total, setTotal] = useState(inicial?.total ?? 0)
+  const [sinLeer, setSinLeer] = useState(inicial?.sinLeer ?? 0)
   const [cargando, setCargando] = useState(false)
   const [error, setError] = useState("")
   const consulta = useRef(0)
+  const lectura = useRef<AbortController | null>(null)
   const abriendo = useRef(false)
+  const ultimaApertura = useRef(-Infinity)
   const foco = useRef(0)
   useFocusEffect(
     useCallback(() => {
       abriendo.current = false
+      ultimaApertura.current = -Infinity
       foco.current += 1
       return () => {
         foco.current += 1
@@ -61,24 +74,29 @@ export function NovedadesEntrenamiento({
   )
   useFocusEffect(
     useCallback(() => {
-      let vigente = true
+      const control = new AbortController()
+      lectura.current = control
       consulta.current += 1
-      setNovedades([])
-      setTotal(0)
       setCargando(false)
-      void (inicial ? Promise.resolve(inicial) : api.novedades(clienteId, 0))
-        .then((lista) => {
-          if (!vigente) return
-          setNovedades(lista.novedades)
-          setTotal(lista.total)
-          setSinLeer(lista.sinLeer)
-          setError("")
-        })
-        .catch(() => {
-          if (vigente) setError("No se pudieron actualizar las novedades.")
-        })
+      setNovedades(inicial?.novedades ?? [])
+      setTotal(inicial?.total ?? 0)
+      setSinLeer(inicial?.sinLeer ?? 0)
+      setError("")
+      if (!inicial)
+        void api
+          .novedades(clienteId, 0, control.signal)
+          .then((lista) => {
+            if (control.signal.aborted) return
+            comprobarDestinatario(clienteId, lista.novedades)
+            setNovedades(lista.novedades)
+            setTotal(lista.total)
+            setSinLeer(lista.sinLeer)
+          })
+          .catch(() => {
+            if (!control.signal.aborted) setError("No se pudieron actualizar las novedades.")
+          })
       return () => {
-        vigente = false
+        control.abort()
         consulta.current += 1
       }
     }, [api, clienteId, inicial]),
@@ -93,12 +111,15 @@ export function NovedadesEntrenamiento({
       const pagina = await api.novedades(
         clienteId,
         novedades.filter((n) => n.tipo !== "sesion_revisada").length,
+        lectura.current?.signal,
       )
       if (vigente !== consulta.current) return
-      setNovedades((actual) => [
-        ...actual.filter((n) => n.tipo !== "sesion_revisada"),
-        ...pagina.novedades,
-      ])
+      comprobarDestinatario(clienteId, pagina.novedades)
+      setNovedades((actual) => {
+        const visibles = actual.filter((n) => n.tipo !== "sesion_revisada")
+        const ids = new Set(visibles.map((n) => n.id))
+        return [...visibles, ...pagina.novedades.filter((n) => !ids.has(n.id))]
+      })
       setTotal(pagina.total)
       setSinLeer(pagina.sinLeer)
     } catch (causa) {
@@ -117,20 +138,23 @@ export function NovedadesEntrenamiento({
   if (visibles.length === 0 && novedades.length >= total && !error) return null
   return (
     <View style={s.contenedor}>
-      <Text style={s.anuncio} accessibilityLiveRegion="polite">
-        {sinLeerVisibles > 0
-          ? `${sinLeerVisibles} ${sinLeerVisibles === 1 ? "novedad" : "novedades"} sin leer`
-          : "Sin novedades pendientes de leer"}
-      </Text>
+      {!agrupadas && (
+        <Text style={s.anuncio} accessibilityLiveRegion="polite">
+          {sinLeerVisibles > 0
+            ? `${sinLeerVisibles} ${sinLeerVisibles === 1 ? "novedad" : "novedades"} sin leer`
+            : "Sin novedades pendientes de leer"}
+        </Text>
+      )}
       {error !== "" && <AvisoDeError mensaje={error} />}
       <View testID="tarjeta-novedades" style={s.tarjeta}>
         {visibles.map((novedad, indice) => {
-          const texto = descripcion(novedad)
+          const texto = descripcionNovedad(novedad, agrupadas)
           const autor = novedad.autor.rol === "entrenador" ? "Tu entrenador · " : ""
           const detalle = autor + tiempoRelativo(novedad.creadaEn, Date.now())
           return (
             <View key={novedad.id} style={indice > 0 && s.separada}>
-              <Pressable
+              <Pulsable
+                disabled={bloqueado}
                 accessibilityRole="button"
                 accessibilityLabel={
                   Platform.OS === "web"
@@ -140,7 +164,7 @@ export function NovedadesEntrenamiento({
                 accessibilityHint="Abrir entrenamiento"
                 style={s.fila}
                 onPress={() => {
-                  if (abriendo.current) return
+                  if (abriendo.current || Date.now() - ultimaApertura.current < 350) return
                   abriendo.current = true
                   const visita = foco.current
                   void (async () => {
@@ -162,20 +186,20 @@ export function NovedadesEntrenamiento({
                         setError("No se pudo guardar la lectura. Podrás reintentarlo después.")
                       }
                     }
-                    if (visita === foco.current) abrir(novedad.sesionId)
-                  })()
+                    if (visita === foco.current) {
+                      ultimaApertura.current = Date.now()
+                      abrir(novedad.sesionId)
+                    }
+                  })().finally(() => {
+                    if (visita === foco.current) abriendo.current = false
+                  })
                 }}
               >
                 {!novedad.leidaEn && (
                   <View testID={`punto-novedad-${novedad.id}`} style={s.indicador} />
                 )}
                 <View style={s.textos}>
-                  <Text
-                    style={s.texto}
-                    numberOfLines={
-                      novedad.tipo === "molestia" || novedad.tipo === "molestia_atendida" ? 2 : 1
-                    }
-                  >
+                  <Text style={s.texto} numberOfLines={3}>
                     {texto}
                   </Text>
                   <Text style={s.atribucion} numberOfLines={1}>
@@ -185,7 +209,7 @@ export function NovedadesEntrenamiento({
                     <Text style={s.anuncio}>sin leer</Text>
                   )}
                 </View>
-              </Pressable>
+              </Pulsable>
             </View>
           )
         })}
@@ -221,6 +245,6 @@ const useEstilos = crearEstilos(({ tema, tipo }) =>
     texto: { ...tipo.cuerpo, color: tema.texto },
     atribucion: tipo.secundario,
     indicador: { width: 8, height: 8, borderRadius: 2, backgroundColor: tema.acento },
-    anuncio: { position: "absolute", left: -10000, width: 1, height: 1, overflow: "hidden" },
+    anuncio: { position: "absolute", left: 0, opacity: 0, width: 1, height: 1, overflow: "hidden" },
   }),
 )

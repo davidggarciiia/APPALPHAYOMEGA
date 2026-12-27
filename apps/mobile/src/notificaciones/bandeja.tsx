@@ -1,28 +1,19 @@
-import { useState, useMemo } from "react"
-import { useRouter, type Href } from "expo-router"
+import { useEffect, useState, useMemo } from "react"
 import { StyleSheet, Text, View } from "react-native"
-import type { AvisoSeguimiento } from "@alpha-omega/shared"
 import { AvisoDeError, BotonSecundario } from "../componentes/formulario"
 import { Esqueleto, GrupoEsqueletos } from "../componentes/esqueleto"
-import { NovedadesEntrenamiento } from "../entrenamiento/novedades"
-import { useEntrenamiento } from "../entrenamiento/use-entrenamiento"
-import { AvisosSeguimiento } from "../seguimiento/valoraciones-novedades"
-import { useValoraciones } from "../seguimiento/use-valoraciones"
 import { useSesion } from "../sesion"
 import { EstadoVacio } from "../componentes/estado-vacio"
+import { Buscador } from "../componentes/buscador"
+import { useSubrayado } from "../componentes/subrayado"
 import { Pulsable } from "../componentes/pulsable"
-import { espacio, radio, crearEstilos } from "../tema"
+import { Icono } from "../componentes/iconos"
+import { espacio, crearEstilos, useTema } from "../tema"
+import { normalizar } from "../lib/busqueda"
 import { totalSinLeer, useNotificaciones } from "./contexto"
-import { AvisosReservas } from "./avisos-reservas"
+import { CanalesAvisos } from "./canales"
+import { ClienteAvisos } from "./cliente-avisos"
 import { contadoresEntrenamiento, type BuzonCliente } from "./cargar"
-
-/** Lleva al cliente a la parte de Progreso a la que se refiere el aviso (lo lee la propia pantalla). */
-function destinoEnProgreso(tipo: AvisoSeguimiento["tipo"]): Href {
-  if (tipo === "fotosSolicitadas") return "/progreso?abrir=fotos"
-  if (tipo === "valoracionPublicada" || tipo === "valoracionCorregida")
-    return "/progreso?abrir=valoraciones"
-  return "/progreso"
-}
 
 const POR_TRAMO = 6
 
@@ -45,7 +36,7 @@ function prepararBandeja(clientes: BuzonCliente[] | null | undefined) {
         ...cliente.seguimiento.avisos.map((a) => Date.parse(a.creadoEn)),
         0,
       )
-      return { cliente, sinLeer, fecha }
+      return { cliente, sinLeer, fecha, clave: normalizar(cliente.nombre) }
     })
   todos.sort(
     (a, b) =>
@@ -60,16 +51,32 @@ export function BandejaNotificaciones(): React.JSX.Element | null {
   const s = useEstilos()
   const buzon = useNotificaciones()
   const { estado } = useSesion()
-  const api = useEntrenamiento()
-  const seguimiento = useValoraciones()
-  const router = useRouter()
+  const { tema } = useTema()
+  const [texto, cambiar] = useState("")
   const [soloPendientes, setSoloPendientes] = useState(false)
   const [limite, setLimite] = useState(POR_TRAMO)
   const { todos, pendientes } = useMemo(() => prepararBandeja(buzon?.clientes), [buzon?.clientes])
+  const hayDatos = buzon?.clientes != null
+  useEffect(() => {
+    if (!hayDatos) {
+      cambiar("")
+      setSoloPendientes(false)
+      setLimite(POR_TRAMO)
+    }
+  }, [hayDatos])
+  const buscar = hayDatos ? normalizar(texto).trim() : ""
+  const entrenador = estado.fase === "dentro" && estado.usuario.rol === "entrenador"
+  const filtrar = entrenador && todos.length > 1
+  const solo = filtrar && soloPendientes
+  const indicador = useSubrayado(solo ? "pendientes" : "todos")
   if (!buzon || estado.fase !== "dentro") return null
-  const modo = estado.usuario.rol === "entrenador" ? "entrenador" : "cliente"
-  const filtrar = modo === "entrenador" && pendientes.length > 0 && pendientes.length < todos.length
-  const visibles = filtrar && soloPendientes ? pendientes : todos
+  const base = solo ? pendientes : todos
+  const palabras = buscar.split(/\s+/)
+  const visibles = buscar
+    ? base.filter((fila) => palabras.every((p) => fila.clave.includes(p)))
+    : base
+  const modo = entrenador ? "entrenador" : "cliente"
+  const buscador = hayDatos && entrenador && (todos.length > POR_TRAMO || !!texto)
   const sinLeer = buzon.clientes ? buzon.sinLeer : 0
   const faltanReservas = buzon.clientes?.some((cliente) => cliente.reservas === null)
   return (
@@ -85,14 +92,85 @@ export function BandejaNotificaciones(): React.JSX.Element | null {
           />
         </>
       )}
-      {sinLeer > 0 && !faltanReservas && !buzon.error && (
-        <BotonSecundario
-          texto="Marcar todo como leído"
-          etiquetaAccesible={`Marcar todo como leído, ${sinLeer} sin leer`}
-          ocupado={buzon.marcando}
-          deshabilitado={buzon.cargando}
-          onPress={() => void buzon.marcarTodoLeido()}
+      {buscador && (
+        <Buscador
+          texto={texto}
+          cambiar={(v) => {
+            cambiar(v)
+            setLimite(POR_TRAMO)
+          }}
+          etiqueta="Buscar cliente en notificaciones"
+          placeholder="Buscar cliente"
+          maximo={100}
         />
+      )}
+      {filtrar && (
+        <View style={s.filtros}>
+          {[
+            { clave: "todos", texto: "Todos", cantidad: todos.length, filtro: false },
+            {
+              clave: "pendientes",
+              texto: "Con pendientes",
+              cantidad: pendientes.length,
+              filtro: true,
+            },
+          ].map(({ clave, texto, cantidad, filtro }) => (
+            <Pulsable
+              key={clave}
+              accessibilityLabel={`${texto}, ${cantidad} ${cantidad === 1 ? "cliente" : "clientes"}`}
+              accessibilityState={{ selected: solo === filtro }}
+              onLayout={(evento) => indicador.medir(clave, evento)}
+              style={[s.filtro, solo === filtro && indicador.estatico && s.seleccion]}
+              onPress={() => {
+                setSoloPendientes(filtro)
+                setLimite(POR_TRAMO)
+              }}
+            >
+              <Text style={[s.etiqueta, solo === filtro && s.activa]}>
+                {texto} · {cantidad}
+              </Text>
+            </Pulsable>
+          ))}
+          {indicador.linea}
+        </View>
+      )}
+      {buscar ? (
+        <View style={s.barra}>
+          <Text accessibilityLiveRegion="polite" style={s.cuenta}>
+            {visibles.length} {visibles.length === 1 ? "cliente" : "clientes"}
+          </Text>
+        </View>
+      ) : filtrar && !buzon.error && !sinLeer ? (
+        <View style={s.alDia}>
+          <Icono nombre="hecho" color={tema.exito} tamano={16} />
+          <Text style={s.cuenta} accessibilityLiveRegion="polite">
+            Todo leído
+          </Text>
+        </View>
+      ) : (
+        sinLeer > 0 &&
+        !faltanReservas &&
+        !buzon.error && (
+          <View style={s.barra}>
+            <Text style={s.cuenta} aria-hidden>
+              {sinLeer} sin leer
+            </Text>
+            <Pulsable
+              accessibilityLabel={
+                buzon.marcando ? "Marcando…" : `Marcar todo como leído, ${sinLeer} sin leer`
+              }
+              style={s.marcar}
+              disabled={buzon.cargando || buzon.marcando}
+              accessibilityState={{ busy: buzon.marcando }}
+              onPress={() => void buzon.marcarTodoLeido()}
+            >
+              <Icono nombre="hecho" tamano={16} color={tema.acento} />
+              <Text style={s.accion}>
+                {buzon.marcando ? "Marcando…" : "Marcar todo como leído"}
+              </Text>
+            </Pulsable>
+          </View>
+        )
       )}
       {buzon.errorMarcar !== "" && <AvisoDeError mensaje={buzon.errorMarcar} />}
       {buzon.error !== "" && (
@@ -115,104 +193,51 @@ export function BandejaNotificaciones(): React.JSX.Element | null {
           </View>
         </GrupoEsqueletos>
       )}
-      {buzon.clientes !== null && visibles.length === 0 && !faltanReservas && !buzon.error && (
-        <EstadoVacio
-          icono="notificaciones"
-          titulo="Todo al día"
-          texto={
-            modo === "entrenador"
-              ? "No tienes notificaciones. Aquí verás lo que envían tus clientes: entrenos, molestias y fotos."
-              : "Aquí verás tus reservas, los cambios de plan, las valoraciones y las solicitudes de fotos."
-          }
-        />
-      )}
-      {filtrar && (
-        <View style={s.filtros}>
-          {[
-            { texto: "Todos", cantidad: todos.length, filtro: false },
-            { texto: "Con pendientes", cantidad: pendientes.length, filtro: true },
-          ].map(({ texto, cantidad, filtro }) => (
-            <Pulsable
-              key={texto}
-              accessibilityLabel={`${texto}, ${cantidad} ${cantidad === 1 ? "cliente" : "clientes"}`}
-              accessibilityState={{ selected: soloPendientes === filtro }}
-              style={[s.filtro, soloPendientes === filtro && s.seleccion]}
-              onPress={() => {
-                setSoloPendientes(filtro)
-                setLimite(POR_TRAMO)
-              }}
-            >
-              <Text style={[s.etiqueta, soloPendientes === filtro && s.activa]}>
-                {texto} · {cantidad}
-              </Text>
-            </Pulsable>
-          ))}
-        </View>
-      )}
-      {visibles.slice(0, limite).map(({ cliente, sinLeer: cuenta }) => (
-        <View key={cliente.id} style={s.grupo}>
-          {modo === "entrenador" && (
-            <View style={s.encabezado}>
-              <Text style={s.nombre} accessibilityRole="header">
-                {cliente.nombre}
-              </Text>
-              {cuenta > 0 && <Text style={s.cuenta}>{cuenta} sin leer</Text>}
-            </View>
-          )}
-          {modo === "cliente" && cliente.reservas && (
-            <AvisosReservas
-              clienteId={cliente.id}
-              listado={cliente.reservas}
-              actualizar={buzon.actualizarReservas}
-              accesoRevocado={buzon.accesoRevocado}
-              bloqueado={buzon.marcando || buzon.cargando}
+      {buzon.clientes !== null &&
+        visibles.length === 0 &&
+        !faltanReservas &&
+        !buzon.error &&
+        (buscar || solo ? (
+          <View style={s.lista}>
+            <EstadoVacio
+              icono={buscar ? "buscar" : "notificaciones"}
+              titulo={buscar ? "Sin coincidencias" : "Sin pendientes"}
+              texto={
+                solo
+                  ? "Prueba en Todos para incluir los avisos ya leídos."
+                  : "Prueba con otro nombre o apellido."
+              }
             />
-          )}
-          {modo === "cliente" &&
-            !!cliente.reservas?.avisos.length &&
-            contadoresEntrenamiento(cliente.entrenamiento).total > 0 && (
-              <Text accessibilityRole="header" style={s.nombre}>
-                Entrenamiento
-              </Text>
+            {solo && (
+              <BotonSecundario
+                texto="Buscar en todos"
+                onPress={() => {
+                  setSoloPendientes(false)
+                  setLimite(POR_TRAMO)
+                }}
+              />
             )}
-          <NovedadesEntrenamiento
-            clienteId={cliente.id}
-            api={api}
-            inicial={cliente.entrenamiento}
-            accesoRevocado={buzon.accesoRevocado}
-            alLeer={(id) => buzon.confirmarEntrenamiento(cliente.id, id)}
-            abrir={(id) =>
-              router.push({
-                pathname: "/entrenamiento/[id]",
-                params: { id, ...(modo === "entrenador" ? { nombre: cliente.nombre } : {}) },
-              })
+          </View>
+        ) : (
+          <EstadoVacio
+            icono="notificaciones"
+            titulo="Todo al día"
+            texto={
+              modo === "entrenador"
+                ? "Aquí verás los entrenamientos, molestias y fotos que envían tus clientes."
+                : "Aquí verás tus reservas, los cambios de plan, las valoraciones y las solicitudes de fotos."
             }
           />
-          {modo === "cliente" &&
-            !!cliente.reservas?.avisos.length &&
-            cliente.seguimiento.avisos.length > 0 && (
-              <Text accessibilityRole="header" style={s.nombre}>
-                Seguimiento
-              </Text>
-            )}
-          <AvisosSeguimiento
-            clienteId={cliente.id}
-            api={seguimiento}
-            inicial={cliente.seguimiento}
-            accesoRevocado={buzon.accesoRevocado}
-            modo={modo}
-            alLeer={(listado) => buzon.confirmarSeguimiento(cliente.id, listado)}
-            abrir={(aviso) =>
-              modo === "cliente"
-                ? router.push(destinoEnProgreso(aviso.tipo))
-                : router.push({
-                    pathname: "/entrenador/cliente/[id]",
-                    params: { id: cliente.id, pestana: "progreso" },
-                  })
-            }
-          />
-        </View>
-      ))}
+        ))}
+      {visibles
+        .slice(0, limite)
+        .map(({ cliente, sinLeer: cuenta }) =>
+          modo === "entrenador" ? (
+            <ClienteAvisos key={cliente.id} cliente={cliente} sinLeer={cuenta} />
+          ) : (
+            <CanalesAvisos key={cliente.id} modo="cliente" cliente={cliente} />
+          ),
+        )}
       {limite < visibles.length && (
         <BotonSecundario
           texto="Mostrar más clientes"
@@ -226,27 +251,41 @@ export function BandejaNotificaciones(): React.JSX.Element | null {
 
 const useEstilos = crearEstilos(({ tipo, tema }) =>
   StyleSheet.create({
-    lista: { gap: espacio[24] },
-    grupo: { gap: espacio[12] },
-    encabezado: {
+    lista: { gap: espacio[8] },
+    alDia: { minHeight: 44, flexDirection: "row", alignItems: "center", gap: espacio[4] },
+    barra: {
+      minHeight: 44,
       flexDirection: "row",
       alignItems: "center",
       justifyContent: "space-between",
-      gap: espacio[8],
+      gap: espacio[4],
       flexWrap: "wrap",
     },
-    nombre: { ...tipo.fila, color: tema.texto, flexShrink: 1 },
-    cuenta: { ...tipo.secundario, ...tipo.cifras, color: tema.acento, fontFamily: tema.fuenteSemi },
-    filtros: { flexDirection: "row", gap: espacio[8], flexWrap: "wrap" },
-    filtro: {
-      borderRadius: radio.pastilla,
-      borderWidth: 1,
-      borderColor: tema.bordeFuerte,
-      paddingHorizontal: espacio[12],
-      justifyContent: "center",
+    cuenta: {
+      ...tipo.secundario,
+      ...tipo.cifras,
+      color: tema.textoTenue,
+      fontFamily: tema.fuenteSemi,
     },
-    seleccion: { borderColor: tema.acento, backgroundColor: tema.acentoSuave },
-    etiqueta: { ...tipo.secundario, fontFamily: tema.fuenteSemi, color: tema.texto },
+    marcar: { flexDirection: "row", alignItems: "center", gap: espacio[4], flexShrink: 1 },
+    accion: { ...tipo.secundario, color: tema.acento, fontFamily: tema.fuenteSemi, flexShrink: 1 },
+    filtros: {
+      flexDirection: "row",
+      flexWrap: "wrap",
+      borderBottomColor: tema.borde,
+      borderBottomWidth: StyleSheet.hairlineWidth,
+    },
+    filtro: {
+      flexGrow: 1,
+      alignItems: "center",
+      justifyContent: "center",
+      minWidth: "40%",
+      paddingHorizontal: espacio[4],
+      borderBottomWidth: 2,
+      borderBottomColor: "transparent",
+    },
+    seleccion: { borderBottomColor: tema.acento },
+    etiqueta: { ...tipo.secundario, ...tipo.cifras, fontFamily: tema.fuenteSemi },
     activa: { color: tema.acento },
   }),
 )

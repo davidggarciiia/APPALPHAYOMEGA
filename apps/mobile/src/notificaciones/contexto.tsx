@@ -11,6 +11,7 @@ import {
 import { usePathname, useRouter } from "expo-router"
 import { AppState, StyleSheet, Text } from "react-native"
 import type { ListadoAvisosReserva, ListadoAvisosSeguimiento } from "@alpha-omega/shared"
+import { Actualizar } from "../componentes/actualizar"
 import { Icono } from "../componentes/iconos"
 import { Pulsable } from "../componentes/pulsable"
 import { useEntrenamiento } from "../entrenamiento/use-entrenamiento"
@@ -178,24 +179,27 @@ export function ProveedorNotificaciones({ children }: { children: ReactNode }): 
     })
     return () => escucha.remove()
   }, [recargarSiHaceFalta])
-  const cancelarCarga = (): void => {
+  const cancelarCarga = useCallback((): void => {
     consulta.current += 1
     cargaActual.current?.abort()
     enCurso.current = null
     setCargando(false)
-  }
-  const accesoRevocado = (causa: unknown): boolean => {
-    if (!(causa instanceof ErrorDePermiso || causa instanceof ErrorDeSesion)) return false
-    cancelarCarga()
-    lecturaActual.current?.abort()
-    ultimaCarga.current = 0
-    setSoloContador(null)
-    setClientes(null)
-    setMarcando(false)
-    setErrorMarcar("")
-    setError("Ya no tienes permiso para consultar estos avisos.")
-    return true
-  }
+  }, [])
+  const accesoRevocado = useCallback(
+    (causa: unknown): boolean => {
+      if (!(causa instanceof ErrorDePermiso || causa instanceof ErrorDeSesion)) return false
+      cancelarCarga()
+      lecturaActual.current?.abort()
+      ultimaCarga.current = 0
+      setSoloContador(null)
+      setClientes(null)
+      setMarcando(false)
+      setErrorMarcar("")
+      setError("Ya no tienes permiso para consultar estos avisos.")
+      return true
+    },
+    [cancelarCarga],
+  )
   const actualizarReservas = (clienteId: string, listado: ListadoAvisosReserva): void => {
     if (usuario?.rol !== "cliente" || clienteId !== usuario.id) return
     cancelarCarga()
@@ -234,7 +238,15 @@ export function ProveedorNotificaciones({ children }: { children: ReactNode }): 
     setClientes(
       (actual) =>
         actual?.map((cliente) =>
-          cliente.id === clienteId ? { ...cliente, seguimiento: listado } : cliente,
+          cliente.id === clienteId
+            ? {
+                ...cliente,
+                seguimiento:
+                  cliente.seguimiento.total === undefined
+                    ? listado
+                    : { ...listado, total: listado.avisos.length },
+              }
+            : cliente,
         ) ?? null,
     )
   }
@@ -286,7 +298,19 @@ export function ProveedorNotificaciones({ children }: { children: ReactNode }): 
   )
 }
 
-export function BotonNotificaciones(): React.JSX.Element | null {
+export function ActualizarAvisos(): React.JSX.Element | null {
+  const buzon = useNotificaciones()
+  if (!buzon) return null
+  return (
+    <Actualizar
+      etiqueta="Actualizar notificaciones"
+      ocupado={buzon.cargando || buzon.marcando}
+      actualizar={buzon.recargar}
+    />
+  )
+}
+
+export function BotonNotificaciones({ abrir }: { abrir?: () => void }): React.JSX.Element | null {
   const { tema } = useTema()
   const s = useEstilos()
   const buzon = useNotificaciones()
@@ -298,7 +322,7 @@ export function BotonNotificaciones(): React.JSX.Element | null {
       style={s.boton}
       accessibilityLabel={`Notificaciones${sinLeer > 0 ? `, ${sinLeer} sin leer` : ""}`}
       accessibilityHint={buzon.error || "Abrir notificaciones"}
-      onPress={() => router.push("/notificaciones")}
+      onPress={abrir ?? (() => router.push("/notificaciones"))}
     >
       <Icono nombre="notificaciones" color={tema.texto} />
       {sinLeer > 0 && (

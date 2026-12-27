@@ -148,7 +148,7 @@ it("permite consultar y abrir avisos posteriores a los ocho primeros", async () 
   expect(await screen.findByText(/comentó Sesión 9/)).toBeTruthy()
   await fireEvent.press(screen.getByRole("button", { name: /comentó Sesión 9/ }))
   await waitFor(() => expect(abrir).toHaveBeenCalledWith(novedad.sesionId))
-  expect(novedades).toHaveBeenLastCalledWith(novedad.clienteId, 8)
+  expect(novedades).toHaveBeenLastCalledWith(novedad.clienteId, 8, expect.any(AbortSignal))
 })
 
 it("la bandeja muestra toda la primera página en filas compactas sin un resumen intermedio", async () => {
@@ -171,7 +171,7 @@ it("la bandeja muestra toda la primera página en filas compactas sin un resumen
   expect(screen.getAllByRole("button", { name: /Ana comentó/ })).toHaveLength(5)
   for (const fila of screen.getAllByRole("button", { name: /Ana comentó/ }))
     expect(fila).toHaveStyle({ minHeight: 56 })
-  expect(screen.getByText("Ana comentó Fuerza 1")).toHaveProp("numberOfLines", 1)
+  expect(screen.getByText("Ana comentó Fuerza 1")).toHaveProp("numberOfLines", 3)
   expect(screen.getByText("Ana comentó Fuerza 4")).toBeOnTheScreen()
   expect(screen.getByText("Ana comentó Fuerza 5")).toBeOnTheScreen()
   expect(screen.queryByRole("button", { name: "Ver todas" })).toBeNull()
@@ -208,10 +208,12 @@ it("retira solo el punto de la novedad leída y conserva la fila en el historial
 it("envía el desplazamiento y el límite de página al API", async () => {
   const pedir = jest.fn(async () => ({ novedades: [], total: 0, sinLeer: 0 }))
   const api = crearApiEntrenamiento(pedir as unknown as PeticionAutenticada)
-  await api.novedades(novedad.clienteId, 8)
+  const signal = new AbortController().signal
+  await api.novedades(novedad.clienteId, 8, signal)
   expect(pedir).toHaveBeenCalledWith(
     `/entrenamiento/clientes/${novedad.clienteId}/novedades?limite=8&desplazamiento=8`,
     expect.anything(),
+    { signal },
   )
 })
 
@@ -306,7 +308,7 @@ it("pagina desde cero contra la API filtrada si la copia solo contiene revisione
   )
   expect(screen.queryAllByText(/revisó/)).toHaveLength(0)
   await fireEvent.press(screen.getByRole("button", { name: "Ver más novedades" }))
-  expect(novedades).toHaveBeenCalledWith(novedad.clienteId, 0)
+  expect(novedades).toHaveBeenCalledWith(novedad.clienteId, 0, expect.any(AbortSignal))
   expect(await screen.findByText("Ana comentó Fuerza A")).toBeOnTheScreen()
   expect(screen.getByText("1 novedad sin leer")).toBeOnTheScreen()
   expect(screen.queryByRole("button", { name: "Ver más novedades" })).toBeNull()
@@ -328,8 +330,35 @@ it("pagina una copia mixta sin saltar comentarios ni descontar dos veces la revi
     />,
   )
   await fireEvent.press(screen.getByRole("button", { name: "Ver más novedades" }))
-  expect(novedades).toHaveBeenCalledWith(novedad.clienteId, 1)
+  expect(novedades).toHaveBeenCalledWith(novedad.clienteId, 1, expect.any(AbortSignal))
   expect(screen.getAllByRole("button", { name: /comentó/ })).toHaveLength(2)
   expect(screen.getByText("2 novedades sin leer")).toBeOnTheScreen()
   expect(screen.queryByText(/revisó/)).toBeNull()
+})
+
+it("si se cancela la navegación permite volver a abrir sin duplicar la lectura", async () => {
+  const abrir = jest.fn()
+  const leerNovedades = jest.fn(async () => ({ leidas: 1 }))
+  const api = { leerNovedades } as unknown as ApiEntrenamiento
+  const reloj = jest.spyOn(Date, "now").mockReturnValue(2000)
+  try {
+    await render(
+      <NovedadesEntrenamiento
+        clienteId={novedad.clienteId}
+        api={api}
+        inicial={{ novedades: [novedad], total: 1, sinLeer: 1 }}
+        abrir={abrir}
+      />,
+    )
+    const boton = () => screen.getByRole("button", { name: /comentó Fuerza A/ })
+    await fireEvent.press(boton())
+    await fireEvent.press(boton())
+    expect(abrir).toHaveBeenCalledTimes(1)
+    reloj.mockReturnValue(2510)
+    await fireEvent.press(boton())
+    expect(abrir).toHaveBeenCalledTimes(2)
+    expect(leerNovedades).toHaveBeenCalledTimes(1)
+  } finally {
+    reloj.mockRestore()
+  }
 })

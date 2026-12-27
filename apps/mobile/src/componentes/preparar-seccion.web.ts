@@ -25,6 +25,7 @@ const cargas: Record<string, () => Promise<unknown>> = {
   "/cliente/nuevo": () => import("../../app/cliente/nuevo"),
   "/cliente/[id]": () => import("../../app/cliente/[id]"),
   "/reservas": () => import("../../app/reservas"),
+  "/notificaciones": () => import("../../app/notificaciones"),
   "/perfil": () => import("../../app/perfil"),
 }
 

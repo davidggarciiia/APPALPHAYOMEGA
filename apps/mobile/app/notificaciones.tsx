@@ -12,6 +12,7 @@ export default function Notificaciones(): React.JSX.Element {
     <SafeAreaView edges={["left", "right"]} style={s.pantalla}>
       <ScrollView
         testID="lista-notificaciones"
+        keyboardShouldPersistTaps="handled"
         contentContainerStyle={s.contenido}
         // Tirar hacia abajo vuelve a pedir los avisos, sin esperar al aviso automático.
         refreshControl={

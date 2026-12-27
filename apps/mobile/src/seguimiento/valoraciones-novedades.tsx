@@ -1,6 +1,6 @@
 import { useCallback, useRef, useState } from "react"
 import { useFocusEffect } from "expo-router"
-import { Platform, Pressable, StyleSheet, Text, View } from "react-native"
+import { Platform, StyleSheet, Text, View } from "react-native"
 import {
   ZONA_AGENDA,
   type AvisoSeguimiento,
@@ -8,6 +8,8 @@ import {
 } from "@alpha-omega/shared"
 
 import { AvisoDeError, BotonSecundario } from "../componentes/formulario"
+import { Pulsable } from "../componentes/pulsable"
+import { comprobarDestinatario } from "../notificaciones/cargar"
 import { Icono } from "../componentes/iconos"
 import { fechaLegible } from "../entrenamiento/fechas"
 import { Fila, Tarjeta } from "../entrenamiento/plan/piezas"
@@ -68,7 +70,9 @@ function FilaAviso({
   abriendo,
   ocupado,
   pulsar,
+  agrupadas,
 }: {
+  agrupadas: boolean
   aviso: AvisoSeguimiento
   modo: Modo
   abriendo: boolean
@@ -77,8 +81,29 @@ function FilaAviso({
 }): React.JSX.Element {
   const { tema } = useTema()
   const s = useEstilos()
-  const texto = descripcion(aviso, modo)
+  const titulo = descripcion(aviso, modo)
+  const texto =
+    agrupadas &&
+    modo === "entrenador" &&
+    aviso.tipo === "fotosRecibidas" &&
+    aviso.autor.id === aviso.clienteId
+      ? "Envió fotos"
+      : titulo
   const fecha = fechaDelAviso(aviso)
+  const nuevo = aviso.vigente && aviso.leidoEn === null
+  const imagen = (
+    <View style={[s.icono, nuevo && s.iconoNuevo]} aria-hidden>
+      <Icono
+        nombre={
+          aviso.tipo === "fotosSolicitadas" || aviso.tipo === "fotosRecibidas"
+            ? "fotos"
+            : "progreso"
+        }
+        tamano={19}
+        color={nuevo ? tema.acento : tema.textoTenue}
+      />
+    </View>
+  )
   if (!aviso.vigente) {
     const estado = yaNoVigente(aviso)
     return (
@@ -87,33 +112,39 @@ function FilaAviso({
         accessible
         accessibilityLabel={`${texto}, ${fecha}, ${estado.toLowerCase()}`}
       >
+        {imagen}
         <View style={s.textos}>
           <Text style={s.historial}>{texto}</Text>
-          <Text style={s.tenue}>{fecha}</Text>
-          <Text style={s.estado}>{estado}</Text>
+          <View style={s.meta}>
+            <Text style={s.tenue}>{fecha}</Text>
+            <View style={s.confirmado}>
+              <Icono nombre="hecho" tamano={14} color={tema.exito} />
+              <Text style={s.estado}>{estado}</Text>
+            </View>
+          </View>
         </View>
       </View>
     )
   }
-  const nuevo = aviso.leidoEn === null
   return (
-    <Pressable
+    <Pulsable
       accessibilityRole="button"
       accessibilityLabel={
-        Platform.OS === "web" ? undefined : `${texto}, ${fecha}${nuevo ? ", sin leer" : ""}`
+        Platform.OS === "web" ? undefined : `${titulo}, ${fecha}${nuevo ? ", sin leer" : ""}`
       }
       accessibilityState={{ busy: abriendo, disabled: ocupado }}
       disabled={ocupado}
       onPress={pulsar}
-      style={({ pressed }) => [s.aviso, (pressed || abriendo) && s.pulsado]}
+      style={[s.aviso, abriendo && s.pulsado]}
     >
+      {imagen}
       <View style={s.textos}>
         <Text style={s.fuerte}>{texto}</Text>
         <Text style={s.tenue}>{fecha}</Text>
       </View>
       {nuevo && <Text style={s.nueva}>Nueva</Text>}
       <Icono nombre="adelante" color={nuevo ? tema.acento : tema.textoTenue} />
-    </Pressable>
+    </Pulsable>
   )
 }
 
@@ -130,7 +161,11 @@ export function AvisosSeguimiento({
   inicial,
   alLeer,
   accesoRevocado,
+  bloqueado = false,
+  agrupadas = false,
 }: {
+  agrupadas?: boolean
+  bloqueado?: boolean
   clienteId: string
   api: Pick<ApiEvolucionAvisos, "avisos" | "leerAvisos">
   modo: Modo
@@ -143,7 +178,7 @@ export function AvisosSeguimiento({
   const [cargados, setCargados] = useState<{
     clienteId: string
     listado: ListadoAvisosSeguimiento
-  } | null>(null)
+  } | null>(inicial ? { clienteId, listado: inicial } : null)
   const [falloCarga, setFalloCarga] = useState<Falta | null>(null)
   const [cargando, setCargando] = useState(false)
   const [intento, setIntento] = useState(0)
@@ -175,11 +210,23 @@ export function AvisosSeguimiento({
     useCallback(() => {
       let vigente = true
       const propio = ++turno.current
+      if (inicial && intento === 0) {
+        setCargados((prev) =>
+          prev?.clienteId === clienteId && prev.listado === inicial
+            ? prev
+            : { clienteId, listado: inicial },
+        )
+        setFalloCarga(null)
+        setCargando(false)
+        return
+      }
+      const salida = new AbortController()
       setCargando(true)
-      const carga = inicial && intento === 0 ? Promise.resolve(inicial) : api.avisos(clienteId)
+      const carga = api.avisos(clienteId, salida.signal)
       carga
         .then((listado) => {
           if (!vigente || propio !== turno.current) return
+          comprobarDestinatario(clienteId, listado.avisos)
           setCargados({ clienteId, listado })
           setFalloCarga(null)
         })
@@ -192,6 +239,7 @@ export function AvisosSeguimiento({
         })
       return () => {
         vigente = false
+        salida.abort()
       }
     }, [api, clienteId, intento, inicial]),
   )
@@ -209,6 +257,7 @@ export function AvisosSeguimiento({
     try {
       const nuevo = await api.leerAvisos(clienteId, ids)
       if (visita !== foco.current) return "cancelada"
+      comprobarDestinatario(clienteId, nuevo.avisos)
       turno.current += 1
       setCargados({ clienteId, listado: nuevo })
       setFalloCarga(null)
@@ -256,11 +305,13 @@ export function AvisosSeguimiento({
   const sinLeer = listado?.sinLeer ?? 0
   return (
     <View style={s.grupo}>
-      <Text style={s.anuncio} accessibilityLiveRegion="polite">
-        {sinLeer > 0
-          ? `${sinLeer} ${sinLeer === 1 ? "aviso" : "avisos"} sin leer`
-          : "Sin avisos pendientes de leer"}
-      </Text>
+      {modo === "cliente" && (
+        <Text style={s.anuncio} accessibilityLiveRegion="polite">
+          {sinLeer > 0
+            ? `${sinLeer} ${sinLeer === 1 ? "aviso" : "avisos"} sin leer`
+            : "Sin avisos pendientes de leer"}
+        </Text>
+      )}
       {falloCarga !== null && (
         <>
           <AvisoDeError mensaje={falloCarga.texto} />
@@ -295,8 +346,9 @@ export function AvisosSeguimiento({
               <FilaAviso
                 aviso={aviso}
                 modo={modo}
+                agrupadas={agrupadas}
                 abriendo={abriendo === aviso.id}
-                ocupado={abriendo !== null || reintentando}
+                ocupado={bloqueado || abriendo !== null || reintentando}
                 pulsar={() => void pulsar(aviso)}
               />
             </Fila>
@@ -316,14 +368,31 @@ export function AvisosSeguimiento({
 const useEstilos = crearEstilos(({ tema }) =>
   StyleSheet.create({
     grupo: { gap: 12 },
-    anuncio: { position: "absolute", left: -10000, width: 1, height: 1, overflow: "hidden" },
+    anuncio: { position: "absolute", left: 0, opacity: 0, width: 1, height: 1, overflow: "hidden" },
     aviso: { flex: 1, minHeight: 44, flexDirection: "row", alignItems: "center", gap: 12 },
     pulsado: { opacity: 0.8 },
     textos: { flex: 1, gap: 4 },
     fuerte: { color: tema.texto, fontFamily: tema.fuenteBoton, fontSize: 15 },
     historial: { color: tema.textoSecundario, fontFamily: tema.fuenteTexto, fontSize: 15 },
     tenue: { color: tema.textoTenue, fontFamily: tema.fuenteTexto, fontSize: 13, lineHeight: 18 },
-    estado: { color: tema.textoSecundario, fontFamily: tema.fuenteSemi, fontSize: 13 },
+    estado: { color: tema.exito, fontFamily: tema.fuenteSemi, fontSize: 13, flexShrink: 1 },
+    meta: {
+      flexDirection: "row",
+      alignItems: "center",
+      flexWrap: "wrap",
+      columnGap: 10,
+      rowGap: 2,
+    },
+    confirmado: { flexDirection: "row", alignItems: "center", gap: 3, flexShrink: 1 },
+    icono: {
+      width: 34,
+      height: 34,
+      borderRadius: 17,
+      backgroundColor: tema.suave,
+      alignItems: "center",
+      justifyContent: "center",
+    },
+    iconoNuevo: { backgroundColor: tema.acentoSuave },
     nueva: { color: tema.acento, fontFamily: tema.fuenteSemi, fontSize: 12 },
   }),
 )

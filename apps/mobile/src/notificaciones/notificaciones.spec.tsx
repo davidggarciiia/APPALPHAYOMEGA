@@ -222,7 +222,10 @@ it("sustituye las novedades de la ficha: conserva los tres eventos, confirma sol
   mockRuta = "/notificaciones"
   await render(<Pantalla />)
   expect(await screen.findByText("Lara García cambió el día de Fuerza A")).toBeOnTheScreen()
-  expect(screen.getByText("Lara García envió Fuerza A")).toBeOnTheScreen()
+  expect(screen.queryByText("Lara García envió Fuerza A")).toBeNull()
+  await fireEvent.press(screen.getByRole("button", { name: /Ver 3 avisos de Lara García/ }))
+  expect(await screen.findByText("Lara García envió Fuerza A")).toBeOnTheScreen()
+  expect(mockEntrenamiento.leerNovedades).not.toHaveBeenCalled()
   await fireEvent.press(screen.getByRole("button", { name: /comunicó una molestia en Fuerza A/ }))
   await waitFor(() =>
     expect(mockEntrenamiento.leerNovedades).toHaveBeenCalledWith("sesion", {
@@ -325,6 +328,8 @@ it("lleva fotos recibidas del entrenador a la ficha de Progreso conservando su l
   mockSeguimiento.avisos.mockResolvedValue(avisos)
   mockRuta = "/notificaciones"
   await render(<Pantalla />)
+  await fireEvent.press(await screen.findByRole("button", { name: /Ver 4 avisos de Lara García/ }))
+  expect(mockSeguimiento.leerAvisos).not.toHaveBeenCalled()
   await fireEvent.press(await screen.findByRole("button", { name: /Lara García envió fotos/ }))
   expect(mockSeguimiento.leerAvisos).toHaveBeenCalledWith("cliente", ["foto"])
   expect(mockPush).toHaveBeenCalledWith({
@@ -806,12 +811,10 @@ it("un cambio de nombre en la misma cuenta no vuelve a descargar los avisos", as
   const vista = await render(<Pantalla />)
   await screen.findByRole("button", { name: "Notificaciones, 3 sin leer" })
   if (sesion.estado.fase !== "dentro") throw new Error("Falta la cuenta")
-  jest
-    .mocked(useSesion)
-    .mockReturnValue({
-      ...sesion,
-      estado: { ...sesion.estado, usuario: { ...sesion.estado.usuario, nombre: "Elena" } },
-    })
+  jest.mocked(useSesion).mockReturnValue({
+    ...sesion,
+    estado: { ...sesion.estado, usuario: { ...sesion.estado.usuario, nombre: "Elena" } },
+  })
   await vista.rerender(<Pantalla />)
   expect(mockEntrenamiento.novedades).toHaveBeenCalledTimes(1)
   expect(mockSeguimiento.avisos).toHaveBeenCalledTimes(1)
