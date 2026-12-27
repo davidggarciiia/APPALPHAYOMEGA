@@ -22,6 +22,7 @@ export type NombreIcono =
   | "adelante"
   | "hecho"
   | "pausa"
+  | "reloj"
   | "reproducir"
   | "progreso"
   | "notificaciones"
@@ -46,6 +47,12 @@ export function Icono({
     // Se oculta con la View: react-native-svg pasa las props de accesibilidad al DOM en web.
     <View aria-hidden>
       <Svg width={tamano} height={tamano} viewBox="0 0 24 24">
+        {nombre === "reloj" && (
+          <>
+            <Circle cx={12} cy={12} r={9} {...trazo} />
+            <Path d="M12 7v5l3 2" {...trazo} />
+          </>
+        )}
         {nombre === "pesoKg" && (
           <>
             <Rect x={3} y={3} width={18} height={18} rx={4} {...trazo} />

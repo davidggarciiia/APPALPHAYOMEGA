@@ -130,3 +130,26 @@ it("deduplica conservando el nombre y prescripción actuales", () => {
   antigua.resultado.prescripcion.ejercicios[0]!.nombre = "Nombre antiguo"
   expect(cargasDeFicha([actual, antigua], "2026-10-26")[0]!.ejercicio.nombre).toBe("Press actual")
 })
+
+it("prioriza cuatro ejercicios vigentes distintos y conserva todas sus series al agrupar", () => {
+  const resultados = [
+    sesion("2026-10-19", 35),
+    sesion("2026-10-29", 90, 6, "principal", "remo"),
+    sesion("2026-10-26", 40),
+    sesion("2026-10-27", 42),
+    sesion("2026-10-29", 92, 3, "principal", "remo"),
+    sesion("2026-10-30", 50, 8, "principal", "peso muerto"),
+    sesion("2026-10-31", 60, 8, "principal", "sentadilla"),
+    sesion("2026-11-01", 100, 8, "principal", "dominadas"),
+    sesion("2026-11-02", 120),
+  ]
+  const filas = cargasDeFicha(resultados, "2026-10-26")
+  expect(filas.map((f) => f.ejercicio.ejercicioId)).toEqual([
+    "press",
+    "remo",
+    "peso muerto",
+    "sentadilla",
+  ])
+  expect(filas[0]).toMatchObject({ actual: { pesoKg: 42 }, anterior: { pesoKg: 35 } })
+  expect(filas[1]?.actual).toMatchObject({ pesoKg: 92, repeticiones: 3 })
+})

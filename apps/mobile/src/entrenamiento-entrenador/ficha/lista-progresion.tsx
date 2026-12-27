@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react"
-import { Image, Platform, StyleSheet, Text, View, useWindowDimensions } from "react-native"
+import { Platform, StyleSheet, Text, View, useWindowDimensions } from "react-native"
 import {
   compararSemanas,
   estadoDeProgresion,
@@ -12,8 +12,7 @@ import {
 import { Icono } from "../../componentes/iconos"
 import { Campo, BotonEnlace } from "../../componentes/formulario"
 import { normalizar } from "../../lib/busqueda"
-import { fotoDeMaterial } from "../../catalogo-ejercicios/fotos-material"
-import { imagenDeEjercicio } from "../../entrenamiento/sesion/imagenes-ejercicio"
+import { MiniaturaProgresion, fotoDeProgresion } from "./miniatura-progresion"
 import { Pulsable } from "../../componentes/pulsable"
 import { radio, crearEstilos, useTema } from "../../tema"
 import {
@@ -104,7 +103,7 @@ function indiceDeEjercicios(
       id,
       nombre,
       clave: normalizar(nombre),
-      foto: imagenDeEjercicio(nombre, true) ?? fotoDeMaterial(nombre, true),
+      foto: fotoDeProgresion(nombre),
       puntos: puntos.get(id) ?? [],
       sesiones: sesiones.get(id) ?? [],
     }))
@@ -180,17 +179,7 @@ export function ListaProgresion({
               }
               onPress={() => abrir(id)}
             >
-              {conFotos && (
-                <View style={s.miniatura} aria-hidden>
-                  {foto ? (
-                    <Image source={foto} style={s.imagen} accessible={false} resizeMode="cover" />
-                  ) : (
-                    <Text style={s.inicial}>
-                      {nombre.trim().slice(0, 1).toLocaleUpperCase("es")}
-                    </Text>
-                  )}
-                </View>
-              )}
+              {conFotos && <MiniaturaProgresion nombre={nombre} foto={foto} />}
               <View style={s.flex}>
                 <Text style={s.nombre}>{nombre}</Text>
                 <Text style={s.tenue}>{resumen}</Text>
@@ -218,18 +207,6 @@ const useEstilos = crearEstilos(({ tema, tipo }) =>
   StyleSheet.create({
     grupo: { gap: 12 },
     lista: { backgroundColor: tema.superficie, borderRadius: radio.tarjeta, overflow: "hidden" },
-    miniatura: {
-      width: 48,
-      height: 50,
-      backgroundColor: tema.superficieAlta,
-      borderRadius: 9,
-      overflow: "hidden",
-      alignItems: "center",
-      justifyContent: "center",
-      marginRight: 3,
-    },
-    imagen: { width: "100%", height: "100%" },
-    inicial: { color: tema.textoTenue, fontFamily: tema.fuenteBoton, fontSize: 18 },
     fila: { minHeight: 68, padding: 12, flexDirection: "row", alignItems: "center", gap: 8 },
     separador: { borderTopWidth: 1, borderTopColor: tema.borde },
     flex: { flex: 1, gap: 4 },

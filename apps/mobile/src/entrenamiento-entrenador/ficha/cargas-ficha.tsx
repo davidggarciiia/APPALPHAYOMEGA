@@ -1,4 +1,5 @@
-import { Platform, StyleSheet, Text, View } from "react-native"
+import { useMemo } from "react"
+import { Platform, StyleSheet, Text, View, useWindowDimensions } from "react-native"
 import {
   compararSemanas,
   estadoDeProgresion,
@@ -7,12 +8,13 @@ import {
   type EjercicioPrescrito,
   type ListadoResultados,
 } from "@alpha-omega/shared"
+import { MiniaturaProgresion, fotoDeProgresion } from "./miniatura-progresion"
 import { Icono } from "../../componentes/iconos"
 import { Pulsable } from "../../componentes/pulsable"
 import { lunesDeSemana, sumarDias } from "../../entrenamiento/fechas"
 import { radio, crearEstilos, useTema } from "../../tema"
 import { DeltaProgresion, EstadoProgresion } from "./lista-progresion"
-import { historialDelEjercicio, serieLegible } from "./progresion-modelo"
+import { indexarHistorial, serieLegible } from "./progresion-modelo"
 
 type CargaDeFicha = {
   ejercicio: EjercicioPrescrito
@@ -29,8 +31,9 @@ export function cargasDeFicha(
   const ordenados = [...resultados]
     .filter((r) => !!r.resultado.enviadoEn)
     .sort((a, b) => a.agenda.fechaActual.localeCompare(b.agenda.fechaActual))
+  const fin = sumarDias(lunes, 7)
   const actuales = ordenados.filter(
-    (r) => r.agenda.fechaActual >= lunes && r.agenda.fechaActual < sumarDias(lunes, 7),
+    (r) => r.agenda.fechaActual >= lunes && r.agenda.fechaActual < fin,
   )
   const fuentes = [
     ...actuales,
@@ -47,11 +50,14 @@ export function cargasDeFicha(
   const unicos = new Map<string, EjercicioPrescrito>()
   for (const ejercicio of candidatos) {
     if (!unicos.has(ejercicio.ejercicioId)) unicos.set(ejercicio.ejercicioId, ejercicio)
+    if (unicos.size === 4) break
   }
-  return [...unicos.values()].slice(0, 4).map((ejercicio) => {
-    const historial = historialDelEjercicio(resultados, ejercicio.ejercicioId).filter(
-      (s) => s.fecha < sumarDias(lunes, 7),
-    )
+  const indice = indexarHistorial(
+    resultados.filter((r) => r.agenda.fechaActual < fin),
+    new Set(unicos.keys()),
+  )
+  return [...unicos.values()].map((ejercicio) => {
+    const historial = indice.get(ejercicio.ejercicioId) ?? []
     const semanaAnterior = historial.find((s) => s.fecha < lunes && mejorSerieDeSesion(s.series))
     const anterior = semanaAnterior
       ? mejorSerieDeSemana(historial, lunesDeSemana(semanaAnterior.fecha))
@@ -78,7 +84,17 @@ export function CargasFicha({
 }): React.JSX.Element | null {
   const { tipo, tema } = useTema()
   const s = useEstilos()
-  const cargas = cargasDeFicha(resultados, lunes)
+  const { width, fontScale } = useWindowDimensions()
+  const compacta = width < 377 || fontScale > 1.15
+  const cargas = useMemo(
+    () =>
+      cargasDeFicha(resultados, lunes).map((carga) => ({
+        ...carga,
+        foto: fotoDeProgresion(carga.ejercicio.nombre),
+      })),
+    [resultados, lunes],
+  )
+  const conFotos = width >= 320 && fontScale <= 1.35 && cargas.some((c) => !!c.foto)
   if (!cargas.length) return null
   return (
     <View style={s.grupo}>
@@ -87,7 +103,7 @@ export function CargasFicha({
         <Text style={s.tenue}>esta semana vs anterior</Text>
       </View>
       <View style={s.lista}>
-        {cargas.map(({ ejercicio, actual, anterior, estado, comparacion }, i) => (
+        {cargas.map(({ ejercicio, actual, anterior, estado, comparacion, foto }, i) => (
           <Pulsable
             key={ejercicio.ejercicioId}
             accessibilityLabel={
@@ -98,6 +114,7 @@ export function CargasFicha({
             style={[s.fila, i > 0 && s.separador]}
             onPress={() => abrir(ejercicio.ejercicioId)}
           >
+            {conFotos && <MiniaturaProgresion nombre={ejercicio.nombre} foto={foto} />}
             <View style={s.flex}>
               <Text style={s.nombre}>{ejercicio.nombre}</Text>
               <Text style={[s.tenue, tipo.cifras]}>
@@ -105,17 +122,19 @@ export function CargasFicha({
                   ? `${serieLegible(actual)} · RIR ${actual.rir ?? "—"}`
                   : `Sin hacer${anterior ? ` · antes ${serieLegible(anterior)}` : ""}`}
               </Text>
-            </View>
-            <View style={s.derecha}>
-              {actual ? (
-                <>
+              {compacta && actual && (comparacion || estado) && (
+                <View style={s.enLinea}>
                   <DeltaProgresion comparacion={comparacion} />
                   <EstadoProgresion estado={estado} />
-                </>
-              ) : (
-                <Text style={s.tenue}>—</Text>
+                </View>
               )}
             </View>
+            {!compacta && actual && (
+              <View style={s.derecha}>
+                <DeltaProgresion comparacion={comparacion} />
+                <EstadoProgresion estado={estado} />
+              </View>
+            )}
             <Icono nombre="adelante" color={tema.textoTenue} tamano={18} />
           </Pulsable>
         ))}
@@ -130,7 +149,8 @@ const useEstilos = crearEstilos(({ tipo, tema }) =>
     micro: { ...tipo.micro, color: tema.textoTenue },
     tenue: tipo.secundario,
     lista: { backgroundColor: tema.superficie, borderRadius: radio.tarjeta, overflow: "hidden" },
-    fila: { minHeight: 68, flexDirection: "row", alignItems: "center", padding: 16, gap: 8 },
+    fila: { minHeight: 72, flexDirection: "row", alignItems: "center", padding: 12, gap: 8 },
+    enLinea: { flexDirection: "row", alignItems: "center", flexWrap: "wrap", gap: 6 },
     separador: { borderTopWidth: 1, borderTopColor: tema.borde },
     flex: { flex: 1, minWidth: 0, gap: 4 },
     nombre: { ...tipo.cuerpo, fontFamily: tema.fuenteBoton, color: tema.texto },

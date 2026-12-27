@@ -658,3 +658,13 @@ describe("actividad de una ficha abierta", () => {
     expect(datos.api.resultados).toHaveBeenCalledTimes(1)
   })
 })
+
+it("presenta los recuentos en singular y omite los contadores vacíos", async () => {
+  const datos = fuentes()
+  datos.api.resultados.mockResolvedValue({ resultados: [resultado("A")] })
+  datos.api.molestias.mockResolvedValue({ molestias: [molestia], total: 1 })
+  await render(vista(datos))
+  expect(screen.getByText("1 abierta")).toBeOnTheScreen()
+  expect(screen.getByText("1 enviada")).toBeOnTheScreen()
+  expect(screen.queryByText(/0 atendidas/)).toBeNull()
+})

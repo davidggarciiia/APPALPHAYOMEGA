@@ -7,6 +7,9 @@ import { BarraDeBloque } from "./barra-bloque"
 import { TarjetaDeAccion } from "./tarjeta-accion"
 import { TiraSemana } from "./tira-semana"
 
+jest.mock("react-native-safe-area-context", () => ({
+  useSafeAreaInsets: () => ({ top: 0, right: 0, bottom: 0, left: 0 }),
+}))
 jest.mock("react-native-reanimated", () => ({
   ...jest.requireActual("react-native-reanimated/mock"),
   useSharedValue: (value: number) =>
@@ -163,7 +166,7 @@ it("abrir y cerrar una hoja no inicia bucles ni repite el relleno del bloque", a
   expect(withTiming).not.toHaveBeenCalledWith(1, expect.objectContaining({ duration: 400 }))
 })
 
-it("la tira cuenta envíos sin revisión y distingue días pendientes, no hechos y descanso con K-1", async () => {
+it("la tira cuenta envíos sin revisión y distingue días pendientes, sin enviar y descanso con K-1", async () => {
   const abrirSesion = jest.fn()
   const molestias = [{ sesionId: "sesion-1", estado: "abierta" }] as Molestia[]
   await render(
@@ -197,7 +200,7 @@ it("la tira cuenta envíos sin revisión y distingue días pendientes, no hechos
       abrirSesion={abrirSesion}
     />,
   )
-  expect(screen.getByRole("button", { name: /Viernes 30.*no hecha/ })).toBeOnTheScreen()
+  expect(screen.getByRole("button", { name: /Viernes 30.*sin enviar/ })).toBeOnTheScreen()
 })
 
 it("el botón de tarjeta transmite la acción y no escribe cuando está deshabilitado", async () => {
@@ -238,4 +241,34 @@ it("con texto grande conserva los siete días en celdas de 56 y permite desplaza
   } finally {
     await act(() => Dimensions.set({ window: anterior }))
   }
+})
+
+it("si coinciden dos sesiones señala la molestia de la segunda y permite abrirla", async () => {
+  const abrirSesion = jest.fn()
+  const sesiones = semana.sesiones.slice(0, 2).map((sesion, i) => ({
+    ...sesion,
+    agenda: { ...sesion.agenda, fechaActual: "2026-10-26" },
+    enviadoEn: i === 0 ? sesion.enviadoEn : null,
+  }))
+  await render(
+    <TiraSemana
+      semana={{ sesiones, total: 2 }}
+      molestias={[{ sesionId: "sesion-1", estado: "abierta" }] as Molestia[]}
+      plan={null}
+      lunes="2026-10-26"
+      hoy="2026-10-30"
+      abrirSesion={abrirSesion}
+    />,
+  )
+  await fireEvent.press(
+    screen.getByRole("button", {
+      name: /Lunes 26, 2 sesiones, 1 de 2 enviadas. Con molestia abierta/,
+    }),
+  )
+  expect(abrirSesion).not.toHaveBeenCalled()
+  expect(screen.getByRole("button", { name: "Empuje, enviada" })).toBeEnabled()
+  await fireEvent.press(
+    screen.getByRole("button", { name: "Pierna, sin enviar · Molestia abierta" }),
+  )
+  expect(abrirSesion).toHaveBeenCalledWith("sesion-1")
 })

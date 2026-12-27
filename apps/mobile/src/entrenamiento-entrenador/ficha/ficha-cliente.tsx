@@ -100,6 +100,15 @@ function FichaActual(props: Propiedades): React.JSX.Element {
   const abiertas = datos.molestias
     .filter((m) => m.estado === "abierta")
     .sort((a, b) => b.intensidad - a.intensidad)
+  const atendidas = datos.molestias.length - abiertas.length
+  const detalleAvisos = [
+    abiertas.length
+      ? `${abiertas.length} ${abiertas.length === 1 ? "abierta" : "abiertas"}`
+      : "Ninguna abierta",
+    atendidas ? `${atendidas} ${atendidas === 1 ? "atendida" : "atendidas"}` : null,
+  ]
+    .filter(Boolean)
+    .join(" · ")
   const nueva =
     !plan && datos.totalValoraciones === 0 && !datos.resultados.length && !abiertas.length
   const abrirValoracion = () =>
@@ -183,7 +192,7 @@ function FichaActual(props: Propiedades): React.JSX.Element {
     {
       titulo: "Plan",
       detalle: plan
-        ? `${plan.nombre} · ${ajuste ? `${ajuste.nombre.toLowerCase()} en S${ajuste.desde}` : `${plan.semanas} semanas`}`
+        ? `${plan.nombre} · ${ajuste ? `${ajuste.nombre.toLowerCase()} en S${ajuste.desde}` : `${plan.semanas} ${plan.semanas === 1 ? "semana" : "semanas"}`}`
         : "Sin plan",
       icono: "plan",
       onPress: editarPlan,
@@ -192,7 +201,8 @@ function FichaActual(props: Propiedades): React.JSX.Element {
       ? [
           {
             titulo: "Sesiones",
-            detalle: `${datos.resultados.length} enviadas`,
+            detalle:
+              datos.resultados.length === 1 ? "1 enviada" : `${datos.resultados.length} enviadas`,
             icono: "entreno" as const,
             onPress: () =>
               router.push({
@@ -231,7 +241,7 @@ function FichaActual(props: Propiedades): React.JSX.Element {
     {
       titulo: "Valoraciones",
       detalle: datos.totalValoraciones
-        ? `${datos.totalValoraciones} hechas${datos.ultimaValoracion ? ` · última ${fechaCorta(datos.ultimaValoracion)}` : ""}`
+        ? `${datos.totalValoraciones} ${datos.totalValoraciones === 1 ? "hecha" : "hechas"}${datos.ultimaValoracion ? ` · última ${fechaCorta(datos.ultimaValoracion)}` : ""}`
         : datos.totalValoraciones === 0
           ? "Ninguna todavía"
           : "Sin datos disponibles",
@@ -246,7 +256,7 @@ function FichaActual(props: Propiedades): React.JSX.Element {
       ? [
           {
             titulo: "Molestias",
-            detalle: `${abiertas.length ? `${abiertas.length} abiertas` : "Ninguna abierta"} · ${datos.molestias.length - abiertas.length} atendidas`,
+            detalle: detalleAvisos,
             icono: "notificaciones" as const,
             onPress: () =>
               router.push({

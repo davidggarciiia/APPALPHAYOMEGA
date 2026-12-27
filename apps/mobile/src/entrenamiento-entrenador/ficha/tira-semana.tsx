@@ -1,9 +1,11 @@
+import { useState } from "react"
 import { Platform, ScrollView, StyleSheet, Text, useWindowDimensions, View } from "react-native"
 import type { ListadoSesiones, Molestia, PlanVigente } from "@alpha-omega/shared"
 
+import { Hoja } from "../../componentes/hoja"
 import { Icono } from "../../componentes/iconos"
 import { Pulsable } from "../../componentes/pulsable"
-import { hoyAgenda, sumarDias } from "../../entrenamiento/fechas"
+import { fechaLegible, hoyAgenda, sumarDias } from "../../entrenamiento/fechas"
 import { fechaCorta, NOMBRES_DE_DIA } from "../../entrenamiento/plan/modelo"
 import { radio, crearEstilos, useTema } from "../../tema"
 
@@ -27,32 +29,41 @@ export function TiraSemana({
   const { tema } = useTema()
   const s = useEstilos()
   const { fontScale, width } = useWindowDimensions()
+  const [elegir, setElegir] = useState<string | null>(null)
+  const delDia = semana.sesiones.filter((s) => s.agenda.fechaActual === elegir)
+  const abiertas = new Set(molestias.filter((m) => m.estado === "abierta").map((m) => m.sesionId))
   const grande = fontScale > 1.3
   const compacta = width < 360 && !grande
   const conDeportes = !!plan?.bloque?.deportes.length
   const hechas = semana.sesiones.filter((sesion) => sesion.enviadoEn !== null).length
   const dias = DIAS.map((dia, i) => {
     const fecha = sumarDias(lunes, i)
-    const sesion = semana.sesiones.find((sesion) => sesion.agenda.fechaActual === fecha)
-    const enviada = sesion != null && sesion.enviadoEn !== null
-    const abierta =
-      sesion &&
-      molestias.some(
-        (molestia) => molestia.sesionId === sesion.agenda.id && molestia.estado === "abierta",
-      )
+    const programadas = semana.sesiones.filter((s) => s.agenda.fechaActual === fecha)
+    const sesion = programadas[0]
+    const varias = programadas.length > 1
+    const entregas = programadas.filter((s) => s.enviadoEn !== null).length
+    const enviada = !!sesion && entregas === programadas.length
+    const abierta = programadas.some((s) => abiertas.has(s.agenda.id))
     const deportes =
       plan?.bloque?.deportes
         .filter((deporte) => deporte.dias.includes(i + 1))
         .map((deporte) => deporte.nombre) ?? []
-    const noHecha = sesion && !enviada && fecha < hoy
-    const estado = !sesion ? "sin fuerza" : enviada ? "hecha" : noHecha ? "no hecha" : "pendiente"
+    const pendiente = !!sesion && !enviada && fecha < hoy
+    const estado = !sesion
+      ? "sin fuerza"
+      : enviada
+        ? "hecha"
+        : pendiente
+          ? "sin enviar"
+          : "pendiente"
     const nombreDia = NOMBRES_DE_DIA[i]!
     const numeroDia = Number(fecha.slice(8))
-    const diaLegible =
-      Platform.OS === "web"
-        ? `${dia}${numeroDia}`
-        : `${nombreDia[0]!.toLocaleUpperCase("es")}${nombreDia.slice(1)} ${numeroDia}`
-    const etiqueta = `${diaLegible}, ${sesion ? `${sesion.nombre}: ` : ""}${estado}.${abierta ? " Con molestia abierta." : ""}${deportes.length ? ` Además ${deportes.join(" y ")}.` : ""}`
+    const diaLegible = `${nombreDia[0]!.toLocaleUpperCase("es")}${nombreDia.slice(1)} ${numeroDia}`
+    const detalle = varias
+      ? `${programadas.length} sesiones, ${entregas} de ${programadas.length} enviadas`
+      : `${sesion ? `${sesion.nombre}: ` : ""}${estado}`
+    const informacion = `${detalle}.${abierta ? " Con molestia abierta." : ""}`
+    const etiqueta = `${diaLegible}, ${informacion}${deportes.length ? ` Además ${deportes.join(" y ")}.` : ""}`
     const contenido = (
       <>
         {abierta && <View style={[s.marca, { backgroundColor: tema.error }]} />}
@@ -61,16 +72,35 @@ export function TiraSemana({
           <Text style={s.numero}>{numeroDia}</Text>
         </View>
         <View
-          style={[s.estado, enviada && s.enviada, !!noHecha && s.noHecha, !sesion && s.descanso]}
+          style={[
+            s.estado,
+            enviada && s.enviada,
+            pendiente && s.sinBorde,
+            !sesion && s.sinBorde,
+            varias && s.contador,
+          ]}
         >
-          {enviada ? (
+          {varias ? (
+            <Text
+              style={[
+                s.fraccion,
+                enviada && { color: tema.sobreExito },
+                pendiente && { color: tema.aviso },
+              ]}
+            >
+              {entregas}/{programadas.length}
+            </Text>
+          ) : enviada ? (
             <Icono nombre="hecho" color={tema.sobreExito} tamano={18} />
-          ) : noHecha ? (
-            <Text style={s.cruz}>×</Text>
+          ) : pendiente ? (
+            <Icono nombre="reloj" color={tema.aviso} tamano={19} />
           ) : !sesion ? (
             <Text style={s.guion}>−</Text>
           ) : null}
         </View>
+        {Platform.OS === "web" && sesion && (
+          <Text style={s.soloLectura}>{`${fecha === hoy ? "Hoy. " : ""}${informacion}`}</Text>
+        )}
         {conDeportes && (
           <Text style={s.deporte} numberOfLines={1}>
             {deportes.join(" · ") || " "}
@@ -88,9 +118,10 @@ export function TiraSemana({
       <Pulsable
         key={fecha}
         style={estilo}
-        accessibilityLabel={etiqueta}
-        accessibilityState={{ selected: fecha === hoy }}
-        onPress={() => abrirSesion(sesion.agenda.id)}
+        accessibilityLabel={Platform.OS === "web" ? undefined : etiqueta}
+        accessibilityState={Platform.OS === "web" ? undefined : { selected: fecha === hoy }}
+        accessibilityHint={varias ? "Elige qué sesión abrir" : undefined}
+        onPress={() => (varias ? setElegir(fecha) : abrirSesion(sesion.agenda.id))}
       >
         {contenido}
       </Pulsable>
@@ -114,7 +145,7 @@ export function TiraSemana({
         </Text>
         <Text style={s.cuenta}>
           <Text style={s.hechas}>{hechas}</Text>
-          {` de ${semana.total} hechas`}
+          {` de ${semana.total} ${semana.total === 1 ? "hecha" : "hechas"}`}
         </Text>
       </View>
       {grande ? (
@@ -123,6 +154,55 @@ export function TiraSemana({
         </ScrollView>
       ) : (
         <View style={[s.tira, width < 372 && !compacta && s.estrecha]}>{dias}</View>
+      )}
+      {semana.total > 1 && (
+        <Hoja
+          visible={!!elegir && delDia.length > 0}
+          titulo={elegir ? fechaLegible(elegir) : undefined}
+          alCerrar={() => setElegir(null)}
+          anchoMaximo={560}
+        >
+          <View style={s.grupo}>
+            {delDia.map((sesion) => {
+              const id = sesion.agenda.id
+              const estado = sesion.enviadoEn
+                ? "Enviada"
+                : sesion.agenda.fechaActual < hoy
+                  ? "Sin enviar"
+                  : "Pendiente"
+              const aviso = abiertas.has(id) ? " · Molestia abierta" : ""
+              return (
+                <Pulsable
+                  key={id}
+                  style={s.opcion}
+                  accessibilityLabel={
+                    Platform.OS === "web"
+                      ? undefined
+                      : `${sesion.nombre}, ${estado.toLowerCase()}${aviso}`
+                  }
+                  onPress={() => {
+                    setElegir(null)
+                    abrirSesion(id)
+                  }}
+                >
+                  <Icono
+                    nombre={sesion.enviadoEn ? "hecho" : "reloj"}
+                    color={sesion.enviadoEn ? tema.exito : tema.aviso}
+                    tamano={21}
+                  />
+                  <View style={s.detalle}>
+                    <Text style={s.tituloOpcion}>{sesion.nombre}</Text>
+                    <Text style={s.fecha}>
+                      {estado}
+                      {aviso}
+                    </Text>
+                  </View>
+                  <Icono nombre="adelante" color={tema.textoTenue} tamano={17} />
+                </Pulsable>
+              )
+            })}
+          </View>
+        </Hoja>
       )}
     </View>
   )
@@ -145,6 +225,7 @@ const useEstilos = crearEstilos(({ tema }) =>
       color: tema.textoSecundario,
     },
     hechas: { color: tema.acento },
+    soloLectura: { position: "absolute", overflow: "hidden", width: 1, height: 1, opacity: 0 },
     estrecha: { marginHorizontal: -6 },
     tiraGrande: { flexGrow: 1, gap: 4 },
     celdaGrande: { flex: 0, width: 56 },
@@ -184,9 +265,25 @@ const useEstilos = crearEstilos(({ tema }) =>
       justifyContent: "center",
     },
     enviada: { backgroundColor: tema.exito, borderColor: tema.exito },
-    noHecha: { borderColor: tema.error },
-    descanso: { borderWidth: 0 },
-    cruz: { fontFamily: tema.fuenteSemi, fontSize: 21, lineHeight: 24, color: tema.error },
+    sinBorde: { borderWidth: 0 },
+    contador: { width: "auto", minWidth: 28, paddingHorizontal: 3, borderWidth: 0 },
+    fraccion: {
+      fontFamily: tema.fuenteSemi,
+      fontSize: 13,
+      color: tema.texto,
+      fontVariant: ["tabular-nums"],
+    },
+    opcion: {
+      paddingVertical: 12,
+      paddingHorizontal: 14,
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 12,
+      borderRadius: 14,
+      backgroundColor: tema.superficieAlta,
+    },
+    detalle: { flex: 1, gap: 3 },
+    tituloOpcion: { color: tema.texto, fontFamily: tema.fuenteSemi, fontSize: 16 },
     guion: { fontFamily: tema.fuenteTexto, fontSize: 21, lineHeight: 24, color: tema.marcador },
     marca: { position: "absolute", top: 3, right: 3, height: 6, width: 6, borderRadius: 2 },
     deporte: { fontFamily: tema.fuenteBoton, fontSize: 11, lineHeight: 14, color: tema.naranja },
