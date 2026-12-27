@@ -1378,6 +1378,7 @@ export function RegistroCliente({
           key={`${foco.serieId}-${foco.celda}`}
           {...ajuste}
           iniciarManual={guiada}
+          alVaciar={foco.celda === "rir" ? () => serie(foco.serieId, { rir: null }) : undefined}
           integrada
           margenInferior={8}
           encabezado={

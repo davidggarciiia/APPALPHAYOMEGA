@@ -22,7 +22,8 @@ import {
   type EjercicioConDistancia,
   type SerieConDistancia,
 } from "./registro-modelo"
-import { resumenPrescrito } from "./sesion/modelo"
+import { objetivoDeSerie, textoRir } from "./sesion/modelo"
+import { resumenDePauta } from "./plan/resumen-de-pauta"
 import { cargaSugeridaDeFase, decimalDeFase } from "./plan/ajustes-fase"
 
 import {
@@ -52,6 +53,21 @@ function cabecera(series: SerieConDistancia[]): string {
     .filter((unidad) => unidades.has(unidad))
     .map((unidad) => UNIDADES[unidad].corta)
     .join(" / ")
+}
+
+function pautaDeTabla(ejercicio: EjercicioConDistancia): string {
+  const { series } = ejercicio
+  const primera = objetivoDeSerie(series[0]!)
+  const uniforme = series.every((s) => objetivoDeSerie(s) === primera)
+  const dosis = uniforme
+    ? `${series.length} × ${primera}`
+    : [`${series.length} series`, !ejercicio.dosis && resumenDePauta(ejercicio).dosis]
+        .filter(Boolean)
+        .join(" · ")
+  const rir = textoRir(ejercicio.rir)
+  return [dosis, rir && "Objetivo " + rir.replace(/5$/, "5+"), ejercicio.descanso]
+    .filter(Boolean)
+    .join(" · ")
 }
 
 function anteriorLegible(valores: ValoresEjecutados): string {
@@ -164,7 +180,6 @@ export function TablaSeries({
       : 0
   const ultimaHecha = serieDeRirFinal(ejercicio, porId)
   const inactivo = bloqueado || pausado
-  const rirEnfocado = enfocada?.celda === "rir" && porId.get(enfocada.serieId)
   /** En pausa, tocar una serie no registra nada: ofrece seguir entrenando. */
   const siPausa = (): boolean => {
     if (!pausado) return false
@@ -191,7 +206,7 @@ export function TablaSeries({
             <Text accessibilityRole="header" style={[s.nombre, individual && s.nombreGrande]}>
               {ejercicio.nombre.toUpperCase()}
             </Text>
-            <Text style={s.resumen}>{resumenPrescrito(ejercicio)}</Text>
+            <Text style={s.resumen}>{pautaDeTabla(ejercicio)}</Text>
             {ejercicio.dosis && <Text style={s.resumen}>{`Dosis · ${ejercicio.dosis}`}</Text>}
             {ejercicio.calibrar === true && (
               <Text style={[s.resumen, s.progresion]}>
@@ -378,19 +393,6 @@ export function TablaSeries({
           {error}
         </Text>
       )}
-      {modoRir === "cadaSerie" &&
-        rirEnfocado &&
-        typeof rirEnfocado.rir === "number" &&
-        !inactivo && (
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel={`Sin anotar el RIR de la serie ${ejercicio.series.findIndex((serie) => serie.id === rirEnfocado.serieId) + 1}`}
-            onPress={() => cambiar(rirEnfocado.serieId, { rir: null })}
-            style={s.enlace}
-          >
-            <Text style={s.resumen}>Sin anotar</Text>
-          </Pressable>
-        )}
       {ultimaHecha && !inactivo && (
         <View testID="rir-final-lista" style={s.rirFinal}>
           <Text style={s.resumen}>RIR del ejercicio</Text>
@@ -489,7 +491,6 @@ const useEstilos = crearEstilos(({ tema }) =>
     numero: { width: 22, minWidth: 22 },
     valor: { flex: 1, minWidth: 52 },
     marca: { width: 44 },
-    enlace: { minHeight: 44, alignSelf: "flex-end", justifyContent: "center" },
     rirFinal: { gap: 8 },
   }),
 )

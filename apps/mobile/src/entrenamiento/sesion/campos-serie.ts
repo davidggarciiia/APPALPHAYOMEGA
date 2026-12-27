@@ -74,7 +74,7 @@ export function ajusteDeSerie(
   sugerenciaCarga: number | null = null,
 ): Pick<
   BarraAjusteProps,
-  "unidad" | "valor" | "subidaKg" | "objetivo" | "minimo" | "maximo"
+  "unidad" | "valor" | "subidaKg" | "objetivo" | "objetivoMaximo" | "minimo" | "maximo"
 > | null {
   const prescrita = ejercicio.series.find((serie) => serie.id === real.serieId)
   if (!prescrita) return null
@@ -94,8 +94,9 @@ export function ajusteDeSerie(
   if (celda === "rir")
     return {
       unidad: "rir",
-      valor: real.rir ?? ejercicio.rir?.min ?? null,
+      valor: real.rir ?? null,
       objetivo: ejercicio.rir?.min,
+      objetivoMaximo: ejercicio.rir?.max,
       minimo: 0,
       maximo: 5,
     }

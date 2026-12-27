@@ -194,13 +194,13 @@ export function FilaSerie({
     return (
       <Pressable
         accessibilityRole="button"
-        accessibilityLabel={`${titulo} — ${etiqueta}, serie ${numero}: ${texto}${bajo ? ", por debajo del objetivo" : ""}`}
+        accessibilityLabel={`${titulo} — ${etiqueta}, serie ${numero}: ${nombre === "rir" && vacia ? "sin anotar" : texto}${bajo ? ", por debajo del objetivo" : ""}`}
         accessibilityHint={
           omitida
             ? "Serie omitida. Toca para recuperarla"
             : pausada
               ? "Entrenamiento en pausa. Toca para continuar"
-              : `Abre la barra de ajuste${vacia ? `; sugerencia ${texto}` : ""}`
+              : `Abre la barra de ajuste${vacia && sugerido != null ? `. Sugerencia ${texto}` : ""}`
         }
         accessibilityState={{ disabled: deshabilitado, selected: enfocada === nombre }}
         disabled={deshabilitado}
@@ -265,7 +265,7 @@ export function FilaSerie({
         )}
         {tipoCarga !== "sinCarga" && celda("peso", "Peso", peso, pesoSugerido)}
         {celda("cantidad", UNIDADES[tipoMedicion], cantidad, cantidadSugerida)}
-        {modoRir === "cadaSerie" && celda("rir", "RIR", rir, rirObjetivo)}
+        {modoRir === "cadaSerie" && celda("rir", "RIR", rir, null)}
         <Pressable
           accessibilityRole="checkbox"
           accessibilityLabel={`Hecha — ${etiqueta}, serie ${numero}`}

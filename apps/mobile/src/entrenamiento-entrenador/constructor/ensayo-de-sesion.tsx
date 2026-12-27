@@ -204,6 +204,7 @@ export function EnsayoDeSesion({
           key={foco.serieId + foco.celda}
           {...ajuste}
           iniciarManual={!tabla}
+          alVaciar={foco.celda === "rir" ? () => cambiar(foco.serieId, { rir: null }) : undefined}
           integrada
           margenInferior={8}
           alListo={() => enfocar(null)}

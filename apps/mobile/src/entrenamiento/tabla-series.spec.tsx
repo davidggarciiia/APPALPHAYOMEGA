@@ -42,6 +42,9 @@ function TablaConBarra(props: ComponentProps<typeof TablaSeries>): React.JSX.Ele
         <BarraAjuste
           key={`${foco.serieId}:${foco.celda}`}
           {...ajuste}
+          alVaciar={
+            foco.celda === "rir" ? () => props.cambiar(real.serieId, { rir: null }) : undefined
+          }
           alListo={() => enfocar(null)}
           cambiar={(valor) =>
             props.cambiar(
@@ -316,7 +319,7 @@ describe("D2 · tabla completa y barra compartida", () => {
     ["tiempo", "cantidad", "seg", 30, 1, 86400],
     ["distancia", "cantidad", "m", 20, 1, 100000],
     ["repeticiones", "peso", "kg", 20, 0, 1000],
-    ["repeticiones", "rir", "rir", 2, 0, 5],
+    ["repeticiones", "rir", "rir", null, 0, 5],
   ] as const)(
     "prepara %s/%s con sugerencia, unidad y límites del contrato",
     (tipoMedicion, celda, unidad, valor, minimo, maximo) => {
@@ -333,7 +336,13 @@ describe("D2 · tabla completa y barra compartida", () => {
           { serieId, peso: "", valor: "", hecha: false },
           celda,
         ),
-      ).toMatchObject({ unidad, valor, minimo, maximo })
+      ).toMatchObject({
+        unidad,
+        valor,
+        minimo,
+        maximo,
+        ...(celda === "rir" && { objetivo: 2, objetivoMaximo: 2 }),
+      })
     },
   )
 
@@ -767,8 +776,47 @@ it("una serie hecha permite corregir el RIR o dejarlo sin anotar sin tocar lo de
   expect(screen.queryByLabelText("Repeticiones en reserva")).toBeNull()
 
   await fireEvent.press(screen.getByRole("button", { name: /RIR — Plancha, serie 1: 1/ }))
-  await fireEvent.press(screen.getByRole("button", { name: "Sin anotar el RIR de la serie 1" }))
+  await fireEvent.press(screen.getByRole("button", { name: "Quitar RIR" }))
   expect(cambiar).toHaveBeenLastCalledWith(serieId, { rir: null })
+})
+
+it("un objetivo de RIR 2–3 no marca una respuesta ni al abrir la barra ni al cerrarla", async () => {
+  const pauta = { ...ejercicio, modoRir: "cadaSerie" as const, rir: { min: 2, max: 3 } }
+  const cambiar = jest.fn()
+  await render(
+    <TablaConBarra
+      ejercicio={pauta}
+      series={[{ serieId, peso: "", valor: "30", hecha: true }]}
+      cambiar={cambiar}
+      bloqueado={false}
+    />,
+  )
+  expect(screen.getByText(/Objetivo RIR 2–3/)).toBeOnTheScreen()
+  const abrir = screen.getByRole("button", { name: "RIR — Plancha, serie 1: sin anotar" })
+  expect(within(abrir).getByText("—")).toBeOnTheScreen()
+  await fireEvent.press(abrir)
+  expect(screen.getByRole("radio", { name: "RIR 2, objetivo" })).not.toBeChecked()
+  expect(screen.getByRole("radio", { name: "RIR 3, objetivo" })).not.toBeChecked()
+  expect(screen.queryByRole("button", { name: "Quitar RIR" })).toBeNull()
+  expect(screen.getAllByRole("radio").every((x) => !x.props.accessibilityState.checked)).toBe(true)
+  await fireEvent.press(screen.getByRole("button", { name: "Listo" }))
+  expect(cambiar).not.toHaveBeenCalled()
+})
+
+it("el RIR cero también se puede quitar desde la barra sin perder las demás cifras", async () => {
+  const cambiar = jest.fn()
+  await render(
+    <TablaConBarra
+      ejercicio={{ ...ejercicio, modoRir: "cadaSerie", rir: { min: 0, max: 1 } }}
+      series={[{ serieId, peso: "", valor: "30", hecha: true, rir: 0 }]}
+      cambiar={cambiar}
+      bloqueado={false}
+    />,
+  )
+  await fireEvent.press(screen.getByRole("button", { name: "RIR — Plancha, serie 1: 0" }))
+  expect(screen.getByRole("radio", { name: "RIR 0, objetivo" })).toBeChecked()
+  await fireEvent.press(screen.getByRole("button", { name: "Quitar RIR" }))
+  expect(cambiar).toHaveBeenCalledWith(serieId, { rir: null })
 })
 
 it("con el registro bloqueado el RIR de una serie hecha no se puede corregir", async () => {
@@ -856,7 +904,7 @@ describe("Distancia en metros (D01, aún sin publicar)", () => {
     expect(screen.getByLabelText("Anterior: 30×18 m, RIR 2")).toBeOnTheScreen()
     expect(screen.getByLabelText("Anterior: 28×16 m")).toBeOnTheScreen()
     const metros = screen.getByLabelText("Metros — Paseo del granjero, serie 1: 20")
-    expect(metros).toHaveProp("accessibilityHint", "Abre la barra de ajuste; sugerencia 20")
+    expect(metros).toHaveProp("accessibilityHint", "Abre la barra de ajuste. Sugerencia 20")
     expect(screen.getByLabelText("Peso — Paseo del granjero, serie 1: 32")).toBeOnTheScreen()
     expect(screen.queryByLabelText(/Repeticiones —|Segundos —/)).toBeNull()
 
@@ -894,7 +942,7 @@ describe("Distancia en metros (D01, aún sin publicar)", () => {
     expect(screen.getByLabelText("Anterior: 30 m")).toBeOnTheScreen()
     expect(screen.getByLabelText("Metros — Zancadas caminando, serie 1: 30")).toHaveProp(
       "accessibilityHint",
-      "Abre la barra de ajuste; sugerencia 30",
+      "Abre la barra de ajuste. Sugerencia 30",
     )
     await fireEvent.press(screen.getByRole("checkbox", { name: /Hecha —/ }))
     expect(cambiar).toHaveBeenLastCalledWith(u(21), {
@@ -1009,11 +1057,11 @@ describe("Distancia en metros (D01, aún sin publicar)", () => {
     expect(screen.getByLabelText("Peso — Remo, serie 2: 60")).toBeOnTheScreen()
     expect(screen.getByLabelText("Repeticiones — Remo, serie 1: 8")).toHaveProp(
       "accessibilityHint",
-      "Abre la barra de ajuste; sugerencia 8",
+      "Abre la barra de ajuste. Sugerencia 8",
     )
     expect(screen.getByLabelText("Segundos — Remo, serie 2: 30")).toHaveProp(
       "accessibilityHint",
-      "Abre la barra de ajuste; sugerencia 30",
+      "Abre la barra de ajuste. Sugerencia 30",
     )
 
     await vista.rerender(

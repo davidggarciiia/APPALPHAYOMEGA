@@ -44,6 +44,7 @@ export type BarraAjusteProps = {
   alCambiarBorrador?: (borrador: BorradorManual | null) => void
   subidaKg?: number | null
   objetivo?: number | null
+  objetivoMaximo?: number
   minimo?: number
   maximo?: number
   visible?: boolean
@@ -92,6 +93,7 @@ export function BarraAjuste({
   alCambiarBorrador,
   subidaKg,
   objetivo,
+  objetivoMaximo,
   minimo = 0,
   maximo = Number.MAX_SAFE_INTEGER,
   visible = true,
@@ -105,7 +107,7 @@ export function BarraAjuste({
   const { tema } = useTema()
   const s = useEstilos()
   const reducido = useMovimientoReducido()
-  const { height: altoVentana, fontScale } = useWindowDimensions()
+  const { height: altoVentana, width: anchoVentana, fontScale } = useWindowDimensions()
   const [tecladoY, setTecladoY] = useState<number | null>(null)
   const [manual, setManual] = useState(iniciarManual || borradorInicial != null)
   const [montada, setMontada] = useState(visible)
@@ -278,7 +280,11 @@ export function BarraAjuste({
       importantForAccessibility={visible ? "auto" : "no-hide-descendants"}
       style={[
         integrada && teclado === 0
-          ? [s.integrada, { marginBottom: margenInferior }]
+          ? [
+              s.integrada,
+              unidad === "rir" && anchoVentana < 380 && s.estrecha,
+              { marginBottom: margenInferior },
+            ]
           : [s.contenedor, { bottom: margenInferior + teclado }],
         animado,
       ]}
@@ -291,10 +297,25 @@ export function BarraAjuste({
             <ChipsRir
               valor={valor}
               objetivo={objetivo}
+              objetivoMaximo={objetivoMaximo}
+              registro
               cambiar={cambiar}
               deshabilitado={deshabilitado}
             />
-            {botonListo}
+            <View style={s.accionesRir}>
+              {alVaciar && valor !== null && (
+                <Pressable
+                  accessibilityRole="button"
+                  disabled={deshabilitado}
+                  accessibilityState={{ disabled: deshabilitado }}
+                  onPress={alVaciar}
+                  style={[s.listo, s.quitarRir, deshabilitado && s.deshabilitado]}
+                >
+                  <Text style={s.textoListo}>Quitar RIR</Text>
+                </Pressable>
+              )}
+              {botonListo}
+            </View>
           </>
         ) : (
           <>
@@ -410,6 +431,15 @@ const useEstilos = crearEstilos(({ tema }) =>
       padding: 12,
       gap: 8,
     },
+    estrecha: { marginHorizontal: 8 },
+    accionesRir: {
+      flexDirection: "row",
+      flexWrap: "wrap",
+      alignItems: "center",
+      justifyContent: "flex-end",
+      gap: 8,
+    },
+    quitarRir: { marginRight: "auto" },
     fila: { flexDirection: "row", gap: 8, alignItems: "center", flexWrap: "wrap" },
     paso: {
       minWidth: 52,
