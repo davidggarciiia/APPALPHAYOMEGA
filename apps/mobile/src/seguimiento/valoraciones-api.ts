@@ -44,6 +44,7 @@ export type ApiValoraciones = {
     clienteId: string,
     limite?: number,
     desplazamiento?: number,
+    signal?: AbortSignal,
   ) => Promise<ListadoValoraciones>
   leer: (clienteId: string, id: string) => Promise<ValoracionProfesional>
   crear: (clienteId: string, datos: CrearValoracion) => Promise<ValoracionProfesional>
@@ -106,10 +107,11 @@ export function crearApiValoraciones(
         method: "PUT",
         body: JSON.stringify(GuardarPlantillaValoracionSchema.parse(datos)),
       }),
-    listar: (clienteId, limite = 20, desplazamiento = 0) =>
+    listar: (clienteId, limite = 20, desplazamiento = 0, signal) =>
       pedir(
         `${base(clienteId)}/valoraciones${pagina(limite, desplazamiento)}`,
         ListadoValoracionesSchema,
+        { signal },
       ),
     leer: (clienteId, id) => pedir(visita(clienteId, id), ValoracionProfesionalSchema),
     crear: (clienteId, datos) =>

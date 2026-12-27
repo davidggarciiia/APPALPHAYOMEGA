@@ -55,6 +55,7 @@ jest.mock("react-native-safe-area-context", () => ({
 }))
 const clienteId = "30000000-0000-4000-8000-000000000000"
 const perfil = {
+  id: clienteId,
   nombre: "Lara",
   apellidos: "García",
   estado: "activo",
@@ -111,7 +112,9 @@ function fuentes() {
       plan: jest
         .fn<ReturnType<ApiEntrenamiento["plan"]>, Parameters<ApiEntrenamiento["plan"]>>()
         .mockResolvedValue({ plan: null }),
-      semana: jest.fn(async () => ({ sesiones: [], total: 0 })),
+      semana: jest
+        .fn<ReturnType<ApiEntrenamiento["semana"]>, Parameters<ApiEntrenamiento["semana"]>>()
+        .mockResolvedValue({ sesiones: [], total: 0 }),
       resultados: jest
         .fn<
           ReturnType<ApiEntrenamiento["resultados"]>,
@@ -167,7 +170,7 @@ afterEach(() => jest.useRealTimers())
 it("cliente nuevo: valoración principal, plan secundario y cinco destinos sin pestañas", async () => {
   const datos = fuentes()
   await render(vista(datos))
-  expect(datos.valoraciones.listar).toHaveBeenCalledWith(clienteId, 1)
+  expect(datos.valoraciones.listar).toHaveBeenCalledWith(clienteId, 1, 0, expect.any(AbortSignal))
   expect(screen.getByText("Sin plan todavía")).toBeOnTheScreen()
   expect(screen.queryByRole("tab")).toBeNull()
   for (const name of ["Sesiones", "Progreso", "Molestias"])
@@ -227,9 +230,108 @@ it.each(["cliente", "cuenta"])("aísla ficha y hoja al cambiar de %s", async (ca
   expect(screen.queryByText("Lara García")).toBeNull()
   expect(screen.queryByText("Formulario del cliente")).toBeNull()
   expect(screen.getByLabelText("Cargando ficha")).toBeOnTheScreen()
-  await act(async () => resolver({ ...perfil, nombre: "Bea" }))
+  await act(async () =>
+    resolver({ ...perfil, id: cambio === "cliente" ? "cliente-B" : clienteId, nombre: "Bea" }),
+  )
   expect(screen.getByText("Bea García")).toBeOnTheScreen()
 })
+it("retira la ficha en cuanto se pierde permiso aunque la dieta siga pendiente", async () => {
+  const datos = fuentes()
+  await render(vista(datos))
+  expect(screen.getByText("Lara García")).toBeOnTheScreen()
+  let terminar!: () => void
+  datos.nutricion.vigente.mockImplementationOnce(
+    () =>
+      new Promise<null>((resolver) => {
+        terminar = () => resolver(null)
+      }),
+  )
+  datos.api.plan.mockRejectedValueOnce(new ErrorDePermiso())
+  await pasar(60000)
+  expect(screen.queryByText("Lara García")).toBeNull()
+  expect(screen.getByRole("alert")).toHaveTextContent(
+    "No tienes permiso para acceder a estos datos.",
+  )
+  expect(screen.queryByRole("button", { name: "Reintentar" })).toBeNull()
+  expect(datos.api.resultados.mock.lastCall?.at(-1)).toMatchObject({ aborted: true })
+  await act(async () => terminar())
+  expect(screen.queryByText("Lara García")).toBeNull()
+  await fireEvent.press(screen.getByRole("button", { name: "Volver a clientes" }))
+  expect(mockReplace).toHaveBeenCalledWith("/cartera")
+})
+
+it("permite salir desde el primer instante y cancela las nueve lecturas al desmontar", async () => {
+  const datos = fuentes()
+  const resumenMedidas = jest.fn().mockResolvedValue({ hayMedidas: false, variacionPesoKg: null })
+  Object.assign(datos.seguimiento, { resumenMedidas })
+  datos.api.plan.mockImplementationOnce(() => new Promise(() => undefined))
+  const instancia = await render(vista(datos))
+  const signal = datos.api.resultados.mock.calls[0]![2]!
+  for (const lector of [
+    datos.leerFicha,
+    datos.api.plan,
+    datos.nutricion.vigente,
+    datos.seguimiento.consentimiento,
+    datos.valoraciones.listar,
+    resumenMedidas,
+    datos.api.semana,
+    datos.api.resultados,
+    datos.api.molestias,
+  ]) {
+    expect(lector.mock.calls[0]?.at(-1)).toBe(signal)
+  }
+  expect(signal.aborted).toBe(false)
+  mockCanGoBack.mockReturnValueOnce(true)
+  await fireEvent.press(screen.getByRole("button", { name: "Volver" }))
+  expect(mockBack).toHaveBeenCalled()
+  await instancia.unmount()
+  expect(signal.aborted).toBe(true)
+})
+
+it.each(["perfil", "resultados", "agenda"])(
+  "descarta la respuesta si %s pertenece a otro cliente",
+  async (origen) => {
+    const datos = fuentes()
+    if (origen === "perfil")
+      datos.leerFicha.mockResolvedValue({ ...perfil, id: "otra", nombre: "Bea" })
+    else {
+      const ajeno = resultado("A")
+      const agenda = { ...ajeno.agenda, clienteId: "otra" }
+      if (origen === "agenda")
+        datos.api.semana.mockResolvedValue({
+          sesiones: [{ agenda, nombre: "B", enviadoEn: null }],
+          total: 1,
+        })
+      else datos.api.resultados.mockResolvedValue({ resultados: [{ ...ajeno, agenda }] })
+    }
+    await render(vista(datos))
+    expect(screen.queryByText(/García/)).toBeNull()
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "No tienes permiso para acceder a estos datos.",
+    )
+    expect(screen.queryByRole("button", { name: "Reintentar" })).toBeNull()
+  },
+)
+
+it("no acepta guardar un cambio de nombre en un perfil que no pertenece a la ficha", async () => {
+  const fuentesFicha = fuentes() as unknown as FuentesFicha
+  const { result } = await renderHook(() => useDatosFicha(fuentesFicha))
+  expect(result.current.datos?.ficha.nombre).toBe("Lara")
+  await act(() => result.current.actualizarFicha({ ...perfil, id: "otra", nombre: "Bea" }))
+  expect(result.current.datos).toBeNull()
+  expect(result.current.copia).toBe("")
+  expect(result.current.error).toContain("permiso")
+})
+
+it("un fallo de red inicial permite reintentar o volver, sin confundirlo con una denegación", async () => {
+  const datos = fuentes()
+  datos.leerFicha.mockRejectedValueOnce(new Error("sin red"))
+  await render(vista(datos))
+  expect(screen.getByRole("button", { name: "Volver" })).toBeOnTheScreen()
+  await fireEvent.press(screen.getByRole("button", { name: "Reintentar" }))
+  expect(screen.getByText("Lara García")).toBeOnTheScreen()
+})
+
 it("sondea actividad a 10 s y perfil a 60 s; pausa en segundo plano y al desmontar", async () => {
   const datos = fuentes()
   await render(vista(datos))
@@ -324,6 +426,54 @@ it("muestra datos parciales con error y permite reintentar", async () => {
   expect(datos.api.molestias).toHaveBeenCalledTimes(2)
   expect(screen.queryByRole("alert")).toBeNull()
 })
+it("no sugiere crear un plan ni da la dieta por vacía cuando fallan esas lecturas", async () => {
+  const datos = fuentes()
+  datos.api.plan.mockRejectedValueOnce(new Error("plan"))
+  datos.nutricion.vigente.mockRejectedValueOnce(new Error("dieta"))
+  await render(vista(datos))
+  expect(screen.queryByText(/Sin plan|Sin dieta/)).toBeNull()
+  expect(screen.queryByRole("button", { name: /Crear plan/ })).toBeNull()
+  expect(screen.getByText("Plan sin comprobar")).toBeOnTheScreen()
+  expect(screen.getByRole("button", { name: "Nutrición" })).toHaveProp(
+    "accessibilityHint",
+    "Sin comprobar",
+  )
+  expect(screen.getByRole("alert")).toHaveTextContent("Sin actualizar · Plan y nutrición")
+  await fireEvent.press(screen.getByRole("button", { name: "Reintentar" }))
+  expect(screen.getByText("Sin plan todavía")).toBeOnTheScreen()
+  expect(screen.getByRole("button", { name: "Crear plan" })).toBeOnTheScreen()
+})
+
+it("el aviso identifica el apartado que falta y desaparece al recuperarlo", async () => {
+  const datos = fuentes()
+  datos.api.molestias.mockRejectedValueOnce(new Error("molestias"))
+  await render(vista(datos))
+  expect(screen.getByRole("alert")).toHaveTextContent("Sin actualizar · Molestias")
+  await pasar(10000)
+  expect(screen.queryByRole("alert")).toBeNull()
+})
+
+it("mantiene la copia e impide repetir el reintento mientras se está actualizando", async () => {
+  const datos = fuentes()
+  datos.api.molestias.mockRejectedValueOnce(new Error("sin red"))
+  await render(vista(datos))
+  let terminar!: () => void
+  datos.leerFicha.mockImplementationOnce(
+    () =>
+      new Promise<FichaDeUsuario>((resolver) => {
+        terminar = () => resolver(perfil)
+      }),
+  )
+  await fireEvent.press(screen.getByRole("button", { name: "Reintentar" }))
+  expect(screen.getByText("Lara García")).toBeOnTheScreen()
+  const accion = screen.getByRole("button", { name: "Actualizando…" })
+  expect(accion).toBeDisabled()
+  await fireEvent.press(accion)
+  expect(datos.api.molestias).toHaveBeenCalledTimes(2)
+  await act(async () => terminar())
+  expect(screen.queryByRole("alert")).toBeNull()
+})
+
 it("conserva copia y deshabilita Responder si falla el refresco", async () => {
   const datos = fuentes()
   datos.api.molestias
@@ -435,7 +585,9 @@ it("la carga inicial usa esqueletos accesibles", async () => {
   const datos = fuentes()
   datos.api.plan.mockImplementationOnce(() => new Promise(() => undefined))
   await render(vista(datos))
-  expect(screen.getByLabelText("Cargando ficha").props.accessibilityState.busy).toBe(true)
+  expect(
+    screen.getByRole("progressbar", { name: "Cargando ficha" }).props.accessibilityState.busy,
+  ).toBe(true)
   expect(
     screen.getAllByTestId("esqueleto", { includeHiddenElements: true }).length,
   ).toBeGreaterThanOrEqual(4)
@@ -497,7 +649,7 @@ it("consulta siguiente plan solo al final y prepara si no existe", async () => {
   await render(vista(datos))
   await fireEvent.press(screen.getByRole("button", { name: /^Preparar:/ }))
   expect(datos.editarPlan).toHaveBeenCalledTimes(1)
-  expect(datos.api.plan).toHaveBeenLastCalledWith(clienteId, "2026-11-02")
+  expect(datos.api.plan).toHaveBeenLastCalledWith(clienteId, "2026-11-02", expect.any(AbortSignal))
 })
 it("conserva el fallo de fuentes lentas hasta recuperarlas, sin marcar la copia como nueva", async () => {
   const datos = fuentes()

@@ -61,7 +61,7 @@ export type ApiSeguimiento = {
   borrarPrueba: (clienteId: string, pruebaId: string) => Promise<PruebaFisica>
   fuerza: (clienteId: string, signal?: AbortSignal) => Promise<ProgresionFuerza>
   /** Consentimiento de datos de salud del cliente; solo lectura para su equipo. */
-  consentimiento: (clienteId: string) => Promise<EstadoConsentimiento>
+  consentimiento: (clienteId: string, signal?: AbortSignal) => Promise<EstadoConsentimiento>
 }
 
 export function crearApiSeguimiento(pedir: PeticionAutenticada): ApiSeguimiento {
@@ -142,7 +142,7 @@ export function crearApiSeguimiento(pedir: PeticionAutenticada): ApiSeguimiento 
         ProgresionFuerzaSchema,
         { signal, headers: { Prefer: PREFERENCIA_FUERZA_RIR } },
       ),
-    consentimiento: (clienteId) =>
-      pedir(`${base(clienteId)}/consentimiento`, EstadoConsentimientoSchema),
+    consentimiento: (clienteId, signal) =>
+      pedir(`${base(clienteId)}/consentimiento`, EstadoConsentimientoSchema, { signal }),
   }
 }

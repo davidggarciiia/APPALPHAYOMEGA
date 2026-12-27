@@ -26,7 +26,7 @@ import type { ApiValoraciones } from "../../seguimiento/valoraciones-api"
 
 export type FuentesFicha = {
   clienteId: string
-  leerFicha: () => Promise<FichaDeUsuario>
+  leerFicha: (signal?: AbortSignal) => Promise<FichaDeUsuario>
   api: ApiEntrenamiento
   seguimiento: ApiSeguimiento
   valoraciones: ApiValoraciones
@@ -35,12 +35,13 @@ export type FuentesFicha = {
 
 export type DatosFicha = {
   ficha: FichaDeUsuario
-  plan: PlanVigente | null
+  /** Sin comprobar, sin plan o con el plan conocido, respectivamente. */
+  plan: undefined | null | PlanVigente
   siguiente: PlanVigente | null | undefined
   semana: ListadoSesiones | null
   resultados: ListadoResultados["resultados"]
   molestias: Molestia[]
-  dieta: LecturaDietaVigente | null
+  dieta: undefined | null | LecturaDietaVigente
   medidas: ResumenMedidas | null
   consentimiento: EstadoConsentimiento | null
   totalValoraciones: number | null
@@ -51,6 +52,8 @@ type ControlFicha = {
   datos: DatosFicha | null
   error: string
   copia: string
+  denegada: boolean
+  reintentando: boolean
   lunes: string
   actualizarFicha: (ficha: FichaDeUsuario) => void
   responder: (molestia: Molestia, texto: string) => Promise<void>
@@ -59,6 +62,25 @@ type ControlFicha = {
 }
 
 type DestinoFicha = "sesiones" | "molestias" | "valoraciones" | "progreso" | "fotos" | "seguimiento"
+
+function esDelCliente(clienteId: string, filas: { agenda: { clienteId: string } }[]): boolean {
+  return filas.every(({ agenda }) => agenda.clienteId === clienteId)
+}
+
+function apartadosPendientes(consultas: Record<string, PromiseSettledResult<unknown>>): string[] {
+  return Object.keys(consultas).filter((apartado) => consultas[apartado]?.status === "rejected")
+}
+
+function avisoPendientes(pendientes: string[]): string {
+  const [primero, segundo] = pendientes
+  const detalle =
+    pendientes.length > 2
+      ? `${pendientes.length} apartados`
+      : segundo
+        ? `${primero} y ${segundo.toLocaleLowerCase("es")}`
+        : primero
+  return `Sin actualizar · ${detalle}`
+}
 
 const relojCopia = new Intl.DateTimeFormat("es-ES", { hour: "2-digit", minute: "2-digit" })
 
@@ -74,13 +96,21 @@ export function useDatosFicha(
   const [error, setError] = useState("")
   const [copia, setCopia] = useState("")
   const [intento, setIntento] = useState(0)
+  const [reintentando, setReintentando] = useState(false)
   const versionFicha = useRef(0)
   const versionMolestias = useRef(0)
   const permisoRevocado = useRef(false)
+  const [denegada, setDenegada] = useState(false)
+  const lectura = useRef<AbortController | null>(null)
   const lunes = lunesDeSemana()
   const sinAcceso = useCallback((causa: unknown) => {
     permisoRevocado.current = true
+    lectura.current?.abort()
+    visibles.current = null
     setDatos(null)
+    setCopia("")
+    setDenegada(true)
+    setReintentando(false)
     setError(faltaDe(causa, "No se pudo cargar la ficha").texto)
   }, [])
 
@@ -90,12 +120,12 @@ export function useDatosFicha(
       let vigente = true
       let cargando = false
       let ultimaLenta: number | null = null
-      let falloLento = false
+      let pendientesLentas: string[] = []
       let admiteResumen = true
       let revisarTodo = true
       let interrumpida = false
-      let peticion: AbortController | undefined
       const sincronizada = (): void => {
+        setDenegada(false)
         setError("")
         setCopia(relojCopia.format(new Date()))
       }
@@ -108,8 +138,28 @@ export function useDatosFicha(
           return
         cargando = true
         interrumpida = false
-        peticion = new AbortController()
+        const peticion = new AbortController()
+        lectura.current = peticion
         const { signal } = peticion
+        // Una respuesta denegada invalida la copia completa, aunque otra lectura tarde en terminar.
+        const vigilar = async <T>(
+          pendiente: Promise<T> | T,
+          pertenece?: (valor: T) => boolean,
+        ): Promise<T> => {
+          try {
+            const valor = await pendiente
+            if (pertenece && !pertenece(valor)) throw new ErrorDePermiso()
+            return valor
+          } catch (causa) {
+            if (
+              vigente &&
+              !signal.aborted &&
+              (causa instanceof ErrorDePermiso || causa instanceof ErrorDeSesion)
+            )
+              sinAcceso(causa)
+            throw causa
+          }
+        }
         const lenta = ultimaLenta === null || Date.now() - ultimaLenta >= 60000
         if (lenta) ultimaLenta = Date.now()
         const completa = destino === undefined
@@ -151,7 +201,7 @@ export function useDatosFicha(
               }
             }
             if (igual && !lenta) {
-              if (!falloLento) sincronizada()
+              if (!pendientesLentas.length) sincronizada()
               return
             }
           }
@@ -166,36 +216,28 @@ export function useDatosFicha(
             consentimiento,
             visitas,
           ] = await Promise.allSettled([
-            completa ? (semanaBreve ?? api.semana(clienteId, lunes, signal)) : undefined,
-            leerResultados
-              ? (resultadosPrevios ?? api.resultados(clienteId, LIMITE_FICHA, signal))
+            completa
+              ? vigilar(semanaBreve ?? api.semana(clienteId, lunes, signal), ({ sesiones }) =>
+                  esDelCliente(clienteId, sesiones),
+                )
               : undefined,
-            leerMolestias ? api.molestias(clienteId, "todas", signal) : undefined,
-            lenta ? leerFicha() : undefined,
-            completa && lenta ? api.plan(clienteId, lunes) : undefined,
-            completa && lenta ? nutricion.vigente(clienteId) : undefined,
-            completa && lenta ? leerResumenMedidas(seguimiento, clienteId, signal) : undefined,
-            completa && lenta ? seguimiento.consentimiento(clienteId) : undefined,
-            completa && lenta ? valoraciones.listar(clienteId, 1) : undefined,
+            leerResultados
+              ? vigilar(
+                  resultadosPrevios ?? api.resultados(clienteId, LIMITE_FICHA, signal),
+                  ({ resultados }) => esDelCliente(clienteId, resultados),
+                )
+              : undefined,
+            leerMolestias ? vigilar(api.molestias(clienteId, "todas", signal)) : undefined,
+            lenta ? vigilar(leerFicha(signal), (ficha) => ficha.id === clienteId) : undefined,
+            completa && lenta ? vigilar(api.plan(clienteId, lunes, signal)) : undefined,
+            completa && lenta ? vigilar(nutricion.vigente(clienteId, signal)) : undefined,
+            completa && lenta
+              ? vigilar(leerResumenMedidas(seguimiento, clienteId, signal))
+              : undefined,
+            completa && lenta ? vigilar(seguimiento.consentimiento(clienteId, signal)) : undefined,
+            completa && lenta ? vigilar(valoraciones.listar(clienteId, 1, 0, signal)) : undefined,
           ])
           if (!vigente || signal.aborted || permisoRevocado.current) return
-          const consultas = [
-            semana,
-            resultados,
-            molestias,
-            ficha,
-            plan,
-            dieta,
-            medidas,
-            consentimiento,
-            visitas,
-          ]
-          const denegada = consultas.find(
-            (r) =>
-              r.status === "rejected" &&
-              (r.reason instanceof ErrorDePermiso || r.reason instanceof ErrorDeSesion),
-          )
-          if (denegada?.status === "rejected") return sinAcceso(denegada.reason)
           let siguiente: PlanVigente | null | undefined
           let falloSiguiente: unknown
           if (
@@ -204,7 +246,7 @@ export function useDatosFicha(
             semanaDelBloque(plan.value.plan, lunes) === plan.value.plan.semanas
           ) {
             try {
-              siguiente = (await api.plan(clienteId, sumarDias(lunes, 7))).plan
+              siguiente = (await api.plan(clienteId, sumarDias(lunes, 7), signal)).plan
             } catch (causa) {
               if (causa instanceof ErrorDePermiso || causa instanceof ErrorDeSesion) {
                 if (vigente && !signal.aborted) sinAcceso(causa)
@@ -226,10 +268,7 @@ export function useDatosFicha(
               medidas.status === "fulfilled" && medidas.value ? medidas.value : actual?.medidas
             const proximosDatos: DatosFicha = {
               ficha: perfil,
-              plan:
-                plan.status === "fulfilled" && plan.value
-                  ? plan.value.plan
-                  : (actual?.plan ?? null),
+              plan: plan.status === "fulfilled" && plan.value ? plan.value.plan : actual?.plan,
               siguiente: lenta ? siguiente : actual?.siguiente,
               semana:
                 semana.status === "fulfilled" && semana.value
@@ -248,7 +287,7 @@ export function useDatosFicha(
               dieta:
                 dieta.status === "fulfilled" && dieta.value !== undefined
                   ? dieta.value
-                  : (actual?.dieta ?? null),
+                  : actual?.dieta,
               medidas: nuevasMedidas ?? null,
               consentimiento:
                 consentimiento.status === "fulfilled" && consentimiento.value !== undefined
@@ -265,12 +304,26 @@ export function useDatosFicha(
             }
             return JSON.stringify(actual) === JSON.stringify(proximosDatos) ? actual : proximosDatos
           })
-          if (lenta)
-            falloLento = consultas.slice(3).some((r) => r.status === "rejected") || !!falloSiguiente
-          const fallo = consultas.slice(0, 3).some((r) => r.status === "rejected") || falloLento
-          revisarTodo = fallo
-          if (fallo) setError("No se pudo cargar la ficha")
-          else sincronizada()
+          if (lenta) {
+            pendientesLentas = apartadosPendientes({
+              Perfil: ficha,
+              Plan: plan,
+              Nutrición: dieta,
+              Medidas: medidas,
+              Consentimiento: consentimiento,
+              Valoraciones: visitas,
+            })
+            if (falloSiguiente && plan.status === "fulfilled") pendientesLentas.push("Próximo plan")
+            if (ficha.status === "rejected" && !anterior) ultimaLenta = null
+          }
+          const pendientes = [
+            ...apartadosPendientes({ Semana: semana, Sesiones: resultados, Molestias: molestias }),
+            ...pendientesLentas,
+          ]
+          revisarTodo = pendientes.length > 0
+          if (!pendientes.length) sincronizada()
+          else if (!anterior && ficha.status === "rejected") setError("No se pudo cargar la ficha")
+          else setError(avisoPendientes(pendientes))
         } catch (causa) {
           if (!vigente || signal.aborted || permisoRevocado.current) return
           if (causa instanceof ErrorDeSesion || causa instanceof ErrorDePermiso)
@@ -280,7 +333,8 @@ export function useDatosFicha(
           setError("No se pudo cargar la ficha")
         } finally {
           cargando = false
-          peticion = undefined
+          if (vigente && !signal.aborted && intento > 0) setReintentando(false)
+          if (lectura.current === peticion) lectura.current = null
           if (vigente && interrumpida && AppState.currentState === "active") void cargar()
         }
       }
@@ -297,12 +351,13 @@ export function useDatosFicha(
         } else {
           interrumpida = cargando
           ultimaLenta = null
-          peticion?.abort()
+          lectura.current?.abort()
         }
       })
       return () => {
         vigente = false
-        peticion?.abort()
+        lectura.current?.abort()
+        lectura.current = null
         actividad.remove()
         clearInterval(reloj)
       }
@@ -321,6 +376,7 @@ export function useDatosFicha(
   )
 
   const actualizarFicha = (ficha: FichaDeUsuario): void => {
+    if (ficha.id !== clienteId) return sinAcceso(new ErrorDePermiso())
     versionFicha.current += 1
     setDatos((actual) =>
       actual
@@ -352,10 +408,17 @@ export function useDatosFicha(
     datos,
     error,
     copia,
+    denegada,
     lunes,
     actualizarFicha,
     responder,
     sinAcceso,
-    reintentar: () => setIntento((n) => n + 1),
+    reintentando,
+    reintentar: () => {
+      if (permisoRevocado.current || reintentando) return
+      if (!datos) setError("")
+      setReintentando(true)
+      setIntento((n) => n + 1)
+    },
   }
 }

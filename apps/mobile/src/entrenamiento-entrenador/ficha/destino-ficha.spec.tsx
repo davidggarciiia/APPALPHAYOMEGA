@@ -211,3 +211,27 @@ it("protege las modificaciones de seguimiento al cambiar de pestaña", async () 
   await fireEvent.press(screen.getByText("Salir sin guardar"))
   expect(screen.getByText("entrenador ve visitas de cliente")).toBeTruthy()
 })
+
+it.each([Sesiones, Progreso, Valoraciones])(
+  "tras una denegación solo ofrece volver a clientes",
+  async (Destino) => {
+    jest.mocked(useDatosFicha).mockReturnValueOnce({
+      datos: null,
+      error: "No tienes permiso para acceder a estos datos.",
+      copia: "",
+      denegada: true,
+      reintentando: false,
+      lunes: "2026-10-12",
+      actualizarFicha: jest.fn(),
+      responder: jest.fn(),
+      sinAcceso: jest.fn(),
+      reintentar: jest.fn(),
+    })
+    await render(<Destino />)
+    expect(screen.queryByText(/David/)).toBeNull()
+    expect(screen.queryByRole("button", { name: "Reintentar" })).toBeNull()
+    expect(screen.queryByRole("button", { name: "Volver a la ficha" })).toBeNull()
+    await fireEvent.press(screen.getByRole("button", { name: "Volver a clientes" }))
+    expect(mockReplace).toHaveBeenCalledWith("/cartera")
+  },
+)

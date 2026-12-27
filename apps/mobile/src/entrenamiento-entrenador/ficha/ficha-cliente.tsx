@@ -54,8 +54,17 @@ function FichaActual(props: Propiedades): React.JSX.Element {
     correoFallido,
     alCerrarDatos,
   } = props
-  const { datos, error, copia, lunes, actualizarFicha, responder, reintentar } =
-    useDatosFicha(props)
+  const {
+    datos,
+    error,
+    copia,
+    denegada,
+    lunes,
+    actualizarFicha,
+    responder,
+    reintentar,
+    reintentando,
+  } = useDatosFicha(props)
   const [menu, setMenu] = useState(false)
   const [mostrandoDatos, setMostrandoDatos] = useState(datosIniciales)
   const [respondiendo, setRespondiendo] = useState<Molestia | null>(null)
@@ -73,28 +82,54 @@ function FichaActual(props: Propiedades): React.JSX.Element {
     else if (pestanaInicial === "progreso")
       router.replace({ pathname: "/entrenador/cliente/[id]/progreso", params: { id: clienteId } })
   }, [valoracionInicial, pestanaInicial, clienteId, router])
+  const atras = (
+    <Pulsable
+      accessibilityLabel="Volver"
+      style={s.icono}
+      onPress={() => (router.canGoBack() ? router.back() : router.replace("/cartera"))}
+    >
+      <Icono nombre="atras" tamano={20} color={tema.texto} />
+    </Pulsable>
+  )
   if (!datos)
-    return error ? (
-      <View style={s.grupo}>
-        <AvisoDeError mensaje={error} />
-        <BotonSecundario texto="Reintentar" onPress={reintentar} />
+    return (
+      <View style={s.contenido}>
+        {!denegada && <View style={s.barra}>{atras}</View>}
+        {error ? (
+          <View style={s.grupo}>
+            <Text style={s.nombre} accessibilityRole="header">
+              {denegada ? "Ficha no disponible" : "Ficha del cliente"}
+            </Text>
+            <AvisoDeError mensaje={error} />
+            {denegada ? (
+              <BotonSecundario
+                texto="Volver a clientes"
+                onPress={() => router.replace("/cartera")}
+              />
+            ) : (
+              <BotonSecundario texto="Reintentar" onPress={reintentar} />
+            )}
+          </View>
+        ) : (
+          <GrupoEsqueletos>
+            <View
+              style={s.contenido}
+              accessible
+              accessibilityRole="progressbar"
+              accessibilityLabel="Cargando ficha"
+              aria-busy
+              accessibilityState={{ busy: true }}
+            >
+              <Esqueleto ancho="75%" alto={38} />
+              <Esqueleto alto={18} />
+              <Esqueleto alto={10} />
+              {[0, 1, 2].map((n) => (
+                <Esqueleto key={n} alto={102} radio={radio.tarjeta} />
+              ))}
+            </View>
+          </GrupoEsqueletos>
+        )}
       </View>
-    ) : (
-      <GrupoEsqueletos>
-        <View
-          style={s.contenido}
-          accessibilityLabel="Cargando ficha"
-          accessibilityState={{ busy: true }}
-        >
-          <Esqueleto ancho={44} alto={44} />
-          <Esqueleto ancho="75%" alto={38} />
-          <Esqueleto alto={18} />
-          <Esqueleto alto={10} />
-          {[0, 1, 2].map((n) => (
-            <Esqueleto key={n} alto={102} radio={radio.tarjeta} />
-          ))}
-        </View>
-      </GrupoEsqueletos>
     )
   const nombre = [datos.ficha.nombre, datos.ficha.apellidos].filter(Boolean).join(" ")
   const plan = datos.plan
@@ -112,7 +147,7 @@ function FichaActual(props: Propiedades): React.JSX.Element {
     .filter(Boolean)
     .join(" · ")
   const nueva =
-    !plan && datos.totalValoraciones === 0 && !datos.resultados.length && !abiertas.length
+    plan === null && datos.totalValoraciones === 0 && !datos.resultados.length && !abiertas.length
   const abrirValoracion = () =>
     abrirDetalle({
       pathname: "/entrenador/cliente/[id]/valoraciones",
@@ -157,7 +192,7 @@ function FichaActual(props: Propiedades): React.JSX.Element {
         onPress: editarPlan,
         variante: "aviso",
       })
-    if (!plan && datos.resultados.length)
+    if (plan === null && datos.resultados.length)
       acciones.push({
         titulo: "Sin plan esta semana",
         detalle: "Crea el siguiente bloque",
@@ -194,7 +229,9 @@ function FichaActual(props: Propiedades): React.JSX.Element {
       titulo: "Plan",
       detalle: plan
         ? `${plan.nombre} · ${ajuste ? `${ajuste.nombre.toLowerCase()} en S${ajuste.desde}` : `${plan.semanas} ${plan.semanas === 1 ? "semana" : "semanas"}`}`
-        : "Sin plan",
+        : plan === undefined
+          ? "Sin comprobar"
+          : "Sin plan",
       icono: "plan",
       onPress: editarPlan,
     },
@@ -271,7 +308,9 @@ function FichaActual(props: Propiedades): React.JSX.Element {
       titulo: "Nutrición",
       detalle: datos.dieta?.dieta
         ? `Dieta vigente${kcal != null ? ` · ${miles(kcal)} kcal hoy` : ""}`
-        : "Sin dieta",
+        : datos.dieta === undefined
+          ? "Sin comprobar"
+          : "Sin dieta",
       icono: "nutricion",
       onPress: () => abrirNutricion(nombre),
     },
@@ -297,13 +336,7 @@ function FichaActual(props: Propiedades): React.JSX.Element {
       >
         <View style={s.cabecera}>
           <View style={s.barra}>
-            <Pulsable
-              accessibilityLabel="Volver"
-              style={s.icono}
-              onPress={() => (router.canGoBack() ? router.back() : router.replace("/cartera"))}
-            >
-              <Icono nombre="atras" tamano={20} color={tema.texto} />
-            </Pulsable>
+            {atras}
             <Pulsable
               accessibilityLabel="Más acciones"
               style={s.icono}
@@ -320,9 +353,11 @@ function FichaActual(props: Propiedades): React.JSX.Element {
             <Text style={s.tenue}>
               {plan
                 ? `${plan.nombre} · semana ${semana} de ${plan.semanas}`
-                : nueva
-                  ? "Sin plan todavía"
-                  : "Sin plan esta semana"}
+                : plan === undefined
+                  ? "Plan sin comprobar"
+                  : nueva
+                    ? "Sin plan todavía"
+                    : "Sin plan esta semana"}
             </Text>
           </View>
           {plan && (
@@ -337,6 +372,7 @@ function FichaActual(props: Propiedades): React.JSX.Element {
           <Aviso
             mensaje={copia ? `Sin conexión · copia de las ${copia}` : error}
             alReintentar={reintentar}
+            reintentando={reintentando}
           />
         )}
         {datos.consentimiento && !datos.consentimiento.vigente && (
@@ -386,7 +422,7 @@ function FichaActual(props: Propiedades): React.JSX.Element {
                   ))}
                 </View>
               )}
-              {!plan &&
+              {plan === null &&
                 !datos.resultados.length &&
                 datos.totalValoraciones !== null &&
                 datos.totalValoraciones > 0 && (
@@ -403,7 +439,7 @@ function FichaActual(props: Propiedades): React.JSX.Element {
                 <TiraSemana
                   semana={datos.semana}
                   molestias={datos.molestias}
-                  plan={plan}
+                  plan={plan ?? null}
                   lunes={lunes}
                   abrirSesion={verSesion}
                 />

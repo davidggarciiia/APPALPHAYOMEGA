@@ -61,7 +61,8 @@ export function DestinoFicha({ destino }: { destino: Destino }): React.JSX.Eleme
   const medios = useMedios()
   const nutricion = useNutricion()
   const leerFicha = useCallback(
-    () => pedir(`/usuarios/${encodeURIComponent(id)}`, FichaDeUsuarioSchema),
+    (signal?: AbortSignal) =>
+      pedir(`/usuarios/${encodeURIComponent(id)}`, FichaDeUsuarioSchema, { signal }),
     [pedir, id],
   )
   const contenido =
@@ -115,7 +116,7 @@ function ContenidoDestino(
   const [vista, cambiarVista] = useState<VistaProgreso>(
     props.abrirVisitas ? "visitas" : "ejercicios",
   )
-  const { datos, error, copia, responder, reintentar } = useDatosFicha(
+  const { datos, error, copia, denegada, responder, reintentar, reintentando } = useDatosFicha(
     props,
     destino === "progreso" && vista !== "ejercicios" ? "seguimiento" : destino,
   )
@@ -123,7 +124,7 @@ function ContenidoDestino(
   const [actualizacion, actualizarSolicitudes] = useState(0)
   const [editando, setEditando] = useState(false)
   const [respondiendo, setRespondiendo] = useState<Molestia | null>(null)
-  const { proteger, proteccion } = useSalidaProtegida(editando)
+  const { proteger, proteccion } = useSalidaProtegida(editando && !denegada)
   const router = useRouter()
   const abrirDetalle = useAbrirDetalle()
   const volver = (): void =>
@@ -151,10 +152,12 @@ function ContenidoDestino(
     <View style={destino === "fotos" || destino === "progreso" ? s.grupo : s.contenido}>
       {proteccion}
       <View style={s.barra}>
-        <BotonAtras
-          etiqueta={destino === "fotos" ? "Volver" : "Volver a la ficha"}
-          onPress={() => proteger(volver)}
-        />
+        {!denegada && (
+          <BotonAtras
+            etiqueta={destino === "fotos" ? "Volver" : "Volver a la ficha"}
+            onPress={() => proteger(volver)}
+          />
+        )}
         {destino === "progreso" ? (
           <View style={s.nombre}>
             <Text accessibilityRole="header" style={s.tituloProgreso}>
@@ -181,11 +184,19 @@ function ContenidoDestino(
           <Aviso
             mensaje={copia ? `Sin conexión · copia de las ${copia}` : error}
             alReintentar={reintentar}
+            reintentando={reintentando}
           />
         ) : (
           <View style={s.grupo}>
             <AvisoDeError mensaje={error} />
-            <BotonSecundario texto="Reintentar" onPress={reintentar} />
+            {denegada ? (
+              <BotonSecundario
+                texto="Volver a clientes"
+                onPress={() => router.replace("/cartera")}
+              />
+            ) : (
+              <BotonSecundario texto="Reintentar" onPress={reintentar} />
+            )}
           </View>
         ))}
     </View>

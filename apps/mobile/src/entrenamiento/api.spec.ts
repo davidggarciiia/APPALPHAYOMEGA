@@ -216,3 +216,23 @@ it("consulta solo la progresión elegida y transmite la señal de salida", async
   expect(fetchMock.mock.calls[1]?.[1]?.signal?.aborted).toBe(true)
   expect(new Headers(opciones?.headers).get("Authorization")).toBe("Bearer token-vigente")
 })
+
+it("cancela la consulta de plan cuando se abandona la ficha", async () => {
+  const salida = new AbortController()
+  let resolver!: (respuesta: Response) => void
+  fetchMock.mockImplementationOnce(
+    (_url, op) =>
+      new Promise<Response>((ok, fallo) => {
+        resolver = ok
+        op?.signal?.addEventListener("abort", () => fallo(new Error("Cancelada al salir")))
+      }),
+  )
+  const pendiente = api.plan("entrenado", "2026-10-12", salida.signal)
+  await Promise.resolve()
+  const activa = fetchMock.mock.calls[0]?.[1]?.signal
+  expect(activa?.aborted).toBe(false)
+  salida.abort()
+  resolver(new Response(JSON.stringify({ plan: null })))
+  await expect(pendiente).rejects.toThrow("Cancelada al salir")
+  expect(activa?.aborted).toBe(true)
+})

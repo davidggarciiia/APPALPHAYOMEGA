@@ -103,7 +103,7 @@ export type ApiEntrenamiento = {
   ) => Promise<ListadoMolestias>
   atenderMolestia: (id: string, respuesta: string) => Promise<Molestia>
   /** El plan que cubre la semana (su bloque, fases y notas), o null. */
-  plan: (clienteId: string, semana: string) => Promise<PlanVigenteRespuesta>
+  plan: (clienteId: string, semana: string, signal?: AbortSignal) => Promise<PlanVigenteRespuesta>
   cambiarBloque: (planId: string, datos: CambiarBloque) => Promise<PlanVigente>
   progresionEjercicio?: (
     clienteId: string,
@@ -246,10 +246,11 @@ export function crearApiEntrenamiento(pedir: PeticionAutenticada): ApiEntrenamie
         method: "POST",
         body: JSON.stringify({ respuesta }),
       }),
-    plan: (clienteId, semana) =>
+    plan: (clienteId, semana, signal) =>
       pedir(
         `/entrenamiento/clientes/${encodeURIComponent(clienteId)}/plan?semana=${encodeURIComponent(semana)}`,
         PlanVigenteRespuestaSchema,
+        { signal },
       ),
     cambiarBloque: (planId, datos) =>
       pedir(`/entrenamiento/planes/${encodeURIComponent(planId)}/bloque`, PlanVigenteSchema, {

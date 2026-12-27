@@ -14,6 +14,7 @@ import { sumarDias } from "../entrenamiento/fechas"
 import { ErrorDeRed, ErrorDelServidor, ErrorDePermiso, ErrorDeSesion } from "../lib/http"
 import type { PeticionAutenticada } from "../lib/peticion-autenticada"
 import { crearApiSeguimiento } from "./api"
+import { crearApiValoraciones } from "./valoraciones-api"
 import { leerResumenMedidas, leerCinturaDia } from "./resumen-medidas"
 import { HistoricoIncompleto } from "./paginas"
 
@@ -22,6 +23,22 @@ const RUTA = `/seguimiento/clientes/${CLIENTE}`
 const PRUEBA = "50000000-0000-4000-8000-000000000001"
 
 describe("API de seguimiento", () => {
+  it("propaga la señal de salida al consentimiento y a la primera visita", async () => {
+    const pedir = jest.fn(async (_ruta: string, _esquema: unknown, _opciones?: RequestInit) => null)
+    const peticion = pedir as unknown as PeticionAutenticada
+    const { signal } = new AbortController()
+    await crearApiSeguimiento(peticion).consentimiento(CLIENTE, signal)
+    await crearApiValoraciones(peticion).listar(CLIENTE, 1, 0, signal)
+    expect(pedir).toHaveBeenNthCalledWith(1, `${RUTA}/consentimiento`, expect.anything(), {
+      signal,
+    })
+    expect(pedir).toHaveBeenNthCalledWith(
+      2,
+      `${RUTA}/valoraciones?limite=1&desplazamiento=0`,
+      expect.anything(),
+      { signal },
+    )
+  })
   it("lee y guarda la configuración con la revisión en el cuerpo", async () => {
     const pedir = jest.fn(
       async (_ruta: string, _esquema: unknown, _opciones?: RequestInit) =>

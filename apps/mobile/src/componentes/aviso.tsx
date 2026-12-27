@@ -2,6 +2,7 @@ type PropiedadesAviso = {
   mensaje: string
   tipo?: "error" | "conexion"
   alReintentar?: () => void
+  reintentando?: boolean
   alCerrar?: () => void
 }
 
@@ -9,11 +10,13 @@ export function Aviso({
   mensaje,
   tipo: variante = "conexion",
   alReintentar,
+  reintentando = false,
   alCerrar,
 }: PropiedadesAviso): React.JSX.Element {
   const { tema } = useTema()
   const s = useEstilos()
   const error = variante === "error"
+  const accion = reintentando ? "Actualizando…" : "Reintentar"
   return (
     <View style={[s.aviso, error ? s.error : s.conexion]}>
       <Text
@@ -26,11 +29,13 @@ export function Aviso({
       {alReintentar && (
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel="Reintentar"
+          accessibilityLabel={accion}
+          disabled={reintentando}
+          accessibilityState={{ busy: reintentando, disabled: reintentando }}
           onPress={alReintentar}
           style={s.reintentar}
         >
-          <Text style={[s.accion, { color: error ? tema.error : tema.aviso }]}>Reintentar</Text>
+          <Text style={[s.accion, { color: error ? tema.error : tema.aviso }]}>{accion}</Text>
         </Pressable>
       )}
       {alCerrar && (

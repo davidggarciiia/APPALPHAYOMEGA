@@ -32,7 +32,8 @@ export default function FichaDelCliente(): React.JSX.Element {
   const nutricion = useNutricion()
   const router = useRouter()
   const leerFicha = useCallback(
-    () => pedir(`/usuarios/${encodeURIComponent(id)}`, FichaDeUsuarioSchema),
+    (signal?: AbortSignal) =>
+      pedir(`/usuarios/${encodeURIComponent(id)}`, FichaDeUsuarioSchema, { signal }),
     [pedir, id],
   )
   return (
