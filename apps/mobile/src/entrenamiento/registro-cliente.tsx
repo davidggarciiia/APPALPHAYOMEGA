@@ -1109,7 +1109,7 @@ export function RegistroCliente({
               ocupado={ocupado}
               deshabilitado={seriesBloqueadas || hayBorradoresInvalidos}
               demoraProgreso={420}
-              mostrarProgreso={grupos.length === 1}
+              mostrarProgreso={guiada || grupos.length === 1}
             />
           )}
         </RelojDeSesion>

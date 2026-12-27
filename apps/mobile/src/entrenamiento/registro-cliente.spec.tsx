@@ -1996,6 +1996,18 @@ describe("RegistroCliente · sesión y envío en un toque", () => {
       return api
     }
 
+    it("el progreso de la guía responde al registrar y deshacer sin alterar el RIR", async () => {
+      await abrir()
+      const progreso = () => screen.getByRole("progressbar", { name: "Progreso de la sesión" })
+      expect(progreso()).toHaveAccessibilityValue({ min: 0, max: 3, now: 0 })
+      await fireEvent.press(screen.getByRole("radio", { name: "RIR 2" }))
+      await pulsar(/^Registrar serie 1 /)
+      expect(progreso()).toHaveAccessibilityValue({ min: 0, max: 3, now: 1 })
+      await pulsar("Deshacer")
+      expect(progreso()).toHaveAccessibilityValue({ min: 0, max: 3, now: 0 })
+      expect(screen.getByRole("radio", { name: "RIR 2" })).toBeChecked()
+    })
+
     it("mantener respeta el paso del entrenador y soltar no suma otro paso", async () => {
       await abrir()
       jest.useFakeTimers()

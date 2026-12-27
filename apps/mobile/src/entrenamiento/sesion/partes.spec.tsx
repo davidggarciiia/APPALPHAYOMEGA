@@ -28,6 +28,23 @@ jest.mock("expo-haptics", () => ({
 
 afterEach(() => jest.restoreAllMocks())
 
+it("la guía anuncia una sola barra de progreso y admite ocultarla sin duplicar la hora", async () => {
+  const props = { nombre: "Empuje", hechas: 2, total: 8, segundos: 65, simple: true }
+  const vista = await render(<CabeceraSesion {...props} />)
+  const barra = screen.getByRole("progressbar", { name: "Progreso de la sesión" })
+  expect(barra).toHaveAccessibilityValue({
+    min: 0,
+    max: 8,
+    now: 2,
+    text: "2 de 8 series realizadas",
+  })
+  expect(screen.getAllByRole("timer")).toHaveLength(1)
+  await vista.rerender(<CabeceraSesion {...props} mostrarProgreso={false} />)
+  expect(screen.queryByRole("progressbar")).toBeNull()
+  await vista.rerender(<CabeceraSesion {...props} total={0} hechas={0} />)
+  expect(screen.queryByRole("progressbar")).toBeNull()
+})
+
 it("centra el reloj y expone el recorrido sin repetir el nombre ni las cifras", async () => {
   await render(<CabeceraSesion nombre="Empuje" hechas={2} total={8} segundos={65} />)
   expect(

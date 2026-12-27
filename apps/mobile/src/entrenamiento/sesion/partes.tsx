@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react"
+import { memo, useEffect, useRef, useState } from "react"
 import { AccessibilityInfo, Pressable, StyleSheet, Text, TextInput, View } from "react-native"
 import Animated, {
   cancelAnimation,
@@ -11,6 +11,7 @@ import Animated, {
 
 import { vibrar } from "../../componentes/botones"
 import { Icono } from "../../componentes/iconos"
+import { Avance } from "../../componentes/avance"
 import { useMovimientoReducido } from "../../componentes/movimiento"
 import { RecorridoSesion } from "../../componentes/recorrido-sesion"
 import { alto, espacio, radio, crearEstilos, useTema } from "../../tema"
@@ -18,6 +19,34 @@ import type { EdicionRegistro, EjercicioConDistancia } from "../registro-modelo"
 import { cantidadObjetivo } from "../tabla-series"
 import { BotonAtras, Enlace } from "./controles"
 import { reloj, resumenPrescrito } from "./modelo"
+
+/** El reloj puede cambiar cada segundo sin reiniciar este indicador. */
+const ProgresoGuiado = memo(function ProgresoGuiado({
+  hechas,
+  total,
+}: {
+  hechas: number
+  total: number
+}) {
+  const s = useEstilos()
+  return (
+    <View
+      style={s.progresoGuiado}
+      accessible
+      pointerEvents="none"
+      accessibilityRole="progressbar"
+      accessibilityLabel="Progreso de la sesión"
+      accessibilityValue={{
+        min: 0,
+        max: total,
+        now: hechas,
+        text: `${hechas} de ${total} series realizadas`,
+      }}
+    >
+      <Avance actual={hechas} total={total} />
+    </View>
+  )
+})
 
 /** Cabecera de «Sesión en curso»: salir, cronómetro, terminar y progreso de series. */
 export function CabeceraSesion({
@@ -103,6 +132,7 @@ export function CabeceraSesion({
             </Pressable>
           )}
         </View>
+        {mostrarProgreso && total > 0 && <ProgresoGuiado hechas={hechas} total={total} />}
       </View>
     )
   return (
@@ -381,6 +411,15 @@ const useEstilos = crearEstilos(({ tipo, tema }) =>
       flexShrink: 1,
     },
     terminarSimple: { color: tema.textoSecundario, fontFamily: tema.fuenteSemi, fontSize: 14 },
+    progresoGuiado: {
+      position: "absolute",
+      bottom: 0,
+      left: -10,
+      right: -10,
+      height: 3,
+      overflow: "hidden",
+      backgroundColor: tema.borde,
+    },
     barra: { minHeight: alto.barraSuperior, flexDirection: "row", alignItems: "center" },
     lado: { flex: 1, minWidth: 88 },
     derecha: { alignItems: "flex-end" },
