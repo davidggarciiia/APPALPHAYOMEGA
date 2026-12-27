@@ -1,6 +1,6 @@
 import { useRouter } from "expo-router"
 import { useCatalogo } from "../../src/catalogo-ejercicios/use-catalogo"
-import { BotonPrincipal, PantallaDeFormulario } from "../../src/componentes/formulario"
+import { PantallaDeFormulario } from "../../src/componentes/formulario"
 import { ListadoDeRutinas } from "../../src/entrenamiento-entrenador/listado-rutinas"
 import { useRutinas } from "../../src/entrenamiento-entrenador/api-rutinas"
 
@@ -10,11 +10,8 @@ export default function Rutinas(): React.JSX.Element {
     router = useRouter()
   return (
     <PantallaDeFormulario sinTarjeta>
-      <BotonPrincipal
-        texto="Crear rutina"
-        onPress={() => router.push({ pathname: "/rutinas/[id]", params: { id: "nueva" } })}
-      />
       <ListadoDeRutinas
+        crear={() => router.push({ pathname: "/rutinas/[id]", params: { id: "nueva" } })}
         api={api}
         modo="editar"
         catalogo={catalogo}

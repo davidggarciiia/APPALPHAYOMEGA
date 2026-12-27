@@ -1,16 +1,10 @@
-import { memo, useLayoutEffect, useRef } from "react"
-import Animated, {
-  useAnimatedStyle,
-  useSharedValue,
-  cancelAnimation,
-  withTiming,
-} from "react-native-reanimated"
+import { memo } from "react"
+import { FlechaDesplegable } from "../componentes/flecha-desplegable"
 import type { Href } from "expo-router"
 import { Platform, StyleSheet, Text, View } from "react-native"
 import { ETIQUETA_DE_ZONA, type ResumenSemanal } from "@alpha-omega/shared"
 
 import { Aparicion } from "../componentes/aparicion"
-import { CURVA, useMovimientoReducido } from "../componentes/movimiento"
 import { Avance } from "../componentes/avance"
 import { BotonEnlace } from "../componentes/botones"
 import { Icono } from "../componentes/iconos"
@@ -58,28 +52,6 @@ export function adherencia(cliente: Cliente): string {
     Math.round((cliente.sesionesEnviadas / cliente.sesionesPrevistas) * 100),
   )
   return `${base} · ${porcentaje} %`
-}
-
-function FlechaMarcas({ abierta }: { abierta: boolean }): React.JSX.Element {
-  const { tema } = useTema()
-  const reducido = useMovimientoReducido()
-  const previa = useRef(abierta)
-  const giro = useSharedValue(abierta ? -90 : 90)
-  useLayoutEffect(() => {
-    const destino = abierta ? -90 : 90
-    giro.value =
-      !reducido && previa.current !== abierta
-        ? withTiming(destino, { duration: 180, easing: CURVA.entrada })
-        : destino
-    previa.current = abierta
-    return () => cancelAnimation(giro)
-  }, [abierta, reducido, giro])
-  const estilo = useAnimatedStyle(() => ({ transform: [{ rotate: giro.value + "deg" }] }))
-  return (
-    <Animated.View style={estilo} aria-hidden>
-      <Icono nombre="adelante" color={tema.acento} tamano={16} />
-    </Animated.View>
-  )
 }
 
 export const TarjetaCliente = memo(function TarjetaCliente({
@@ -196,7 +168,7 @@ export const TarjetaCliente = memo(function TarjetaCliente({
               onPress={() => alternar(id)}
             >
               <Text style={s.planTexto}>Marcas</Text>
-              <FlechaMarcas abierta={!compacta} />
+              <FlechaDesplegable abierta={!compacta} />
             </Pulsable>
           )}
         </View>

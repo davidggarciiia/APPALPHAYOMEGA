@@ -1,208 +1,278 @@
-import { useCallback, useRef, useState } from "react"
+import { useCallback, useContext, useRef, useState } from "react"
 import { useFocusEffect } from "expo-router"
-import { Platform, Pressable, StyleSheet, Text, View } from "react-native"
-import type { ListadoRutinas, RutinaGuardada } from "@alpha-omega/shared"
-import { duplicarRutina, type ApiRutinas } from "./api-rutinas"
-import { AvisoDeError, BotonSecundario, Campo } from "../componentes/formulario"
+import { StyleSheet, Text, View, useWindowDimensions } from "react-native"
+import type { RutinaGuardada } from "@alpha-omega/shared"
+import {
+  detallePlantilla,
+  duplicarRutina,
+  RutinaModificada,
+  type ApiRutinas,
+  type FilaRutina,
+} from "./api-rutinas"
+import {
+  AvisoDeError,
+  BotonSecundario,
+  BotonPrincipal,
+  SubirFormulario,
+} from "../componentes/formulario"
+import { Buscador } from "../componentes/buscador"
 import { Esqueleto, GrupoEsqueletos } from "../componentes/esqueleto"
-import { Icono } from "../componentes/iconos"
-import { NOMBRES_DE_DIA } from "../entrenamiento/plan/modelo"
-import { crearEstilos, useTema } from "../tema"
+import { crearEstilos } from "../tema"
+import { faltaDe } from "../lib/errores"
 import type { ApiDeCatalogo } from "../catalogo-ejercicios/api"
 import { fichasDelPatron } from "./cargar-rutina"
 import { BotonExportarRutina } from "./pdf/boton"
+import { TarjetaRutina } from "./tarjeta-rutina"
+import { useBiblioteca, POR_PAGINA } from "./use-biblioteca"
 
-/**
- * Las rutinas guardadas. `modo` dice qué significa pulsar una:
- * - `elegir` (por defecto): usarla como punto de partida de otra cosa, como un plan.
- * - `editar`: abrirla para editarla; en este modo también se puede duplicar.
- */
-export function ListadoDeRutinas({
-  api,
-  elegir,
-  modo,
-  catalogo,
-}: {
-  api: ApiRutinas
-  elegir: (r: RutinaGuardada) => void
-} & (
-  | { modo?: "elegir"; catalogo?: never }
-  | { modo: "editar"; catalogo: Pick<ApiDeCatalogo, "leer" | "lote"> }
-)): React.JSX.Element {
-  const { tema } = useTema()
+type Props = { api: ApiRutinas } & (
+  | { modo?: "elegir"; elegir: (r: RutinaGuardada) => void; catalogo?: never; crear?: never }
+  | {
+      modo: "editar"
+      elegir: (r: FilaRutina) => void
+      catalogo: Pick<ApiDeCatalogo, "leer" | "lote">
+      crear?: () => void
+    }
+)
+
+/** Editar abre por id. Solo elegir para un plan, duplicar o exportar necesitan el documento. */
+export function ListadoDeRutinas({ api, elegir, modo, catalogo, crear }: Props): React.JSX.Element {
   const s = useEstilos()
-  const [buscar, setBuscar] = useState(""),
-    [pagina, setPagina] = useState(0),
-    [intento, setIntento] = useState(0)
-  const [datos, setDatos] = useState<ListadoRutinas | null>(null),
-    [error, setError] = useState("")
-  const [duplicando, setDuplicando] = useState<string | null>(null),
-    [avisoCopia, setAvisoCopia] = useState(""),
-    [errorCopia, setErrorCopia] = useState("")
+  const { width, fontScale } = useWindowDimensions()
+  const subir = useContext(SubirFormulario)
+  const { datos, fallo, actualizando, texto, cambiar, confirmar, pagina, ir, refrescar } =
+    useBiblioteca(api)
+  const [abierta, desplegar] = useState<string | null>(null)
+  const [leyendo, leer] = useState<string | null>(null)
+  const [duplicando, duplicarId] = useState<string | null>(null)
+  const [aviso, anunciar] = useState("")
+  const [error, informar] = useState("")
+  const seleccion = useRef<AbortController | null>(null)
   const enCurso = useRef(false)
+  const editar = modo === "editar"
+  const enLinea = width / fontScale >= 310
+  const alternar = useCallback((id: string) => desplegar((prev) => (prev === id ? null : id)), [])
+  const cancelar = useCallback(() => {
+    seleccion.current?.abort()
+    seleccion.current = null
+    leer(null)
+  }, [])
   useFocusEffect(
     useCallback(() => {
-      let vigente = true
-      setDatos(null)
-      setError("")
-      const espera = setTimeout(() => {
-        void api
-          .listar(buscar, pagina * 10)
-          .then((r) => {
-            if (vigente) setDatos(r)
-          })
-          .catch(() => {
-            if (vigente) setError("No se pudieron cargar las rutinas.")
-          })
-      }, 250)
+      cancelar()
       return () => {
-        vigente = false
-        clearTimeout(espera)
+        seleccion.current?.abort()
+        seleccion.current = null
       }
-    }, [api, buscar, pagina, intento]),
+    }, [api, cancelar]),
   )
-  const duplicar = async (r: RutinaGuardada): Promise<void> => {
-    // El POST no es idempotente: un segundo toque mientras tanto crearía otra copia.
-    if (enCurso.current) return
+
+  const restablecer = () => {
+    cancelar()
+    desplegar(null)
+    informar("")
+    anunciar("")
+  }
+  const buscar = (t: string) => {
+    restablecer()
+    cambiar(t)
+  }
+  const paginar = (n: number) => {
+    restablecer()
+    ir(n)
+    if (editar) subir()
+  }
+  const alElegir = useCallback(
+    (fila: FilaRutina) => {
+      if (seleccion.current || enCurso.current) return
+      if (modo === "editar") {
+        elegir(fila)
+        return
+      }
+      if ("patron" in fila) {
+        elegir(fila)
+        return
+      }
+      const controlador = new AbortController()
+      seleccion.current = controlador
+      leer(fila.id)
+      informar("")
+      void detallePlantilla(api, fila, controlador.signal)
+        .then((r) => {
+          if (controlador.signal.aborted) return
+          elegir(r)
+        })
+        .catch((causa) => {
+          if (controlador.signal.aborted) return
+          informar(
+            causa instanceof RutinaModificada
+              ? causa.message
+              : faltaDe(causa, "No se pudo abrir la plantilla. Vuelve a elegirla.").texto,
+          )
+          if (causa instanceof RutinaModificada) refrescar()
+        })
+        .finally(() => {
+          if (seleccion.current === controlador) {
+            seleccion.current = null
+            leer(null)
+          }
+        })
+    },
+    [api, modo, elegir, refrescar],
+  )
+
+  const duplicar = async (r: FilaRutina) => {
+    if (enCurso.current || seleccion.current) return
     enCurso.current = true
-    setDuplicando(r.id)
-    setAvisoCopia("")
-    setErrorCopia("")
+    duplicarId(r.id)
+    anunciar("")
+    informar("")
     try {
-      const copia = await duplicarRutina(api, r.id)
-      setAvisoCopia(`Rutina duplicada: «${copia.nombre}».`)
-      // Recarga la lista para que la copia aparezca donde le toque.
-      setPagina(0)
-      setIntento((n) => n + 1)
-    } catch {
-      setErrorCopia(
-        `No se pudo duplicar «${r.nombre}». Comprueba que todos sus ejercicios siguen publicados y reintenta.`,
+      const copia = await duplicarRutina(api, r.id, r.revision)
+      anunciar("Rutina duplicada: «" + copia.nombre + "».")
+      desplegar(null)
+      ir(0)
+      refrescar()
+      subir()
+    } catch (causa) {
+      informar(
+        causa instanceof RutinaModificada
+          ? causa.message
+          : faltaDe(
+              causa,
+              "No se pudo duplicar «" +
+                r.nombre +
+                "». Comprueba que sus ejercicios siguen publicados y reintenta.",
+            ).texto,
       )
+      if (causa instanceof RutinaModificada) refrescar()
     } finally {
       enCurso.current = false
-      setDuplicando(null)
+      duplicarId(null)
     }
   }
+  const bloquear = actualizando || !!fallo || leyendo !== null || duplicando !== null
   return (
-    <View style={{ gap: 10 }}>
-      <Campo
-        etiqueta="Buscar rutina"
-        placeholder="Nombre de la rutina"
-        value={buscar}
-        maxLength={120}
-        onChangeText={(t) => {
-          setBuscar(t)
-          setPagina(0)
-        }}
-      />
-      {avisoCopia !== "" && (
+    <View style={s.lista}>
+      <View style={crear && enLinea ? s.barra : s.lista}>
+        <Buscador
+          etiqueta="Buscar rutina"
+          placeholder="Buscar rutina"
+          texto={texto}
+          cambiar={buscar}
+          confirmar={confirmar}
+          maximo={120}
+          enFila={!!crear && enLinea}
+          actualizando={actualizando}
+        />
+        {crear && (
+          <BotonPrincipal
+            texto="+ Nueva"
+            etiquetaAccesible="+ Nueva rutina"
+            onPress={crear}
+            compacto
+            sinMargen
+          />
+        )}
+      </View>
+      {aviso !== "" && (
         <Text style={s.aviso} accessibilityLiveRegion="polite">
-          {avisoCopia}
+          {aviso}
         </Text>
       )}
-      {errorCopia !== "" && <AvisoDeError mensaje={errorCopia} />}
-      {datos?.rutinas.map((r) => {
-        const sesiones = r.patron.sesiones
-        const ejercicios = sesiones.reduce((suma, sesion) => suma + sesion.ejercicios.length, 0)
-        const cantidad = [
-          sesiones.length === 1 ? "1 sesión" : `${sesiones.length} sesiones`,
-          ejercicios === 1 ? "1 ejercicio" : `${ejercicios} ejercicios`,
-        ].join(" · ")
-        const dias = sesiones
-          .map(({ diaSemana }) => diaSemana)
-          .sort((a, b) => a - b)
-          .map((n) => NOMBRES_DE_DIA[n - 1]!.slice(0, 3))
-          .join(" · ")
-        const resumen = (
-          <View style={s.resumen}>
-            <Text style={s.dias}>{dias}</Text>
-            <Text style={s.nombre}>{r.nombre}</Text>
-            <Text style={s.datos}>{cantidad}</Text>
-          </View>
-        )
-        if (modo !== "editar") {
-          return (
-            <Pressable
-              key={r.id}
-              accessibilityRole="button"
-              accessibilityLabel={Platform.OS === "web" ? undefined : `Elegir ${r.nombre}`}
-              accessibilityHint="Cargar esta plantilla"
-              accessibilityValue={
-                Platform.OS === "web" ? undefined : { text: `${dias}, ${cantidad}` }
-              }
-              onPress={() => elegir(r)}
-              style={({ pressed }) => [s.tarjeta, s.elegir, pressed && s.presionada]}
+      {error !== "" && <AvisoDeError mensaje={error} />}
+      {fallo && (
+        <>
+          <AvisoDeError mensaje={fallo.texto} />
+          {fallo.reintentable && (
+            <BotonSecundario texto="Reintentar rutinas" onPress={refrescar} sinMargen />
+          )}
+        </>
+      )}
+      {datos && datos.total > 0 && (
+        <Text style={s.cuenta} accessibilityLiveRegion="polite">
+          {datos.total === 1 ? "1 rutina" : datos.total + " rutinas"}
+          {datos.total > POR_PAGINA
+            ? " · Página " + (pagina + 1) + " de " + Math.ceil(datos.total / POR_PAGINA)
+            : ""}
+        </Text>
+      )}
+      {datos && (
+        <View style={[s.lista, actualizando && s.pendiente]}>
+          {datos.rutinas.map((r) => (
+            <TarjetaRutina
+              key={r.id + ":" + r.revision}
+              fila={r}
+              editar={editar}
+              bloqueada={bloquear}
+              abierta={abierta === r.id}
+              esperando={leyendo === r.id}
+              elegir={alElegir}
+              alternar={alternar}
             >
-              {resumen}
-              <Icono nombre="adelante" color={tema.acento} tamano={20} />
-            </Pressable>
-          )
-        }
-        return (
-          <View key={r.id} style={s.tarjeta}>
-            {resumen}
-            <View style={s.acciones}>
-              <View style={s.accion}>
-                <BotonSecundario
-                  texto="Editar"
-                  etiquetaAccesible={`Editar ${r.nombre}`}
-                  onPress={() => elegir(r)}
-                  compacto
-                />
-              </View>
-              <View style={s.accion}>
-                <BotonSecundario
-                  texto="Duplicar"
-                  etiquetaAccesible={`Duplicar ${r.nombre}`}
-                  ocupado={duplicando === r.id}
-                  deshabilitado={duplicando !== null}
-                  onPress={() => void duplicar(r)}
-                  compacto
-                />
-              </View>
-            </View>
-            <View style={{ marginTop: 10 }}>
-              <BotonExportarRutina
-                nombre={r.nombre}
-                preparar={async () => {
-                  const { nombres, fichas } = await fichasDelPatron(r.patron, catalogo)
-                  return { nombre: r.nombre, patron: r.patron, nombres, fichas }
-                }}
-              />
-            </View>
-          </View>
-        )
-      })}
-      {datos?.total === 0 && (
-        <Text style={{ fontFamily: tema.fuenteTexto, color: tema.textoTenue }}>
-          Aún no hay rutinas que coincidan.
-        </Text>
+              {modo === "editar" && abierta === r.id && (
+                <>
+                  <BotonSecundario
+                    texto="Duplicar"
+                    etiquetaAccesible={"Duplicar " + r.nombre}
+                    ocupado={duplicando === r.id}
+                    deshabilitado={bloquear}
+                    onPress={() => void duplicar(r)}
+                    compacto
+                    sinMargen
+                  />
+                  <BotonExportarRutina
+                    nombre={r.nombre}
+                    deshabilitado={bloquear}
+                    preparar={async () => {
+                      const actual = await detallePlantilla(api, r)
+                      const { nombres, fichas } = await fichasDelPatron(actual.patron, catalogo)
+                      return { nombre: actual.nombre, patron: actual.patron, nombres, fichas }
+                    }}
+                  />
+                </>
+              )}
+            </TarjetaRutina>
+          ))}
+        </View>
       )}
-      {!datos && !error && (
+      {datos?.total === 0 && !actualizando && !fallo && (
+        <View style={s.vacio}>
+          <Text style={s.cuenta}>
+            {texto.trim() ? "No hay rutinas con ese nombre." : "Aún no hay rutinas guardadas."}
+          </Text>
+          {texto.trim() !== "" && (
+            <BotonSecundario texto="Ver todas las rutinas" onPress={() => buscar("")} sinMargen />
+          )}
+        </View>
+      )}
+      {!datos && !fallo && (
         <GrupoEsqueletos>
           <View
-            style={s.carga}
+            style={s.lista}
             accessible
             accessibilityLabel="Cargando rutinas"
             accessibilityRole="progressbar"
           >
             {[0, 1, 2].map((n) => (
-              <Esqueleto key={n} alto={96} radio={18} />
+              <Esqueleto key={n} alto={120} radio={18} />
             ))}
           </View>
         </GrupoEsqueletos>
       )}
-      {error !== "" && (
-        <>
-          <AvisoDeError mensaje={error} />
-          <BotonSecundario texto="Reintentar rutinas" onPress={() => setIntento((n) => n + 1)} />
-        </>
-      )}
       {pagina > 0 && (
-        <BotonSecundario texto="Rutinas anteriores" onPress={() => setPagina((n) => n - 1)} />
+        <BotonSecundario
+          texto="Rutinas anteriores"
+          onPress={() => paginar(pagina - 1)}
+          deshabilitado={actualizando}
+        />
       )}
-      {datos && (pagina + 1) * 10 < datos.total && (
-        <BotonSecundario texto="Más rutinas" onPress={() => setPagina((n) => n + 1)} />
+      {datos && (pagina + 1) * POR_PAGINA < datos.total && (
+        <BotonSecundario
+          texto="Más rutinas"
+          onPress={() => paginar(pagina + 1)}
+          deshabilitado={bloquear}
+        />
       )}
     </View>
   )
@@ -210,28 +280,11 @@ export function ListadoDeRutinas({
 
 const useEstilos = crearEstilos(({ tema }) =>
   StyleSheet.create({
-    tarjeta: {
-      padding: 18,
-      backgroundColor: tema.superficie,
-      borderWidth: 1,
-      borderColor: tema.borde,
-      borderRadius: 18,
-    },
-    elegir: { flexDirection: "row", alignItems: "center", gap: 12, borderColor: tema.bordeFuerte },
-    presionada: { backgroundColor: tema.superficieAlta },
-    resumen: { flexShrink: 1, flexGrow: 1, minWidth: 0, gap: 5 },
-    dias: {
-      fontFamily: tema.fuenteSemi,
-      color: tema.acento,
-      fontSize: 12,
-      letterSpacing: 1,
-      textTransform: "uppercase",
-    },
-    nombre: { fontFamily: tema.fuenteBoton, fontSize: 18, color: tema.texto },
-    datos: { fontFamily: tema.fuenteTexto, fontSize: 14, color: tema.textoTenue },
-    acciones: { flexDirection: "row", flexWrap: "wrap", columnGap: 12 },
-    accion: { flexGrow: 1, flexBasis: 105 },
-    aviso: { fontFamily: tema.fuenteSemi, color: tema.acento, fontSize: 14 },
-    carga: { gap: 10 },
+    lista: { gap: 12 },
+    barra: { flexDirection: "row", alignItems: "center", gap: 10 },
+    pendiente: { opacity: 0.65 },
+    cuenta: { fontFamily: tema.fuenteSemi, color: tema.textoTenue, fontSize: 14 },
+    aviso: { fontFamily: tema.fuenteSemi, color: tema.exito, fontSize: 14 },
+    vacio: { gap: 12, paddingVertical: 16 },
   }),
 )
