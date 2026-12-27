@@ -118,15 +118,19 @@ it("ofrece los cuatro destinos del entrenador y selecciona Inicio solo en la ra�
   })
 })
 
-it.each(["/", "/cartera"])("el entrenador abre %s sin títulos de relleno", async (ruta) => {
-  jest.mocked(usePathname).mockReturnValue(ruta)
-  await render(<Pantalla />)
-  expect(screen.queryByRole("header")).toBeNull()
-  expect(screen.getByRole("button", { name: "E, tu perfil" })).toBeOnTheScreen()
-  expect(screen.queryByRole("image", { name: "Alpha & Omega Training" }) !== null).toBe(
-    ruta === "/",
-  )
-})
+it.each(["/", "/cartera"])(
+  "el entrenador distingue la portada y la cartera en %s",
+  async (ruta) => {
+    jest.mocked(usePathname).mockReturnValue(ruta)
+    await render(<Pantalla />)
+    if (ruta === "/") expect(screen.queryByRole("header")).toBeNull()
+    else expect(screen.getByRole("header", { name: "Mis clientes" })).toBeOnTheScreen()
+    expect(screen.getByRole("button", { name: "E, tu perfil" })).toBeOnTheScreen()
+    expect(screen.queryByRole("image", { name: "Alpha & Omega Training" }) !== null).toBe(
+      ruta === "/",
+    )
+  },
+)
 
 it("reserva la cabecera de Notificaciones para volver y su título en móvil", async () => {
   jest.mocked(usePathname).mockReturnValue("/notificaciones")

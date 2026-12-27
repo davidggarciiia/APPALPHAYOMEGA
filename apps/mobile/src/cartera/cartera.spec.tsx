@@ -8,12 +8,25 @@ import { listarUsuarios, ErrorDePermiso } from "../lib/api"
 import { useSesion } from "../sesion"
 
 const mockPush = jest.fn()
-let mockFoco: (() => void) | undefined
+const mockEnfoques = new Set<() => void>()
+const mockFoco = () => {
+  for (const entrar of mockEnfoques) entrar()
+}
 jest.mock("expo-router", () => ({
   useRouter: () => ({ push: mockPush }),
-  useFocusEffect: (efecto: () => void) => {
-    mockFoco = efecto
-    jest.requireActual<typeof import("react")>("react").useEffect(efecto, [efecto])
+  useFocusEffect: (efecto: () => void | (() => void)) => {
+    jest.requireActual<typeof import("react")>("react").useEffect(() => {
+      let salir = efecto()
+      const entrar = () => {
+        salir?.()
+        salir = efecto()
+      }
+      mockEnfoques.add(entrar)
+      return () => {
+        mockEnfoques.delete(entrar)
+        salir?.()
+      }
+    }, [efecto])
   },
 }))
 jest.mock("react-native-safe-area-context", () => ({
@@ -56,22 +69,28 @@ it("presenta búsqueda y filtros sin repetir el título de la pestaña", async (
   await render(<Cartera />)
   await screen.findByRole("button", { name: "Ana García. ACTIVO. ana@prueba.local" })
   expect(screen.queryByText("TU CARTERA")).toBeNull()
-  expect(screen.getByLabelText("Buscar cliente")).toHaveStyle({ minHeight: 52 })
-  expect(screen.getByPlaceholderText("Buscar por nombre o correo")).toBeOnTheScreen()
-  for (const nombre of ["TODOS", "PENDIENTES DE ACTIVAR", "ACTIVOS", "DE BAJA"]) {
+  expect(screen.getByLabelText("Buscar cliente")).toHaveStyle({ minHeight: 48 })
+  expect(screen.getByPlaceholderText("Nombre o correo")).toBeOnTheScreen()
+  for (const nombre of ["Todos", "Pendientes", "Activos", "De baja"]) {
     const chip = screen.getByRole("button", { name: nombre })
-    expect(chip).toHaveStyle({ height: 40 })
-    expect(chip).toHaveProp("hitSlop", 2)
+    expect(chip).toHaveStyle({ minHeight: 46 })
   }
-  expect(screen.getByTestId("filtros-cartera")).toHaveProp("horizontal", true)
-  expect(screen.getByRole("button", { name: "TODOS" })).toBeSelected()
-  expect(listarUsuarios).toHaveBeenCalledWith(pedir, {
-    rol: "cliente",
-    buscar: undefined,
-    estado: undefined,
-    limite: 100,
-    desde: 0,
+  expect(screen.getByTestId("filtros-cartera")).toHaveStyle({
+    flexDirection: "row",
+    flexWrap: "wrap",
   })
+  expect(screen.getByRole("button", { name: "Todos" })).toBeSelected()
+  expect(listarUsuarios).toHaveBeenCalledWith(
+    pedir,
+    {
+      rol: "cliente",
+      buscar: undefined,
+      estado: undefined,
+      limite: 100,
+      desde: 0,
+    },
+    expect.objectContaining({ aborted: false }),
+  )
 })
 
 it("abre una fila de 72 con avatar cuadrado y expresa las bajas también en texto", async () => {
@@ -92,17 +111,13 @@ it("abre una fila de 72 con avatar cuadrado y expresa las bajas también en text
   })
 })
 
-it("mantiene el alta como acción flotante a 20 del borde", async () => {
+it("el alta junto al buscador deja disponible el alto de la lista", async () => {
   await render(<Cartera />)
   await screen.findByText("Ana García")
-  expect(screen.getByTestId("nuevo-cliente")).toHaveStyle({
-    position: "absolute",
-    right: 20,
-    bottom: 20,
-  })
+  expect(screen.getByTestId("nuevo-cliente")).not.toHaveStyle({ position: "absolute" })
   const nuevo = screen.getByRole("button", { name: "Dar de alta a un cliente nuevo" })
-  expect(nuevo).toHaveTextContent("+ NUEVO")
-  expect(screen.getByText("+ NUEVO").parent).toHaveStyle({ minHeight: 52 })
+  expect(nuevo).toHaveTextContent("+ Nuevo")
+  expect(screen.getByText("+ Nuevo").parent).toHaveStyle({ minHeight: 52 })
   await fireEvent.press(nuevo)
   expect(mockPush).toHaveBeenCalledWith("/cliente/nuevo")
 })
@@ -111,38 +126,42 @@ it("espera 300 ms tras escribir y conserva el filtro en la consulta", async () =
   jest.useFakeTimers()
   await render(<Cartera />)
   await act(async () => undefined)
-  await fireEvent.press(screen.getByRole("button", { name: "PENDIENTES DE ACTIVAR" }))
+  await fireEvent.press(screen.getByRole("button", { name: "Pendientes" }))
   await act(async () => undefined)
-  expect(screen.getByRole("button", { name: "PENDIENTES DE ACTIVAR" })).toBeSelected()
+  expect(screen.getByRole("button", { name: "Pendientes" })).toBeSelected()
   jest.mocked(listarUsuarios).mockClear()
   await fireEvent.changeText(screen.getByLabelText("Buscar cliente"), "  Ana  ")
   await act(async () => jest.advanceTimersByTime(299))
   expect(listarUsuarios).not.toHaveBeenCalled()
   await act(async () => jest.advanceTimersByTime(1))
-  expect(listarUsuarios).toHaveBeenCalledWith(pedir, {
-    rol: "cliente",
-    buscar: "Ana",
-    estado: "pendiente",
-    limite: 100,
-    desde: 0,
-  })
+  expect(listarUsuarios).toHaveBeenCalledWith(
+    pedir,
+    {
+      rol: "cliente",
+      buscar: "Ana",
+      estado: "pendiente",
+      limite: 100,
+      desde: 0,
+    },
+    expect.objectContaining({ aborted: false }),
+  )
 })
 
-it("muestra cinco filas y chips esqueleto mientras espera la primera respuesta", async () => {
+it("muestra los cuatro filtros y cinco filas de espera antes de la primera respuesta", async () => {
   jest.mocked(listarUsuarios).mockReturnValue(new Promise(() => undefined))
   await render(<Cartera />)
   expect(screen.getByLabelText("Cargando tu cartera")).toHaveProp("accessibilityState", {
     busy: true,
   })
   expect(screen.getAllByTestId("fila-esqueleto-cartera")).toHaveLength(5)
-  expect(screen.getAllByTestId("chip-esqueleto-cartera")).toHaveLength(3)
+  expect(screen.getByRole("button", { name: "Pendientes" })).toBeEnabled()
   expect(screen.queryByRole("progressbar")).toBeNull()
 })
 
 it.each([
-  ["ACTIVOS", "activo"],
-  ["PENDIENTES DE ACTIVAR", "pendiente"],
-  ["DE BAJA", "desactivado"],
+  ["Activos", "activo"],
+  ["Pendientes", "pendiente"],
+  ["De baja", "desactivado"],
 ] as const)(
   "filtra %s y permite volver a Todos sin perder la búsqueda",
   async (etiqueta, estado) => {
@@ -153,24 +172,29 @@ it.each([
     jest.mocked(listarUsuarios).mockResolvedValue(listado([{ ...cliente, estado }]))
     await fireEvent.press(screen.getByRole("button", { name: etiqueta }))
     expect(screen.getByRole("button", { name: etiqueta })).toBeSelected()
-    expect(listarUsuarios).toHaveBeenLastCalledWith(pedir, {
-      rol: "cliente",
-      buscar: "García",
-      estado,
-      limite: 100,
-      desde: 0,
-    })
+    expect(listarUsuarios).toHaveBeenLastCalledWith(
+      pedir,
+      {
+        rol: "cliente",
+        buscar: "García",
+        estado,
+        limite: 100,
+        desde: 0,
+      },
+      expect.objectContaining({ aborted: false }),
+    )
     expect(
       screen.getByRole("button", { name: new RegExp(`Ana García\\. .*ana@prueba.local`) }),
     ).toBeOnTheScreen()
-    await fireEvent.press(screen.getByRole("button", { name: "TODOS" }))
-    expect(screen.getByRole("button", { name: "TODOS" })).toBeSelected()
+    await fireEvent.press(screen.getByRole("button", { name: "Todos" }))
+    expect(screen.getByRole("button", { name: "Todos" })).toBeSelected()
     expect(listarUsuarios).toHaveBeenLastCalledWith(
       pedir,
       expect.objectContaining({
         buscar: "García",
         estado: undefined,
       }),
+      expect.objectContaining({ aborted: false }),
     )
   },
 )
@@ -185,7 +209,11 @@ it.each(["Ana", "García Ruiz", "Ana García Ruiz"])(
       .mockResolvedValue(listado([{ ...cliente, apellidos: "García Ruiz" }]))
     await fireEvent.changeText(screen.getByLabelText("Buscar cliente"), `  ${buscar}  `)
     await act(async () => jest.advanceTimersByTime(300))
-    expect(listarUsuarios).toHaveBeenLastCalledWith(pedir, expect.objectContaining({ buscar }))
+    expect(listarUsuarios).toHaveBeenLastCalledWith(
+      pedir,
+      expect.objectContaining({ buscar }),
+      expect.objectContaining({ aborted: false }),
+    )
     expect(screen.getByText("Ana García Ruiz")).toBeOnTheScreen()
   },
 )
@@ -196,8 +224,8 @@ it("ofrece dar de alta al primer cliente y distingue un filtro vacío", async ()
   expect(await screen.findByText("Aún no tienes clientes")).toBeOnTheScreen()
   await fireEvent.press(screen.getByRole("button", { name: "Dar de alta" }))
   expect(mockPush).toHaveBeenCalledWith("/cliente/nuevo")
-  await fireEvent.press(screen.getByRole("button", { name: "DE BAJA" }))
-  expect(await screen.findByText("Nadie coincide")).toBeOnTheScreen()
+  await fireEvent.press(screen.getByRole("button", { name: "De baja" }))
+  expect(await screen.findByText("Sin clientes de baja")).toBeOnTheScreen()
   expect(screen.queryByText("Aún no tienes clientes")).toBeNull()
 })
 
@@ -205,7 +233,7 @@ it("solo muestra el pie cuando el servidor devuelve más clientes de los visible
   jest.mocked(listarUsuarios).mockResolvedValueOnce(listado([cliente], 120))
   await render(<Cartera />)
   expect(await screen.findByText("Mostrando 1 de 120")).toBeOnTheScreen()
-  await fireEvent.press(screen.getByRole("button", { name: "ACTIVOS" }))
+  await fireEvent.press(screen.getByRole("button", { name: "Activos" }))
   await waitFor(() => expect(screen.queryByText(/Mostrando/)).toBeNull())
 })
 
@@ -216,13 +244,17 @@ it("carga el siguiente tramo desde donde terminó el anterior, sin repetir filas
   expect(await screen.findByText("Mostrando 1 de 3")).toBeOnTheScreen()
   jest.mocked(listarUsuarios).mockResolvedValueOnce(listado([cliente, otro], 3))
   await fireEvent.press(screen.getByRole("button", { name: "Cargar más clientes, quedan 2" }))
-  expect(listarUsuarios).toHaveBeenLastCalledWith(pedir, {
-    rol: "cliente",
-    buscar: undefined,
-    estado: undefined,
-    limite: 100,
-    desde: 1,
-  })
+  expect(listarUsuarios).toHaveBeenLastCalledWith(
+    pedir,
+    {
+      rol: "cliente",
+      buscar: undefined,
+      estado: undefined,
+      limite: 100,
+      desde: 1,
+    },
+    expect.objectContaining({ aborted: false }),
+  )
   expect(await screen.findByText("Bea García")).toBeOnTheScreen()
   expect(screen.getAllByText("Ana García")).toHaveLength(1)
   expect(screen.getByText("Mostrando 2 de 3")).toBeOnTheScreen()
@@ -257,7 +289,7 @@ it("un tramo que llega tarde no se cuelga de otro filtro", async () => {
   )
   await fireEvent.press(screen.getByRole("button", { name: /^Cargar más clientes/ }))
   jest.mocked(listarUsuarios).mockResolvedValueOnce(listado([{ ...cliente, nombre: "Caro" }]))
-  await fireEvent.press(screen.getByRole("button", { name: "ACTIVOS" }))
+  await fireEvent.press(screen.getByRole("button", { name: "Activos" }))
   expect(await screen.findByText("Caro García")).toBeOnTheScreen()
   await act(async () =>
     resolverTramo(listado([{ ...cliente, id: "cliente-9", nombre: "Tardía" }], 3)),
@@ -283,7 +315,7 @@ it("respeta los errores que no permiten reintentar", async () => {
 it("recarga al volver de la ficha y con pull-to-refresh", async () => {
   await render(<Cartera />)
   await screen.findByText("Ana García")
-  await act(async () => mockFoco?.())
+  await act(async () => mockFoco())
   expect(listarUsuarios).toHaveBeenCalledTimes(2)
   // El doble oficial nativo expone la última instancia, sin reenviar props a su vista.
   const control = (
@@ -421,13 +453,29 @@ describe("organizar y atender clientes", () => {
     await fireEvent.changeText(screen.getByLabelText("Buscar cliente"), "nadie")
     await act(async () => jest.advanceTimersByTime(300))
     jest.mocked(listarUsuarios).mockResolvedValueOnce(listado([]))
-    await fireEvent.press(screen.getByRole("button", { name: "PENDIENTES DE ACTIVAR" }))
+    await fireEvent.press(screen.getByRole("button", { name: "Pendientes" }))
     await fireEvent.press(screen.getByRole("button", { name: "Quitar filtros" }))
-    expect(screen.getByRole("button", { name: "TODOS" })).toBeSelected()
+    expect(screen.getByRole("button", { name: "Todos" })).toBeSelected()
     expect(screen.getByLabelText("Buscar cliente")).toHaveProp("value", "")
     expect(screen.getByText("Ana García")).toBeOnTheScreen()
   })
 
+  it("amplía la búsqueda a toda la cartera conservando el nombre", async () => {
+    jest.useFakeTimers()
+    await render(<Cartera />)
+    jest.mocked(listarUsuarios).mockResolvedValueOnce(listado([]))
+    await fireEvent.changeText(screen.getByLabelText("Buscar cliente"), "Lía")
+    await fireEvent.press(screen.getByRole("button", { name: "Pendientes" }))
+    expect(screen.getByText("Nadie coincide")).toBeOnTheScreen()
+    jest.mocked(listarUsuarios).mockResolvedValueOnce(listado([lia]))
+    await fireEvent.press(screen.getByRole("button", { name: "Buscar en todos" }))
+    expect(screen.getByLabelText("Buscar cliente")).toHaveProp("value", "Lía")
+    expect(jest.mocked(listarUsuarios).mock.calls.at(-1)?.[1]).toMatchObject({
+      buscar: "Lía",
+      estado: undefined,
+    })
+    expect(screen.getByText("Lía Álvarez")).toBeOnTheScreen()
+  })
   it("una revocación al continuar la paginación oculta la página previa y no reintenta", async () => {
     jest.mocked(listarUsuarios).mockResolvedValueOnce(listado([cliente], 2))
     await render(<Cartera />)
@@ -447,7 +495,94 @@ describe("organizar y atender clientes", () => {
     await render(<Cartera />)
     expect(listarUsuarios).not.toHaveBeenCalled()
     expect(screen.queryByText("Ana García")).toBeNull()
-    expect(screen.queryByText("+ NUEVO")).toBeNull()
+    expect(screen.queryByText("+ Nuevo")).toBeNull()
     expect(screen.getByText(/cuenta de entrenador/)).toBeOnTheScreen()
+  })
+})
+
+describe("búsqueda y cambios de acceso durante la consulta", () => {
+  const buscar = () => screen.getByLabelText("Buscar cliente")
+  const iniciar = async () => {
+    jest.useFakeTimers()
+    await render(<Cartera />)
+    jest.mocked(listarUsuarios).mockClear()
+  }
+  it("Intro ejecuta la consulta una sola vez y Escape borra sin esperar", async () => {
+    await iniciar()
+    await fireEvent.changeText(buscar(), "  Álvarez ")
+    await fireEvent(buscar(), "submitEditing")
+    expect(jest.mocked(listarUsuarios).mock.calls[0]?.[1].buscar).toBe("Álvarez")
+    await act(async () => jest.advanceTimersByTime(330))
+    expect(listarUsuarios).toHaveBeenCalledTimes(1)
+    await fireEvent(buscar(), "keyPress", { nativeEvent: { key: "Escape" } })
+    expect(buscar()).toHaveProp("value", "")
+    expect(jest.mocked(listarUsuarios).mock.calls[1]?.[1].buscar).toBeUndefined()
+    expect(listarUsuarios).toHaveBeenCalledTimes(2)
+  })
+  it("elegir un estado confirma el texto en curso, sin pedir el texto anterior", async () => {
+    await iniciar()
+    await fireEvent.changeText(buscar(), "Iker")
+    await fireEvent.press(screen.getByRole("button", { name: "Activos" }))
+    expect(jest.mocked(listarUsuarios).mock.calls[0]?.[1]).toMatchObject({
+      buscar: "Iker",
+      estado: "activo",
+    })
+    await act(async () => jest.advanceTimersByTime(340))
+    expect(listarUsuarios).toHaveBeenCalledTimes(1)
+  })
+  it("la primera letra cancela la lectura anterior y conserva las filas sin interacción", async () => {
+    await iniciar()
+    let resolver!: (r: ListadoUsuarios) => void
+    jest.mocked(listarUsuarios).mockReturnValueOnce(
+      new Promise((fin) => {
+        resolver = fin
+      }),
+    )
+    await fireEvent.changeText(buscar(), "Ana")
+    await act(async () => jest.advanceTimersByTime(310))
+    const signal = jest.mocked(listarUsuarios).mock.calls[0]?.[2]
+    expect(signal?.aborted).toBe(false)
+    await fireEvent.changeText(buscar(), "Ana B")
+    expect(signal?.aborted).toBe(true)
+    expect(screen.getByText("Ana García", { includeHiddenElements: true })).toBeTruthy()
+    expect(screen.queryByRole("button", { name: "Acciones de Ana García" })).toBeNull()
+    await act(async () => resolver(listado([{ ...cliente, nombre: "Tardía" }])))
+    expect(screen.queryByText("Tardía García", { includeHiddenElements: true })).toBeNull()
+  })
+  it("cancela el tramo adicional al cambiar la consulta y al salir", async () => {
+    jest.useFakeTimers()
+    jest.mocked(listarUsuarios).mockResolvedValueOnce(listado([cliente], 5))
+    const vista = await render(<Cartera />)
+    jest.mocked(listarUsuarios).mockReturnValue(new Promise(() => undefined))
+    await fireEvent.press(screen.getByRole("button", { name: /^Cargar más clientes/ }))
+    const tramo = jest.mocked(listarUsuarios).mock.calls.at(-1)?.[2]
+    expect(tramo?.aborted).toBe(false)
+    await fireEvent.changeText(buscar(), "Mar")
+    expect(tramo?.aborted).toBe(true)
+    await act(async () => jest.advanceTimersByTime(310))
+    const consulta = jest.mocked(listarUsuarios).mock.calls.at(-1)?.[2]
+    expect(consulta?.aborted).toBe(false)
+    await vista.unmount()
+    expect(consulta?.aborted).toBe(true)
+  })
+  it("al cambiar de entrenador no reutiliza la búsqueda ni muestra los nombres anteriores", async () => {
+    jest.useFakeTimers()
+    const vista = await render(<Cartera />)
+    await fireEvent.changeText(buscar(), "Ana")
+    await act(async () => jest.advanceTimersByTime(310))
+    expect(screen.getByText("Ana García")).toBeTruthy()
+    jest.mocked(listarUsuarios).mockReturnValue(new Promise(() => undefined))
+    jest.mocked(useSesion).mockReturnValue({
+      ...useSesion(),
+      estado: {
+        fase: "dentro",
+        tokenAcceso: "otro",
+        usuario: { ...cliente, id: "otro", rol: "entrenador" },
+      },
+    })
+    await vista.rerender(<Cartera />)
+    expect(buscar()).toHaveProp("value", "")
+    expect(screen.queryByText("Ana García", { includeHiddenElements: true })).toBeNull()
+    expect(jest.mocked(listarUsuarios).mock.calls.at(-1)?.[1].buscar).toBeUndefined()
   })
 })

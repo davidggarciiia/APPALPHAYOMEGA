@@ -4,7 +4,10 @@ import { useCallback, useEffect, useRef, useState } from "react"
  * Solo se espera entre letras. El botón Buscar, los filtros y borrar todo son
  * acciones explícitas. El texto y la consulta coinciden en el mismo render.
  */
-export function useBusqueda(local = false): {
+export function useBusqueda(
+  local = false,
+  esperaMs = 250,
+): {
   texto: string
   consulta: string
   esperando: boolean
@@ -31,9 +34,9 @@ export function useBusqueda(local = false): {
     if (!esperando) return
     const reloj = setTimeout(() => {
       if (actual.current === limpio) consultar(limpio)
-    }, 250)
+    }, esperaMs)
     return () => clearTimeout(reloj)
-  }, [esperando, limpio])
+  }, [esperando, limpio, esperaMs])
 
   return { texto, consulta, esperando, cambiar, confirmar }
 }

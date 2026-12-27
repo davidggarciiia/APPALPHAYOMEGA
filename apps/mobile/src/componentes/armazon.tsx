@@ -161,7 +161,7 @@ export function Armazon({ children }: { children: ReactNode }): React.JSX.Elemen
     enPrincipal &&
     ((usuario.rol === "nutricionista" && principal === "") ||
       (esCliente && ["", "entrenamiento", "nutricion", "progreso"].includes(principal)) ||
-      (esEntrenador && ["", "cartera", "catalogo"].includes(principal)))
+      (esEntrenador && ["", "catalogo"].includes(principal)))
   const titulo =
     principal === "" && esCliente
       ? `Hola, ${usuario.nombre.split(" ")[0] ?? ""}`
@@ -304,19 +304,15 @@ export function Armazon({ children }: { children: ReactNode }): React.JSX.Elemen
                   (cabeceraDeMarca ? (
                     <View role="banner" style={s.cabecera}>
                       <View style={s.fila}>
-                        {esEntrenador && principal === "cartera" ? (
-                          <View />
-                        ) : (
-                          <Image
-                            accessible
-                            source={logotipo}
-                            tintColor={claro ? tema.texto : marca.marfil}
-                            style={s.emblema}
-                            resizeMode="contain"
-                            accessibilityRole="image"
-                            accessibilityLabel="Alpha & Omega Training"
-                          />
-                        )}
+                        <Image
+                          accessible
+                          source={logotipo}
+                          tintColor={claro ? tema.texto : marca.marfil}
+                          style={s.emblema}
+                          resizeMode="contain"
+                          accessibilityRole="image"
+                          accessibilityLabel="Alpha & Omega Training"
+                        />
                         {avatar}
                       </View>
                       {sinConexion}
@@ -326,7 +322,11 @@ export function Armazon({ children }: { children: ReactNode }): React.JSX.Elemen
                       <View style={s.fila}>
                         {atras}
                         <View style={s.titulos}>
-                          <Text accessibilityRole="header" style={s.titulo} numberOfLines={2}>
+                          <Text
+                            accessibilityRole="header"
+                            style={[s.titulo, width < 360 && s.tituloCompacto]}
+                            numberOfLines={2}
+                          >
                             {titulo}
                           </Text>
                           {sinConexion}
@@ -402,6 +402,7 @@ const useEstilos = crearEstilos(({ fondoDeMarca, tema, tipo }) =>
       letterSpacing: 0,
       color: tema.texto,
     },
+    tituloCompacto: { fontSize: 29, lineHeight: 34 },
     aviso: { color: tema.aviso, fontFamily: tema.fuenteSemi, fontSize: 13 },
     avatar: {
       width: 44,

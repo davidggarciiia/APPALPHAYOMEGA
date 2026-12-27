@@ -57,6 +57,7 @@ export function Buscador({
         placeholderTextColor={tema.textoTenue}
         selectionColor={tema.acento}
         accessibilityLabel={etiqueta}
+        accessibilityState={{ busy: actualizando }}
         autoCorrect={false}
         autoCapitalize="none"
         returnKeyType="search"
