@@ -56,6 +56,7 @@ type Contexto = {
   salir: () => Promise<void>
   reintentar: () => void
   pedir: PeticionAutenticada
+  actualizarNombre: (datos: Pick<UsuarioPublico, "id" | "nombre" | "apellidos">) => void
 }
 const ContextoSesion = createContext<Contexto | null>(null)
 class CuentaCambiadaEnOtraPestana extends ErrorDeSesion {}
@@ -358,9 +359,30 @@ export function ProveedorDeSesion({ children }: { children: ReactNode }): React.
       },
     )
   }, [renovar, revocar, generacion])
+  // Solo se actualiza la presentación de una edición que el servidor ya confirmó.
+  // Una respuesta de antes de salir no puede renombrar una sesión posterior, ni del mismo id.
+  const actualizarNombre = useCallback<Contexto["actualizarNombre"]>(
+    ({ id, nombre, apellidos }) => {
+      const previo = actual.current
+      if (generacion !== epoca.current || previo.fase !== "dentro" || previo.usuario.id !== id)
+        return
+      if (previo.usuario.nombre === nombre && previo.usuario.apellidos === apellidos) return
+      actualizar({ ...previo, usuario: { ...previo.usuario, nombre, apellidos } })
+    },
+    [actualizar, generacion],
+  )
   const valor = useMemo<Contexto>(
-    () => ({ estado, sesionCaducada, sinConexion, entrar, salir, reintentar, pedir }),
-    [estado, sesionCaducada, sinConexion, entrar, salir, reintentar, pedir],
+    () => ({
+      estado,
+      sesionCaducada,
+      sinConexion,
+      entrar,
+      salir,
+      reintentar,
+      pedir,
+      actualizarNombre,
+    }),
+    [estado, sesionCaducada, sinConexion, entrar, salir, reintentar, pedir, actualizarNombre],
   )
   const cuenta = "usuario" in estado ? estado.usuario.id : "sin-cuenta"
   return (

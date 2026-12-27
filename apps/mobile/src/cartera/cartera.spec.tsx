@@ -59,6 +59,7 @@ beforeEach(() => {
     entrar: jest.fn(async () => undefined),
     salir: jest.fn(async () => undefined),
     reintentar: jest.fn(),
+    actualizarNombre: jest.fn(),
     pedir,
   })
   jest.mocked(listarUsuarios).mockResolvedValue(listado())

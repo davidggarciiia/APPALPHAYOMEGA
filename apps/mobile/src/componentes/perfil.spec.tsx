@@ -49,11 +49,13 @@ const perfil = {
   fotoUrl: null,
 }
 const pedir = jest.fn()
+const actualizarNombre = jest.fn()
 beforeEach(() => {
   jest.mocked(useSesion).mockReturnValue({
     estado: { fase: "dentro", usuario: perfil, tokenAcceso: "token" },
     salir: jest.fn(),
     pedir,
+    actualizarNombre,
   } as unknown as ReturnType<typeof useSesion>)
   jest.mocked(leerPerfil).mockResolvedValue(perfil)
 })
@@ -66,6 +68,11 @@ it("muestra la identidad guardada y actualiza el resumen tras editar los datos",
   await fireEvent.changeText(screen.getByLabelText("Nombre"), "Alex")
   await fireEvent.press(screen.getByRole("button", { name: "Guardar cambios" }))
   expect(await screen.findByText("Alex Demo")).toBeOnTheScreen()
+  expect(actualizarNombre).toHaveBeenCalledWith({
+    id: perfil.id,
+    nombre: "Alex",
+    apellidos: "Demo",
+  })
   expect(guardarPerfil).toHaveBeenCalledWith(
     pedir,
     expect.objectContaining({ nombre: "Alex", telefono: "+34 600 000 000" }),

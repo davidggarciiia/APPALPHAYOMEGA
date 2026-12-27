@@ -305,3 +305,17 @@ it.each([390, 1200])(
     expect(mockRouter.replace).toHaveBeenCalledWith("/cartera")
   },
 )
+
+it.each([
+  ["Álex", "Martín", "ÁM"],
+  ["José Luis", "Castillo Vega", "JC"],
+  ["María José", null, "MJ"],
+  ["Alex", null, "A"],
+])("usa las mismas iniciales en el avatar para %s %s", async (nombre, apellidos, esperadas) => {
+  jest.mocked(usePathname).mockReturnValue("/")
+  jest.mocked(useSesion).mockReturnValue({
+    estado: { fase: "dentro", usuario: { id: "cliente", rol: "cliente", nombre, apellidos } },
+  } as ReturnType<typeof useSesion>)
+  await render(<Pantalla />)
+  expect(screen.getByRole("button", { name: esperadas + ", tu perfil" })).toBeOnTheScreen()
+})

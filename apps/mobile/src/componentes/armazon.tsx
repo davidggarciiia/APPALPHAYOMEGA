@@ -12,6 +12,7 @@ import {
 import { SafeAreaView } from "react-native-safe-area-context"
 import { AccionHoy, type AccionSesion } from "./accion-hoy"
 import logotipo from "../../assets/logotipo.png"
+import { inicialesDe } from "../lib/iniciales"
 import { useSesion } from "../sesion"
 import { crearEstilos, marca, useTema } from "../tema"
 import { Icono, type NombreIcono } from "./iconos"
@@ -189,12 +190,7 @@ export function Armazon({ children }: { children: ReactNode }): React.JSX.Elemen
     principal === "" && esCliente
       ? `Hola, ${usuario.nombre.split(" ")[0] ?? ""}`
       : (tituloDeRuta(ruta, principal) ?? (esCliente ? "Tu entrenamiento" : "Tu espacio"))
-  const iniciales = usuario.nombre
-    .split(" ")
-    .filter(Boolean)
-    .slice(0, 2)
-    .map((parte) => parte.slice(0, 1).toUpperCase())
-    .join("")
+  const iniciales = inicialesDe(usuario)
   const perfil =
     estado.fase === "dentro" ? (
       <Pressable

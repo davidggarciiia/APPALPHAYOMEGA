@@ -18,6 +18,7 @@ import { Pulsable } from "../src/componentes/pulsable"
 import { TarjetaConsentimiento } from "../src/consentimiento"
 import { EdicionPerfil } from "../src/cuenta/edicion-perfil"
 import { ErrorDePermiso, ErrorDeSesion, leerPerfil } from "../src/lib/api"
+import { inicialesDe } from "../src/lib/iniciales"
 import { useSesion } from "../src/sesion"
 import { alto, espacio, radio, crearEstilos, useTema } from "../src/tema"
 
@@ -34,7 +35,7 @@ function PerfilDeCuenta({ cuenta }: { cuenta: string | null }): React.JSX.Elemen
   const s = useEstilos()
   const { width, fontScale } = useWindowDimensions()
   const compacto = width < 360 || fontScale > 1.3
-  const { salir, pedir } = useSesion()
+  const { salir, pedir, actualizarNombre } = useSesion()
   const router = useRouter()
   const [perfil, setPerfil] = useState<PerfilPropio | null>(null)
   const [fallo, fijarFallo] = useState<"red" | "acceso" | null>(null)
@@ -119,6 +120,7 @@ function PerfilDeCuenta({ cuenta }: { cuenta: string | null }): React.JSX.Elemen
         volver={regresar}
         sinAcceso={sinAcceso}
         alGuardar={(datos) => {
+          actualizarNombre({ id: datos.id, nombre: datos.nombre, apellidos: datos.apellidos })
           setPerfil(datos)
           setEditando(false)
           setGuardado(true)
@@ -126,8 +128,7 @@ function PerfilDeCuenta({ cuenta }: { cuenta: string | null }): React.JSX.Elemen
       />
     )
   const nombreCompleto = [perfil.nombre, perfil.apellidos].filter(Boolean).join(" ")
-  const iniciales =
-    `${perfil.nombre.slice(0, 1)}${perfil.apellidos?.slice(0, 1) ?? ""}`.toUpperCase()
+  const iniciales = inicialesDe(perfil)
   const nacimiento = perfil.fechaNacimiento
     ? new Intl.DateTimeFormat("es-ES", {
         day: "numeric",

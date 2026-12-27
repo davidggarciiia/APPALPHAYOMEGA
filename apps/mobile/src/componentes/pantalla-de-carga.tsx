@@ -152,7 +152,8 @@ export function PantallaDeCarga({
 }
 
 const estilos = StyleSheet.create({
-  cubierta: { backgroundColor: tema.fondo, zIndex: 1000 },
+  // El borde opaco de logo-carga.png es RGB 14, 13, 11. Este fondo evita un recuadro al ajustar la imagen.
+  cubierta: { backgroundColor: "#0E0D0B", zIndex: 1000 },
   // Con absoluteFill a secas, la imagen y el vídeo conservan su tamaño propio en web.
   llena: { position: "absolute", top: 0, left: 0, width: "100%", height: "100%" },
   indicador: { position: "absolute", bottom: 72, alignSelf: "center" },

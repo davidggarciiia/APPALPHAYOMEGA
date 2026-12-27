@@ -550,3 +550,59 @@ it.each([local.id, "20000000-0000-4000-8000-000000000000"])(
     }
   },
 )
+
+it("una edición confirmada actualiza el nombre de la cuenta activa y mantiene el transporte", async () => {
+  const datos = {
+    usuario: {
+      ...local,
+      email: "cliente@example.test",
+      apellidos: null,
+      estado: "activo" as const,
+    },
+    tokenAcceso: "acceso",
+    tokenRefresco: "nuevo",
+  }
+  jest.mocked(refrescarSesion).mockResolvedValue(datos)
+  let sesion: ReturnType<typeof useSesion> | undefined
+  function NombreDeCuenta() {
+    const actual = useSesion()
+    sesion = actual
+    return (
+      <Text>
+        {actual.estado.fase === "dentro"
+          ? [actual.estado.usuario.nombre, actual.estado.usuario.apellidos]
+              .filter(Boolean)
+              .join(" ")
+          : actual.estado.fase}
+      </Text>
+    )
+  }
+  await render(
+    <ProveedorDeSesion>
+      <NombreDeCuenta />
+    </ProveedorDeSesion>,
+  )
+  await screen.findByText("Cliente")
+  const transporte = sesion!.pedir
+  const renombrar = sesion!.actualizarNombre
+  await act(async () => renombrar({ id: "otro", nombre: "No corresponde", apellidos: null }))
+  expect(screen.getByText("Cliente")).toBeOnTheScreen()
+  await act(async () => renombrar({ id: local.id, nombre: "Andrea", apellidos: "Marín" }))
+  expect(screen.getByText("Andrea Marín")).toBeOnTheScreen()
+  expect(sesion!.pedir).toBe(transporte)
+  expect(sesion!.estado).toMatchObject({
+    usuario: { rol: local.rol, email: datos.usuario.email, nombre: "Andrea" },
+    tokenAcceso: datos.tokenAcceso,
+  })
+  expect(guardarTokenRefresco).toHaveBeenCalledTimes(1)
+  await act(async () => sesion!.salir())
+  await screen.findByText("fuera")
+  jest
+    .mocked(iniciarSesion)
+    .mockResolvedValue({ ...datos, usuario: { ...datos.usuario, nombre: "Nuevo acceso" } })
+  await act(async () =>
+    sesion!.entrar({ email: datos.usuario.email, contrasena: "clave de prueba" }),
+  )
+  await act(async () => renombrar({ id: local.id, nombre: "Respuesta anterior", apellidos: null }))
+  expect(screen.getByText("Nuevo acceso")).toBeOnTheScreen()
+})
