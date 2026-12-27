@@ -4,31 +4,17 @@ import { useFocusEffect } from "expo-router"
 import { Platform, Pressable, ScrollView, SectionList, StyleSheet, Text, View } from "react-native"
 import { Modal } from "../componentes/modal"
 import { SafeAreaView } from "react-native-safe-area-context"
-import type {
-  ConfiguracionSeguimiento,
-  DiaDeSeguimiento,
-  Evolucion,
-  ListadoMedidas,
-  Medida,
-  MedioFoto,
-  ProgresionFuerza,
-  ProximaRevision,
-  PruebaFisica,
-  SolicitudFotos,
-} from "@alpha-omega/shared"
+import type { ConfiguracionSeguimiento, Evolucion, Medida, PruebaFisica } from "@alpha-omega/shared"
 import salida from "../../assets/salida.webp"
 import { FotoPortada } from "../componentes/foto-portada"
 import { Dialogo } from "../componentes/dialogo"
 import { Esqueleto, GrupoEsqueletos } from "../componentes/esqueleto"
 import { AvisoDeError, BotonSecundario } from "../componentes/formulario"
-import { hoyAgenda, lunesDeSemana, sumarDias } from "../entrenamiento/fechas"
 import { fechaCorta } from "../entrenamiento/plan/modelo"
 import { crearEstilos } from "../tema"
 import { faltaDe } from "../lib/errores"
 import { ErrorDelServidor } from "../lib/http"
-import type { ApiSeguimiento } from "./api"
-import type { ApiMedios } from "./medios-api"
-import type { ApiEvolucionAvisos, ApiValoracionesCliente } from "./valoraciones-api"
+import { useDatosProgreso, type FuentesDeProgreso } from "./use-datos-progreso"
 import { crearResumenProgreso, type FilaResumenProgreso } from "./resumen-progreso"
 import { resumenDeSemana, miles, suenoLegible } from "./modelo"
 import { ExploradorSerie } from "./explorador-serie"
@@ -43,13 +29,6 @@ import { SolicitudesFotos } from "./solicitudes-fotos"
 import { AnadirMedida, AnadirPrueba } from "./formularios"
 import { ValoracionesCliente } from "./resumen-valoracion"
 
-type Datos = {
-  configuracion: ConfiguracionSeguimiento
-  dias: DiaDeSeguimiento[]
-  medidas: ListadoMedidas
-  fuerza: ProgresionFuerza["ejercicios"]
-  pruebas: PruebaFisica[]
-}
 /** Un registro que el propio cliente puede borrar desde el historial. */
 type RegistroBorrable = { tipo: "medida" | "prueba"; id: string; resumen: string }
 type LineaHistorial = { texto: string; borrar?: RegistroBorrable }
@@ -126,11 +105,7 @@ const textoObjetivo = (objetivo: NonNullable<ConfiguracionSeguimiento["objetivoP
     : base
 }
 
-type Propiedades = {
-  clienteId: string
-  seguimiento: ApiSeguimiento
-  valoraciones?: ApiValoracionesCliente & Pick<ApiEvolucionAvisos, "evolucion">
-  medios?: ApiMedios
+type Propiedades = FuentesDeProgreso & {
   /** Abre directamente las solicitudes de fotos o las valoraciones (enlace de una notificación). */
   abrir?: "fotos" | "valoraciones"
   /** Se avisa al abrir, para que la ruta olvide el parámetro y un enlace igual pueda repetirse. */
@@ -161,21 +136,11 @@ function ProgresoPorCuenta({
   alAbrir,
 }: Propiedades): React.JSX.Element {
   const s = useEstilos()
-  const [datos, setDatos] = useState<Datos | null>(null)
-  const [proxima, setProxima] = useState<ProximaRevision | null>(null)
-  const [evolucion, setEvolucion] = useState<Evolucion | null>(null)
   const [capturando, capturar] = useState(false)
-  const [fotos, setFotos] = useState<MedioFoto[]>([])
   const privacidad = usePrivacidadFotos(!!medios)
   const { ocultar } = privacidad
   // Una visita a otra pantalla también debe cubrir las fotos al volver a esta ruta.
   useFocusEffect(useCallback(() => ocultar, [ocultar]))
-  const [solicitudes, setSolicitudes] = useState<SolicitudFotos[]>([])
-  const [error, setError] = useState("")
-  const [reintentable, setReintentable] = useState(true)
-  const [erroresAdicionales, setErroresAdicionales] = useState<string[]>([])
-  const [cargasAdicionales, setCargasAdicionales] = useState(0)
-  const [intento, setIntento] = useState(0)
   const [anterior, compararAnterior] = useState(false)
   const [abierto, setAbierto] = useState<Abierto | null>(null)
   const [aBorrar, setABorrar] = useState<RegistroBorrable | null>(null)
@@ -187,7 +152,6 @@ function ProgresoPorCuenta({
   const consumido = useRef<string | undefined>(undefined)
   const [solicitudesMontadas, setSolicitudesMontadas] = useState(false)
   // Tras la primera carga, volver a la pantalla recarga en silencio: sin vaciar nada.
-  const cargado = useRef(false)
   const borrandoAhora = useRef(false)
   const atrasValoraciones = useRef<(() => boolean) | null>(null)
   const registrarAtras = useCallback((atras: (() => boolean) | null) => {
@@ -200,143 +164,33 @@ function ProgresoPorCuenta({
     cierreProtegido.current = proteger
   }, [])
   const [formulario, setFormulario] = useState<"medida" | "prueba" | null>(null)
-  const hoy = hoyAgenda()
-  const lunes = lunesDeSemana(hoy)
-
-  useFocusEffect(
-    useCallback(() => {
-      let vigente = true
-      // Primera carga: esqueleto. Después, lo que ya se ve se queda y se renueva al llegar.
-      const inicial = !cargado.current
-      if (inicial) {
-        setDatos(null)
-        setEvolucion(null)
-        setProxima(null)
-        setFotos([])
-        setSolicitudes([])
-        setError("")
-        setReintentable(true)
-        setErroresAdicionales([])
-        setCargasAdicionales((valoraciones ? 1 : 0) + (medios ? 2 : 0))
-      } else setCargasAdicionales(0)
-      const terminarAdicional = (): void => {
-        if (vigente && inicial) setCargasAdicionales((n) => n - 1)
-      }
-      // La pérdida de red permite seguir leyendo. Un permiso retirado invalida
-      // también los detalles abiertos y las respuestas que lleguen después.
-      const sinAcceso = (causa: unknown): boolean => {
-        if (!vigente) return true
-        const falta = faltaDe(causa, "")
-        if (falta.reintentable) return false
-        vigente = false
-        cargado.current = false
-        setDatos(null)
-        setAbierto(null)
-        setEvolucion(null)
-        setProxima(null)
-        setFotos([])
-        setSolicitudes([])
-        setSolicitudesMontadas(false)
-        setFormulario(null)
-        setABorrar(null)
-        setConfirmacion(null)
-        setErroresAdicionales([])
-        setReintentable(false)
-        setError(falta.texto)
-        return true
-      }
-      const fallo = (causa: unknown, texto: string): void => {
-        if (!sinAcceso(causa) && inicial) setErroresAdicionales((e) => [...e, texto])
-      }
-      const acierto = (texto: string): void => {
-        if (vigente) setErroresAdicionales((e) => e.filter((aviso) => aviso !== texto))
-      }
-      const AVISO_COMPOSICION = "No se pudo cargar la composición corporal."
-      const AVISO_FOTOS = "No se pudieron cargar tus fotos."
-      const AVISO_SOLICITUDES = "No se pudieron cargar las solicitudes de fotos."
-      if (valoraciones) {
-        void valoraciones
-          .evolucion(clienteId)
-          .then(
-            (valor) => {
-              if (!vigente) return
-              setEvolucion(valor)
-              acierto(AVISO_COMPOSICION)
-            },
-            (causa: unknown) => fallo(causa, AVISO_COMPOSICION),
-          )
-          .finally(terminarAdicional)
-        // No es imprescindible: si falla, simplemente no se enseña la próxima revisión.
-        void Promise.resolve()
-          .then(() => valoraciones.proximaRevision(clienteId))
-          .then(
-            (valor) => {
-              if (vigente) setProxima(valor)
-            },
-            (causa: unknown) => {
-              sinAcceso(causa)
-            },
-          )
-      }
-      if (medios) {
-        void medios
-          .fotosDeCliente(clienteId)
-          .then(
-            (valor) => {
-              if (!vigente) return
-              setFotos(valor.fotos)
-              acierto(AVISO_FOTOS)
-            },
-            (causa: unknown) => fallo(causa, AVISO_FOTOS),
-          )
-          .finally(terminarAdicional)
-        void medios
-          .solicitudes(clienteId)
-          .then(
-            (valor) => {
-              if (!vigente) return
-              setSolicitudes(valor.solicitudes)
-              acierto(AVISO_SOLICITUDES)
-            },
-            (causa: unknown) => fallo(causa, AVISO_SOLICITUDES),
-          )
-          .finally(terminarAdicional)
-      }
-      void (async () => {
-        try {
-          const lecturas = [
-            seguimiento.configuracion(clienteId),
-            seguimiento.dias(clienteId, sumarDias(lunes, -7), hoy),
-            seguimiento.medidas(clienteId),
-            seguimiento.fuerza(clienteId),
-            seguimiento.pruebas(clienteId),
-          ] as const
-          // Un error de red previo no debe silenciar una retirada de permisos posterior.
-          for (const lectura of lecturas) void lectura.catch(sinAcceso)
-          const [configuracion, dias, medidas, fuerza, pruebas] = await Promise.all(lecturas)
-          if (!vigente) return
-          cargado.current = true
-          setError("")
-          setDatos({
-            configuracion,
-            dias: dias.dias,
-            medidas,
-            fuerza: fuerza.ejercicios,
-            pruebas: pruebas.pruebas,
-          })
-        } catch (causa) {
-          if (!sinAcceso(causa) && inicial) {
-            const falta = faltaDe(causa, "No se pudo cargar tu progreso. Revisa la conexión.")
-            setError(falta.texto)
-            setReintentable(falta.reintentable)
-          }
-        }
-      })()
-      return () => {
-        vigente = false
-      }
-    }, [clienteId, seguimiento, valoraciones, medios, hoy, lunes, intento]),
-  )
+  const cerrarPrivados = useCallback(() => {
+    setAbierto(null)
+    setSolicitudesMontadas(false)
+    capturar(false)
+    ocultar()
+    setFormulario(null)
+    setABorrar(null)
+    setErrorBorrado("")
+    setConfirmacion(null)
+    compararAnterior(false)
+  }, [ocultar])
+  const {
+    datos,
+    setDatos,
+    proxima,
+    evolucion,
+    fotos,
+    setFotos,
+    solicitudes,
+    error,
+    reintentable,
+    erroresAdicionales,
+    cargasAdicionales,
+    recargar,
+    lunes,
+    escribir,
+  } = useDatosProgreso({ clienteId, seguimiento, medios, valoraciones }, cerrarPrivados)
 
   const secciones: Seccion[] = []
   if (datos) {
@@ -718,7 +572,6 @@ function ProgresoPorCuenta({
           !solicitud.medios.some((foto) => foto.vista === vista && foto.estado === "disponible"),
       ),
   )
-  const recargar = (): void => setIntento((n) => n + 1)
   const fotosQueFaltan = pendientes.reduce(
     (total, solicitud) =>
       total +
@@ -786,17 +639,23 @@ function ProgresoPorCuenta({
     setBorrando(true)
     setErrorBorrado("")
     try {
-      try {
-        if (registro.tipo === "medida") await seguimiento.borrarMedida(clienteId, registro.id)
-        else await seguimiento.borrarPrueba(clienteId, registro.id)
-      } catch (causa) {
-        // 404: ya no existe (otro dispositivo o una respuesta perdida). El resultado es el buscado.
-        if (!(causa instanceof ErrorDelServidor && causa.codigo === 404)) throw causa
-      }
-      quitarRegistro(registro)
-      setABorrar(null)
-      confirmar("Registro eliminado.")
-      recargar()
+      await escribir(
+        async () => {
+          try {
+            if (registro.tipo === "medida") await seguimiento.borrarMedida(clienteId, registro.id)
+            else await seguimiento.borrarPrueba(clienteId, registro.id)
+          } catch (causa) {
+            // 404: ya no existe (otro dispositivo o una respuesta perdida). El resultado es el buscado.
+            if (!(causa instanceof ErrorDelServidor && causa.codigo === 404)) throw causa
+          }
+        },
+        () => {
+          quitarRegistro(registro)
+          setABorrar(null)
+          confirmar("Registro eliminado.")
+          recargar()
+        },
+      )
     } catch (causa) {
       setErrorBorrado(faltaDe(causa, "No se pudo eliminar el registro.").texto)
     } finally {
@@ -810,14 +669,14 @@ function ProgresoPorCuenta({
       consumido.current = undefined
       return
     }
-    if (consumido.current === abrir) return
+    if (!reintentable || consumido.current === abrir) return
     if (abrir === "fotos" && medios) setSolicitudesMontadas(true)
     else if (abrir === "valoraciones" && valoraciones)
       setAbierto({ especial: { titulo: "Valoraciones", valoraciones: true } })
     else return
     consumido.current = abrir
     alAbrirActual.current?.()
-  }, [abrir, medios, valoraciones])
+  }, [abrir, medios, valoraciones, reintentable])
   useEffect(() => {
     if (confirmacion === null) return
     const plazo = setTimeout(() => setConfirmacion(null), 5000)
@@ -841,18 +700,13 @@ function ProgresoPorCuenta({
     solicitudesMontadas
   return (
     <View style={s.pantalla}>
-      {error !== "" && (
+      {(error !== "" || erroresAdicionales.length > 0) && (
         <View style={s.aviso}>
-          <AvisoDeError mensaje={error} />
-          {reintentable && <BotonSecundario texto="Reintentar" onPress={recargar} />}
-        </View>
-      )}
-      {erroresAdicionales.length > 0 && (
-        <View style={s.aviso}>
+          {!!error && <AvisoDeError mensaje={error} />}
           {erroresAdicionales.map((e) => (
             <AvisoDeError key={e} mensaje={e} />
           ))}
-          <BotonSecundario texto="Reintentar" onPress={recargar} />
+          {reintentable && <BotonSecundario texto="Reintentar" onPress={recargar} />}
         </View>
       )}
       {!detalle && confirmacion && <Confirmacion texto={confirmacion.texto} />}
@@ -1205,47 +1059,62 @@ function ProgresoPorCuenta({
           </SafeAreaView>
         </Modal>
       )}
-      <AnadirMedida
-        visible={formulario === "medida"}
-        indicadores={datos?.configuracion.indicadores}
-        cerrar={() => setFormulario(null)}
-        registrar={async (medida) => {
-          const nueva = await seguimiento.registrarMedida(clienteId, medida)
-          if (nueva)
-            setDatos((actual) =>
-              actual === null
-                ? actual
-                : {
-                    ...actual,
-                    medidas: {
-                      ...actual.medidas,
-                      medidas: [...actual.medidas.medidas.filter((m) => m.id !== nueva.id), nueva],
-                    },
-                  },
-            )
-          confirmar("Medida guardada.")
-          recargar()
-        }}
-      />
-      <AnadirPrueba
-        visible={formulario === "prueba"}
-        cerrar={() => setFormulario(null)}
-        pruebas={datos?.configuracion.pruebasPrescritas ?? []}
-        registrar={async (prueba) => {
-          const nueva = await seguimiento.registrarPrueba(clienteId, prueba)
-          if (nueva)
-            setDatos((actual) =>
-              actual === null
-                ? actual
-                : {
-                    ...actual,
-                    pruebas: [...actual.pruebas.filter((p) => p.id !== nueva.id), nueva],
-                  },
-            )
-          confirmar("Prueba guardada.")
-          recargar()
-        }}
-      />
+      {datos && (
+        <>
+          <AnadirMedida
+            visible={formulario === "medida"}
+            indicadores={datos?.configuracion.indicadores}
+            cerrar={() => setFormulario(null)}
+            registrar={(medida) =>
+              escribir(
+                () => seguimiento.registrarMedida(clienteId, medida),
+                (nueva) => {
+                  if (nueva)
+                    setDatos((actual) =>
+                      actual === null
+                        ? actual
+                        : {
+                            ...actual,
+                            medidas: {
+                              ...actual.medidas,
+                              medidas: [
+                                ...actual.medidas.medidas.filter((m) => m.id !== nueva.id),
+                                nueva,
+                              ],
+                            },
+                          },
+                    )
+                  confirmar("Medida guardada.")
+                  recargar()
+                },
+              )
+            }
+          />
+          <AnadirPrueba
+            visible={formulario === "prueba"}
+            cerrar={() => setFormulario(null)}
+            pruebas={datos?.configuracion.pruebasPrescritas ?? []}
+            registrar={(prueba) =>
+              escribir(
+                () => seguimiento.registrarPrueba(clienteId, prueba),
+                (nueva) => {
+                  if (nueva)
+                    setDatos((actual) =>
+                      actual === null
+                        ? actual
+                        : {
+                            ...actual,
+                            pruebas: [...actual.pruebas.filter((p) => p.id !== nueva.id), nueva],
+                          },
+                    )
+                  confirmar("Prueba guardada.")
+                  recargar()
+                },
+              )
+            }
+          />
+        </>
+      )}
     </View>
   )
 }

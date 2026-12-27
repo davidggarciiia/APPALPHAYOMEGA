@@ -57,7 +57,7 @@ export type ApiValoraciones = {
     id: string,
     datos: PublicarValoracion,
   ) => Promise<PublicacionValoracion>
-  proximaRevision: (clienteId: string) => Promise<ProximaRevision>
+  proximaRevision: (clienteId: string, signal?: AbortSignal) => Promise<ProximaRevision>
   guardarProximaRevision: (
     clienteId: string,
     datos: GuardarProximaRevision,
@@ -72,7 +72,7 @@ export type ApiValoracionesCliente = {
     desplazamiento?: number,
   ) => Promise<ListadoValoracionesPublicadas>
   leerPublicada: (clienteId: string, id: string) => Promise<ValoracionCliente>
-  proximaRevision: (clienteId: string) => Promise<ProximaRevision>
+  proximaRevision: (clienteId: string, signal?: AbortSignal) => Promise<ProximaRevision>
 }
 
 /**
@@ -80,7 +80,11 @@ export type ApiValoracionesCliente = {
  * entrenador). Leer un aviso no revisa nada.
  */
 export type ApiEvolucionAvisos = {
-  evolucion: (clienteId: string, periodo?: ConsultarEvolucion) => Promise<Evolucion>
+  evolucion: (
+    clienteId: string,
+    periodo?: ConsultarEvolucion,
+    signal?: AbortSignal,
+  ) => Promise<Evolucion>
   avisos: (clienteId: string) => Promise<ListadoAvisosSeguimiento>
   leerAvisos: (clienteId: string, avisoIds: string[]) => Promise<ListadoAvisosSeguimiento>
 }
@@ -123,8 +127,8 @@ export function crearApiValoraciones(
         method: "POST",
         body: JSON.stringify(PublicarValoracionSchema.parse(datos)),
       }),
-    proximaRevision: (clienteId) =>
-      pedir(`${base(clienteId)}/proxima-revision`, ProximaRevisionSchema),
+    proximaRevision: (clienteId, signal) =>
+      pedir(`${base(clienteId)}/proxima-revision`, ProximaRevisionSchema, { signal }),
     guardarProximaRevision: (clienteId, datos) =>
       pedir(`${base(clienteId)}/proxima-revision`, ProximaRevisionSchema, {
         method: "PUT",
@@ -136,13 +140,17 @@ export function crearApiValoraciones(
         ListadoValoracionesPublicadasSchema,
       ),
     leerPublicada: (clienteId, id) => pedir(visita(clienteId, id), ValoracionClienteSchema),
-    evolucion: (clienteId, periodo = {}) => {
+    evolucion: (clienteId, periodo = {}, signal) => {
       const { desde, hasta } = ConsultarEvolucionSchema.parse(periodo)
       const consulta = new URLSearchParams({
         ...(desde && { desde }),
         ...(hasta && { hasta }),
       }).toString()
-      return pedir(`${base(clienteId)}/evolucion${consulta ? `?${consulta}` : ""}`, EvolucionSchema)
+      return pedir(
+        `${base(clienteId)}/evolucion${consulta ? `?${consulta}` : ""}`,
+        EvolucionSchema,
+        { signal },
+      )
     },
     avisos: (clienteId) => pedir(`${base(clienteId)}/avisos`, ListadoAvisosSeguimientoSchema),
     leerAvisos: (clienteId, avisoIds) =>

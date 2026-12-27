@@ -33,9 +33,13 @@ export type ApiMedios = {
   borrar: (medioId: string) => Promise<MedioFoto>
   fotosDeValoracion: (clienteId: string, valoracionId: string) => Promise<ListadoFotos>
   /** Todas las fotos del cliente que puede ver quien pregunta, sin las pendientes. */
-  fotosDeCliente: (clienteId: string) => Promise<ListadoFotos>
+  fotosDeCliente: (clienteId: string, signal?: AbortSignal) => Promise<ListadoFotos>
   vincularFoto: (clienteId: string, valoracionId: string, medioId: string) => Promise<MedioFoto>
-  solicitudes: (clienteId: string, conDirectas?: boolean) => Promise<ListadoSolicitudesFotos>
+  solicitudes: (
+    clienteId: string,
+    conDirectas?: boolean,
+    signal?: AbortSignal,
+  ) => Promise<ListadoSolicitudesFotos>
   revisarDirecta?: (clienteId: string, medioId: string) => Promise<RevisionFotoDirecta>
   pedirFotos: (clienteId: string, datos: CrearSolicitudFotos) => Promise<SolicitudFotos>
   revisarSolicitud: (
@@ -58,7 +62,8 @@ export function crearApiMedios(pedir: PeticionAutenticada): ApiMedios {
       pedir(`${medio(medioId)}/confirmacion`, MedioFotoSchema, { method: "POST" }),
     acceso: (medioId, signal) => pedir(`${medio(medioId)}/acceso`, AccesoMedioSchema, { signal }),
     borrar: (medioId) => pedir(medio(medioId), MedioFotoSchema, { method: "DELETE" }),
-    fotosDeCliente: (clienteId) => pedir(`${cliente(clienteId)}/fotos`, ListadoFotosSchema),
+    fotosDeCliente: (clienteId, signal) =>
+      pedir(`${cliente(clienteId)}/fotos`, ListadoFotosSchema, { signal }),
     fotosDeValoracion: (clienteId, valoracionId) =>
       pedir(
         `${cliente(clienteId)}/valoraciones/${encodeURIComponent(valoracionId)}/fotos`,
@@ -70,10 +75,11 @@ export function crearApiMedios(pedir: PeticionAutenticada): ApiMedios {
         MedioFotoSchema,
         { method: "POST", body: JSON.stringify(VincularFotoSchema.parse({ medioId })) },
       ),
-    solicitudes: (clienteId, conDirectas = false) =>
+    solicitudes: (clienteId, conDirectas = false, signal) =>
       pedir(
         cliente(clienteId) + "/solicitudes-fotos" + (conDirectas ? "?directas=1" : ""),
         ListadoSolicitudesFotosSchema,
+        { signal },
       ),
     revisarDirecta: (clienteId, medioId) =>
       pedir(

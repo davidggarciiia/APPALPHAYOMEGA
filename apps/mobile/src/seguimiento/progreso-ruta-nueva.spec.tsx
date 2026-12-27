@@ -81,7 +81,7 @@ it("la ruta del cliente carga la vista rediseñada con sus datos", async () => {
   await render(<Progreso />)
   expect(await screen.findByRole("button", { name: /^Peso, 80 kg/ })).toBeOnTheScreen()
   expect(screen.queryAllByRole("tab")).toHaveLength(0)
-  expect(mockSeguimiento.medidas).toHaveBeenCalledWith("cliente-a")
+  expect(mockSeguimiento.medidas).toHaveBeenCalledWith("cliente-a", expect.any(AbortSignal))
 })
 
 it("al cambiar de cuenta retira los datos anteriores mientras carga la nueva", async () => {
@@ -107,7 +107,7 @@ it("al cambiar de cuenta retira los datos anteriores mientras carga la nueva", a
   expect(await screen.findByRole("button", { name: /^Peso, 80 kg/ })).toBeOnTheScreen()
   mockCliente = "cliente-b"
   await vista.rerender(<Progreso />)
-  expect(mockSeguimiento.medidas).toHaveBeenCalledWith("cliente-b")
+  expect(mockSeguimiento.medidas).toHaveBeenCalledWith("cliente-b", expect.any(AbortSignal))
   expect(screen.queryByRole("button", { name: /^Peso,/ })).toBeNull()
   expect(screen.queryByText("80")).toBeNull()
 })

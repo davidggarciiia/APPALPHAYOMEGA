@@ -11,7 +11,7 @@ import {
   type SolicitudFotos,
 } from "@alpha-omega/shared"
 
-import { ErrorDeRed, ErrorDelServidor } from "../lib/http"
+import { ErrorDePermiso, ErrorDeRed, ErrorDelServidor } from "../lib/http"
 import type { ApiSeguimiento } from "./api"
 import type { ApiMedios } from "./medios-api"
 import { ProgresoRedisenado } from "./progreso-redisenado"
@@ -545,5 +545,99 @@ describe("botón atrás de Android dentro de una valoración", () => {
     await atras()
     expect(screen.queryByText("Última valoración")).toBeNull()
     expect(screen.getByRole("button", { name: /^Peso,/ })).toBeOnTheScreen()
+  })
+})
+
+describe("actualizaciones interrumpidas en Progreso", () => {
+  it("deja la información leída a la vista y permite volver a comprobar su vigencia", async () => {
+    const e = entorno()
+    await pintar(e)
+    await screen.findByRole("button", { name: /^Peso,/ })
+    e.medidas.mockRejectedValueOnce(new ErrorDeRed())
+    await volverALaPantalla()
+    expect(
+      screen.getByText("No se pudo actualizar. Ves los últimos datos disponibles."),
+    ).toBeOnTheScreen()
+    expect(screen.getByRole("button", { name: /^Peso,/ })).toBeOnTheScreen()
+    await fireEvent.press(screen.getByRole("button", { name: "Reintentar" }))
+    await waitFor(() => expect(e.medidas).toHaveBeenCalledTimes(3))
+    expect(screen.queryByText(/últimos datos disponibles/)).toBeNull()
+  })
+  it("cancela las nueve lecturas al cambiar el foco y vuelve a cancelarlas al salir", async () => {
+    const e = entorno()
+    const medios = {
+      fotosDeCliente: jest.fn(async () => ({ fotos: [] })),
+      solicitudes: jest.fn(async () => ({ solicitudes: [] })),
+    }
+    const valoraciones = {
+      evolucion: jest.fn(async () => ({ series: [] })),
+      proximaRevision: jest.fn(async () => null),
+    }
+    const { unmount } = await pintar(e, {
+      medios: medios as unknown as ApiMedios,
+      valoraciones: valoraciones as unknown as ApiValoracionesCliente &
+        Pick<ApiEvolucionAvisos, "evolucion">,
+    })
+    await screen.findByRole("button", { name: /^Peso,/ })
+    const senales = (i: number) =>
+      [
+        e.configuracion,
+        e.dias,
+        e.medidas,
+        e.fuerza,
+        e.pruebas,
+        medios.fotosDeCliente,
+        medios.solicitudes,
+        valoraciones.evolucion,
+        valoraciones.proximaRevision,
+      ].map((fn) => (fn.mock.calls[i] as unknown as unknown[])?.at(-1) as AbortSignal)
+    const salir = senales(0)
+    expect(salir.map((s) => s?.aborted)).toEqual(Array(9).fill(false))
+    await volverALaPantalla()
+    expect(salir.every((s) => s.aborted)).toBe(true)
+    const renovadas = senales(1)
+    expect(renovadas.every((s) => !s.aborted)).toBe(true)
+    await unmount()
+    expect(renovadas.every((s) => s.aborted)).toBe(true)
+  })
+  it("no reabre una cuenta por un guardado anterior a la retirada del permiso", async () => {
+    const e = entorno()
+    let terminar!: (m: Medida) => void
+    e.registrarMedida.mockImplementationOnce(
+      () =>
+        new Promise<Medida>((resolve) => {
+          terminar = resolve
+        }),
+    )
+    await pintar(e)
+    await fireEvent.press(await screen.findByRole("button", { name: "Añadir medida" }))
+    await fireEvent.changeText(screen.getByLabelText("Peso (kg)"), "75,5")
+    await fireEvent.press(screen.getByRole("button", { name: "Guardar" }))
+    expect(e.registrarMedida).toHaveBeenCalledTimes(1)
+    e.medidas.mockRejectedValueOnce(new ErrorDePermiso())
+    await volverALaPantalla()
+    const aviso = "No tienes permiso para acceder a estos datos."
+    expect(await screen.findByText(aviso)).toBeOnTheScreen()
+    await act(async () => terminar(medidasIniciales()[0]!))
+    expect(e.medidas).toHaveBeenCalledTimes(2)
+    expect(screen.getByText(aviso)).toBeOnTheScreen()
+    expect(screen.queryByText("Medida guardada.")).toBeNull()
+    expect(screen.queryByRole("button", { name: /^Peso,/ })).toBeNull()
+  })
+  it("no deja el historial ni el diálogo abiertos si se retira el acceso al borrar", async () => {
+    const e = entorno()
+    e.borrarMedida.mockRejectedValueOnce(new ErrorDePermiso())
+    await pintar(e)
+    await fireEvent.press(await screen.findByRole("button", { name: /^Peso,/ }))
+    await fireEvent.press(
+      screen.getByRole("button", { name: "Eliminar el registro del 15 sep 2026: 76 kg" }),
+    )
+    await fireEvent.press(await screen.findByRole("button", { name: "Eliminar" }))
+    expect(
+      await screen.findByText("No tienes permiso para acceder a estos datos."),
+    ).toBeOnTheScreen()
+    expect(screen.queryByRole("header", { name: "¿Eliminar este registro?" })).toBeNull()
+    expect(screen.queryByText("15 sep 2026: 76 kg")).toBeNull()
+    expect(screen.queryByRole("button", { name: "Reintentar" })).toBeNull()
   })
 })
