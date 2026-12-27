@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react"
+import { memo, useCallback, useEffect, useRef, useState } from "react"
 import {
   ActivityIndicator,
   FlatList,
@@ -7,13 +7,13 @@ import {
   RefreshControl,
   StyleSheet,
   Text,
-  TextInput,
   useWindowDimensions,
   View,
 } from "react-native"
 import { SafeAreaView } from "react-native-safe-area-context"
 
 import hierro from "../../assets/color/hierro.jpg"
+import { Buscador } from "../componentes/buscador"
 import { FotoPortada } from "../componentes/foto-portada"
 import { Pulsable } from "../componentes/pulsable"
 import { faltaDe, type Falta } from "../lib/errores"
@@ -25,6 +25,8 @@ import { ETIQUETA_DE_GRUPO } from "./grupos"
 import { MiniaturaEjercicio } from "./miniatura-ejercicio"
 import { TecnicaEnLista, useFilaTecnica } from "./tecnica-en-lista"
 
+import { useBusqueda } from "./use-busqueda"
+
 export { ETIQUETA_DE_GRUPO }
 
 /**
@@ -32,9 +34,6 @@ export { ETIQUETA_DE_GRUPO }
  * sigue pidiendo páginas al llegar al final, con un botón por si el gesto no basta.
  */
 const POR_PAGINA = 50
-
-/** Cuánto se espera a que el entrenador deje de teclear antes de preguntar. */
-const ESPERA_DE_BUSQUEDA_MS = 300
 
 type Fase = "cargando" | "listo" | "error"
 
@@ -63,8 +62,7 @@ export function Catalogo({
   const sinCabecera = Platform.OS !== "web" && escribiendo && height < 820
   const compacta = height < 620 || width < 360
   const { abierta, alternar, cerrarTecnica, alMedir, listaTecnica } = useFilaTecnica()
-  const [texto, setTexto] = useState("")
-  const [busqueda, setBusqueda] = useState("")
+  const { texto, consulta: busqueda, cambiar, confirmar, esperando } = useBusqueda()
   const [filtro, setFiltro] = useState<FiltroMuscular>(null)
   const grupo = filtro?.grupoPrincipal ?? filtro?.grupo ?? null
   const [verRetirados, setVerRetirados] = useState(false)
@@ -87,15 +85,13 @@ export function Catalogo({
     sesionCaducada: false,
   })
 
-  useEffect(() => {
-    const reloj = setTimeout(() => {
-      setBusqueda(texto.trim())
-    }, ESPERA_DE_BUSQUEDA_MS)
-
-    return () => {
-      clearTimeout(reloj)
-    }
-  }, [texto])
+  const filtrar = useCallback(
+    (nuevo: FiltroMuscular) => {
+      confirmar()
+      setFiltro(nuevo)
+    },
+    [confirmar],
+  )
 
   useEffect(() => {
     // Una respuesta lenta de una búsqueda anterior llega con `vigente` en falso
@@ -106,6 +102,7 @@ export function Catalogo({
     setActualizando(true)
     setCargandoMas(false)
     setErrorMas(false)
+    if (esperando) return
 
     const control = new AbortController()
     paginaDelCatalogo(
@@ -144,14 +141,14 @@ export function Catalogo({
       paginaPendiente.current?.abort()
       paginaPendiente.current = null
     }
-  }, [api, busqueda, filtro, verRetirados, intento, visita, cerrarTecnica])
+  }, [api, busqueda, filtro, verRetirados, intento, visita, cerrarTecnica, esperando])
 
   const cargarMas = (): void => {
     if (
       paginaPendiente.current ||
       cargandoMas ||
       actualizando ||
-      texto.trim() !== busqueda ||
+      esperando ||
       ejercicios.length >= total
     )
       return
@@ -193,15 +190,14 @@ export function Catalogo({
   const hayFiltroPuesto = busqueda !== "" || grupo !== null
   const recortada = ejercicios.length < total
   const pendiente =
-    actualizando ||
-    texto.trim() !== busqueda ||
-    origen !== JSON.stringify([busqueda, filtro, verRetirados])
+    actualizando || esperando || origen !== JSON.stringify([busqueda, filtro, verRetirados])
 
   const accionesCabecera = (
     <View style={estilos.accionesCabecera}>
       {/* Los retirados no se mezclan con los vigentes: se piden aparte. */}
       <Pressable
         onPress={() => {
+          confirmar()
           setVerRetirados((ver) => !ver)
         }}
         accessibilityRole="button"
@@ -274,44 +270,22 @@ export function Catalogo({
             Ejercicios
           </Text>
         )}
-        <TextInput
-          style={estilos.campo}
-          value={texto}
-          onChangeText={(valor) => setTexto(valor.slice(0, 120))}
-          maxLength={120}
+        <Buscador
+          enFila
+          texto={texto}
+          cambiar={cambiar}
+          confirmar={confirmar}
+          maximo={120}
           placeholder="Buscar ejercicio o material"
-          onFocus={() => fijarEscribiendo(true)}
-          onBlur={() => fijarEscribiendo(false)}
-          placeholderTextColor={tema.textoTenue}
-          accessibilityLabel={Platform.OS === "web" ? "Buscar por nombre" : "Buscar ejercicio"}
-          autoCorrect={false}
-          autoCapitalize="none"
-          returnKeyType="search"
+          alEnfocar={fijarEscribiendo}
+          etiqueta={Platform.OS === "web" ? "Buscar por nombre" : "Buscar ejercicio"}
+          actualizando={fase === "listo" && actualizando && !esperando}
         />
-        {(grupo !== null || texto !== "") && (
-          <Pulsable
-            style={estilos.limpiar}
-            onPress={() => {
-              setTexto("")
-              setBusqueda("")
-              setFiltro(null)
-            }}
-          >
-            <Text style={estilos.enlace}>Limpiar</Text>
-          </Pulsable>
-        )}
-        {fase === "listo" && (actualizando || texto.trim() !== busqueda) && (
-          <ActivityIndicator
-            accessibilityLabel="Actualizando resultados"
-            color={tema.acento}
-            style={estilos.girando}
-          />
-        )}
         {horizontal && accionesCabecera}
       </View>
 
       {/* Doce filtros en vertical se comen media pantalla; en una fila se deslizan. */}
-      <FiltroDeGrupo filtro={filtro} cambiar={setFiltro} margenHorizontal={16} />
+      <FiltroDeGrupo filtro={filtro} cambiar={filtrar} margenHorizontal={16} />
 
       {fase === "cargando" ? (
         <View style={estilos.centrado}>
@@ -374,20 +348,32 @@ export function Catalogo({
               abierta={abierta === item.id && !pendiente}
               alMedir={alMedir}
               pendiente={pendiente}
-              alternar={() => alternar(item.id, index)}
-              onAbrir={() => {
-                onAbrir(item.id)
-              }}
+              indice={index}
+              alternar={alternar}
+              onAbrir={onAbrir}
             />
           )}
           ListEmptyComponent={
-            <Text style={estilos.vacio}>
-              {hayFiltroPuesto
-                ? "Ningún ejercicio coincide con esa búsqueda."
-                : verRetirados
-                  ? "No hay ejercicios retirados."
-                  : "Todavía no hay ejercicios. Crea el primero con «+ Nuevo»."}
-            </Text>
+            pendiente ? undefined : (
+              <View style={estilos.sinResultados}>
+                <Text style={estilos.vacio} accessibilityLiveRegion="polite">
+                  {hayFiltroPuesto
+                    ? "Ningún ejercicio coincide con esa búsqueda."
+                    : verRetirados
+                      ? "No hay ejercicios retirados."
+                      : "Todavía no hay ejercicios. Crea el primero con «+ Nuevo»."}
+                </Text>
+                {grupo ? (
+                  <Pulsable style={estilos.limpiar} onPress={() => filtrar(null)}>
+                    <Text style={estilos.enlace}>Buscar en todos los grupos</Text>
+                  </Pulsable>
+                ) : busqueda ? (
+                  <Text style={estilos.ayuda}>
+                    Prueba con el nombre del material o con una abreviatura como RDL.
+                  </Text>
+                ) : null}
+              </View>
+            )
           }
           ListFooterComponent={
             recortada ? (
@@ -426,7 +412,8 @@ export function Catalogo({
   )
 }
 
-function Fila({
+const Fila = memo(function Fila({
+  indice,
   ejercicio,
   leer,
   alMedir,
@@ -438,10 +425,11 @@ function Fila({
   alMedir: (id: string) => void
   abierta: boolean
   pendiente: boolean
-  alternar: () => void
+  indice: number
+  alternar: (id: string, indice: number) => void
   ejercicio: EntradaCatalogo
   leer: ApiDeCatalogo["leer"]
-  onAbrir: () => void
+  onAbrir: (id: string) => void
 }): React.JSX.Element {
   const estilos = useEstilos()
   const principal = ETIQUETA_DE_GRUPO[ejercicio.grupoPrincipal]
@@ -463,7 +451,7 @@ function Fila({
             retirado && estilos.filaApagada,
             pressed && estilos.filaPulsada,
           ]}
-          onPress={onAbrir}
+          onPress={() => onAbrir(ejercicio.id)}
           disabled={pendiente}
           // Un lector de pantalla lee la fila de una vez y no en trozos sueltos.
           accessible
@@ -488,7 +476,7 @@ function Fila({
             accessibilityState={{ expanded: abierta }}
             aria-expanded={abierta}
             accessibilityLabel={(abierta ? "Cerrar técnica de " : "Técnica de ") + ejercicio.nombre}
-            onPress={alternar}
+            onPress={() => alternar(ejercicio.id, indice)}
             disabled={pendiente}
           >
             <Text style={estilos.enlace}>{abierta ? "Cerrar" : "Técnica"}</Text>
@@ -498,14 +486,14 @@ function Fila({
       {abierta && (
         <View style={estilos.detalle}>
           <TecnicaEnLista ejercicio={ejercicio} leer={leer} alMedir={alMedir} />
-          <Pulsable style={estilos.limpiar} onPress={onAbrir}>
+          <Pulsable style={estilos.limpiar} onPress={() => onAbrir(ejercicio.id)}>
             <Text style={estilos.enlace}>Editar ejercicio</Text>
           </Pulsable>
         </View>
       )}
     </View>
   )
-}
+})
 
 const useEstilos = crearEstilos(({ tema }) =>
   StyleSheet.create({
@@ -549,20 +537,6 @@ const useEstilos = crearEstilos(({ tema }) =>
     limpiar: { minHeight: 44, justifyContent: "center", paddingHorizontal: 4, alignSelf: "center" },
     enlace: { fontFamily: tema.fuenteSemi, fontSize: 14, color: tema.acento },
     buscador: { flexDirection: "row", alignItems: "center", paddingHorizontal: 16, gap: 10 },
-    campo: {
-      flex: 1,
-      minWidth: 0,
-      backgroundColor: tema.superficie,
-      borderColor: tema.borde,
-      borderWidth: 1,
-      borderRadius: 14,
-      color: tema.texto,
-      fontSize: 15,
-      paddingHorizontal: 12,
-      paddingVertical: 12,
-      minHeight: 44,
-    },
-    girando: { width: 20 },
     lista: { paddingHorizontal: 16, paddingBottom: 24, flexGrow: 1 },
     pendiente: { opacity: 0.62 },
     fila: { borderBottomWidth: StyleSheet.hairlineWidth, borderColor: tema.borde },
@@ -595,6 +569,14 @@ const useEstilos = crearEstilos(({ tema }) =>
     },
     centrado: { flex: 1, alignItems: "center", justifyContent: "center", padding: 24 },
     aviso: { fontFamily: tema.fuenteTexto, color: tema.texto, fontSize: 15, textAlign: "center" },
+    sinResultados: { alignItems: "center", paddingHorizontal: 16 },
+    ayuda: {
+      fontSize: 14,
+      lineHeight: 21,
+      color: tema.textoSecundario,
+      textAlign: "center",
+      fontFamily: tema.fuenteTexto,
+    },
     vacio: {
       fontFamily: tema.fuenteTexto,
       color: tema.textoTenue,

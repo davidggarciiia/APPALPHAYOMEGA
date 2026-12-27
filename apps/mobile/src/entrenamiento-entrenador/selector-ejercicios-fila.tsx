@@ -1,12 +1,16 @@
+import { memo } from "react"
 import { Platform, Pressable, StyleSheet, Text, View } from "react-native"
 import type { ApiDeCatalogo, EntradaCatalogo } from "../catalogo-ejercicios/api"
 import { ETIQUETA_DE_GRUPO } from "../catalogo-ejercicios/grupos"
 import { MiniaturaEjercicio } from "../catalogo-ejercicios/miniatura-ejercicio"
 import { TecnicaEnLista } from "../catalogo-ejercicios/tecnica-en-lista"
+import { ConfirmarSeleccion } from "../componentes/confirmar-seleccion"
 import { Icono } from "../componentes/iconos"
 import { alto, crearEstilos, radio, useTema } from "../tema"
 
-export function FilaSelector({
+export const FilaSelector = memo(function FilaSelector({
+  indice,
+  pendiente,
   ejercicio,
   leer,
   alMedir,
@@ -24,8 +28,10 @@ export function FilaSelector({
   completa: boolean
   alMedir: (id: string) => void
   abierta: boolean
-  alternar: () => void
-  anadir: () => void
+  indice: number
+  pendiente: boolean
+  alternar: (id: string, indice: number) => void
+  anadir: (ejercicio: EntradaCatalogo) => void
 }): React.JSX.Element {
   const s = useEstilos()
   const { tema } = useTema()
@@ -45,15 +51,21 @@ export function FilaSelector({
           }
           accessibilityHint={`Grupo: ${grupo}`}
           accessibilityValue={marca ? { text: veces > 0 ? `Añadido ${veces}` : marca } : undefined}
-          disabled={completa}
-          onPress={anadir}
-          style={({ pressed }) => [s.anadir, pressed && s.presionado, completa && s.completa]}
+          disabled={completa || pendiente}
+          onPress={() => anadir(ejercicio)}
+          style={({ pressed }) => [
+            s.anadir,
+            pressed && s.presionado,
+            (completa || pendiente) && s.completa,
+          ]}
         >
           <View aria-hidden>
             <MiniaturaEjercicio nombre={nombre} grupo={ejercicio.grupoPrincipal} compacta />
             <View style={[s.mas, veces > 0 && s.elegido]}>
               {veces > 0 ? (
-                <Icono nombre="hecho" tamano={14} color={tema.sobreAcento} />
+                <ConfirmarSeleccion key={veces}>
+                  <Icono nombre="hecho" tamano={14} color={tema.sobreAcento} />
+                </ConfirmarSeleccion>
               ) : (
                 <>
                   <View style={s.signo} />
@@ -77,12 +89,13 @@ export function FilaSelector({
           </View>
         </Pressable>
         <Pressable
-          style={({ pressed }) => [s.tecnica, pressed && s.presionado]}
+          style={({ pressed }) => [s.tecnica, pressed && s.presionado, pendiente && s.completa]}
           accessibilityRole="button"
           accessibilityLabel={(abierta ? "Cerrar técnica de " : "Técnica de ") + nombre}
           accessibilityState={{ expanded: abierta }}
           aria-expanded={abierta}
-          onPress={alternar}
+          disabled={pendiente}
+          onPress={() => alternar(ejercicio.id, indice)}
         >
           <Text style={s.enlace}>{abierta ? "Cerrar" : "Técnica"}</Text>
         </Pressable>
@@ -94,7 +107,7 @@ export function FilaSelector({
       )}
     </View>
   )
-}
+})
 
 const useEstilos = crearEstilos(({ tema, tipo }) =>
   StyleSheet.create({

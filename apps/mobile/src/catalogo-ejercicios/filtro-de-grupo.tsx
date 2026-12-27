@@ -1,8 +1,9 @@
-import { useState } from "react"
+import { memo, useState } from "react"
 import { Keyboard, Platform, Pressable, ScrollView, StyleSheet, Text, View } from "react-native"
 import Svg, { Circle, Path } from "react-native-svg"
 import { GRUPOS_MUSCULARES, type GrupoMuscular } from "@alpha-omega/shared"
 
+import { Aparicion } from "../componentes/aparicion"
 import { Hoja } from "../componentes/hoja"
 import { Pulsable } from "../componentes/pulsable"
 import { crearEstilos, useTema } from "../tema"
@@ -19,7 +20,7 @@ export type FiltroMuscular =
  * pantalla Ejercicios y el selector del constructor. Con más de mil ejercicios, buscar
  * por nombre no basta.
  */
-export function FiltroDeGrupo({
+export const FiltroDeGrupo = memo(function FiltroDeGrupo({
   filtro,
   cambiar,
   abrirMapa,
@@ -105,11 +106,27 @@ export function FiltroDeGrupo({
         </ScrollView>
       </View>
       {grupo && (
-        <View style={[estilos.nivel, { paddingHorizontal: margenHorizontal }]}>
-          <Text style={estilos.textoFiltro}>
-            {ETIQUETA_DE_GRUPO[grupo]}
-            {principal ? " · principal" : ""}
-          </Text>
+        <Aparicion style={[estilos.nivel, { paddingHorizontal: margenHorizontal }]}>
+          <Pulsable
+            style={estilos.quitar}
+            accessibilityLabel={"Quitar filtro de " + ETIQUETA_DE_GRUPO[grupo]}
+            onPress={() => cambiar(null)}
+          >
+            <Text style={estilos.textoFiltro}>
+              {ETIQUETA_DE_GRUPO[grupo]}
+              {principal ? " · principal" : ""}
+            </Text>
+            <View aria-hidden>
+              <Svg width={15} height={15} viewBox="0 0 16 16">
+                <Path
+                  d="M4 4l8 8m-8 0 8-8"
+                  stroke={tema.textoTenue}
+                  strokeWidth={1.8}
+                  strokeLinecap="round"
+                />
+              </Svg>
+            </View>
+          </Pulsable>
           <Pulsable
             style={estilos.incluir}
             accessibilityLabel={alcance + " de " + ETIQUETA_DE_GRUPO[grupo]}
@@ -117,7 +134,7 @@ export function FiltroDeGrupo({
           >
             <Text style={estilos.textoMapa}>{alcance}</Text>
           </Pulsable>
-        </View>
+        </Aparicion>
       )}
       {mostrar !== null && (
         <Hoja visible={mostrar} titulo="Mapa muscular" alCerrar={() => abrir(false)}>
@@ -134,7 +151,7 @@ export function FiltroDeGrupo({
       )}
     </View>
   )
-}
+})
 
 function Ficha({
   texto,
@@ -170,6 +187,7 @@ const useEstilos = crearEstilos(({ tema }) =>
     mapa: { flexDirection: "row", alignItems: "center", gap: 4, paddingHorizontal: 12 },
     mapaActivo: { backgroundColor: tema.acentoSuave, borderColor: tema.acento },
     textoMapa: { fontFamily: tema.fuenteBoton, fontSize: 13, color: tema.acento },
+    quitar: { flexDirection: "row", alignItems: "center", gap: 6, minHeight: 44 },
     incluir: { justifyContent: "center" },
     nivel: {
       flexDirection: "row",

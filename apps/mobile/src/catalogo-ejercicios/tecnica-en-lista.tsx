@@ -1,6 +1,7 @@
 import type { Ejercicio } from "@alpha-omega/shared"
 import { useCallback, useEffect, useRef, useState, type RefObject } from "react"
 import { type FlatList, Text, View } from "react-native"
+import { Aparicion } from "../componentes/aparicion"
 import { useMovimientoReducido } from "../componentes/movimiento"
 
 import { BotonEnlace } from "../componentes/formulario"
@@ -36,22 +37,28 @@ export function useFilaTecnica(): {
     abrir(null)
   }, [cancelar])
 
-  const alternar = (id: string, indice: number) => {
-    if (abierta === id) return cerrarTecnica()
-    destino.current = { id, indice }
-    abrir(id)
-  }
+  const alternar = useCallback(
+    (id: string, indice: number) => {
+      if (abierta === id) return cerrarTecnica()
+      destino.current = { id, indice }
+      abrir(id)
+    },
+    [abierta, cerrarTecnica],
+  )
 
-  const alMedir = (id: string) => {
-    const fila = destino.current
-    if (!fila || fila.id !== id) return
-    // FlatList actualiza los tamaños de las celdas al terminar este layout.
-    requestAnimationFrame(() => {
-      if (destino.current !== fila || !ref.current) return
-      cancelar()
-      ref.current.scrollToIndex({ index: fila.indice, animated: !reducido })
-    })
-  }
+  const alMedir = useCallback(
+    (id: string) => {
+      const fila = destino.current
+      if (!fila || fila.id !== id) return
+      // FlatList actualiza los tamaños de las celdas al terminar este layout.
+      requestAnimationFrame(() => {
+        if (destino.current !== fila || !ref.current) return
+        cancelar()
+        ref.current.scrollToIndex({ index: fila.indice, animated: !reducido })
+      })
+    },
+    [cancelar, reducido],
+  )
   return {
     abierta,
     alternar,
@@ -71,7 +78,9 @@ export function TecnicaEnLista({ ejercicio, leer, alMedir }: Props): React.JSX.E
   if ("instrucciones" in ejercicio) {
     return (
       <View onLayout={() => alMedir?.(ejercicio.id)}>
-        <TecnicaEjercicio ejercicio={ejercicio} />
+        <Aparicion>
+          <TecnicaEjercicio ejercicio={ejercicio} />
+        </Aparicion>
       </View>
     )
   }
@@ -106,7 +115,9 @@ function FichaBajoDemanda({
   if (ficha)
     return (
       <View key="ficha" onLayout={() => alMedir?.(id)}>
-        <TecnicaEjercicio ejercicio={ficha} />
+        <Aparicion>
+          <TecnicaEjercicio ejercicio={ficha} />
+        </Aparicion>
       </View>
     )
   return (

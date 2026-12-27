@@ -282,7 +282,7 @@ describe("constructor móvil (D5)", () => {
     await fireEvent.press(screen.getByRole("button", { name: "Añadir Press banca" }))
     // La hoja sigue abierta, con la confirmación a la vista, y los dos ya están en el día.
     expect(screen.getByLabelText("Buscar ejercicio para añadir")).toBeOnTheScreen()
-    expect(screen.getByText("«Press banca» añadido. 2 ejercicios añadidos.")).toBeOnTheScreen()
+    expect(screen.getByText("2 · Press banca")).toBeOnTheScreen()
     expect(screen.getAllByRole("button", { name: "Press banca: editar detalles" })).toHaveLength(2)
     await fireEvent.press(screen.getByRole("button", { name: "Hecho" }))
     await esperarCierreHoja()
@@ -294,6 +294,7 @@ describe("constructor móvil (D5)", () => {
     await prepararConstructor()
     await fireEvent.press(await screen.findByRole("button", { name: "Añadir ejercicio" }))
     await fireEvent.changeText(await screen.findByLabelText("Buscar ejercicio para añadir"), "remo")
+    await waitFor(() => expect(screen.getByRole("button", { name: "Añadir Remo" })).toBeEnabled())
     await fireEvent.press(await screen.findByRole("button", { name: "Añadir Remo" }))
     await fireEvent.press(screen.getByRole("button", { name: "Abrir mapa muscular" }))
     expect(screen.getByRole("header", { name: "Mapa muscular" })).toBeOnTheScreen()
@@ -338,6 +339,27 @@ describe("constructor móvil (D5)", () => {
     }
   })
 
+  it("deshace solo la última incorporación aunque el mismo ejercicio ya estuviese en el plan", async () => {
+    await prepararConstructor()
+    await completarDia()
+    await fireEvent.press(screen.getAllByRole("button", { name: "Añadir ejercicio" })[0]!)
+    const anadir = await screen.findByRole("button", { name: "Añadir Press banca" })
+    await fireEvent.press(anadir)
+    await fireEvent.press(anadir)
+    expect(screen.getAllByRole("button", { name: "Press banca: editar detalles" })).toHaveLength(3)
+    const etiqueta = "Deshacer última incorporación de Press banca"
+    await fireEvent.press(screen.getByLabelText(etiqueta))
+    expect(screen.queryByLabelText(etiqueta)).toBeNull()
+    expect(screen.getAllByRole("button", { name: "Press banca: editar detalles" })).toHaveLength(2)
+    expect(screen.getByLabelText("Buscar ejercicio para añadir")).toBeOnTheScreen()
+    await fireEvent.press(screen.getByLabelText("Añadir Remo"))
+    await fireEvent.press(screen.getByRole("button", { name: "Revisar orden" }))
+    await fireEvent.press(screen.getByLabelText("Subir Remo, posición 2"))
+    expect(screen.getByText("Remo · posición 1 de 2")).toBeOnTheScreen()
+    await fireEvent.press(screen.getByText("Seguir añadiendo"))
+    expect(screen.queryByText("Deshacer")).toBeNull()
+  })
+
   it("revisa el orden y quita solo una copia nueva sin tocar la que ya estaba", async () => {
     await prepararConstructor()
     await completarDia()
@@ -363,6 +385,7 @@ describe("constructor móvil (D5)", () => {
     await fireEvent.press(await screen.findByRole("button", { name: "Añadir ejercicio" }))
     const campo = await screen.findByLabelText("Buscar ejercicio para añadir")
     await fireEvent.changeText(campo, "remo")
+    await waitFor(() => expect(screen.getByRole("button", { name: "Añadir Remo" })).toBeEnabled())
     await fireEvent.press(await screen.findByRole("button", { name: "Añadir Remo" }))
     await fireEvent.press(screen.getByRole("button", { name: "Revisar orden" }))
     await fireEvent.press(screen.getByRole("button", { name: "Quitar Remo, posición 1" }))

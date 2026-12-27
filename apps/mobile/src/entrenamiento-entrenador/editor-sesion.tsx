@@ -1,3 +1,5 @@
+import Animated from "react-native-reanimated"
+import { useOrdenAnimado } from "../componentes/orden-animado"
 import { useMemo, useState } from "react"
 import { Text, View, StyleSheet, useWindowDimensions, Keyboard, Platform } from "react-native"
 import type { ApiDeCatalogo } from "../catalogo-ejercicios/api"
@@ -101,6 +103,7 @@ function FilaEjercicio({
   total,
   abrir,
   ordenar,
+  orden,
   mover,
 }: {
   ejercicio: EjercicioEditable
@@ -108,6 +111,7 @@ function FilaEjercicio({
   total: number
   abrir: () => void
   ordenar: boolean
+  orden: ReturnType<typeof useOrdenAnimado>
   mover: (direccion: -1 | 1) => void
 }): React.JSX.Element {
   const { tema } = useTema()
@@ -117,7 +121,7 @@ function FilaEjercicio({
   const numero = indice + 1
   const contenido = (
     <>
-      {ejercicio.grupoPrincipal && !ordenar && (
+      {ejercicio.grupoPrincipal && (
         <MiniaturaEjercicio nombre={ejercicio.nombre} grupo={ejercicio.grupoPrincipal} compacta />
       )}
       <View style={s.datos}>
@@ -130,27 +134,35 @@ function FilaEjercicio({
   )
   if (ordenar) {
     return (
-      <View style={s.fila}>
-        {contenido}
-        {([-1, 1] as const).map((direccion) => {
-          const bloqueado = indice + direccion < 0 || indice + direccion >= total
-          return (
-            <Pulsable
-              key={direccion}
-              disabled={bloqueado}
-              style={s.orden}
-              accessibilityLabel={
-                (direccion < 0 ? "Subir " : "Bajar ") + ejercicio.nombre + ", posición " + numero
-              }
-              onPress={() => mover(direccion)}
-            >
-              <Text style={[s.flecha, bloqueado && s.tenue]} aria-hidden>
-                {direccion < 0 ? "↑" : "↓"}
-              </Text>
-            </Pulsable>
-          )
-        })}
-      </View>
+      <Animated.View
+        style={[s.fila, s.modoOrden, orden.frente(ejercicio.id)]}
+        layout={orden.transicion}
+      >
+        <View style={s.identidadOrden}>{contenido}</View>
+        <View style={s.accionesOrden}>
+          {([-1, 1] as const).map((direccion) => {
+            const bloqueado = indice + direccion < 0 || indice + direccion >= total
+            return (
+              <Pulsable
+                key={direccion}
+                disabled={bloqueado}
+                style={s.orden}
+                accessibilityLabel={
+                  (direccion < 0 ? "Subir " : "Bajar ") + ejercicio.nombre + ", posición " + numero
+                }
+                onPress={() => {
+                  orden.destacar(ejercicio.id)
+                  mover(direccion)
+                }}
+              >
+                <Text style={[s.flecha, bloqueado && s.tenue]} aria-hidden>
+                  {direccion < 0 ? "↑" : "↓"}
+                </Text>
+              </Pulsable>
+            )
+          })}
+        </View>
+      </Animated.View>
     )
   }
   return (
@@ -190,6 +202,7 @@ export function EditorSesion({
   const e = valor.ejercicios[indice]
   const cuantos = valor.ejercicios.length
   const verOrden = cuantos > 1 && ordenar
+  const orden = useOrdenAnimado(verOrden)
   function quitar(ejercicio: EjercicioEditable): void {
     guardar({ ejercicio, indice })
     elegir(null)
@@ -242,6 +255,7 @@ export function EditorSesion({
               indice={i}
               total={cuantos}
               ordenar={verOrden}
+              orden={orden}
               abrir={() => {
                 Keyboard.dismiss()
                 elegir(ejercicio.id)
@@ -320,6 +334,17 @@ const useEstilos = crearEstilos(({ tema, tipo }) =>
       borderBottomWidth: StyleSheet.hairlineWidth,
       borderColor: tema.borde,
     },
+    modoOrden: { flexWrap: "wrap" },
+    identidadOrden: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 9,
+      flexGrow: 1,
+      flexBasis: 176,
+      minWidth: 0,
+      maxWidth: "100%",
+    },
+    accionesOrden: { flexDirection: "row", alignItems: "center", gap: 9, marginLeft: "auto" },
     datos: { flex: 1, minWidth: 0, gap: 5 },
     nombre: { fontFamily: tema.fuenteBoton, fontSize: 16, color: tema.texto },
     detalle: { ...tipo.secundario, flexShrink: 1, fontSize: 13 },

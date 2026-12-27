@@ -1,10 +1,14 @@
+import type { GrupoMuscular } from "@alpha-omega/shared"
+import Animated from "react-native-reanimated"
+import { MiniaturaEjercicio } from "../catalogo-ejercicios/miniatura-ejercicio"
+import { useOrdenAnimado } from "../componentes/orden-animado"
 import { ScrollView, StyleSheet, Text, View } from "react-native"
 
 import { Pulsable } from "../componentes/pulsable"
 import { crearEstilos, radio } from "../tema"
 
 /** id pertenece a la prescripción. Dos copias del mismo ejercicio tienen ids distintos. */
-type Prescrito = { id: string; ejercicioId: string; nombre: string }
+type Prescrito = { id: string; ejercicioId: string; nombre: string; grupoPrincipal?: GrupoMuscular }
 
 export type EdicionSeleccion = {
   destino?: string
@@ -16,25 +20,33 @@ export type EdicionSeleccion = {
 
 export function OrdenAnadidos({
   seleccion,
+  destino,
   quitar,
   mover,
 }: {
+  destino?: string
   seleccion: readonly Prescrito[]
   quitar: EdicionSeleccion["quitar"]
   mover: EdicionSeleccion["mover"]
 }): React.JSX.Element {
   const s = useEstilos()
+  const orden = useOrdenAnimado()
   return (
     <ScrollView style={s.lista} keyboardShouldPersistTaps="handled">
-      <Text accessibilityRole="header" style={s.titulo}>
+      <Text accessibilityRole="header" aria-level={2} style={s.titulo}>
         Revisar orden
       </Text>
-      <Text style={s.ayuda}>Solo puedes cambiar los ejercicios que acabas de añadir.</Text>
-      {seleccion.map(({ id, nombre }, i) => (
-        <View key={id} style={s.fila}>
-          <Text style={s.nombre}>
-            {i + 1} · {nombre}
-          </Text>
+      <Text style={s.ayuda}>
+        {destino ? "Nuevos en " + destino : "Ejercicios que acabas de añadir"}
+      </Text>
+      {seleccion.map(({ id, nombre, grupoPrincipal }, i) => (
+        <Animated.View key={id} style={[s.fila, orden.frente(id)]} layout={orden.transicion}>
+          <View style={s.identidad}>
+            <MiniaturaEjercicio nombre={nombre} grupo={grupoPrincipal} compacta />
+            <Text style={s.nombre}>
+              {i + 1} · {nombre}
+            </Text>
+          </View>
           <View style={s.acciones}>
             {([-1, 1] as const).map((direccion) => {
               const desactivado = i + direccion < 0 || i + direccion >= seleccion.length
@@ -44,7 +56,10 @@ export function OrdenAnadidos({
                   style={s.boton}
                   disabled={desactivado}
                   accessibilityLabel={`${direccion === -1 ? "Subir" : "Bajar"} ${nombre}, posición ${i + 1}`}
-                  onPress={() => mover(id, direccion)}
+                  onPress={() => {
+                    orden.destacar(id)
+                    mover(id, direccion)
+                  }}
                 >
                   <Text aria-hidden style={[s.flecha, desactivado && s.inactiva]}>
                     {direccion === -1 ? "↑" : "↓"}
@@ -60,7 +75,7 @@ export function OrdenAnadidos({
               <Text style={s.quitar}>Quitar</Text>
             </Pulsable>
           </View>
-        </View>
+        </Animated.View>
       ))}
     </ScrollView>
   )
@@ -81,12 +96,26 @@ const useEstilos = crearEstilos(({ tema, tipo }) =>
       borderBottomWidth: StyleSheet.hairlineWidth,
       borderColor: tema.borde,
     },
-    acciones: { flexDirection: "row", alignItems: "center", gap: 6, flexWrap: "wrap" },
+    identidad: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 10,
+      flexGrow: 1,
+      flexBasis: 172,
+      minWidth: 0,
+      maxWidth: "100%",
+    },
+    acciones: {
+      flexDirection: "row",
+      marginLeft: "auto",
+      alignItems: "center",
+      gap: 6,
+      flexWrap: "wrap",
+    },
     nombre: {
       ...tipo.fila,
       color: tema.texto,
-      flexGrow: 1,
-      flexBasis: 120,
+      flex: 1,
       minWidth: 0,
       maxWidth: "100%",
     },

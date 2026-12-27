@@ -1,3 +1,5 @@
+import Animated from "react-native-reanimated"
+import { useOrdenAnimado } from "../../componentes/orden-animado"
 import { useEffect, useRef, useState } from "react"
 import {
   Keyboard,
@@ -182,6 +184,11 @@ export function TablaPrincipal({
   const { width, fontScale } = useWindowDimensions()
   const grande = fontScale > 1.25 || width < 310
   const directa = ancha && !grande
+  const orden = useOrdenAnimado(directa || opciones !== null)
+  const desplazar = (id: string, cambio: number) => {
+    orden.destacar(id)
+    mover(id, cambio)
+  }
   return (
     <View style={s.tabla}>
       {ejercicios.map((e, n) => {
@@ -202,11 +209,12 @@ export function TablaPrincipal({
           ],
         ]
         return (
-          <View
+          <Animated.View
+            layout={orden.transicion}
             key={e.id}
             testID={`ejercicio-constructor-${e.id}`}
 
-            style={[s.renglon, activo && s.renglonActivo]}
+            style={[s.renglon, orden.frente(e.id), activo && s.renglonActivo]}
           >
             <View style={s.lineaNombre}>
               <Pressable
@@ -233,7 +241,7 @@ export function TablaPrincipal({
                   e={e}
                   n={n}
                   total={ejercicios.length}
-                  mover={mover}
+                  mover={desplazar}
                   quitar={quitar}
                   directa
                 />
@@ -255,7 +263,7 @@ export function TablaPrincipal({
                 e={e}
                 n={n}
                 total={ejercicios.length}
-                mover={mover}
+                mover={desplazar}
                 quitar={(id) => {
                   mostrar(null)
                   quitar(id)
@@ -298,7 +306,7 @@ export function TablaPrincipal({
                 </View>
               ))}
             </View>
-          </View>
+          </Animated.View>
         )
       })}
     </View>

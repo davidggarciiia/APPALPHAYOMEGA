@@ -16,7 +16,7 @@ import type { PeticionAutenticada } from "../lib/peticion-autenticada"
 import { alto, espacio, radio, crearEstilos, useTema } from "../tema"
 import { ACTIVACIONES_POR_PAGINA, cargarTrabajo, type TrabajoEntrenador } from "./cargar-trabajo"
 import { Actualizar } from "./actualizar"
-import { BuscadorClientes } from "./buscador-clientes"
+import { Buscador } from "../componentes/buscador"
 import { CabeceraEntrenador } from "./cabecera-entrenador"
 import { TarjetaCliente } from "./tarjeta-cliente"
 import { Activaciones } from "./activaciones"
@@ -302,7 +302,8 @@ export function InicioEntrenador({
                   )}
                   <View style={[s.filaTitulo, preparando && s.sinBorde]}>
                     {hayBuscador ? (
-                      <BuscadorClientes
+                      <Buscador
+                        placeholder="Buscar cliente"
                         enFila
                         etiqueta="Buscar cliente por nombre"
                         texto={busqueda}

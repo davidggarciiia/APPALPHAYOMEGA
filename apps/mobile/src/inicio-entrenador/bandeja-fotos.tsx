@@ -7,7 +7,7 @@ import { Aviso } from "../componentes/aviso"
 import { BotonSecundario } from "../componentes/botones"
 import { Esqueleto, GrupoEsqueletos } from "../componentes/esqueleto"
 import { FotoPortada } from "../componentes/foto-portada"
-import { BuscadorClientes } from "./buscador-clientes"
+import { Buscador } from "../componentes/buscador"
 import { Icono } from "../componentes/iconos"
 import { Pulsable } from "../componentes/pulsable"
 import { hoyAgenda } from "../entrenamiento/fechas"
@@ -163,7 +163,9 @@ export function BandejaFotosEntrenador({
             ))}
             {subrayado.linea}
           </View>
-          <BuscadorClientes
+          <Buscador
+            placeholder="Buscar cliente"
+            etiqueta="Buscar cliente"
             texto={texto}
             cambiar={(t) => {
               buscar(t)

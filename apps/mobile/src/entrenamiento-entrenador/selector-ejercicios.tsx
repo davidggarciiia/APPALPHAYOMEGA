@@ -1,13 +1,5 @@
-import { useEffect, useRef, useState } from "react"
-import {
-  ActivityIndicator,
-  FlatList,
-  Keyboard,
-  ScrollView,
-  StyleSheet,
-  Text,
-  View,
-} from "react-native"
+import { useCallback, useEffect, useRef, useState } from "react"
+import { FlatList, Keyboard, ScrollView, StyleSheet, Text, View } from "react-native"
 import {
   paginaDelCatalogo,
   type ApiDeCatalogo,
@@ -17,10 +9,13 @@ import { FiltroDeGrupo, type FiltroMuscular } from "../catalogo-ejercicios/filtr
 import { useFilaTecnica } from "../catalogo-ejercicios/tecnica-en-lista"
 import { MapaMuscular } from "../catalogo-ejercicios/mapa-muscular"
 import { ETIQUETA_DE_GRUPO } from "../catalogo-ejercicios/grupos"
-import { AvisoDeError, BotonSecundario, Campo } from "../componentes/formulario"
+import { useBusqueda } from "../catalogo-ejercicios/use-busqueda"
+import { Aparicion } from "../componentes/aparicion"
+import { Buscador } from "../componentes/buscador"
+import { AvisoDeError, BotonSecundario } from "../componentes/formulario"
 import { Pulsable } from "../componentes/pulsable"
 import { normalizar } from "../lib/busqueda"
-import { crearEstilos, radio, useTema } from "../tema"
+import { crearEstilos, radio } from "../tema"
 import { FilaSelector } from "./selector-ejercicios-fila"
 import { OrdenAnadidos, type EdicionSeleccion } from "./selector-ejercicios-orden"
 
@@ -55,18 +50,30 @@ export function SelectorEjercicios({
   prescritos?: readonly { ejercicioId: string }[]
 }): React.JSX.Element {
   const s = useEstilos()
-  const { tema } = useTema()
   const [altura, setAltura] = useState(0)
   const { abierta, alternar, cerrarTecnica, alMedir, listaTecnica } = useFilaTecnica()
   const [revisar, verOrden] = useState(false)
   const [iniciales] = useState(() => new Set(edicion?.ejercicios.map((e) => e.id)))
-  const [buscar, setBuscar] = useState("")
   const [origen, setFiltro] = useState<FiltroMuscular | "frecuentes">(null)
   const [disponible, setDisponible] = useState(true)
   const frecuentes = origen === "frecuentes"
   const filtro = frecuentes ? null : origen
   // La lista personal ya está acotada. Escribir en ella no genera más solicitudes.
-  const consulta = frecuentes ? "" : buscar
+  const {
+    texto: buscar,
+    consulta: termino,
+    esperando,
+    cambiar,
+    confirmar,
+  } = useBusqueda(frecuentes)
+  const consulta = frecuentes ? "" : termino
+  const filtrar = useCallback(
+    (nuevo: FiltroMuscular | "frecuentes") => {
+      confirmar()
+      setFiltro(nuevo)
+    },
+    [confirmar],
+  )
   const clave = frecuentes ? "frecuentes" : claveDe(consulta, filtro)
   const grupo = filtro?.grupoPrincipal ?? filtro?.grupo ?? null
   const [lista, setLista] = useState<Lista | null>(null)
@@ -77,10 +84,11 @@ export function SelectorEjercicios({
   const [intento, setIntento] = useState(0)
   const [anadidos, setAnadidos] = useState<Record<string, number>>({})
   const [accion, setAccion] = useState("")
+  const [alta, registrarAlta] = useState<string | null>(null)
   const peticion = useRef(0)
   const pendiente = useRef<AbortController | null>(null)
   const claveActual = useRef(clave)
-  claveActual.current = clave
+  claveActual.current = esperando ? "escribiendo" : clave
 
   useEffect(() => {
     let vigente = true
@@ -90,51 +98,46 @@ export function SelectorEjercicios({
     setCargando(true)
     setError(false)
     setErrorMas(false)
+    if (esperando) return
     const control = new AbortController()
-    const temporizador = setTimeout(
-      () => {
-        const peticionInicial =
-          frecuentes && api.frecuentes
-            ? api.frecuentes(control.signal)
-            : paginaDelCatalogo(
-                api,
-                {
-                  buscar: consulta,
-                  ...filtro,
-                  estado: "publicado",
-                  limite: POR_PAGINA,
-                  desplazamiento: 0,
-                },
-                control.signal,
-              )
-        void peticionInicial
-          .then((datos) => {
-            if (!vigente) return
-            if (!datos) {
-              setDisponible(false)
-              setFiltro(null)
-              return
-            }
-            setLista({ clave, ejercicios: datos.ejercicios, total: datos.total })
-            setCargandoMas(false)
-          })
-          .catch(() => {
-            if (vigente) setError(true)
-          })
-          .finally(() => {
-            if (vigente) setCargando(false)
-          })
-      },
-      frecuentes ? 0 : 250,
-    )
+    const peticionInicial =
+      frecuentes && api.frecuentes
+        ? api.frecuentes(control.signal)
+        : paginaDelCatalogo(
+            api,
+            {
+              buscar: consulta,
+              ...filtro,
+              estado: "publicado",
+              limite: POR_PAGINA,
+              desplazamiento: 0,
+            },
+            control.signal,
+          )
+    void peticionInicial
+      .then((datos) => {
+        if (!vigente) return
+        if (!datos) {
+          setDisponible(false)
+          setFiltro(null)
+          return
+        }
+        setLista({ clave, ejercicios: datos.ejercicios, total: datos.total })
+        setCargandoMas(false)
+      })
+      .catch(() => {
+        if (vigente) setError(true)
+      })
+      .finally(() => {
+        if (vigente) setCargando(false)
+      })
     return () => {
       vigente = false
       control.abort()
       pendiente.current?.abort()
       pendiente.current = null
-      clearTimeout(temporizador)
     }
-  }, [api, consulta, filtro, frecuentes, clave, intento, cerrarTecnica])
+  }, [api, consulta, filtro, frecuentes, clave, intento, cerrarTecnica, esperando])
 
   const cargarMas = (): void => {
     if (
@@ -156,7 +159,7 @@ export function SelectorEjercicios({
     void paginaDelCatalogo(
       api,
       {
-        buscar,
+        buscar: consulta,
         ...filtro,
         estado: "publicado",
         limite: POR_PAGINA,
@@ -201,12 +204,36 @@ export function SelectorEjercicios({
   const completa = (edicion?.ejercicios.length ?? 0) >= 40
   const corta = altura > 0 && altura < 400
   const ordenando = !!edicion && revisar && total > 0
-  const anadir = (e: EntradaCatalogo): void => {
-    if (completa || lista?.clave !== claveActual.current) return
-    elegir(e)
-    if (!reales) setAnadidos((a) => ({ ...a, [e.id]: (a[e.id] ?? 0) + 1 }))
-    setAccion(`«${e.nombre}» añadido.`)
+  // Solo es reversible la última alta, hasta ordenar o quitar una fila. Se quita
+  // por id de prescripción para no borrar otra copia ni una serie preexistente.
+  const ultima = seleccion?.at(-1)
+  const reversible = edicion && ultima?.ejercicioId === alta && !ordenando ? ultima : null
+  const cantidad = total === 1 ? "1 ejercicio nuevo" : `${total} ejercicios nuevos`
+  const mensaje = reversible
+    ? `${total} · ${reversible.nombre}`
+    : !edicion
+      ? `${accion} ${total === 1 ? "1 ejercicio añadido" : `${total} ejercicios añadidos`}.`
+      : alta
+        ? cantidad
+        : accion
+  const quitar = (id: string): void => {
+    if (!edicion || !seleccion?.some((ejercicio) => ejercicio.id === id)) return
+    registrarAlta(null)
+    edicion.quitar(id)
+    setAccion(total === 2 ? "Queda un ejercicio nuevo." : `Quedan ${total - 1} ejercicios nuevos.`)
+    if (total === 1) verOrden(false)
   }
+  const controlada = !!reales
+  const anadir = useCallback(
+    (e: EntradaCatalogo): void => {
+      if (completa || lista?.clave !== claveActual.current) return
+      elegir(e)
+      registrarAlta(e.id)
+      if (!controlada) setAnadidos((a) => ({ ...a, [e.id]: (a[e.id] ?? 0) + 1 }))
+      setAccion(`«${e.nombre}» añadido.`)
+    },
+    [completa, lista?.clave, elegir, controlada],
+  )
   const fila = (e: EntradaCatalogo, indice: number): React.JSX.Element => (
     <FilaSelector
       key={e.id}
@@ -214,11 +241,13 @@ export function SelectorEjercicios({
       leer={api.leer}
       veces={cantidades[e.id] ?? 0}
       existente={existentes.has(e.id)}
-      completa={completa || lista?.clave !== claveActual.current}
+      completa={completa}
+      pendiente={lista?.clave !== claveActual.current}
       abierta={abierta === e.id}
-      alternar={() => alternar(e.id, indice)}
+      indice={indice}
+      alternar={alternar}
       alMedir={alMedir}
-      anadir={() => anadir(e)}
+      anadir={anadir}
     />
   )
   const vacio = error ? (
@@ -237,15 +266,20 @@ export function SelectorEjercicios({
       </Text>
       <BotonSecundario
         texto={buscar.trim() ? "Buscar en todo el catálogo" : "Ver todos los ejercicios"}
-        onPress={() => setFiltro(null)}
+        onPress={() => filtrar(null)}
       />
     </>
   ) : (
-    <Text style={s.tenue}>
-      {grupo === null
-        ? "No hay ejercicios publicados con esa búsqueda."
-        : `No hay ejercicios publicados de ${ETIQUETA_DE_GRUPO[grupo].toLowerCase()} con esa búsqueda.`}
-    </Text>
+    <>
+      <Text style={s.tenue} accessibilityLiveRegion="polite">
+        {grupo === null
+          ? "No hay ejercicios publicados con esa búsqueda."
+          : `No hay ejercicios publicados de ${ETIQUETA_DE_GRUPO[grupo].toLowerCase()} con esa búsqueda.`}
+      </Text>
+      {grupo && (
+        <BotonSecundario texto="Buscar en todos los grupos" onPress={() => filtrar(null)} />
+      )}
+    </>
   )
   const mas =
     !frecuentes &&
@@ -270,7 +304,7 @@ export function SelectorEjercicios({
         <MapaMuscular
           inicial={grupo}
           aplicar={(elegido) => {
-            setFiltro({ grupoPrincipal: elegido })
+            filtrar({ grupoPrincipal: elegido })
             mapa.mostrar(false)
           }}
         />
@@ -281,10 +315,10 @@ export function SelectorEjercicios({
     <>
       <FiltroDeGrupo
         filtro={filtro}
-        cambiar={setFiltro}
+        cambiar={filtrar}
         frecuentes={
           api.frecuentes && disponible
-            ? { activo: frecuentes, mostrar: () => setFiltro("frecuentes") }
+            ? { activo: frecuentes, mostrar: () => filtrar("frecuentes") }
             : undefined
         }
         {...(mapa && { abrirMapa: () => mapa.mostrar(true) })}
@@ -320,58 +354,40 @@ export function SelectorEjercicios({
       {ordenando && edicion && seleccion ? (
         <OrdenAnadidos
           seleccion={seleccion}
-          quitar={(id) => {
-            edicion.quitar(id)
-            setAccion("Ejercicio quitado.")
-            if (total === 1) verOrden(false)
-          }}
+          destino={edicion.destino}
+          quitar={quitar}
           mover={(id, direccion) => {
+            const posicion = seleccion.findIndex((e) => e.id === id)
+            const elegida = seleccion[posicion]
+            if (!elegida || !seleccion[posicion + direccion]) return
+            registrarAlta(null)
             edicion.mover(id, direccion)
-            setAccion("Orden actualizado.")
+            setAccion(`${elegida.nombre} · posición ${posicion + direccion + 1} de ${total}`)
           }}
         />
       ) : (
         <>
-          <View style={s.buscador}>
-            <View style={s.entrada}>
-              <Campo
-                etiqueta="Buscar ejercicio para añadir"
-                value={buscar}
-                maxLength={120}
-                onChangeText={(texto) => {
-                  if (frecuentes) cerrarTecnica()
-                  setBuscar(texto.slice(0, 120))
-                }}
-                autoCapitalize="none"
-                autoCorrect={false}
-                returnKeyType="search"
-                soloPlaceholder
-                style={{ marginTop: 0 }}
-                placeholder={frecuentes ? "Buscar en frecuentes" : "Buscar ejercicio o material"}
-              />
-            </View>
-            {cargando && lista && (
-              <ActivityIndicator color={tema.acento} accessibilityLabel="Actualizando resultados" />
-            )}
-            {(buscar !== "" || filtro !== null) && (
-              <Pulsable
-                style={s.limpiar}
-                onPress={() => {
-                  setBuscar("")
-                  if (frecuentes) cerrarTecnica()
-                  else setFiltro(null)
-                }}
-              >
-                <Text style={s.enlace}>Limpiar</Text>
-              </Pulsable>
-            )}
-          </View>
+          <Buscador
+            etiqueta="Buscar ejercicio para añadir"
+            texto={buscar}
+            maximo={120}
+            confirmar={confirmar}
+            cambiar={(texto) => {
+              if (frecuentes) {
+                cerrarTecnica()
+                listaTecnica.ref.current?.scrollToOffset({ offset: 0, animated: false })
+              }
+              cambiar(texto)
+            }}
+            actualizando={cargando && !!lista && !esperando}
+            placeholder={frecuentes ? "Buscar en frecuentes" : "Buscar ejercicio o material"}
+          />
           {!corta && filtros}
           {edicion ? (
             <FlatList
               {...listaTecnica}
               style={s.contenedor}
-              key={frecuentes ? "frecuentes-" + buscar : (lista?.clave ?? "inicial")}
+              key={lista?.clave ?? "inicial"}
               data={filas}
               keyExtractor={(e) => e.id}
               renderItem={({ item, index }) => fila(item, index)}
@@ -395,11 +411,22 @@ export function SelectorEjercicios({
         </>
       )}
       {alTerminar && total > 0 && (
-        <View style={s.resumen}>
+        <Aparicion style={s.resumen}>
           {!corta && (
-            <Text numberOfLines={2} style={s.confirmacion} accessibilityLiveRegion="polite">
-              {`${accion} ${total === 1 ? "1 ejercicio añadido" : `${total} ejercicios añadidos`}.`}
-            </Text>
+            <View style={[s.ultima, edicion && s.conAccion]}>
+              <Text numberOfLines={2} style={s.confirmacion} accessibilityLiveRegion="polite">
+                {mensaje}
+              </Text>
+              {reversible && edicion && (
+                <Pulsable
+                  style={s.deshacer}
+                  accessibilityLabel={`Deshacer última incorporación de ${reversible.nombre}`}
+                  onPress={() => quitar(reversible.id)}
+                >
+                  <Text style={s.enlace}>Deshacer</Text>
+                </Pulsable>
+              )}
+            </View>
           )}
           <View style={s.acciones}>
             {edicion && (
@@ -417,7 +444,7 @@ export function SelectorEjercicios({
               <Text style={s.textoHecho}>Hecho</Text>
             </Pulsable>
           </View>
-        </View>
+        </Aparicion>
       )}
     </View>
   )
@@ -426,16 +453,22 @@ export function SelectorEjercicios({
 const useEstilos = crearEstilos(({ tema, tipo }) =>
   StyleSheet.create({
     contenedor: { flex: 1, minHeight: 0 },
-    entrada: { flex: 1, minWidth: 0 },
-    buscador: { flexDirection: "row", alignItems: "center", gap: 6 },
-    limpiar: { justifyContent: "center", alignItems: "center" },
     enlace: { fontFamily: tema.fuenteSemi, color: tema.acento, fontSize: 14, textAlign: "center" },
     contexto: { ...tipo.secundario, marginVertical: 6 },
     aviso: { fontFamily: tema.fuenteSemi, fontSize: 14, color: tema.aviso, marginVertical: 8 },
     tenue: { ...tipo.secundario, paddingVertical: 14 },
     pie: { paddingBottom: 10 },
     resumen: { borderTopWidth: 1, borderColor: tema.borde, paddingTop: 10, gap: 6 },
-    confirmacion: { fontFamily: tema.fuenteSemi, fontSize: 13, color: tema.textoSecundario },
+    ultima: { flexDirection: "row", alignItems: "center", gap: 12 },
+    conAccion: { minHeight: 44 },
+    deshacer: { justifyContent: "center", minHeight: 44, paddingHorizontal: 4 },
+    confirmacion: {
+      flex: 1,
+      minWidth: 0,
+      fontFamily: tema.fuenteSemi,
+      fontSize: 13,
+      color: tema.textoSecundario,
+    },
     acciones: { flexDirection: "row", alignItems: "center", gap: 12 },
     revisar: { flex: 1, minWidth: 0, alignItems: "center", justifyContent: "center" },
     hecho: {

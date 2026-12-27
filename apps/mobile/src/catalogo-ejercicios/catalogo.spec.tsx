@@ -395,3 +395,47 @@ describe("Técnica bajo demanda", () => {
     expect(leer).toHaveBeenCalledTimes(3)
   })
 })
+
+describe("Entrada directa al catálogo", () => {
+  it("cancela una petición al primer cambio de texto y confirma sin esperar ni repetir", async () => {
+    let resolver!: (r: ListadoEjercicios) => void
+    const anterior = new Promise<ListadoEjercicios>((r) => {
+      resolver = r
+    })
+    const indice = jest
+      .fn<NonNullable<ApiDeCatalogo["indice"]>>()
+      .mockReturnValueOnce(anterior)
+      .mockResolvedValueOnce({ ejercicios: [PRESS], total: 1 })
+    await pintar({ ...catalogoEnMemoria(), indice })
+    const campo = screen.getByLabelText("Buscar ejercicio")
+    await fireEvent.changeText(campo, " press ")
+    expect(indice.mock.calls[0]![1]?.aborted).toBe(true)
+    await fireEvent(campo, "submitEditing")
+    expect(indice).toHaveBeenCalledTimes(2)
+    expect(indice).toHaveBeenLastCalledWith(
+      expect.objectContaining({ buscar: "press" }),
+      expect.anything(),
+    )
+    await act(async () => resolver({ ejercicios: [SENTADILLA], total: 1 }))
+    expect(screen.getByText("Press de banca")).toBeOnTheScreen()
+    expect(screen.queryByText("Sentadilla")).toBeNull()
+  })
+  it("borra el texto sin perder el grupo y permite salir del filtro local", async () => {
+    const api = catalogoEnMemoria([PRESS, SENTADILLA])
+    await pintar(api)
+    await screen.findByText("Press de banca")
+    const campo = screen.getByLabelText("Buscar ejercicio")
+    await fireEvent.changeText(campo, "senta")
+    await fireEvent.press(screen.getByLabelText("Filtrar por Pecho"))
+    await fireEvent.press(await screen.findByText("Buscar en todos los grupos"))
+    expect(campo.props.value).toBe("senta")
+    expect(await screen.findByText("Sentadilla")).toBeOnTheScreen()
+    await fireEvent.press(screen.getByLabelText("Filtrar por Pecho"))
+    await fireEvent.press(screen.getByLabelText("Borrar búsqueda"))
+    expect(await screen.findByText("Press de banca")).toBeOnTheScreen()
+    expect(campo.props.value).toBe("")
+    expect(screen.queryByText("Sentadilla")).toBeNull()
+    await fireEvent.press(screen.getByLabelText("Quitar filtro de Pecho"))
+    expect(await screen.findByText("Sentadilla")).toBeOnTheScreen()
+  })
+})
