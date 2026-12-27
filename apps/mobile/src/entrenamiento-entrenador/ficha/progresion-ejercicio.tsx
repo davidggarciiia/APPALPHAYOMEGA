@@ -1,51 +1,37 @@
 import { useCallback, useMemo, useState } from "react"
 import { useFocusEffect } from "expo-router"
 import { Platform, StyleSheet, Text, View, useWindowDimensions } from "react-native"
-import {
-  compararSemanas,
-  estadoDeProgresion,
-  type FichaDeUsuario,
-  type ListadoResultados,
-  type ProgresionFuerza,
-} from "@alpha-omega/shared"
+import { compararSemanas, estadoDeProgresion } from "@alpha-omega/shared"
 import { AvisoDeError, BotonSecundario } from "../../componentes/formulario"
 import { Esqueleto, GrupoEsqueletos } from "../../componentes/esqueleto"
 import { Pulsable } from "../../componentes/pulsable"
-import type { ApiEntrenamiento } from "../../entrenamiento/api"
 import { fechaLegible } from "../../entrenamiento/fechas"
 import { BotonAtras, Enlace } from "../../entrenamiento/sesion/controles"
-import { ErrorDePermiso, ErrorDeSesion } from "../../lib/http"
-import type { ApiSeguimiento } from "../../seguimiento/api"
+import { faltaDe, type Falta } from "../../lib/errores"
+import {
+  accesoRetirado,
+  leerProgresion,
+  type ProgresionLeida,
+  type FuentesDeEjercicio,
+} from "./leer-progresion"
 import { Grafica } from "../../seguimiento/grafica"
 import { alto, radio, crearEstilos } from "../../tema"
 import { DeltaProgresion, EstadoProgresion } from "./lista-progresion"
 import {
   conRirDelHistorial,
   decimal,
-  esEjercicioDeProgresion,
-  historialDelEjercicio,
   pautaDelEjercicio,
   serieLegible,
   semanasDeFuerza,
   type SesionDelEjercicio,
 } from "./progresion-modelo"
 
-type Propiedades = {
-  clienteId: string
-  ejercicioId: string
-  api: Pick<ApiEntrenamiento, "resultados">
-  seguimiento: Pick<ApiSeguimiento, "fuerza">
-  leerFicha: () => Promise<FichaDeUsuario>
+type Propiedades = FuentesDeEjercicio & {
   volver: () => void
   ajustar: (ejercicioId: string) => void
   abrirSesion: (sesionId: string, nombre: string) => void
 }
-type Datos = {
-  ficha: FichaDeUsuario
-  fuerza: ProgresionFuerza
-  resultados: ListadoResultados["resultados"]
-}
-
+const NINGUNA: SesionDelEjercicio[] = []
 export function ProgresionEjercicio(props: Propiedades): React.JSX.Element {
   return <ProgresionActual key={`${props.clienteId}:${props.ejercicioId}`} {...props} />
 }
@@ -61,35 +47,41 @@ function ProgresionActual({
   abrirSesion,
 }: Propiedades): React.JSX.Element {
   const s = useEstilos()
-  const [datos, setDatos] = useState<Datos | null>(null)
-  const [error, setError] = useState("")
+  const [datos, setDatos] = useState<ProgresionLeida | null>(null)
+  const [error, setError] = useState<Falta | null>(null)
+  const [actualizando, actualizar] = useState(true)
   const [intento, setIntento] = useState(0)
   const [limite, setLimite] = useState(4)
   useFocusEffect(
     useCallback(() => {
-      let vigente = true
-      setError("")
-      Promise.all([leerFicha(), seguimiento.fuerza(clienteId), api.resultados(clienteId, 60)])
-        .then(([ficha, fuerza, { resultados }]) => {
-          if (vigente) setDatos({ ficha, fuerza, resultados })
-        })
-        .catch((causa: unknown) => {
-          if (!vigente) return
-          if (causa instanceof ErrorDePermiso || causa instanceof ErrorDeSesion) setDatos(null)
-          setError("No se pudo cargar la progresión del ejercicio.")
-        })
-      return () => {
-        vigente = false
+      const control = new AbortController()
+      const { signal } = control
+      setError(null)
+      actualizar(true)
+      const fallo = (causa: unknown) => {
+        if (signal.aborted) return
+        const mensaje = faltaDe(causa, "No se pudo cargar la progresión del ejercicio.")
+        if (accesoRetirado(causa)) {
+          control.abort()
+          setDatos(null)
+          setError({ ...mensaje, reintentable: false })
+        } else setError(mensaje)
+        actualizar(false)
       }
-    }, [clienteId, api, seguimiento, leerFicha, intento]),
+      void leerProgresion(
+        { clienteId, ejercicioId, api, seguimiento, leerFicha },
+        signal,
+        fallo,
+      ).then((lectura) => {
+        if (signal.aborted) return
+        setDatos(lectura)
+        actualizar(false)
+      }, fallo)
+      return () => control.abort()
+    }, [clienteId, ejercicioId, api, seguimiento, leerFicha, intento]),
   )
-  const historial = useMemo(
-    () => historialDelEjercicio(datos?.resultados ?? [], ejercicioId),
-    [datos, ejercicioId],
-  )
-  const fuerza = esEjercicioDeProgresion(datos?.resultados ?? [], ejercicioId)
-    ? datos?.fuerza.ejercicios.find((e) => e.ejercicioId === ejercicioId)
-    : undefined
+  const historial = datos?.historial ?? NINGUNA
+  const fuerza = datos?.fuerza
   const semanas = useMemo(
     () => semanasDeFuerza(fuerza?.puntos ?? [], historial),
     [fuerza, historial],
@@ -98,7 +90,7 @@ function ProgresionActual({
   const anterior = semanas.at(-2)
   const comparacion = compararSemanas(ultima?.serie ?? null, anterior?.serie ?? null)
   const ejercicio = historial[0]?.ejercicio
-  const nombre = datos ? [datos.ficha.nombre, datos.ficha.apellidos].filter(Boolean).join(" ") : ""
+  const nombre = datos?.nombre ?? ""
   const doble =
     ejercicio &&
     ejercicio.tipoCarga !== "sinCarga" &&
@@ -115,14 +107,16 @@ function ProgresionActual({
         <BotonAtras etiqueta="Volver a la ficha" onPress={volver} />
         <Text style={s.tenue}>{nombre}</Text>
       </View>
-      {error !== "" && (
+      {error && (
         <View style={s.grupo}>
-          <AvisoDeError mensaje={error} />
-          <BotonSecundario texto="Reintentar" onPress={() => setIntento((n) => n + 1)} />
+          <AvisoDeError mensaje={error.texto} />
+          {error.reintentable && (
+            <BotonSecundario texto="Reintentar" onPress={() => setIntento((n) => n + 1)} />
+          )}
         </View>
       )}
       {!datos ? (
-        error === "" && (
+        !error && (
           <View
             accessible
             accessibilityLabel="Cargando progresión del ejercicio"
@@ -183,7 +177,7 @@ function ProgresionActual({
                     <Text style={s.tenue}>Pedido</Text>
                     <Text style={s.texto}>{pautaDelEjercicio(ejercicio)}</Text>
                   </View>
-                  {error === "" && (
+                  {!error && !actualizando && (
                     <Enlace
                       texto="Ajustar"
                       etiqueta="Ajustar RIR pedido"

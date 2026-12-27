@@ -5,6 +5,8 @@ import {
   PREFERENCIA_ACTIVIDAD,
   PREFERENCIA_ENTREGAS,
   ActividadResultadosSchema,
+  DetalleProgresionSchema,
+  type DetalleProgresion,
   type ActividadResultados,
   SemanaFichaSchema,
   type SemanaFicha,
@@ -103,6 +105,11 @@ export type ApiEntrenamiento = {
   /** El plan que cubre la semana (su bloque, fases y notas), o null. */
   plan: (clienteId: string, semana: string) => Promise<PlanVigenteRespuesta>
   cambiarBloque: (planId: string, datos: CambiarBloque) => Promise<PlanVigente>
+  progresionEjercicio?: (
+    clienteId: string,
+    ejercicioId: string,
+    signal?: AbortSignal,
+  ) => Promise<DetalleProgresion>
   actividadResultados?: (
     clienteId: string,
     limite: number,
@@ -249,6 +256,12 @@ export function crearApiEntrenamiento(pedir: PeticionAutenticada): ApiEntrenamie
         method: "PATCH",
         body: JSON.stringify(CambiarBloqueSchema.parse(datos)),
       }),
+    progresionEjercicio: (clienteId, ejercicioId, signal) =>
+      pedir(
+        `/entrenamiento/clientes/${encodeURIComponent(clienteId)}/progresion/${encodeURIComponent(ejercicioId)}`,
+        DetalleProgresionSchema,
+        { signal },
+      ),
     actividadResultados: (clienteId, limite, conAvisos, signal) =>
       pedir(rutaResultados(clienteId, limite), respuestaActividad, {
         signal,

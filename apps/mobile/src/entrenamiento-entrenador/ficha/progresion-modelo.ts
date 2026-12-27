@@ -11,6 +11,15 @@ import {
 import { lunesDeSemana } from "../../entrenamiento/fechas"
 import { objetivoDeSerie, textoRir } from "../../entrenamiento/sesion/modelo"
 
+type Envio = ListadoResultados["resultados"][number]
+/** Las fichas completas y el detalle abreviado usan la misma agrupación de series. */
+export type EntradaHistorial = {
+  agenda: Pick<Envio["agenda"], "fechaActual">
+  resultado: Pick<Envio["resultado"], "sesionId" | "enviadoEn" | "series"> & {
+    prescripcion: Pick<Envio["resultado"]["prescripcion"], "ejercicios">
+  }
+}
+
 export type SesionDelEjercicio = {
   sesionId: string
   fecha: string
@@ -23,7 +32,7 @@ export type SesionDelEjercicio = {
 }
 
 export function esEjercicioDeProgresion(
-  resultados: ListadoResultados["resultados"],
+  resultados: EntradaHistorial[],
   ejercicioId: string,
 ): boolean {
   const prescritos = resultados.flatMap(({ resultado }) =>
@@ -33,7 +42,7 @@ export function esEjercicioDeProgresion(
 }
 
 export function historialDelEjercicio(
-  resultados: ListadoResultados["resultados"],
+  resultados: EntradaHistorial[],
   ejercicioId: string,
 ): SesionDelEjercicio[] {
   return indexarHistorial(resultados, new Set([ejercicioId])).get(ejercicioId) ?? []
@@ -41,7 +50,7 @@ export function historialDelEjercicio(
 
 /** Una sola visita por sesión y por serie, sea una ficha o la revisión de 40 ejercicios. */
 export function indexarHistorial(
-  resultados: ListadoResultados["resultados"],
+  resultados: EntradaHistorial[],
   incluir: ReadonlySet<string>,
 ): Map<string, SesionDelEjercicio[]> {
   const indice = new Map<string, SesionDelEjercicio[]>()

@@ -17,7 +17,8 @@ export default function ProgresionDelEjercicio(): React.JSX.Element {
   const seguimiento = useSeguimiento()
   const router = useRouter()
   const leerFicha = useCallback(
-    () => pedir(`/usuarios/${encodeURIComponent(id)}`, FichaDeUsuarioSchema),
+    (signal?: AbortSignal) =>
+      pedir(`/usuarios/${encodeURIComponent(id)}`, FichaDeUsuarioSchema, { signal }),
     [pedir, id],
   )
   return (

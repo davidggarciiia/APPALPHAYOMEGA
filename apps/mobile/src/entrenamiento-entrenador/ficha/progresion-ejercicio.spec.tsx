@@ -1,7 +1,12 @@
 import { tema } from "../../tema"
-import { fireEvent, render, screen, within } from "@testing-library/react-native"
-import type { FichaDeUsuario, ListadoResultados, ProgresionFuerza } from "@alpha-omega/shared"
-import { ErrorDePermiso } from "../../lib/http"
+import { act, fireEvent, render, screen, within, waitFor } from "@testing-library/react-native"
+import type {
+  DetalleProgresion,
+  FichaDeUsuario,
+  ListadoResultados,
+  ProgresionFuerza,
+} from "@alpha-omega/shared"
+import { ErrorDelServidor, ErrorDePermiso } from "../../lib/http"
 import { ProgresionEjercicio } from "./progresion-ejercicio"
 import { ListaProgresion } from "./lista-progresion"
 
@@ -112,7 +117,9 @@ function propiedades(cantidad = 5) {
     ejercicioId: "press",
     api: { resultados: jest.fn(async () => ({ resultados: d.resultados })) },
     seguimiento: { fuerza: jest.fn(async () => d.fuerza) },
-    leerFicha: jest.fn(async () => ({ nombre: "David", apellidos: "García" }) as FichaDeUsuario),
+    leerFicha: jest.fn(
+      async () => ({ id: "cliente", nombre: "David", apellidos: "García" }) as FichaDeUsuario,
+    ),
     volver: jest.fn(),
     ajustar: jest.fn(),
     abrirSesion: jest.fn(),
@@ -135,7 +142,7 @@ it("muestra estado de E1, kg y Epley semanal, pedido y series; navega sin accion
   expect(within(sesion).getByText("Omitida")).toBeOnTheScreen()
   expect(within(sesion).getByText("RIR 1")).toHaveStyle({ color: tema.aviso })
   expect(screen.queryByText(/Sube carga la próxima vez|Sube a/)).toBeNull()
-  expect(p.api.resultados).toHaveBeenCalledWith("cliente", 60)
+  expect(p.api.resultados).toHaveBeenCalledWith("cliente", 60, expect.any(AbortSignal))
   await fireEvent.press(screen.getByRole("button", { name: "Ajustar RIR pedido" }))
   expect(p.ajustar).toHaveBeenCalledWith("press")
   await fireEvent.press(sesion)
@@ -261,7 +268,8 @@ it("conserva la copia ante fallo de red y la retira si se revoca el permiso", as
     }),
   }
   await screen.rerender(<ProgresionEjercicio {...p} api={sinPermiso} />)
-  await screen.findByText("No se pudo cargar la progresión del ejercicio.")
+  await screen.findByText("No tienes permiso para acceder a estos datos.")
+  expect(screen.queryByRole("button", { name: "Reintentar" })).toBeNull()
   expect(screen.queryByText("60 kg × 10")).toBeNull()
 })
 
@@ -340,3 +348,101 @@ it.each(["calentamiento", "circuito", "final"] as const)(
     expect(screen.queryByText("1RM estimado")).toBeNull()
   },
 )
+
+function detalleDelEjercicio(): DetalleProgresion {
+  const { fuerza, resultados } = datos(3)
+  const { nombre, puntos } = fuerza.ejercicios[0]!
+  return {
+    ejercicioId: "press",
+    cliente: { id: "cliente", nombre: "David", apellidos: "García" },
+    nombre,
+    puntos: puntos.map((p, i) => ({ ...p, rir: i === 2 ? 5 : 0 })),
+    sesiones: resultados.map(({ agenda, resultado }) => ({
+      fecha: agenda.fechaActual,
+      enviadoEn: resultado.enviadoEn,
+      sesionId: resultado.sesionId,
+      ejercicios: resultado.prescripcion.ejercicios.map(
+        ({ id, nombre, ejercicioId, series, rir, calibrar, tipoCarga }) => ({
+          id,
+          nombre,
+          ejercicioId,
+          series,
+          rir,
+          calibrar,
+          tipoCarga,
+        }),
+      ),
+      series: resultado.series,
+    })),
+  }
+}
+
+it("abre un solo ejercicio con una petición y cancela la lectura al salir", async () => {
+  const p = propiedades()
+  const progresionEjercicio = jest.fn(async (_c: string, _e: string, _s?: AbortSignal) =>
+    detalleDelEjercicio(),
+  )
+  const vista = await render(<ProgresionEjercicio {...p} api={{ ...p.api, progresionEjercicio }} />)
+  await screen.findByText("60 kg × 10")
+  expect(screen.getByText("David García")).toBeOnTheScreen()
+  expect(progresionEjercicio).toHaveBeenCalledWith("cliente", "press", expect.any(AbortSignal))
+  expect(screen.getAllByTestId("sesion-progresion")).toHaveLength(3)
+  expect(p.leerFicha).not.toHaveBeenCalled()
+  expect(p.seguimiento.fuerza).not.toHaveBeenCalled()
+  expect(p.api.resultados).not.toHaveBeenCalled()
+  const signal = progresionEjercicio.mock.calls[0]![2]!
+  expect(signal.aborted).toBe(false)
+  await vista.unmount()
+  expect(signal.aborted).toBe(true)
+})
+it("si falta la ruta nueva, vuelve a las tres lecturas anteriores con una sola señal", async () => {
+  const p = propiedades()
+  const progresionEjercicio = jest.fn(async (_c: string, _e: string, _s?: AbortSignal) => {
+    throw new ErrorDelServidor(404)
+  })
+  const vista = await render(<ProgresionEjercicio {...p} api={{ ...p.api, progresionEjercicio }} />)
+  await screen.findByText("60 kg × 10")
+  const signal = progresionEjercicio.mock.calls[0]![2]!
+  expect(p.leerFicha).toHaveBeenCalledWith(signal)
+  expect(p.seguimiento.fuerza).toHaveBeenCalledWith("cliente", signal)
+  expect(p.api.resultados).toHaveBeenCalledWith("cliente", 60, signal)
+  await vista.unmount()
+  expect(signal.aborted).toBe(true)
+})
+it.each(["cliente", "ejercicio", "permiso", "red"])(
+  "rechaza la respuesta incorrecta por %s sin volver a consultar el resto del historial",
+  async (causa) => {
+    const p = propiedades()
+    const progresionEjercicio = async () => {
+      if (causa === "permiso") throw new ErrorDePermiso()
+      if (causa === "red") throw new ErrorDelServidor(503)
+      const detalle = detalleDelEjercicio()
+      if (causa === "cliente") detalle.cliente.id = "otra"
+      if (causa === "ejercicio") detalle.ejercicioId = "remo"
+      return detalle
+    }
+    await render(<ProgresionEjercicio {...p} api={{ ...p.api, progresionEjercicio }} />)
+    if (causa === "red") await screen.findByRole("button", { name: "Reintentar" })
+    else await screen.findByText("No tienes permiso para acceder a estos datos.")
+    expect(screen.queryByText("David García")).toBeNull()
+    expect(p.leerFicha).not.toHaveBeenCalled()
+    expect(p.seguimiento.fuerza).not.toHaveBeenCalled()
+    expect(p.api.resultados).not.toHaveBeenCalled()
+  },
+)
+it("una denegación tardía también retira la copia si una consulta falló antes", async () => {
+  const p = propiedades()
+  await render(<ProgresionEjercicio {...p} />)
+  await screen.findByText("60 kg × 10")
+  let denegar!: (causa: ErrorDePermiso) => void
+  const pendiente = new Promise<FichaDeUsuario>((_, rechazar) => {
+    denegar = rechazar
+  })
+  p.api.resultados.mockRejectedValueOnce(new ErrorDelServidor(503))
+  await screen.rerender(<ProgresionEjercicio {...p} leerFicha={() => pendiente} />)
+  await screen.findByRole("button", { name: "Reintentar" })
+  expect(screen.getByText("60 kg × 10")).toBeOnTheScreen()
+  await act(async () => denegar(new ErrorDePermiso()))
+  await waitFor(() => expect(screen.queryByText("60 kg × 10")).toBeNull())
+  expect(screen.queryByRole("button", { name: "Reintentar" })).toBeNull()
+})

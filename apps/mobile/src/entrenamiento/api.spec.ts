@@ -182,3 +182,37 @@ it("en Progreso omite los avisos y en Sesiones admite la respuesta completa de u
     )
   }
 })
+
+it("consulta solo la progresión elegida y transmite la señal de salida", async () => {
+  const clienteId = "10000000-0000-4000-8000-000000000001"
+  const ejercicioId = "20000000-0000-4000-8000-000000000002"
+  const ficha = {
+    cliente: { id: clienteId, nombre: "Alex", apellidos: null },
+    ejercicioId,
+    nombre: null,
+    puntos: [],
+    sesiones: [],
+  }
+  const { signal } = new AbortController()
+  fetchMock.mockResolvedValueOnce(new Response(JSON.stringify(ficha)))
+  await expect(api.progresionEjercicio!(clienteId, ejercicioId, signal)).resolves.toEqual(ficha)
+  const [url, opciones] = fetchMock.mock.calls[0]!
+  expect(new URL(String(url)).pathname).toBe(
+    `/entrenamiento/clientes/${clienteId}/progresion/${ejercicioId}`,
+  )
+  expect(opciones?.signal).toBeDefined()
+  const segunda = new AbortController()
+  fetchMock.mockImplementationOnce(
+    (_url, op) =>
+      new Promise<Response>((_ok, fallo) => {
+        op?.signal?.addEventListener("abort", () => fallo(new Error("Cancelada al salir")))
+      }),
+  )
+  const pendiente = api.progresionEjercicio!(clienteId, ejercicioId, segunda.signal)
+  await Promise.resolve()
+  expect(fetchMock.mock.calls[1]?.[1]?.signal?.aborted).toBe(false)
+  segunda.abort()
+  await expect(pendiente).rejects.toThrow("Cancelada al salir")
+  expect(fetchMock.mock.calls[1]?.[1]?.signal?.aborted).toBe(true)
+  expect(new Headers(opciones?.headers).get("Authorization")).toBe("Bearer token-vigente")
+})
