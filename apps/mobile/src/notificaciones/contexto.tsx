@@ -15,7 +15,7 @@ import { Actualizar } from "../componentes/actualizar"
 import { Icono } from "../componentes/iconos"
 import { Pulsable } from "../componentes/pulsable"
 import { useEntrenamiento } from "../entrenamiento/use-entrenamiento"
-import { ErrorDePermiso, ErrorDeSesion } from "../lib/http"
+import { ErrorDePermiso, ErrorDeSesion, ErrorDelServidor } from "../lib/http"
 import { useValoraciones } from "../seguimiento/use-valoraciones"
 import { useSesion } from "../sesion"
 import { radio, crearEstilos, useTema } from "../tema"
@@ -76,6 +76,7 @@ export function ProveedorNotificaciones({ children }: { children: ReactNode }): 
   const [intento, setIntento] = useState(0)
   const [marcando, setMarcando] = useState(false)
   const [errorMarcar, setErrorMarcar] = useState("")
+  const ultimoToque = useRef(-Infinity)
   const lecturaActual = useRef<AbortController | null>(null)
   useEffect(() => () => lecturaActual.current?.abort(), [usuario?.id, usuario?.rol])
   const ultimaCarga = useRef(0)
@@ -254,11 +255,13 @@ export function ProveedorNotificaciones({ children }: { children: ReactNode }): 
     if (
       error ||
       lecturaActual.current ||
+      Date.now() - ultimoToque.current < 350 ||
       !clientes ||
       cargando ||
       clientes.some((c) => c.reservas === null)
     )
       return
+    ultimoToque.current = Date.now()
     const lectura = new AbortController()
     lecturaActual.current = lectura
     setMarcando(true)
@@ -267,7 +270,11 @@ export function ProveedorNotificaciones({ children }: { children: ReactNode }): 
       await marcarLeidas(clientes, pedir, api, seguimiento, lectura.signal)
     } catch (causa) {
       if (!lectura.signal.aborted && !accesoRevocado(causa))
-        setErrorMarcar("No se han podido marcar todas como leídas. Inténtalo de nuevo.")
+        setErrorMarcar(
+          causa instanceof ErrorDelServidor && causa.codigo === 409
+            ? "La bandeja ha cambiado. Revisa los avisos antes de volver a marcarlos."
+            : "No se han podido marcar todas como leídas. Inténtalo de nuevo.",
+        )
     } finally {
       lecturaActual.current = null
       if (!lectura.signal.aborted) {

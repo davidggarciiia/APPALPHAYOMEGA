@@ -772,38 +772,100 @@ it.each([
   },
 )
 
-it("al marcar un resumen incluye fotos anteriores sin marcar como leídas las ya revisadas", async () => {
-  const muestra = { ...avisos.avisos[0]!, leidoEn: "2026-10-28T15:00:00Z" }
-  const anterior = { ...muestra, id: "pendiente", leidoEn: null }
-  const revisada = { ...anterior, id: "revisada", vigente: false }
-  const pagina = {
+const idBuzon = "10000000-0000-4000-8000-000000000001"
+const idMuestra = "10000000-0000-4000-8000-000000000002"
+function resumenConPendiente(total = 3) {
+  const muestra = {
+    ...avisos.avisos[0]!,
+    id: idMuestra,
+    clienteId: idBuzon,
+    leidoEn: "2026-10-28T15:00:00Z",
+  }
+  return {
     resumen: true,
     clientes: [
       {
-        id: "cliente",
+        id: idBuzon,
         nombre: "Lara García",
         entrenamiento: { total: 0, sinLeer: 0, novedades: [] },
-        seguimiento: { total: 3, sinLeer: 1, avisos: [muestra] },
+        seguimiento: { total, sinLeer: total - 2, avisos: [muestra] },
       },
     ],
     siguiente: null,
   }
+}
+
+it("marca las fotos pendientes del resumen con la referencia más reciente aunque ya esté leída", async () => {
   const pedir = jest
     .fn()
-    .mockResolvedValueOnce(pagina)
+    .mockResolvedValueOnce(resumenConPendiente())
+    .mockResolvedValueOnce({ leidas: 1 })
     .mockResolvedValue({ resumen: true, clientes: [], siguiente: null })
   mockRuta = "/notificaciones"
   iniciarCon(pedir, "entrenador")
-  mockSeguimiento.avisos.mockResolvedValue({ avisos: [muestra, anterior, revisada], sinLeer: 1 })
   await render(<Pantalla />)
   const marcar = await screen.findByRole("button", { name: "Marcar todo como leído, 1 sin leer" })
-  expect(mockSeguimiento.avisos).not.toHaveBeenCalled()
   await fireEvent.press(marcar)
-  await waitFor(() =>
-    expect(mockSeguimiento.leerAvisos).toHaveBeenCalledWith("cliente", ["pendiente"]),
-  )
-  expect(mockSeguimiento.avisos).toHaveBeenCalledTimes(1)
   await screen.findByText("Todo al día")
+  expect(pedir).toHaveBeenCalledTimes(3)
+  expect(pedir).toHaveBeenNthCalledWith(
+    2,
+    "/notificaciones/entrenador/lecturas",
+    expect.anything(),
+    expect.objectContaining({
+      method: "POST",
+      signal: expect.anything(),
+      body: JSON.stringify({
+        clientes: [{ id: idBuzon, entrenamiento: null, fotos: { ultimaId: idMuestra, total: 3 } }],
+      }),
+    }),
+  )
+  expect(mockSeguimiento.leerAvisos).not.toHaveBeenCalled()
+  expect(mockSeguimiento.avisos).not.toHaveBeenCalled()
+})
+
+it("recarga tras un conflicto sin marcar la novedad recién llegada en un segundo toque", async () => {
+  const pedir = jest
+    .fn()
+    .mockResolvedValueOnce(resumenConPendiente())
+    .mockRejectedValueOnce(new ErrorDelServidor(409))
+    .mockResolvedValueOnce(resumenConPendiente(4))
+    .mockResolvedValueOnce({ leidas: 2 })
+    .mockResolvedValue({ resumen: true, clientes: [], siguiente: null })
+  mockRuta = "/notificaciones"
+  iniciarCon(pedir, "entrenador")
+  await render(<Pantalla />)
+  const marcar = await screen.findByRole("button", { name: /Marcar todo como leído, 1 sin leer/ })
+  const reloj = jest.spyOn(Date, "now").mockReturnValue(1840000000000)
+  try {
+    await fireEvent.press(marcar)
+    await screen.findByText(/La bandeja ha cambiado/)
+    const nuevo = await screen.findByRole("button", { name: /Marcar todo como leído, 2 sin leer/ })
+    reloj.mockReturnValue(1840000000090)
+    await fireEvent.press(nuevo)
+    expect(pedir).toHaveBeenCalledTimes(3)
+    reloj.mockReturnValue(1840000000600)
+    await fireEvent.press(nuevo)
+    await screen.findByText("Todo al día")
+    expect(pedir).toHaveBeenCalledTimes(5)
+    expect(screen.queryByText(/La bandeja ha cambiado/)).toBeNull()
+  } finally {
+    reloj.mockRestore()
+  }
+})
+
+it("una denegación al marcar el lote elimina los datos sin volver a intentarlo", async () => {
+  const pedir = jest
+    .fn()
+    .mockResolvedValueOnce(resumenConPendiente())
+    .mockRejectedValueOnce(new ErrorDePermiso())
+  mockRuta = "/notificaciones"
+  iniciarCon(pedir, "entrenador")
+  await render(<Pantalla />)
+  await fireEvent.press(await screen.findByRole("button", { name: /Marcar todo como leído/ }))
+  await screen.findByText(/Ya no tienes permiso/)
+  expect(pedir).toHaveBeenCalledTimes(2)
+  expect(screen.queryByText(/Lara García/)).toBeNull()
 })
 
 it("un cambio de nombre en la misma cuenta no vuelve a descargar los avisos", async () => {

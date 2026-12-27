@@ -1,4 +1,11 @@
-import type { AvisoReserva, NovedadEntrenamiento } from "@alpha-omega/shared"
+import {
+  CLIENTES_POR_RESUMEN_AVISOS,
+  MarcarBandejaSchema,
+  NovedadesLeidasSchema,
+  type AvisoReserva,
+  type MarcarBandeja,
+  type NovedadEntrenamiento,
+} from "@alpha-omega/shared"
 import type { ApiEntrenamiento } from "../entrenamiento/api"
 import type { PeticionAutenticada } from "../lib/peticion-autenticada"
 import type { ApiEvolucionAvisos } from "../seguimiento/valoraciones-api"
@@ -30,24 +37,64 @@ async function pendientes<T extends NovedadEntrenamiento | AvisoReserva>(
   return [...sinConfirmar.values()]
 }
 
+/** Cada lote responde al resumen que ha visto el entrenador. Ante un cambio
+ * el servidor lo rechaza completo y la bandeja se recarga sin repetir el POST. */
+function lotesDeLectura(clientes: BuzonCliente[]): MarcarBandeja[] {
+  const elegidos: MarcarBandeja["clientes"] = []
+  for (const { id, entrenamiento, seguimiento, reservas } of clientes) {
+    if (seguimiento.total === undefined || reservas !== undefined)
+      throw new Error("Formato de notificaciones distinto")
+    comprobarDestinatario(id, entrenamiento.novedades)
+    comprobarDestinatario(id, seguimiento.avisos)
+    if (!entrenamiento.sinLeer && !seguimiento.sinLeer) continue
+    const novedad = entrenamiento.novedades[0]
+    const entrega = seguimiento.avisos[0]
+    if ((entrenamiento.sinLeer && !novedad) || (seguimiento.sinLeer && !entrega))
+      throw new Error("Falta la última notificación")
+    elegidos.push({
+      id,
+      entrenamiento:
+        entrenamiento.sinLeer && novedad
+          ? { ultimaId: novedad.id, total: entrenamiento.total }
+          : null,
+      fotos:
+        seguimiento.sinLeer && entrega ? { ultimaId: entrega.id, total: seguimiento.total } : null,
+    })
+  }
+  const lotes: MarcarBandeja[] = []
+  const limite = CLIENTES_POR_RESUMEN_AVISOS
+  for (let i = 0; i < elegidos.length; i += limite) {
+    lotes.push(MarcarBandejaSchema.parse({ clientes: elegidos.slice(i, i + limite) }))
+  }
+  return lotes
+}
+
 export async function marcarLeidas(
   clientes: BuzonCliente[],
   pedir: PeticionAutenticada,
   api: Pick<ApiEntrenamiento, "novedades" | "leerNovedades">,
-  seguimiento: Pick<ApiEvolucionAvisos, "avisos" | "leerAvisos">,
+  seguimiento: Pick<ApiEvolucionAvisos, "leerAvisos">,
   signal: AbortSignal,
 ): Promise<void> {
+  if (signal.aborted) return
+  if (clientes.some((c) => c.seguimiento.total !== undefined)) {
+    for (const lote of lotesDeLectura(clientes)) {
+      if (signal.aborted) return
+      await pedir("/notificaciones/entrenador/lecturas", NovedadesLeidasSchema, {
+        method: "POST",
+        body: JSON.stringify(lote),
+        signal,
+      })
+    }
+    return
+  }
+
+  // Los perfiles de cliente y las API que devuelven el listado completo
+  // conservan la lectura por sesión, fotos y reservas.
   for (const cliente of clientes) {
     if (signal.aborted) return
-    // Un resumen puede empezar por una foto ya leída y ocultar otras pendientes.
-    // Ampliar solo ese canal cuando la muestra no contenga todos los avisos activos.
-    const muestra = cliente.seguimiento
-    const incluirAnteriores =
-      (muestra.total ?? 0) > muestra.avisos.length &&
-      muestra.sinLeer > muestra.avisos.filter((a) => a.vigente && !a.leidoEn).length
-    const fotos = incluirAnteriores ? await seguimiento.avisos(cliente.id, signal) : muestra
+    const fotos = cliente.seguimiento
     comprobarDestinatario(cliente.id, fotos.avisos)
-    if (signal.aborted) return
     const avisoIds = fotos.avisos
       .filter((aviso) => aviso.vigente && aviso.leidoEn === null)
       .map((aviso) => aviso.id)
