@@ -707,7 +707,11 @@ export function RegistroCliente({
     const retener = ejercicioParaRirFinal(prescripcion, nueva, serieId)
     if ((cambio.hecha && !anterior?.hecha) || cambio.omitida) {
       turnosMovimiento.current.forEach(clearTimeout)
-      if (!reducido) {
+      if (guiada || reducido) {
+        // La guía no tiene la animación de la tabla. Los cinco segundos son para deshacer.
+        setPausaMovimiento(false)
+        setMostrarDeshacer(true)
+      } else {
         // Fila, recorrido y aviso se relevan; el descanso cuenta sin interpolar entre tanto.
         const espera = cambio.hecha ? 1100 : 0
         setPausaMovimiento(true)
@@ -998,7 +1002,7 @@ export function RegistroCliente({
       alExpirar={() => setDeshacer(null)}
       iniciadoEn={deshacer.iniciadoEn}
       animar={!ajuste}
-      animarPlazo={false}
+      animarPlazo={guiada}
     />
   )
   const abrirMolestia = (ejercicio: EjercicioPrescrito): void => {

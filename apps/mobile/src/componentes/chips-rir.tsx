@@ -1,5 +1,6 @@
 import { Pressable, StyleSheet, Text, View, useWindowDimensions } from "react-native"
 
+import { ConfirmarSeleccion } from "./confirmar-seleccion"
 import { radio, crearEstilos } from "../tema"
 
 export type ChipsRirProps = {
@@ -36,6 +37,18 @@ export function ChipsRir({
         const elegido = valor === rir
         const meta = objetivo != null && rir >= objetivo && rir <= (objetivoMaximo ?? objetivo)
         const bajo = objetivo !== null && objetivo !== undefined && rir < objetivo
+        const numero = (
+          <Text
+            style={[
+              s.texto,
+              elegido && s.textoElegido,
+              bajo && !registro && s.textoBajo,
+              registro && elegido && s.textoMarcado,
+            ]}
+          >
+            {rir === 5 ? "5+" : rir}
+          </Text>
+        )
         return (
           <Pressable
             key={rir}
@@ -57,16 +70,7 @@ export function ChipsRir({
               deshabilitado && s.deshabilitado,
             ]}
           >
-            <Text
-              style={[
-                s.texto,
-                elegido && s.textoElegido,
-                bajo && !registro && s.textoBajo,
-                registro && elegido && s.textoMarcado,
-              ]}
-            >
-              {rir === 5 ? "5+" : rir}
-            </Text>
+            {registro && elegido ? <ConfirmarSeleccion>{numero}</ConfirmarSeleccion> : numero}
           </Pressable>
         )
       })}

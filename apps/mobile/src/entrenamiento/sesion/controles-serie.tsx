@@ -1,5 +1,11 @@
 import type { EjercicioPrescrito } from "@alpha-omega/shared"
+import { useLayoutEffect, useRef } from "react"
 import { Platform, Pressable, StyleSheet, Text, View, useWindowDimensions } from "react-native"
+import Animated from "react-native-reanimated"
+import { ConfirmarSeleccion } from "../../componentes/confirmar-seleccion"
+import { useSubrayado } from "../../componentes/subrayado"
+import { useAjusteContinuo } from "../../componentes/use-ajuste-continuo"
+import { useCambioNumerico } from "../../componentes/transiciones"
 import { pasoDeAjuste } from "../../componentes/barra-ajuste"
 import { vibrar } from "../../componentes/botones"
 import { Icono } from "../../componentes/iconos"
@@ -27,6 +33,7 @@ export function SelectorDeSerie({
   const s = useEstilos()
   const { tema } = useTema()
   const { width, height, fontScale } = useWindowDimensions()
+  const subrayado = useSubrayado(actual)
   const reales = new Map(series.map((serie) => [serie.serieId, serie]))
   const ancho = registroEnDosColumnas({ width, height, fontScale }) ? 304 : width
   const breve = ejercicio.series.length > Math.floor((ancho - 36) / (88 * fontScale))
@@ -45,19 +52,23 @@ export function SelectorDeSerie({
         return (
           <Pressable
             key={id}
+            onLayout={(evento) => subrayado.medir(id, evento)}
             accessibilityRole="button"
+            aria-pressed={Platform.OS === "web" ? activa : undefined}
             accessibilityLabel={`Serie ${i + 1}, ${estado} — ${ejercicio.nombre}`}
             accessibilityState={{ selected: activa }}
             style={({ pressed }) => [
               s.serie,
               real?.hecha && s.hecha,
-              activa && s.activa,
+              activa && subrayado.estatico && s.activa,
               pressed && s.pulsado,
             ]}
             onPress={() => seleccionar(id)}
           >
             {real?.hecha && (
-              <Icono nombre="hecho" tamano={16} color={activa ? tema.acento : tema.exito} />
+              <ConfirmarSeleccion>
+                <Icono nombre="hecho" tamano={16} color={activa ? tema.acento : tema.exito} />
+              </ConfirmarSeleccion>
             )}
             <Text
               style={[
@@ -73,6 +84,7 @@ export function SelectorDeSerie({
           </Pressable>
         )
       })}
+      {subrayado.linea}
     </View>
   )
 }
@@ -105,27 +117,42 @@ export function ControlDeValor({
   const maximo = esPeso ? 1000 : UNIDADES[tipo].maximo
   const texto = esPeso ? serie.valores.peso : serie.valores.valor
   const valor = texto ? Number(texto.replace(",", ".")) : null
+  const movimiento = useCambioNumerico(valor)
+  const actual = useRef(valor)
+  useLayoutEffect(() => {
+    actual.current = valor
+  }, [valor, serie.prescrita.id])
+  const { eventos } = useAjusteContinuo(
+    [ejercicio.id, serie.prescrita.id, celda, unidad, paso, width, height, fontScale].join("/"),
+    !bloqueado,
+    (sentido, ordinal) => {
+      const previo = actual.current
+      if (sentido < 0 && previo === null) return false
+      const nuevo = Math.min(
+        maximo,
+        Math.max(minimo, Number(((previo ?? 0) + paso * sentido).toPrecision(15))),
+      )
+      if (nuevo === previo || !Number.isFinite(nuevo)) return false
+      actual.current = nuevo
+      if (ordinal === 1 || ordinal % 5 === 0) vibrar("suave")
+      cambiar(esPeso ? { peso: decimal(nuevo) } : { valor: String(nuevo) })
+      return nuevo > minimo && nuevo < maximo
+    },
+    "guia",
+  )
   const contexto = ejercicio.nombre + ", serie " + serie.numero
   const boton = (sentido: -1 | 1): React.JSX.Element => {
     const disabled =
       bloqueado ||
       (sentido < 0 ? valor == null || valor <= minimo : valor !== null && valor >= maximo)
-    const ajustar = (): void => {
-      const nuevo = Math.min(
-        maximo,
-        Math.max(minimo, Number(((valor ?? 0) + paso * sentido).toPrecision(15))),
-      )
-      if (nuevo === valor || !Number.isFinite(nuevo)) return
-      vibrar("suave")
-      cambiar(esPeso ? { peso: decimal(nuevo) } : { valor: String(nuevo) })
-    }
     return (
       <Pressable
         accessibilityRole="button"
         accessibilityLabel={`${sentido > 0 ? "Subir" : "Bajar"} ${nombre.toLowerCase()} ${decimal(paso)} ${unidad} — ${contexto}`}
         disabled={disabled}
         accessibilityState={{ disabled }}
-        onPress={ajustar}
+        accessibilityHint="Mantén pulsado para ajustar varios pasos"
+        {...eventos(sentido)}
         style={({ pressed }) => [s.paso, pressed && s.tocado, disabled && s.apagado]}
       >
         <Text style={s.signo}>{sentido > 0 ? "+" : "−"}</Text>
@@ -170,16 +197,17 @@ export function ControlDeValor({
         {!texto ? (
           <Text style={s.escribir}>Anotar</Text>
         ) : (
-          <Text
+          <Animated.Text
             style={[
               s.numero,
+              movimiento,
               compacto && s.numeroPequeno,
               doble && s.numeroLateral,
               (texto.length > 5 || (texto.length === 5 && (width < 356 || doble))) && s.largo,
             ]}
           >
             {texto}
-          </Text>
+          </Animated.Text>
         )}
       </Pressable>
       {dosFilas ? (

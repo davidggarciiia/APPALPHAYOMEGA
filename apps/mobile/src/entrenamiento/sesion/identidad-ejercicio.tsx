@@ -1,4 +1,4 @@
-import { useId, useMemo, useState } from "react"
+import { memo, useId, useMemo, useState } from "react"
 import {
   Platform,
   Image,
@@ -9,6 +9,7 @@ import {
   View,
   useWindowDimensions,
 } from "react-native"
+import Animated, { useAnimatedStyle } from "react-native-reanimated"
 import Svg, { Defs, LinearGradient, Path, Rect, Stop } from "react-native-svg"
 import type { EjercicioPrescrito, GrupoMuscular, Prescripcion } from "@alpha-omega/shared"
 import { ETIQUETA_DE_GRUPO } from "../../catalogo-ejercicios/grupos"
@@ -17,6 +18,7 @@ import { fotoDeMaterial } from "../../catalogo-ejercicios/fotos-material"
 import { materialDelEjercicio } from "../../catalogo-ejercicios/material-ejercicio"
 import { ZonaDestacada } from "../../catalogo-ejercicios/zona-destacada"
 import { normalizar } from "../../lib/busqueda"
+import { useEntrada } from "../../componentes/transiciones"
 import { Pulsable } from "../../componentes/pulsable"
 import { indiceDeSesion } from "./selector-sesion"
 import { registroEnDosColumnas } from "./guia-series"
@@ -35,7 +37,7 @@ function Numero({ numero }: { numero: number }): React.JSX.Element {
   )
 }
 
-function Foto({
+const Foto = memo(function Foto({
   ejercicio,
   numero,
   grupo,
@@ -103,7 +105,7 @@ function Foto({
       )}
     </View>
   )
-}
+})
 
 type PropsExtra = {
   verTecnica: () => void
@@ -236,6 +238,15 @@ function Tira({
 export function PortadaEjercicio(props: Props & PropsExtra): React.JSX.Element {
   const { orden, indice, tabla, elegir, zonas, verTecnica, circuito } = props
   const actual = orden[indice]!
+  const entrada = useEntrada(340)
+  const revelarFoto = useAnimatedStyle(() => ({
+    opacity: 0.58 + 0.42 * entrada.value,
+    transform: [{ scale: 1 + 0.045 * (1 - entrada.value) }],
+  }))
+  const revelarNombre = useAnimatedStyle(() => ({
+    opacity: 0.83 + 0.17 * entrada.value,
+    transform: [{ translateY: 9 * (1 - entrada.value) }],
+  }))
   const [visible, abrir] = useState(false)
   const { width, fontScale, height } = useWindowDimensions()
   const s = useEstilos()
@@ -255,13 +266,17 @@ export function PortadaEjercicio(props: Props & PropsExtra): React.JSX.Element {
   const extenso = actual.nombre.length > 24 || fontScale > 1.3
   return (
     <View style={[s.portada, doble && s.portadaLateral, { minHeight: alto }]}>
-      <Foto
-        ejercicio={actual}
-        numero={indice + 1}
-        grupo={grupo}
-        apaisada={!doble && width > alto * (16 / 9)}
-      />
-      <View style={[s.identidad, doble && s.identidadLateral, ilustrada && s.ilustrada]}>
+      <Animated.View pointerEvents="none" style={[s.foto, revelarFoto]} aria-hidden>
+        <Foto
+          ejercicio={actual}
+          numero={indice + 1}
+          grupo={grupo}
+          apaisada={!doble && width > alto * (16 / 9)}
+        />
+      </Animated.View>
+      <Animated.View
+        style={[s.identidad, doble && s.identidadLateral, ilustrada && s.ilustrada, revelarNombre]}
+      >
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={
@@ -321,7 +336,7 @@ export function PortadaEjercicio(props: Props & PropsExtra): React.JSX.Element {
         >
           <Icono nombre="reproducir" tamano={24} color="#FFFFFF" />
         </Pressable>
-      </View>
+      </Animated.View>
       <Hoja visible={visible} titulo="Ejercicios" alCerrar={() => abrir(false)}>
         {visible && (
           <View style={s.hoja}>

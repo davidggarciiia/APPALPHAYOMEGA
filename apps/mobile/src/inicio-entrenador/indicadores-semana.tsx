@@ -1,5 +1,6 @@
 import { Platform, StyleSheet, Text, View } from "react-native"
 
+import { useSubrayado } from "../componentes/subrayado"
 import { Pulsable } from "../componentes/pulsable"
 import { crearEstilos } from "../tema"
 import type { ActividadSemanal, GrupoActividad } from "./actividad-semanal"
@@ -15,6 +16,11 @@ type Props = {
 export function IndicadoresSemana({ actividad, grupo, elegir, varios }: Props): React.JSX.Element {
   const s = useEstilos()
   const { previstas, enviadas, grupos } = actividad
+  const subrayado = useSubrayado(
+    grupo === "todos" || grupo === "avisos" || (grupo === "pendientes" && previstas > 0)
+      ? grupo
+      : null,
+  )
   const etiqueta = `Sesiones, ${enviadas} de ${previstas} enviadas`
   const filtros = [
     { clave: "todos", texto: "Todos" },
@@ -43,7 +49,8 @@ export function IndicadoresSemana({ actividad, grupo, elegir, varios }: Props): 
         return (
           <Pulsable
             key={clave}
-            style={[s.indicador, elegido && s.marcado]}
+            onLayout={(evento) => subrayado.medir(clave, evento)}
+            style={[s.indicador, elegido && subrayado.estatico && s.marcado]}
             accessibilityLabel={Platform.OS === "web" ? undefined : `${texto} · ${cantidad}`}
             accessibilityState={{ selected: elegido }}
             onPress={() => elegir(clave)}
@@ -54,7 +61,8 @@ export function IndicadoresSemana({ actividad, grupo, elegir, varios }: Props): 
       })}
       {previstas > 0 ? (
         <Pulsable
-          style={[s.indicador, grupo === "pendientes" && s.marcado]}
+          onLayout={(evento) => subrayado.medir("pendientes", evento)}
+          style={[s.indicador, grupo === "pendientes" && subrayado.estatico && s.marcado]}
           accessibilityLabel={
             Platform.OS === "web"
               ? undefined
@@ -73,6 +81,7 @@ export function IndicadoresSemana({ actividad, grupo, elegir, varios }: Props): 
           <Text style={s.rotulo}>Sin sesiones previstas</Text>
         </View>
       )}
+      {subrayado.linea}
     </View>
   )
 }

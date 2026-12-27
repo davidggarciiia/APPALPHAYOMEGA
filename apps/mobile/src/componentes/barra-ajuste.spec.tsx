@@ -1,6 +1,6 @@
 import { useState } from "react"
 import { act, fireEvent, render, screen } from "@testing-library/react-native"
-import { Dimensions, Keyboard, StyleSheet, Text, type KeyboardEvent } from "react-native"
+import { AppState, Dimensions, Keyboard, StyleSheet, Text, type KeyboardEvent } from "react-native"
 import * as Haptics from "expo-haptics"
 
 import { BarraAjuste, type BarraAjusteProps } from "./barra-ajuste"
@@ -118,6 +118,31 @@ it("espera 400 ms, repite a 90 ms y acelera a 60 ms tras ocho pasos", async () =
   expect(screen.getByRole("button", { name: "Escribir REPS: 9" })).toBeOnTheScreen()
   expect(Haptics.selectionAsync).toHaveBeenCalledTimes(5)
 })
+
+it.each(["background", "inactive", "touchCancel", "blur"] as const)(
+  "interrumpe la repetición sin paso residual al recibir %s",
+  async (evento) => {
+    jest.useFakeTimers()
+    const cambiar = jest.fn()
+    const remove = jest.fn()
+    let actividad!: (estado: string) => void
+    jest.spyOn(AppState, "addEventListener").mockImplementation((tipo, fn) => {
+      if (tipo === "change") actividad = fn as (estado: string) => void
+      return { remove }
+    })
+    await render(<BarraAjuste unidad="kg" valor={10} cambiar={cambiar} alListo={jest.fn()} />)
+    const mas = screen.getByRole("button", { name: "Aumentar" })
+    await fireEvent(mas, "pressIn")
+    await act(() => jest.advanceTimersByTime(400))
+    if (evento === "touchCancel" || evento === "blur") await fireEvent(mas, evento)
+    else await act(() => actividad(evento))
+    await act(() => jest.advanceTimersByTime(2000))
+    await fireEvent(mas, "pressOut")
+    await fireEvent.press(mas)
+    expect(cambiar).toHaveBeenCalledTimes(1)
+    expect(remove).toHaveBeenCalled()
+  },
+)
 
 it("cancela la retención al ocultar o desmontar", async () => {
   jest.useFakeTimers()

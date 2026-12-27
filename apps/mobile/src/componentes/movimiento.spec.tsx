@@ -1,7 +1,9 @@
 import { act, renderHook } from "@testing-library/react-native"
-import { AccessibilityInfo } from "react-native"
+import { AccessibilityInfo, type LayoutChangeEvent } from "react-native"
 import { cancelAnimation, withTiming } from "react-native-reanimated"
 
+import { useSubrayado } from "./subrayado"
+import { useCambioNumerico } from "./transiciones"
 import { ANGULO, useDestello, useEstadoMovimiento, useMovimientoReducido } from "./movimiento"
 
 jest.mock("react-native-reanimated", () => {
@@ -46,6 +48,16 @@ it("comparte una consulta y un oyente del sistema entre todas las animaciones mo
   const suscripcion = jest.mocked(AccessibilityInfo.addEventListener).mock.results[0]!.value
   await unmount()
   expect(suscripcion.remove).toHaveBeenCalledTimes(1)
+})
+
+it("mantiene la vista quieta si falla la lectura inicial del ajuste", async () => {
+  jest
+    .mocked(AccessibilityInfo.isReduceMotionEnabled)
+    .mockRejectedValueOnce(new Error("No disponible"))
+  const { result } = await renderHook(useEstadoMovimiento)
+  expect(result.current).toEqual({ listo: true, reducido: true })
+  await act(() => cambiar(false))
+  expect(result.current.reducido).toBe(false)
 })
 
 it("un cambio del sistema gana a una consulta inicial que termina tarde", async () => {
@@ -96,4 +108,53 @@ it("el barrido sigue la anchura compartida que cambia tras medir sin pedir otro 
   expect(estilo().transform[0]?.translateX).toBe(144)
   ancho.value = 220
   expect(estilo().transform[0]?.translateX).toBe(264)
+})
+
+it("el subrayado no atraviesa dos filas ni anima la primera medida o una rotación", async () => {
+  const { result, rerender } = await renderHook((id: string) => useSubrayado(id), {
+    initialProps: "primera",
+  })
+  const medir = (id: string, x: number, y: number) =>
+    result.current.medir(id, {
+      nativeEvent: { layout: { x, y, width: 84, height: 48 } },
+    } as LayoutChangeEvent)
+  jest.mocked(withTiming).mockClear()
+  await act(() => {
+    medir("primera", 0, 0)
+    medir("segunda", 90, 0)
+    medir("tercera", 0, 54)
+  })
+  expect(withTiming).not.toHaveBeenCalled()
+  await rerender("segunda")
+  expect(withTiming).toHaveBeenLastCalledWith(100, expect.objectContaining({ duration: 220 }))
+  jest.mocked(withTiming).mockClear()
+  await rerender("tercera")
+  await act(() => medir("tercera", 180, 0))
+  expect(withTiming).not.toHaveBeenCalled()
+  await act(() => cambiar(true))
+  await rerender("primera")
+  expect(result.current.estatico).toBe(true)
+  expect(result.current.linea).toBeNull()
+  expect(withTiming).not.toHaveBeenCalled()
+})
+
+it("el cambio de cifra se detiene durante el ajuste rápido y con movimiento reducido", async () => {
+  let instante = 5000
+  jest.spyOn(Date, "now").mockImplementation(() => instante)
+  const { rerender } = await renderHook((n: number) => useCambioNumerico(n), { initialProps: 20 })
+  jest.mocked(withTiming).mockClear()
+  await rerender(22.5)
+  expect(withTiming).toHaveBeenCalledWith(0, expect.objectContaining({ duration: 170 }))
+  jest.mocked(withTiming).mockClear()
+  instante += 60
+  await rerender(25)
+  expect(withTiming).not.toHaveBeenCalled()
+  instante += 300
+  await rerender(22.5)
+  expect(withTiming).toHaveBeenCalledTimes(1)
+  await act(() => cambiar(true))
+  instante += 300
+  await rerender(20)
+  expect(withTiming).toHaveBeenCalledTimes(1)
+  expect(cancelAnimation).toHaveBeenCalled()
 })

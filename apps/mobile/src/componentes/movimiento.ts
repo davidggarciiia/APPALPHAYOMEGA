@@ -43,7 +43,8 @@ function suscribirMovimiento(oyente: () => void): () => void {
       actualizar(activo)
     })
     AccessibilityInfo.isReduceMotionEnabled()
-      .catch(() => false)
+      // Si el sistema no responde, se conserva la presentación estática.
+      .catch(() => true)
       .then((activo) => {
         if (vivo && !cambio) actualizar(activo)
       })

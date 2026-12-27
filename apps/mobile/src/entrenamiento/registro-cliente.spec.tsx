@@ -1996,6 +1996,46 @@ describe("RegistroCliente · sesión y envío en un toque", () => {
       return api
     }
 
+    it("mantener respeta el paso del entrenador y soltar no suma otro paso", async () => {
+      await abrir()
+      jest.useFakeTimers()
+      try {
+        const mas = screen.getByRole("button", { name: /^Subir peso/ })
+        await fireEvent(mas, "pressIn")
+        await act(() => jest.advanceTimersByTime(399))
+        expect(screen.getByRole("button", { name: /^Peso \(kg\) 40/ })).toBeEnabled()
+        await act(() => jest.advanceTimersByTime(451))
+        await fireEvent(mas, "pressOut")
+        await fireEvent.press(mas)
+        await act(() => jest.advanceTimersByTime(600))
+        expect(screen.getByRole("button", { name: /^Peso \(kg\) 45/ })).toBeEnabled()
+        expect(copiaGuardada().edicion.series[0]).toMatchObject({ peso: "45", hecha: false })
+        expect(copiaGuardada().edicion.series[1].peso).toBe("")
+      } finally {
+        jest.useRealTimers()
+      }
+    })
+
+    it("una pulsación anterior no modifica las repeticiones de la siguiente serie", async () => {
+      await abrir()
+      jest.useFakeTimers()
+      try {
+        const mas = screen.getByRole("button", { name: /^Subir repeticiones/ })
+        await fireEvent(mas, "pressIn")
+        await act(() => jest.advanceTimersByTime(401))
+        await fireEvent.press(screen.getByRole("button", { name: /^Serie 2,/ }))
+        await act(() => jest.advanceTimersByTime(1000))
+        const otra = screen.getByRole("button", { name: /^Subir repeticiones/ })
+        await fireEvent(otra, "pressOut")
+        await fireEvent.press(otra)
+        expect(screen.getByRole("button", { name: /^Repeticiones 10/ })).toBeEnabled()
+        expect(copiaGuardada().edicion.series[0].valor).toBe("9")
+        expect(copiaGuardada().edicion.series[1].valor).toBe("")
+      } finally {
+        jest.useRealTimers()
+      }
+    })
+
     it("mantiene el objetivo en la misma fila al cambiar y recuperar el valor indicado", async () => {
       await abrir()
       const objetivo = "Objetivo · 40 kg × 8"

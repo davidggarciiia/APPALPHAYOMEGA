@@ -20,6 +20,7 @@ import Animated, {
 } from "react-native-reanimated"
 
 import { radio, crearEstilos, useTema } from "../tema"
+import { useAjusteContinuo } from "./use-ajuste-continuo"
 import { ChipsRir } from "./chips-rir"
 import { CURVA, HOJA, useMovimientoReducido } from "./movimiento"
 import { NumeroGiro } from "./numero-giro"
@@ -112,11 +113,6 @@ export function BarraAjuste({
     borradorInicial?.texto ?? (iniciarManual && valor !== null ? decimal(valor) : ""),
   )
   const primeraConfiguracion = useRef(true)
-  const temporizador = useRef<ReturnType<typeof setTimeout> | null>(null)
-  const repitio = useRef(false)
-  const presionActiva = useRef(false)
-  const gestoCancelado = useRef(false)
-  const pasos = useRef(0)
   const actual = useRef(valor)
   const avisarValidez = useRef(alCambiarValidez)
   avisarValidez.current = alCambiarValidez
@@ -127,8 +123,6 @@ export function BarraAjuste({
   const limiteSuperior = Number.isFinite(maximo)
     ? Math.max(limiteInferior, maximo)
     : Number.MAX_SAFE_INTEGER
-  const contexto = useRef({ cambiar, deshabilitado, visible, paso, limiteInferior, limiteSuperior })
-  contexto.current = { cambiar, deshabilitado, visible, paso, limiteInferior, limiteSuperior }
   const entrada = useSharedValue(56)
   const opacidad = useSharedValue(0)
   const anteriorVisible = useRef(false)
@@ -137,15 +131,6 @@ export function BarraAjuste({
     transform: [{ translateY: entrada.value }],
   }))
 
-  const cancelar = (): void => {
-    if (temporizador.current !== null) clearTimeout(temporizador.current)
-    temporizador.current = null
-  }
-  const abandonar = (): void => {
-    cancelar()
-    if (presionActiva.current) gestoCancelado.current = true
-    presionActiva.current = false
-  }
   useEffect(() => {
     // Una sugerencia que llega de la red nunca debe sustituir lo que se está escribiendo.
     if (manual && !iniciarManual && valor !== actual.current)
@@ -164,12 +149,9 @@ export function BarraAjuste({
     return () => suscripciones.forEach((suscripcion) => suscripcion.remove())
   }, [])
   useEffect(() => {
-    abandonar()
     if (!iniciarManual && (!primeraConfiguracion.current || !borradorInicial)) setManual(false)
     primeraConfiguracion.current = false
-    repitio.current = false
     if (!visible || deshabilitado) Keyboard.dismiss()
-    return abandonar
   }, [unidad, visible, deshabilitado, paso, limiteInferior, limiteSuperior])
   useEffect(() => {
     cancelAnimation(entrada)
@@ -210,51 +192,25 @@ export function BarraAjuste({
     return () => clearTimeout(salida)
   }, [visible, reducido])
 
-  const ajustar = (direccion: number): boolean => {
-    const c = contexto.current
-    if (c.deshabilitado || !c.visible) return false
-    const base =
-      actual.current !== null && Number.isFinite(actual.current) ? actual.current : c.limiteInferior
-    const siguiente = Math.min(
-      c.limiteSuperior,
-      Math.max(c.limiteInferior, Number((base + direccion * c.paso).toPrecision(15))),
-    )
-    if (!Number.isFinite(siguiente) || siguiente === actual.current) return false
-    actual.current = siguiente
-    setTexto(decimal(siguiente))
-    c.cambiar(siguiente)
-    pasos.current++
-    if (Platform.OS !== "web" && (pasos.current <= 5 || pasos.current % 5 === 0))
-      Haptics.selectionAsync().catch(() => undefined)
-    return true
-  }
-  const mantener = (direccion: number): void => {
-    cancelar()
-    presionActiva.current = true
-    gestoCancelado.current = false
-    repitio.current = false
-    pasos.current = 0
-    const repetir = (): void => {
-      repitio.current = true
-      if (ajustar(direccion))
-        temporizador.current = setTimeout(repetir, pasos.current >= 8 ? 60 : 90)
-    }
-    temporizador.current = setTimeout(repetir, 400)
-  }
-  const pulsar = (direccion: number): void => {
-    cancelar()
-    presionActiva.current = false
-    if (gestoCancelado.current) {
-      gestoCancelado.current = false
-      return
-    }
-    if (repitio.current) {
-      repitio.current = false
-      return
-    }
-    pasos.current = 0
-    ajustar(direccion)
-  }
+  const { eventos, cancelar } = useAjusteContinuo(
+    [unidad, paso, limiteInferior, limiteSuperior, altoVentana].join("/"),
+    visible && !deshabilitado,
+    (direccion, ordinal) => {
+      const base =
+        actual.current !== null && Number.isFinite(actual.current) ? actual.current : limiteInferior
+      const siguiente = Math.min(
+        limiteSuperior,
+        Math.max(limiteInferior, Number((base + direccion * paso).toPrecision(15))),
+      )
+      if (!Number.isFinite(siguiente) || siguiente === actual.current) return false
+      actual.current = siguiente
+      setTexto(decimal(siguiente))
+      cambiar(siguiente)
+      if (Platform.OS !== "web" && (ordinal <= 5 || ordinal % 5 === 0))
+        Haptics.selectionAsync().catch(() => undefined)
+      return siguiente > limiteInferior && siguiente < limiteSuperior
+    },
+  )
   const leer = (entradaManual: string): number | null => {
     if (!(unidad === "kg" ? /^(?:\d+(?:[.,]\d*)?|[.,]\d+)$/ : /^\d+$/).test(entradaManual))
       return null
@@ -294,11 +250,7 @@ export function BarraAjuste({
         accessibilityLabel={direccion < 0 ? "Disminuir" : "Aumentar"}
         accessibilityState={{ disabled: bloqueado }}
         disabled={bloqueado}
-        onPressIn={() => mantener(direccion)}
-        onPressOut={cancelar}
-        onPress={() => pulsar(direccion)}
-        onBlur={abandonar}
-        onTouchCancel={abandonar}
+        {...eventos(direccion)}
         style={[s.paso, bloqueado && s.deshabilitado]}
       >
         <Text style={s.signo}>{direccion < 0 ? "−" : "+"}</Text>
