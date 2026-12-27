@@ -1,6 +1,7 @@
 import { Platform, Pressable, StyleSheet, Text, View, type DimensionValue } from "react-native"
 import Svg, { Circle } from "react-native-svg"
 
+import { MiniaturaProgresion, fotoDeProgresion } from "../entrenamiento/miniatura-progresion"
 import { Icono } from "../componentes/iconos"
 import { espacio, radio, crearEstilos, useTema } from "../tema"
 
@@ -248,21 +249,38 @@ export function FilaComparativa({
   posicion?: Posicion
 }): React.JSX.Element {
   const s = useEstilos()
-  const contenido = (
+  const { tema } = useTema()
+  const conFoto = fila.repeticionesActual !== undefined
+  const cifras = (
+    <View style={[s.cifrasFila, conFoto && s.cifrasMarca]}>
+      {fila.inicial !== null && (
+        <Text
+          style={s.inicial}
+        >{`${numero(fila.inicial)}${fila.repeticionesInicial == null ? "" : ` × ${fila.repeticionesInicial}`} → `}</Text>
+      )}
+      <Text
+        style={s.actual}
+      >{`${numero(fila.actual)} ${fila.unidad}${fila.repeticionesActual == null ? "" : ` × ${fila.repeticionesActual}`}`}</Text>
+    </View>
+  )
+  const contenido = conFoto ? (
+    <View style={s.identidad}>
+      <MiniaturaProgresion nombre={fila.nombre} foto={fotoDeProgresion(fila.nombre)} />
+      <View style={s.bloqueMarca}>
+        <Text style={s.nombreMarca}>{fila.nombre}</Text>
+        {cifras}
+        {fila.inicial !== null && fila.actual > 0 && fila.inicial <= fila.actual && (
+          <Tramo id={fila.id} inicial={fila.inicial} actual={fila.actual} />
+        )}
+      </View>
+      {fila.alPulsar && <Icono nombre="adelante" color={tema.textoTenue} tamano={16} />}
+    </View>
+  ) : (
     <>
       <View style={s.encabezadoFila}>
         <Text style={s.nombre}>{fila.nombre}</Text>
         <View style={s.valores}>
-          <View style={s.cifrasFila}>
-            {fila.inicial !== null && (
-              <Text
-                style={s.inicial}
-              >{`${numero(fila.inicial)}${fila.repeticionesInicial == null ? "" : `×${fila.repeticionesInicial}`} → `}</Text>
-            )}
-            <Text
-              style={s.actual}
-            >{`${numero(fila.actual)} ${fila.unidad}${fila.repeticionesActual == null ? "" : `×${fila.repeticionesActual}`}`}</Text>
-          </View>
+          {cifras}
           {fila.inicial !== null && fila.representacion !== "tramo" && (
             <ColorCambio
               sentido={fila.sentido ?? "neutral"}
@@ -299,7 +317,7 @@ export function FilaComparativa({
       accessibilityLabel={Platform.OS === "web" ? undefined : etiquetaAccesible(fila)}
       accessibilityHint={Platform.OS === "web" ? fila.descripcion : undefined}
       onPress={fila.alPulsar}
-      style={[s.fila, ...bordes]}
+      style={({ pressed }) => [s.fila, conFoto && s.filaMarca, ...bordes, pressed && s.presionada]}
     >
       {contenido}
     </Pressable>
@@ -411,6 +429,12 @@ const useEstilos = crearEstilos(({ tema, tipo }) =>
       borderBottomRightRadius: radio.tarjeta,
       paddingBottom: espacio[20],
     },
+    filaMarca: { paddingHorizontal: 14, paddingVertical: 12 },
+    presionada: { backgroundColor: tema.superficieAlta },
+    identidad: { flexDirection: "row", alignItems: "center", gap: 10 },
+    nombreMarca: { ...tipo.fila, color: tema.texto },
+    bloqueMarca: { flex: 1, minWidth: 0, gap: 4 },
+    cifrasMarca: { justifyContent: "flex-start" },
     encabezadoFila: {
       flexDirection: "row",
       alignItems: "flex-start",

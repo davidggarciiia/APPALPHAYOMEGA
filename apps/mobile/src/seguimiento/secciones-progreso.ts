@@ -1,4 +1,10 @@
-import type { ConfiguracionSeguimiento, Evolucion, Medida, PruebaFisica } from "@alpha-omega/shared"
+import type {
+  ConfiguracionSeguimiento,
+  Evolucion,
+  Medida,
+  PruebaFisica,
+  ProgresionFuerza,
+} from "@alpha-omega/shared"
 import { fechaCorta } from "../entrenamiento/plan/modelo"
 import type { Datos } from "./use-datos-progreso"
 import { sentidoPeso } from "./resumen-progreso"
@@ -9,7 +15,10 @@ import type { FechasComposicion } from "./fechas-composicion"
 /** Un registro que el propio cliente puede borrar desde el historial. */
 export type RegistroBorrable = { tipo: "medida" | "prueba"; id: string; resumen: string }
 type LineaHistorial = { texto: string; borrar?: RegistroBorrable }
+export type Marca = ProgresionFuerza["ejercicios"][number]
+export type Fuerza = { puntos: Marca["puntos"]; mejor: number }
 export type Detalle = {
+  fuerza?: Fuerza
   titulo: string
   descripcionGrafica?: string
   puntos?: { fecha: string; valor: number }[]
@@ -30,7 +39,12 @@ export type Fila = {
   fotosCompactas?: boolean
   fechaActual?: string
 }
-export type Seccion = { titulo: string; data: Fila[]; fechas?: FechasComposicion[] }
+export type Seccion = {
+  titulo: string
+  data: Fila[]
+  fechas?: FechasComposicion[]
+  marcas?: Marca[]
+}
 
 export type Apunte = { indice: number; fecha: string }
 export type Historial = { recientes: Apunte[]; linea: (indice: number) => LineaHistorial }
@@ -93,6 +107,47 @@ export const textoObjetivo = (
     : base
 }
 
+export function rirAnotado(rir: number | null | undefined): string {
+  return rir == null ? "" : ` · RIR ${rir === 5 ? "5+" : rir}`
+}
+
+/** Una fila solo se calcula al entrar en la ventana visible. La curva completa
+ * y los textos de cada sesión se preparan al consultar una única marca. */
+export function filaDeMarca(e: Marca): Fila {
+  const puntos = [...e.puntos].sort((a, b) => a.fecha.localeCompare(b.fecha))
+  const primero = puntos[0]!
+  const mejor = puntos.reduce((a, b) =>
+    b.pesoKg > a.pesoKg || (b.pesoKg === a.pesoKg && b.repeticiones > a.repeticiones) ? b : a,
+  )
+  const clave = `fuerza-${e.ejercicioId}`
+  return {
+    clave,
+    nombre: e.nombre,
+    texto: `${numero(mejor.pesoKg)} kg × ${mejor.repeticiones}${puntos.length > 1 ? delta(mejor.pesoKg - primero.pesoKg, "kg") : ""} · primer registro disponible`,
+    comparativa: {
+      id: clave,
+      nombre: e.nombre,
+      inicial: puntos.length > 1 ? primero.pesoKg : null,
+      actual: mejor.pesoKg,
+      unidad: "kg",
+      repeticionesInicial: puntos.length > 1 ? primero.repeticiones : null,
+      repeticionesActual: mejor.repeticiones,
+      representacion: "tramo",
+      descripcion: "primer registro disponible",
+    },
+    detalle: () => ({
+      titulo: e.nombre,
+      fuerza: { puntos, mejor: puntos.indexOf(mejor) },
+      puntos: puntos.map((p) => ({ fecha: p.fecha, valor: p.pesoKg })),
+      unidad: "kg",
+      descripcionGrafica: `Evolución de ${e.nombre}: carga en kg`,
+      historial: historialDe(puntos, (p) => ({
+        texto: `${fechaLarga(p.fecha)}: ${numero(p.pesoKg)} kg × ${p.repeticiones}${rirAnotado(p.rir)}`,
+      })),
+    }),
+  }
+}
+
 export function seccionesProgreso({
   datos,
   clienteId,
@@ -117,43 +172,7 @@ export function seccionesProgreso({
       titulo: "",
       data: [{ clave: "fotos-compactas", nombre: "Fotos", texto: "", fotosCompactas: true }],
     })
-  const ejercicios: Fila[] = activos.has("fuerza")
-    ? datos.fuerza.flatMap((e) => {
-        const puntos = [...e.puntos].sort((a, b) => a.fecha.localeCompare(b.fecha))
-        const primero = puntos[0]
-        if (!primero) return []
-        const mejor = puntos.reduce((a, b) =>
-          b.pesoKg > a.pesoKg || (b.pesoKg === a.pesoKg && b.repeticiones > a.repeticiones) ? b : a,
-        )
-        return [
-          {
-            clave: `fuerza-${e.ejercicioId}`,
-            nombre: e.nombre,
-            texto: `${numero(mejor.pesoKg)} kg × ${mejor.repeticiones}${puntos.length > 1 ? delta(mejor.pesoKg - primero.pesoKg, "kg") : ""} · primer registro disponible`,
-            comparativa: {
-              id: `fuerza-${e.ejercicioId}`,
-              nombre: e.nombre,
-              inicial: puntos.length > 1 ? primero.pesoKg : null,
-              actual: mejor.pesoKg,
-              unidad: "kg",
-              repeticionesInicial: puntos.length > 1 ? primero.repeticiones : null,
-              repeticionesActual: mejor.repeticiones,
-              representacion: "tramo",
-              descripcion: "primer registro disponible",
-            },
-            detalle: () => ({
-              titulo: e.nombre,
-              puntos: puntos.map((p) => ({ fecha: p.fecha, valor: p.pesoKg })),
-              unidad: "kg",
-              descripcionGrafica: `Evolución de ${e.nombre}: carga en kg`,
-              historial: historialDe(puntos, (p) => ({
-                texto: `${fechaLarga(p.fecha)}: ${numero(p.pesoKg)} kg × ${p.repeticiones}`,
-              })),
-            }),
-          },
-        ]
-      })
-    : []
+  const marcas = activos.has("fuerza") ? datos.fuerza.filter((e) => e.puntos.length) : []
   const medidas: Fila[] = []
   const tomas = [...datos.medidas.medidas].sort(fechaOrden)
   // Cada línea del historial lleva su medida: si la tomó el propio cliente, se puede borrar.
@@ -419,7 +438,12 @@ export function seccionesProgreso({
       for (const fila of corporal) if (fila.comparativa) delete fila.comparativa.periodo
     secciones.push({ titulo: "Composición", data: corporal, fechas })
   }
-  if (ejercicios.length) secciones.push({ titulo: "Fuerza", data: ejercicios })
+  if (marcas.length)
+    secciones.push({
+      titulo: "Fuerza",
+      marcas,
+      data: (marcas.length > 6 ? marcas.slice(0, 4) : marcas).map(filaDeMarca),
+    })
   const pruebas: Fila[] = []
   if (activos.has("pruebas")) {
     const grupos = new Map<string, PruebaFisica[]>()

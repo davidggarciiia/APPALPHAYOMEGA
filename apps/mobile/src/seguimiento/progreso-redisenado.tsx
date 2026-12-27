@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { randomUUID } from "expo-crypto"
 import { useFocusEffect } from "expo-router"
 import { Platform, Pressable, ScrollView, SectionList, StyleSheet, Text, View } from "react-native"
+import { Pulsable } from "../componentes/pulsable"
 import { Modal } from "../componentes/modal"
 import { SafeAreaView } from "react-native-safe-area-context"
 import salida from "../../assets/salida.webp"
@@ -15,12 +16,15 @@ import { ErrorDelServidor } from "../lib/http"
 import { useDatosProgreso, type FuentesDeProgreso } from "./use-datos-progreso"
 import {
   fechaLarga,
+  filaDeMarca,
   posicionEnTarjeta,
   seccionesProgreso,
   textoObjetivo,
   type Detalle,
   type RegistroBorrable,
 } from "./secciones-progreso"
+import { MarcasFuerza } from "./marcas-fuerza"
+import { miles } from "./modelo"
 import { DetalleHistorial } from "./detalle-historial"
 import { FechasDeComposicion } from "./fechas-composicion"
 import { DetalleSeriePublicada } from "./evolucion-valoraciones"
@@ -74,6 +78,8 @@ function ProgresoPorCuenta({
   useFocusEffect(useCallback(() => ocultar, [ocultar]))
   const [anterior, compararAnterior] = useState(false)
   const [abierto, setAbierto] = useState<Abierto | null>(null)
+  const [todas, verTodas] = useState(false)
+  const abrirMarca = useCallback((clave: string) => setAbierto({ clave }), [])
   const [aBorrar, setABorrar] = useState<RegistroBorrable | null>(null)
   const [borrando, setBorrando] = useState(false)
   const [errorBorrado, setErrorBorrado] = useState("")
@@ -97,6 +103,7 @@ function ProgresoPorCuenta({
   const [formulario, setFormulario] = useState<"medida" | "prueba" | null>(null)
   const cerrarPrivados = useCallback(() => {
     setAbierto(null)
+    verTodas(false)
     setSolicitudesMontadas(false)
     capturar(false)
     ocultar()
@@ -129,6 +136,8 @@ function ProgresoPorCuenta({
     [datos, clienteId, evolucion, lunes, anterior, hayFotos],
   )
 
+  const marcas = secciones.find((seccion) => seccion.marcas)?.marcas
+  const viendoMarcas = todas && !!marcas
   const pendientes = solicitudes.filter(
     (solicitud) =>
       solicitud.estado !== "revisada" &&
@@ -160,9 +169,15 @@ function ProgresoPorCuenta({
     for (const seccion of secciones) {
       const fila = seccion.data.find((f) => f.clave === abierto.clave)
       if (fila) return fila.detalle?.() ?? null
+      const marca = seccion.marcas?.find((e) => `fuerza-${e.ejercicioId}` === abierto.clave)
+      if (marca) return filaDeMarca(marca).detalle?.() ?? null
     }
     return null
   }, [abierto, secciones])
+  useEffect(() => {
+    if (todas && !marcas) verTodas(false)
+    if (abierto && "clave" in abierto && !detalle) setAbierto(null)
+  }, [abierto, detalle, marcas, todas])
   const objetivo = datos?.configuracion.indicadores.includes("peso")
     ? datos.configuracion.objetivoPeso
     : null
@@ -269,6 +284,84 @@ function ProgresoPorCuenta({
     pautaProxima !== null ||
     pendientes.length > 0 ||
     solicitudesMontadas
+  const ventanaDetalle = detalle && (
+    <Modal
+      visible
+      animationType="none"
+      onRequestClose={atras}
+      {...(Platform.OS === "web" ? { "aria-label": detalle.titulo } : {})}
+    >
+      <SafeAreaView style={s.pantalla}>
+        {detalle.fotos && medios ? (
+          <GaleriaFotos
+            fotos={fotos}
+            clienteId={clienteId}
+            api={medios}
+            volver={() => setAbierto(null)}
+            retirada={(foto) =>
+              setFotos((anteriores) =>
+                anteriores.map((anterior) => (anterior.id === foto.id ? foto : anterior)),
+              )
+            }
+            {...privacidad}
+          />
+        ) : detalle.historial ? (
+          <DetalleHistorial
+            key={abierto && "clave" in abierto ? abierto.clave : detalle.titulo}
+            detalle={detalle}
+            historial={detalle.historial}
+            desdeMarcas={viendoMarcas}
+            registrarAtras={registrarAtras}
+            volver={() => setAbierto(null)}
+            borrar={iniciarBorrado}
+            confirmacion={confirmacion && <Confirmacion texto={confirmacion.texto} />}
+          />
+        ) : (
+          <ScrollView contentContainerStyle={s.lista}>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Volver a progreso"
+              onPress={() => setAbierto(null)}
+              style={s.fila}
+            >
+              <Text style={s.nombre}>Volver</Text>
+            </Pressable>
+            {confirmacion && <Confirmacion texto={confirmacion.texto} />}
+            <Text accessibilityRole="header" style={s.titulo}>
+              {detalle.titulo}
+            </Text>
+            {detalle.serie && evolucion && (
+              <DetalleSeriePublicada
+                key={detalle.serie.clave}
+                serie={detalle.serie}
+                series={evolucion.series}
+              />
+            )}
+            {detalle.valoraciones && valoraciones && (
+              <ValoracionesCliente
+                clienteId={clienteId}
+                api={valoraciones}
+                registrarAtras={registrarAtras}
+              />
+            )}
+          </ScrollView>
+        )}
+        <Dialogo
+          visible={aBorrar !== null}
+          titulo="¿Eliminar este registro?"
+          texto={`${aBorrar?.resumen ?? ""}. Dejará de verlo también tu equipo. Si solo te equivocaste, elimínalo y añade el correcto. No se puede deshacer.`}
+          confirmar={borrando ? "Eliminando…" : "Eliminar"}
+          cancelar="Cancelar"
+          peligro
+          ocupado={borrando}
+          alCancelar={() => setABorrar(null)}
+          alConfirmar={() => void borrarRegistro()}
+        >
+          {errorBorrado !== "" && <AvisoDeError mensaje={errorBorrado} />}
+        </Dialogo>
+      </SafeAreaView>
+    </Modal>
+  )
   return (
     <View style={s.pantalla}>
       {(error !== "" || erroresAdicionales.length > 0) && (
@@ -406,6 +499,16 @@ function ProgresoPorCuenta({
                 <Text accessibilityRole="header" style={s.titulo}>
                   {section.titulo}
                 </Text>
+                {section.marcas && section.marcas.length > section.data.length && (
+                  <Pulsable
+                    style={s.anadir}
+                    onPress={() => verTodas(true)}
+                    accessibilityLabel={`Ver todos (${miles(section.marcas.length)}) · Ejercicios de fuerza`}
+                  >
+                    <Text style={s.textoAnadir}>Ver todos ({miles(section.marcas.length)})</Text>
+                  </Pulsable>
+                )}
+                {section.marcas && <Text style={s.leyenda}>Primera marca → Mejor marca</Text>}
                 {section.titulo === "Medidas" &&
                   (datos.configuracion.indicadores.includes("peso") ||
                     datos.configuracion.indicadores.includes("cintura")) && (
@@ -431,7 +534,7 @@ function ProgresoPorCuenta({
                   <FotosProgreso
                     fotos={fotos}
                     acceso={medios.acceso}
-                    enPausa={!!detalle || capturando || solicitudesMontadas}
+                    enPausa={viendoMarcas || !!detalle || capturando || solicitudesMontadas}
                     anadir={() => capturar(true)}
                     abrirGaleria={() => setAbierto({ especial: { titulo: "Fotos", fotos: true } })}
                   />
@@ -485,82 +588,12 @@ function ProgresoPorCuenta({
           }
         />
       )}
-      {detalle && (
-        <Modal
-          visible
-          animationType="none"
-          onRequestClose={atras}
-          {...(Platform.OS === "web" ? { "aria-label": detalle.titulo } : {})}
-        >
-          <SafeAreaView style={s.pantalla}>
-            {detalle.fotos && medios ? (
-              <GaleriaFotos
-                fotos={fotos}
-                clienteId={clienteId}
-                api={medios}
-                volver={() => setAbierto(null)}
-                retirada={(foto) =>
-                  setFotos((anteriores) =>
-                    anteriores.map((anterior) => (anterior.id === foto.id ? foto : anterior)),
-                  )
-                }
-                {...privacidad}
-              />
-            ) : detalle.historial ? (
-              <DetalleHistorial
-                key={abierto && "clave" in abierto ? abierto.clave : detalle.titulo}
-                detalle={detalle}
-                historial={detalle.historial}
-                registrarAtras={registrarAtras}
-                volver={() => setAbierto(null)}
-                borrar={iniciarBorrado}
-                confirmacion={confirmacion && <Confirmacion texto={confirmacion.texto} />}
-              />
-            ) : (
-              <ScrollView contentContainerStyle={s.lista}>
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityLabel="Volver a progreso"
-                  onPress={() => setAbierto(null)}
-                  style={s.fila}
-                >
-                  <Text style={s.nombre}>Volver</Text>
-                </Pressable>
-                {confirmacion && <Confirmacion texto={confirmacion.texto} />}
-                <Text accessibilityRole="header" style={s.titulo}>
-                  {detalle.titulo}
-                </Text>
-                {detalle.serie && evolucion && (
-                  <DetalleSeriePublicada
-                    key={detalle.serie.clave}
-                    serie={detalle.serie}
-                    series={evolucion.series}
-                  />
-                )}
-                {detalle.valoraciones && valoraciones && (
-                  <ValoracionesCliente
-                    clienteId={clienteId}
-                    api={valoraciones}
-                    registrarAtras={registrarAtras}
-                  />
-                )}
-              </ScrollView>
-            )}
-            <Dialogo
-              visible={aBorrar !== null}
-              titulo="¿Eliminar este registro?"
-              texto={`${aBorrar?.resumen ?? ""}. Dejará de verlo también tu equipo. Si solo te equivocaste, elimínalo y añade el correcto. No se puede deshacer.`}
-              confirmar={borrando ? "Eliminando…" : "Eliminar"}
-              cancelar="Cancelar"
-              peligro
-              ocupado={borrando}
-              alCancelar={() => setABorrar(null)}
-              alConfirmar={() => void borrarRegistro()}
-            >
-              {errorBorrado !== "" && <AvisoDeError mensaje={errorBorrado} />}
-            </Dialogo>
-          </SafeAreaView>
-        </Modal>
+      {viendoMarcas ? (
+        <MarcasFuerza marcas={marcas} abrir={abrirMarca} volver={() => verTodas(false)}>
+          {ventanaDetalle}
+        </MarcasFuerza>
+      ) : (
+        ventanaDetalle
       )}
       {capturando && medios && (
         <TomaDeProgreso
@@ -667,7 +700,10 @@ const useEstilos = crearEstilos(({ tema, tipo }) =>
     lista: { width: "100%", maxWidth: 680, alignSelf: "center", gap: 12, padding: 20 },
     listaPrincipal: { width: "100%", maxWidth: 700, alignSelf: "center", padding: 20 },
     espacioIntro: { marginBottom: 24 },
+    leyenda: { ...tipo.secundario, color: tema.textoTenue, width: "100%", marginTop: 3 },
     encabezadoSeccion: {
+      flexWrap: "wrap",
+      columnGap: 8,
       marginTop: 24,
       marginBottom: 12,
       flexDirection: "row",

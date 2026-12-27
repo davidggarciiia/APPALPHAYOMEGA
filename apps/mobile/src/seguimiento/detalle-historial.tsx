@@ -4,6 +4,7 @@ import { Buscador } from "../componentes/buscador"
 import { Icono } from "../componentes/iconos"
 import { useMovimientoReducido } from "../componentes/movimiento"
 import { Pulsable } from "../componentes/pulsable"
+import { MiniaturaProgresion, fotoDeProgresion } from "../entrenamiento/miniatura-progresion"
 import { crearEstilos, useTema } from "../tema"
 import { buscarPorFecha } from "./buscar-fecha"
 import { GraficaExplorador, useExplorador } from "./explorador-serie"
@@ -72,6 +73,7 @@ const FilaDato = memo(function FilaDato({
 export function DetalleHistorial({
   detalle,
   historial,
+  desdeMarcas = false,
   volver,
   borrar,
   registrarAtras,
@@ -79,6 +81,7 @@ export function DetalleHistorial({
 }: {
   detalle: Detalle
   historial: Historial
+  desdeMarcas?: boolean
   volver: () => void
   borrar: (registro: RegistroBorrable) => void
   registrarAtras: (fn: (() => boolean) | null) => void
@@ -128,12 +131,21 @@ export function DetalleHistorial({
     <View style={s.panel}>
       <View style={s.cabecera}>
         <Pulsable
-          accessibilityLabel={buscar ? "Volver a la gráfica" : "Volver a progreso"}
+          accessibilityLabel={
+            buscar
+              ? "Volver a la gráfica"
+              : desdeMarcas
+                ? "Volver a mis marcas"
+                : "Volver a progreso"
+          }
           style={s.icono}
           onPress={buscar ? salirDeBusqueda : volver}
         >
           <Icono nombre="atras" color={tema.texto} tamano={20} />
         </Pulsable>
+        {detalle.fuerza && !buscar && (
+          <MiniaturaProgresion nombre={detalle.titulo} foto={fotoDeProgresion(detalle.titulo)} />
+        )}
         <Text accessibilityRole="header" style={s.titulo}>
           {detalle.titulo}
         </Text>
@@ -183,6 +195,7 @@ export function DetalleHistorial({
             {!buscar && enGrafica && (
               <GraficaExplorador
                 serie={serie}
+                fuerza={detalle.fuerza}
                 unidad={detalle.unidad!}
                 descripcion={detalle.descripcionGrafica ?? `Evolución de ${detalle.titulo}`}
               />

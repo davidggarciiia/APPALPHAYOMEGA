@@ -7,6 +7,7 @@ import {
   type DocumentoValoracion,
   type Medida,
   type ProximaRevision,
+  type ProgresionFuerza,
   type PruebaFisica,
   type SolicitudFotos,
 } from "@alpha-omega/shared"
@@ -88,7 +89,7 @@ function entorno(cambios: Partial<typeof CONFIGURACION_SEGUIMIENTO_INICIAL> = {}
     })),
     dias: jest.fn(async () => ({ dias: [] })),
     medidas: jest.fn(async () => ({ medidas: [...medidas], fechaNacimiento: null })),
-    fuerza: jest.fn(async () => ({ ejercicios: [] })),
+    fuerza: jest.fn(async (): Promise<ProgresionFuerza> => ({ ejercicios: [] })),
     pruebas: jest.fn(async () => ({ pruebas: [...pruebas] })),
     registrarMedida: jest.fn(
       async (_c: string, datos: { fecha: string; pesoKg: number | null }) => {
@@ -696,5 +697,134 @@ describe("historial junto a la gráfica", () => {
     )
     expect(screen.getByLabelText(/Dato [34] de 81, 3 ene 2026, 70,3 kg/)).toBeOnTheScreen()
     expect(e.borrarMedida).not.toHaveBeenCalled()
+  })
+})
+
+describe("marcas de fuerza", () => {
+  const entornoFuerza = (cantidad = 1) => {
+    const e = entorno({ indicadores: ["fuerza"] })
+    const puntos = [
+      { fecha: "2026-01-03", pesoKg: 50, repeticiones: 8, estimado: 63.3 },
+      { fecha: "2026-02-11", pesoKg: 65, repeticiones: 9, estimado: 84.5, rir: 0 },
+      { fecha: "2026-10-12", pesoKg: 60, repeticiones: 6, estimado: 72, rir: 5 },
+      { fecha: "2026-10-12", pesoKg: 62.5, repeticiones: 8, estimado: 79.2, rir: null },
+    ]
+    e.fuerza.mockResolvedValue({
+      ejercicios: Array.from({ length: cantidad }, (_, i) => ({
+        ejercicioId: "ejercicio-" + i,
+        nombre:
+          i === 0
+            ? "Press de banca"
+            : i === cantidad - 1
+              ? "Zancadas con mancuernas"
+              : "Ejercicio " + i,
+        puntos,
+      })),
+    })
+    return e
+  }
+  it.each([true, false])(
+    "en la última sesión distingue un empate (%s) de un récord nuevo y mantiene un acceso a la referencia",
+    async (empate) => {
+      const e = entornoFuerza()
+      e.fuerza.mockResolvedValue({
+        ejercicios: [
+          {
+            ejercicioId: "e1",
+            nombre: "Press",
+            puntos: [
+              { fecha: "2026-03-15", pesoKg: 45, repeticiones: 8, estimado: 57, rir: 2 },
+              {
+                fecha: "2026-03-22",
+                pesoKg: empate ? 45 : 50,
+                repeticiones: 8,
+                estimado: empate ? 57 : 63.3,
+                rir: 0,
+              },
+            ],
+          },
+        ],
+      })
+      await pintar(e)
+      await fireEvent.press(await screen.findByRole("button", { name: /^Press,/ }))
+      expect(
+        screen.getByText(empate ? "Última · Marca igualada" : "Última y mejor marca"),
+      ).toBeOnTheScreen()
+      expect(screen.getByText("8 repeticiones · RIR 0")).toBeOnTheScreen()
+      await fireEvent.press(
+        screen.getByRole("button", {
+          name: empate ? /^Primera vez 15 mar/ : /^Primera sesión 45 kg/,
+        }),
+      )
+      expect(screen.getByText("8 repeticiones · RIR 2")).toBeOnTheScreen()
+      expect(
+        screen.getByRole("button", {
+          name: empate ? /^Última sesión 45 kg/ : /^Mejor marca 50 kg/,
+        }),
+      ).toBeOnTheScreen()
+    },
+  )
+
+  it("distingue la última sesión de la mejor, conserva el RIR correcto y permite volver desde un intervalo corto", async () => {
+    const e = entornoFuerza()
+    await pintar(e)
+    await fireEvent.press(
+      await screen.findByRole("button", { name: /^Press de banca, 50 kg.*65 kg/ }),
+    )
+    expect(screen.getByText("Última sesión")).toBeOnTheScreen()
+    expect(screen.getByText("8 repeticiones")).toBeOnTheScreen()
+    await fireEvent.press(screen.getByRole("button", { name: "30 días" }))
+    await fireEvent.press(screen.getByRole("button", { name: /^Mejor marca 65 kg/ }))
+    expect(screen.getByText("Mejor marca")).toBeOnTheScreen()
+    expect(screen.getByText("9 repeticiones · RIR 0")).toBeOnTheScreen()
+    expect(screen.getByRole("button", { name: "Todo" }).props.accessibilityState.selected).toBe(
+      true,
+    )
+    await fireEvent.press(screen.getByRole("button", { name: "Dato siguiente" }))
+    expect(screen.getByText("6 repeticiones · RIR 5+")).toBeOnTheScreen()
+    expect(
+      screen.getByRole("button", { name: /^12 oct 2026: 60 kg × 6 · RIR 5\+/ }),
+    ).toBeOnTheScreen()
+    expect(screen.getByRole("button", { name: /^3 ene 2026: 50 kg × 8\. Ver/ })).toBeOnTheScreen()
+    await fireEvent.press(screen.getByRole("button", { name: /^Mejor marca/ }))
+    await fireEvent.press(screen.getByRole("button", { name: /^Última sesión 62,5 kg/ }))
+    expect(screen.getByText("Última sesión")).toBeOnTheScreen()
+    expect(screen.getByText("8 repeticiones")).toBeOnTheScreen()
+    expect(e.fuerza).toHaveBeenCalledTimes(1)
+  })
+  it("acerca el resto del progreso y busca sin red entre 1.388 nombres, incluso en otro orden", async () => {
+    const e = entornoFuerza(1388)
+    await pintar(e)
+    const todas = await screen.findByRole("button", {
+      name: "Ver todos (1.388) · Ejercicios de fuerza",
+    })
+    expect(screen.queryByText("Ejercicio 4")).toBeNull()
+    await fireEvent.press(todas)
+    const campo = screen.getByLabelText("Buscar ejercicio de fuerza")
+    await fireEvent.changeText(campo, "gemelos sentado")
+    expect(screen.getByText("No hay ejercicios con ese nombre.")).toBeOnTheScreen()
+    await fireEvent.changeText(campo, "Mancuernas záncadas")
+    expect(screen.getByText("1 ejercicio")).toBeOnTheScreen()
+    await fireEvent.press(screen.getByRole("button", { name: /^Zancadas con mancuernas,/ }))
+    await fireEvent.press(screen.getByRole("button", { name: "Volver a mis marcas" }))
+    expect(screen.getByDisplayValue("Mancuernas záncadas")).toBeOnTheScreen()
+    expect(e.fuerza).toHaveBeenCalledTimes(1)
+    await fireEvent.press(screen.getByRole("button", { name: "Borrar búsqueda" }))
+    expect(screen.getByText("1.388 ejercicios")).toBeOnTheScreen()
+  })
+  it("cierra los dos niveles y retira el contenido si se revoca el acceso", async () => {
+    const e = entornoFuerza(8)
+    await pintar(e)
+    await fireEvent.press(
+      await screen.findByRole("button", { name: "Ver todos (8) · Ejercicios de fuerza" }),
+    )
+    await fireEvent.changeText(screen.getByLabelText("Buscar ejercicio de fuerza"), "zancadas")
+    await fireEvent.press(screen.getByRole("button", { name: /^Zancadas con mancuernas,/ }))
+    e.fuerza.mockRejectedValueOnce(new ErrorDePermiso())
+    await volverALaPantalla()
+    await waitFor(() => expect(screen.queryByText("Última sesión")).toBeNull())
+    expect(screen.queryByText("Zancadas con mancuernas")).toBeNull()
+    expect(screen.queryByLabelText("Buscar ejercicio de fuerza")).toBeNull()
+    expect(screen.queryByText("Press de banca")).toBeNull()
   })
 })

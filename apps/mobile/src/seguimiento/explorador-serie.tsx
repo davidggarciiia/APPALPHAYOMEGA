@@ -1,5 +1,5 @@
 import { useCallback, useMemo, useState } from "react"
-import { StyleSheet, Text, View } from "react-native"
+import { Platform, StyleSheet, Text, View } from "react-native"
 
 import Animated from "react-native-reanimated"
 import { useSubrayado } from "../componentes/subrayado"
@@ -9,6 +9,7 @@ import { Pulsable } from "../componentes/pulsable"
 import { sumarDias } from "../entrenamiento/fechas"
 import { fechaCorta } from "../entrenamiento/plan/modelo"
 import { crearEstilos, useTema } from "../tema"
+import { rirAnotado, type Fuerza } from "./secciones-progreso"
 import { Grafica, type Punto } from "./grafica"
 
 const PERIODOS = [30, 90, 0] as const
@@ -91,9 +92,13 @@ export function ExploradorSerie({
 
 export function GraficaExplorador({
   serie,
+  fuerza,
   unidad,
   descripcion,
-}: Omit<PropiedadesExplorador, "puntos"> & { serie: EstadoExplorador }): React.JSX.Element | null {
+}: Omit<PropiedadesExplorador, "puntos"> & {
+  serie: EstadoExplorador
+  fuerza?: Fuerza
+}): React.JSX.Element | null {
   const { tema } = useTema()
   const s = useEstilos()
   const { ventanas, dias, desde, visibles, indice, elegir, cambiar } = serie
@@ -108,6 +113,47 @@ export function GraficaExplorador({
   const lectura = (p: Punto) => `${valor(p)} el ${fechaLarga(p.fecha)}`
   const cambio = variacion(ultimo.valor - primero.valor, unidad)
   const resumen = `${descripcion}. Primero: ${lectura(primero)}. Último: ${lectura(ultimo)}. Cambio: ${cambio}.`
+  const marca = fuerza?.puntos[serie.original]
+  const ultima = indice === total - 1
+  const mejor = fuerza?.mejor === serie.original
+  const record = fuerza?.puntos[fuerza.mejor]
+  const igualada =
+    !!marca &&
+    !!record &&
+    !mejor &&
+    marca.pesoKg === record.pesoKg &&
+    marca.repeticiones === record.repeticiones
+  const rotulo =
+    fuerza?.puntos.length === 1
+      ? "Primera sesión"
+      : mejor
+        ? ultima
+          ? "Última y mejor marca"
+          : "Mejor marca"
+        : igualada
+          ? ultima
+            ? "Última · Marca igualada"
+            : "Marca igualada"
+          : ultima
+            ? "Última sesión"
+            : "Sesión"
+  const esfuerzo = marca
+    ? `${marca.repeticiones} ${marca.repeticiones === 1 ? "repetición" : "repeticiones"}${rirAnotado(marca.rir)}`
+    : ""
+  const etiqueta = mejor
+    ? ultima
+      ? "Primera sesión"
+      : "Última sesión"
+    : igualada
+      ? "Primera vez"
+      : "Mejor marca"
+  const salto = fuerza ? (mejor ? (ultima ? 0 : fuerza.puntos.length - 1) : fuerza.mejor) : -1
+  const destino = fuerza?.puntos[salto]
+  const textoSalto =
+    destino &&
+    (igualada
+      ? fechaLarga(destino.fecha)
+      : `${numero(destino.pesoKg)} kg × ${destino.repeticiones}`)
   const flecha = (paso: -1 | 1) => {
     const disponible = !!visibles[indice + paso]
     return (
@@ -156,14 +202,21 @@ export function GraficaExplorador({
         <View
           accessible
           accessibilityLiveRegion="polite"
-          accessibilityLabel={`Dato ${indice + 1} de ${total}, ${fechaLarga(punto.fecha)}, ${valor(punto)}`}
+          accessibilityLabel={`Dato ${indice + 1} de ${total}, ${fechaLarga(punto.fecha)}, ${valor(punto)}${marca ? `, ${esfuerzo}, ${rotulo}` : ""}`}
           style={s.dato}
         >
+          {marca && <Text style={[s.marca, mejor && s.elegido]}>{rotulo}</Text>}
           <Animated.Text style={[s.cifra, movimiento]}>
             {numero(punto.valor)} <Text style={s.unidad}>{unidad}</Text>
           </Animated.Text>
-          <Text style={s.fecha}>{fechaLarga(punto.fecha)}</Text>
-          {total > 1 && (
+          {marca && <Text style={s.esfuerzo}>{esfuerzo}</Text>}
+          <Text style={s.fecha}>
+            {fechaLarga(punto.fecha)}
+            {marca && total > 1 ? (
+              <Text style={s.contador}>{`  ·  ${indice + 1}/${total}`}</Text>
+            ) : null}
+          </Text>
+          {!marca && total > 1 && (
             <Text style={s.contador}>
               {indice + 1} / {total}
             </Text>
@@ -183,12 +236,14 @@ export function GraficaExplorador({
             seleccion={{ indice, elegir }}
             animar
           />
-          <View style={s.resumen}>
-            <Text style={s.inicio}>
-              {dias ? `Cambio en ${dias} días` : "Del primer al último dato"}
-            </Text>
-            <Text style={s.delta}>{cambio}</Text>
-          </View>
+          {!marca && (
+            <View style={s.resumen}>
+              <Text style={s.inicio}>
+                {dias ? `Cambio en ${dias} días` : "Del primer al último dato"}
+              </Text>
+              <Text style={s.delta}>{cambio}</Text>
+            </View>
+          )}
         </>
       ) : (
         <Text style={s.intervalo}>
@@ -196,6 +251,30 @@ export function GraficaExplorador({
             ? "Solo hay una toma en este periodo. Amplía el intervalo para comparar."
             : "Solo hay una toma. Podrás comparar cuando haya otra."}
         </Text>
+      )}
+      {destino && salto !== serie.original && (
+        <Pulsable
+          style={s.salto}
+          onPress={() => serie.irAlDato(salto)}
+          accessibilityLabel={
+            Platform.OS === "web"
+              ? undefined
+              : `${etiqueta} ${textoSalto}${igualada ? "" : ", " + fechaLarga(destino.fecha)}`
+          }
+          accessibilityHint={
+            desde && destino.fecha < desde
+              ? `Muestra el historial completo y selecciona la sesión del ${fechaLarga(destino.fecha)}`
+              : Platform.OS === "web" && !igualada
+                ? fechaLarga(destino.fecha)
+                : undefined
+          }
+        >
+          <Text style={s.destino}>{etiqueta}</Text>
+          <View style={s.fin}>
+            <Text style={s.valorSalto}>{textoSalto}</Text>
+            <Icono nombre="adelante" color={tema.acento} tamano={16} />
+          </View>
+        </Pulsable>
       )}
     </View>
   )
@@ -256,6 +335,39 @@ const useEstilos = crearEstilos(({ tema }) =>
       fontVariant: ["tabular-nums"],
       fontFamily: tema.fuenteTexto,
       color: tema.textoTenue,
+    },
+    marca: {
+      fontFamily: tema.fuenteSemi,
+      color: tema.textoSecundario,
+      fontSize: 14,
+      textAlign: "center",
+    },
+    esfuerzo: {
+      fontFamily: tema.fuenteSemi,
+      color: tema.texto,
+      fontSize: 16,
+      textAlign: "center",
+      fontVariant: ["tabular-nums"],
+    },
+    salto: {
+      flexDirection: "row",
+      alignItems: "center",
+      flexWrap: "wrap",
+      justifyContent: "space-between",
+      columnGap: 8,
+      rowGap: 4,
+      paddingHorizontal: 14,
+      paddingVertical: 10,
+      backgroundColor: tema.superficie,
+      borderRadius: 12,
+    },
+    destino: { fontFamily: tema.fuenteSemi, color: tema.textoSecundario, fontSize: 14 },
+    fin: { flexDirection: "row", alignItems: "center", gap: 6 },
+    valorSalto: {
+      fontFamily: tema.fuenteBoton,
+      color: tema.acento,
+      fontSize: 16,
+      fontVariant: ["tabular-nums"],
     },
     resumen: {
       flexDirection: "row",

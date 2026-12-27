@@ -244,8 +244,8 @@ it("muestra y anuncia las repeticiones de ambas marcas de fuerza", async () => {
       }}
     />,
   )
-  expect(screen.getByText(/60×10\s*→/)).toBeOnTheScreen()
-  expect(screen.getByText("80 kg×2")).toBeOnTheScreen()
+  expect(screen.getByText(/60 × 10\s*→/)).toBeOnTheScreen()
+  expect(screen.getByText("80 kg × 2")).toBeOnTheScreen()
   expect(
     screen.getByRole("button", {
       name: /Press banca.*60 kg.*10 repeticiones.*80 kg.*2 repeticiones.*\+20 kg/,
@@ -268,7 +268,7 @@ it("muestra repeticiones actuales sin inventar una marca inicial", async () => {
       }}
     />,
   )
-  expect(screen.getByText("80 kg×1")).toBeOnTheScreen()
+  expect(screen.getByText("80 kg × 1")).toBeOnTheScreen()
   expect(screen.getByRole("button", { name: /Press banca.*80 kg.*1 repetición/ })).toBeOnTheScreen()
   expect(screen.queryByText(/→/)).toBeNull()
 })
