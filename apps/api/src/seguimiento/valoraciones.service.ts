@@ -45,15 +45,14 @@ import { ConsentimientoService } from "../identity/consentimiento.service.js"
 import type { IdentidadVerificada } from "../identity/peticion.js"
 import { medioPublico } from "../medios/medios.service.js"
 import { PrismaService } from "../prisma/prisma.service.js"
+import { listarValoraciones } from "./listado-valoraciones.js"
 import { PlantillasValoracionService } from "./plantillas-valoracion.service.js"
 
 const fecha = (valor: Date): string => valor.toISOString().slice(0, 10)
 
 type Autor = Pick<Usuario, "id" | "nombre" | "apellidos">
-type FilaPublicacionCompleta = FilaPublicacion & {
-  autor: Autor
-  valoracion: FilaValoracion
-  sustituidaPor: { id: string } | null
+type FilaConAutor = FilaPublicacion & { autor: Autor }
+type FilaPublicacionCompleta = FilaConAutor & {
   borrador: { documento: Prisma.JsonValue }
 }
 type FilaCompleta = FilaValoracion & {
@@ -61,15 +60,19 @@ type FilaCompleta = FilaValoracion & {
   publicaciones: FilaPublicacionCompleta[]
 }
 
+const AUTOR = { select: { id: true, nombre: true, apellidos: true } } as const
+const PUBLICA = {
+  autor: AUTOR,
+  valoracion: { select: { tipo: true } },
+} satisfies Prisma.PublicacionValoracionInclude
+
 const INCLUIR = {
   borradores: { where: { valoracionAbiertaId: { not: null } } },
   publicaciones: {
     orderBy: { numero: "desc" },
     take: 1,
     include: {
-      autor: true,
-      valoracion: true,
-      sustituidaPor: { select: { id: true } },
+      autor: AUTOR,
       borrador: { select: { documento: true } },
     },
   },
@@ -102,7 +105,9 @@ function documentoInicial(
   })
 }
 
-function publicacion(fila: FilaPublicacionCompleta): PublicacionValoracion {
+function publicacion(
+  fila: FilaConAutor & { valoracion: Pick<FilaValoracion, "tipo"> },
+): PublicacionValoracion {
   return PublicacionValoracionSchema.parse({
     id: fila.id,
     valoracionId: fila.valoracionId,
@@ -162,7 +167,7 @@ function profesional(fila: FilaCompleta): ValoracionProfesional {
           actualizadoEn: borrador.actualizadoEn.toISOString(),
         })
       : null,
-    publicacion: vigente ? publicacion(vigente) : null,
+    publicacion: vigente ? publicacion({ ...vigente, valoracion: fila }) : null,
     // El documento interno de la versión vigente, con sus notas y pendientes.
     documentoVigente: vigente ? vigente.borrador.documento : null,
   })
@@ -482,7 +487,7 @@ export class ValoracionesService {
       publicacion(
         await tx.publicacionValoracion.findUniqueOrThrow({
           where: { id: publicacionId },
-          include: INCLUIR.publicaciones.include,
+          include: PUBLICA,
         }),
       )
     const repetida = async (
@@ -739,12 +744,7 @@ export class ValoracionesService {
     if (actor.rol === "entrenador") return profesional(await this.fila(clienteId, id))
     const vigente = await this.prisma.publicacionValoracion.findFirst({
       where: { valoracionId: id, valoracion: { clienteId }, sustituidaPor: null },
-      include: {
-        autor: true,
-        valoracion: true,
-        sustituidaPor: { select: { id: true } },
-        borrador: { select: { documento: true } },
-      },
+      include: PUBLICA,
     })
     if (!vigente) throw new NotFoundException("Valoración no disponible")
     const publicada = publicacion(vigente)
@@ -756,49 +756,6 @@ export class ValoracionesService {
     clienteId: string,
     consulta: ConsultarValoraciones,
   ): Promise<ListadoValoraciones | ListadoValoracionesPublicadas> {
-    const soloPublicadas = actor.rol !== "entrenador"
-    const where: Prisma.ValoracionWhereInput = {
-      clienteId,
-      ...(soloPublicadas && { publicaciones: { some: {} } }),
-    }
-    const [total, filas] = await this.prisma.$transaction([
-      this.prisma.valoracion.count({ where }),
-      this.prisma.valoracion.findMany({
-        where,
-        include: INCLUIR,
-        orderBy: [{ creadaEn: "desc" }, { id: "desc" }],
-        skip: consulta.desplazamiento,
-        take: consulta.limite,
-      }),
-    ])
-    // Cliente y nutricionista ven solo lo publicado, sin saber si hay una corrección en curso.
-    if (soloPublicadas)
-      return {
-        total,
-        valoraciones: filas.map((fila) => {
-          const vigente = fila.publicaciones[0]!
-          return {
-            id: fila.id,
-            tipo: fila.tipo,
-            fechaToma: fecha(vigente.fechaToma),
-            publicadaEn: vigente.publicadaEn.toISOString(),
-            numeroPublicacion: vigente.numero,
-          }
-        }),
-      }
-    return {
-      total,
-      valoraciones: filas.map((fila) => {
-        const vigente = fila.publicaciones[0]
-        return {
-          id: fila.id,
-          tipo: fila.tipo,
-          estado: estado(fila),
-          fechaToma: fecha(fila.borradores[0]?.fechaToma ?? vigente?.fechaToma ?? fila.creadaEn),
-          publicadaEn: vigente?.publicadaEn.toISOString() ?? null,
-          numeroPublicacion: vigente?.numero ?? null,
-        }
-      }),
-    }
+    return listarValoraciones(this.prisma, actor, clienteId, consulta)
   }
 }

@@ -413,6 +413,11 @@ describe("Valoraciones: plantilla, visitas y borradores (V03)", () => {
     expect(pagina.total).toBe(todas.total)
     expect(pagina.valoraciones.map((v) => v.id)).toEqual([todas.valoraciones[1]!.id])
     expect(todas.valoraciones.every((v) => v.estado === "borrador")).toBe(true)
+    const fuera = await request(http())
+      .get(`${url}?limite=1&desplazamiento=${todas.total}`)
+      .set(entorno.como("entrenador"))
+      .expect(200)
+    expect(fuera.body).toEqual({ total: todas.total, valoraciones: [] })
     await request(http()).get(`${url}?limite=0`).set(entorno.como("entrenador")).expect(400)
   })
 })
@@ -647,7 +652,7 @@ describe("Valoraciones: publicar y corregir (V05)", () => {
           .send({
             borradorId: correccion.borrador!.id,
             revision: correccion.borrador!.revision,
-            fechaToma: "2026-09-24",
+            fechaToma: "2026-09-25",
             contenido: {
               ...correccion.borrador!.documento,
               definiciones: undefined,
@@ -660,6 +665,31 @@ describe("Valoraciones: publicar y corregir (V05)", () => {
           .expect(200)
       ).body,
     )
+    const interna = ListadoValoracionesSchema.parse(
+      (await request(http()).get(ruta("valoraciones")).set(entorno.como("entrenador")).expect(200))
+        .body,
+    )
+    expect(interna.valoraciones.find((f) => f.id === v.id)).toMatchObject({
+      estado: "corrigiendo",
+      fechaToma: "2026-09-25",
+      numeroPublicacion: 1,
+    })
+    const publica = ListadoValoracionesPublicadasSchema.parse(
+      (await request(http()).get(ruta("valoraciones")).set(entorno.como("cliente")).expect(200))
+        .body,
+    )
+    expect(publica.valoraciones.find((f) => f.id === v.id)).toEqual({
+      id: v.id,
+      fechaToma: primera.fechaToma,
+      tipo: v.tipo,
+      publicadaEn: primera.publicadaEn,
+      numeroPublicacion: 1,
+    })
+    const ultima = await request(http())
+      .get(ruta(`valoraciones?desplazamiento=${publica.total}`))
+      .set(entorno.como("cliente"))
+      .expect(200)
+    expect(ultima.body).toEqual({ total: publica.total, valoraciones: [] })
     await publicar(guardada).expect(409)
     const segunda = PublicacionValoracionSchema.parse(
       (await publicar(guardada, { sustituyePublicacionId: primera.id }).expect(201)).body,
@@ -686,7 +716,7 @@ describe("Valoraciones: publicar y corregir (V05)", () => {
         .body,
     )
     expect(lista.valoraciones.filter((f) => f.id === v.id)).toEqual([
-      expect.objectContaining({ numeroPublicacion: 2 }),
+      expect.objectContaining({ numeroPublicacion: 2, fechaToma: "2026-09-25" }),
     ])
   })
 })
