@@ -4,6 +4,7 @@ import { act, fireEvent, render, screen, waitFor } from "@testing-library/react-
 import { PrescripcionSchema, type EjercicioPrescrito, type PlanVigente } from "@alpha-omega/shared"
 
 import { objetivoDeSerie } from "../sesion/modelo"
+import { SelectorDeSemana } from "./selector-semana"
 import { Guia, TEMAS_DE_LA_GUIA } from "./guia"
 import { RutinaDeLaSemana, type DiaDelPlan } from "./rutina"
 import { PlanCliente } from "./plan-cliente"
@@ -804,3 +805,80 @@ it("si dos sesiones se llaman igual el día se muestra una sola vez y cada acci�
   await fireEvent.press(screen.getByRole("button", { name: "Continuar Torso" }))
   expect(abrir).toHaveBeenCalledWith(u(2))
 })
+
+describe("Volver a la semana actual", () => {
+  it.each([-77, -7, 7, 371])(
+    "recupera hoy desde un desplazamiento de %i días con un toque",
+    async (dias) => {
+      const hoy = lunesDeSemana()
+      const cambiarSemana = jest.fn()
+      const vista = await render(
+        <SelectorDeSemana semana={sumarDias(hoy, dias)} cambiarSemana={cambiarSemana} />,
+      )
+      await fireEvent.press(screen.getByRole("button", { name: /Volver a hoy/ }))
+      expect(cambiarSemana).toHaveBeenCalledWith(-dias)
+      await vista.rerender(<SelectorDeSemana semana={hoy} cambiarSemana={cambiarSemana} />)
+      expect(screen.queryByRole("button", { name: /Volver a hoy/ })).toBeNull()
+      await fireEvent.press(screen.getByRole("button", { name: "Semana anterior" }))
+      expect(cambiarSemana).toHaveBeenLastCalledWith(-7)
+    },
+  )
+})
+
+it("permite comparar dos respuestas de la guía sin que la segunda salte hacia arriba", async () => {
+  await render(<Guia />)
+  const tema = (name: string) => screen.getByRole("button", { name })
+  const primero = "Cómo registrar la sesión",
+    segundo = "Cómo consultar tu rutina"
+  await fireEvent.press(tema(primero))
+  await fireEvent.press(tema(segundo))
+  expect(screen.getByRole("button", { name: primero, expanded: true })).toBeOnTheScreen()
+  expect(screen.getByRole("button", { name: segundo, expanded: true })).toBeOnTheScreen()
+  await fireEvent.press(screen.getByRole("radio", { name: "RIR 5 o más" }))
+  await fireEvent.press(tema(primero))
+  expect(screen.getByRole("button", { name: primero, expanded: false })).toBeOnTheScreen()
+  expect(screen.getByText(/por nombre, bloque o número/)).toBeOnTheScreen()
+})
+
+it.each([12, 40])(
+  "filtra en una pauta de %i movimientos sin cambiar de ejercicio ni marcar series",
+  async (total) => {
+    const sesion = dia(3, "2026-09-24", "Torso")
+    const base = empuje.ejercicios[1]!
+    sesion.prescripcion = PrescripcionSchema.parse({
+      nombre: "Torso",
+      ejercicios: Array.from({ length: total }, (_, i) => ({
+        ...base,
+        id: u(500 + i),
+        series: base.series.map((s, k) => ({ ...s, id: u(1000 + i * 10 + k) })),
+      })),
+    })
+    const abrir = jest.fn(),
+      tecnica = jest.fn(),
+      cerrar = jest.fn()
+    await render(
+      <RutinaDeLaSemana
+        dias={[sesion]}
+        elegido={u(3)}
+        elegir={jest.fn()}
+        abrir={abrir}
+        verTecnica={tecnica}
+        cerrar={cerrar}
+        hoy="2026-09-24"
+      />,
+    )
+    await fireEvent.press(screen.getByRole("button", { name: "Buscar ejercicio en esta sesión" }))
+    const campo = screen.getByLabelText("Buscar ejercicio en esta sesión")
+    await fireEvent.changeText(campo, String(total))
+    expect(screen.getByText("1 ejercicio")).toBeOnTheScreen()
+    expect(screen.getAllByText("Press banca con barra")).toHaveLength(1)
+    await fireEvent.press(screen.getByText("Press banca con barra"))
+    expect(tecnica).toHaveBeenCalledWith(sesion.prescripcion.ejercicios[total - 1])
+    await fireEvent.changeText(campo, "ausente")
+    expect(screen.getByText("Sin coincidencias")).toBeOnTheScreen()
+    await fireEvent.press(screen.getByRole("button", { name: "Cerrar búsqueda" }))
+    expect(screen.queryByText("Sin coincidencias")).toBeNull()
+    expect(abrir).not.toHaveBeenCalled()
+    expect(cerrar).not.toHaveBeenCalled()
+  },
+)

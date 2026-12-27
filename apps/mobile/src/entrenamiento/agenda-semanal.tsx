@@ -34,7 +34,7 @@ export function AgendaSemanal({
 }: {
   semana: string
   listado: ListadoSesiones | null
-  cambiarSemana: (dias: number) => void
+  cambiarSemana?: (dias: number) => void
   abrir: (id: string) => void
   resumenHoy: boolean
   cargarMes?: CargarMes
@@ -162,7 +162,7 @@ export function AgendaSemanal({
 
   return (
     <View style={s.contenedor}>
-      <SelectorDeSemana semana={semana} cambiarSemana={cambiarSemana} />
+      {cambiarSemana && <SelectorDeSemana semana={semana} cambiarSemana={cambiarSemana} />}
       <View>
         {cargando && <EsqueletoEntrenamiento />}
         {listado?.total === 0 && <Text style={s.vacio}>Sin entrenamientos esta semana</Text>}

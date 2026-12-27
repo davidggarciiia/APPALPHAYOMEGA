@@ -1,13 +1,16 @@
 import { useAbrirDetalle } from "../../src/componentes/abrir-detalle"
 import { useState } from "react"
-import { Text, View } from "react-native"
+import { StyleSheet, Text, View } from "react-native"
 import { BotonSecundario, PantallaDeFormulario } from "../../src/componentes/formulario"
 import { PlanCliente } from "../../src/entrenamiento/plan/plan-cliente"
-import { lunesDeSemana } from "../../src/entrenamiento/fechas"
+import { Icono } from "../../src/componentes/iconos"
+import { Pulsable } from "../../src/componentes/pulsable"
+import { SelectorDeSemana } from "../../src/entrenamiento/plan/selector-semana"
+import { lunesDeSemana, sumarDias } from "../../src/entrenamiento/fechas"
 import { SemanaEntrenamiento } from "../../src/entrenamiento/semana"
 import { useEntrenamiento } from "../../src/entrenamiento/use-entrenamiento"
 import { useSesion } from "../../src/sesion"
-import { useTema } from "../../src/tema"
+import { crearEstilos, useTema } from "../../src/tema"
 import { Pestanas } from "../../src/componentes/piezas"
 
 const VISTAS = [
@@ -18,6 +21,7 @@ const VISTAS = [
 
 export default function MiEntrenamiento(): React.JSX.Element {
   const { tema } = useTema()
+  const s = useEstilos()
   const { estado, salir, reintentar } = useSesion()
   const api = useEntrenamiento()
   const abrirDetalle = useAbrirDetalle()
@@ -31,11 +35,27 @@ export default function MiEntrenamiento(): React.JSX.Element {
       {"usuario" in estado && estado.usuario.rol === "cliente" ? (
         <View style={{ gap: 16 }}>
           <Pestanas opciones={VISTAS} activa={vista} cambiar={setVista} variante="pil" />
-          {estado.fase === "dentro" && vista === "semana" && (
-            <BotonSecundario
-              texto="Citas de esta semana"
-              onPress={() => abrirDetalle({ pathname: "/reservas", params: { fecha: semana } })}
+          {vista !== "guia" && (
+            <SelectorDeSemana
+              semana={semana}
+              cambiarSemana={(dias) => setSemana((actual) => sumarDias(actual, dias))}
             />
+          )}
+          {estado.fase === "dentro" && vista === "semana" && (
+            <View style={s.cabecera}>
+              <Text style={s.titulo} accessibilityRole="header">
+                Sesiones
+              </Text>
+              <Pulsable
+                style={s.citas}
+                accessibilityLabel="Citas de esta semana"
+                onPress={() => abrirDetalle({ pathname: "/reservas", params: { fecha: semana } })}
+              >
+                <Icono nombre="plan" tamano={18} color={tema.acento} />
+                <Text style={s.textoCitas}>Citas</Text>
+                <Icono nombre="adelante" tamano={15} color={tema.acento} />
+              </Pulsable>
+            </View>
           )}
           {vista === "semana" ? (
             <SemanaEntrenamiento
@@ -44,6 +64,7 @@ export default function MiEntrenamiento(): React.JSX.Element {
               abrir={abrir}
               copiaLocal
               detectarEmpezadas
+              mostrarSelector={false}
               semanaElegida={semana}
               elegirSemana={setSemana}
             />
@@ -53,6 +74,7 @@ export default function MiEntrenamiento(): React.JSX.Element {
               api={api}
               abrir={abrir}
               pestana={vista}
+              mostrarSelector={false}
               semanaElegida={semana}
               elegirSemana={setSemana}
             />
@@ -75,3 +97,38 @@ export default function MiEntrenamiento(): React.JSX.Element {
     </PantallaDeFormulario>
   )
 }
+
+const useEstilos = crearEstilos(({ tema }) =>
+  StyleSheet.create({
+    cabecera: {
+      flexDirection: "row",
+      alignItems: "center",
+      justifyContent: "space-between",
+      gap: 12,
+      marginBottom: -10,
+    },
+    titulo: {
+      fontFamily: tema.fuenteBoton,
+      fontSize: 18,
+      lineHeight: 24,
+      color: tema.texto,
+      flexShrink: 1,
+    },
+    citas: {
+      minHeight: 44,
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 6,
+      paddingHorizontal: 8,
+      borderRadius: 12,
+      flexShrink: 1,
+    },
+    textoCitas: {
+      color: tema.acento,
+      fontFamily: tema.fuenteBoton,
+      fontSize: 15,
+      lineHeight: 20,
+      flexShrink: 1,
+    },
+  }),
+)

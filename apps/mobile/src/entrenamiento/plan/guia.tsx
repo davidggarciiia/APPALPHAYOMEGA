@@ -1,8 +1,10 @@
 import { useState } from "react"
-import { Pressable, StyleSheet, Text, View } from "react-native"
+import { StyleSheet, Text, View } from "react-native"
 
 import { ChipsRir } from "../../componentes/chips-rir"
-import { Icono } from "../../componentes/iconos"
+import { Aparicion } from "../../componentes/aparicion"
+import { FlechaDesplegable } from "../../componentes/flecha-desplegable"
+import { Pulsable } from "../../componentes/pulsable"
 import { crearEstilos, useTema } from "../../tema"
 import type { SerieConDistancia } from "../registro-modelo"
 import { objetivoDeSerie } from "../sesion/modelo"
@@ -57,6 +59,11 @@ export const TEMAS_DE_LA_GUIA = [
     titulo: "Cómo registrar la sesión",
     texto:
       "Toca el nombre para elegir el ejercicio. Ajusta los kilos y las repeticiones con − y + o toca la cifra para escribirla. Marca el RIR si lo sabes. Pulsa «Registrar serie» y, al acabar el ejercicio, «Siguiente». Si te equivocas, pulsa «Deshacer». Para saltarte una serie, entra en «Más opciones» y toca «Omitir serie».",
+  },
+  {
+    titulo: "Cómo consultar tu rutina",
+    texto:
+      "En «Rutina», elige un día. Toca el nombre del ejercicio para ver la técnica. Si las series cambian de carga o de objetivo, toca el número de series para verlas una a una. En sesiones largas puedes buscar por nombre, bloque o número.",
   },
   {
     titulo: "Si prefieres la tabla",
@@ -115,26 +122,60 @@ export const TEMAS_DE_LA_GUIA = [
 ]
 
 /** Pestaña «Guía»: la escala de RIR, el semáforo de molestias y los temas. */
+function PracticaRir(): React.JSX.Element {
+  const s = useEstilos()
+  const [reserva, setReserva] = useState(2)
+  return (
+    <View style={s.practica}>
+      <Text style={s.fuerte}>
+        Has hecho 8 repeticiones. ¿Cuántas más podías hacer con la misma técnica?
+      </Text>
+      <ChipsRir valor={reserva} cambiar={setReserva} registro etiqueta="Practica el RIR" />
+      <View style={s.respuesta} accessibilityLiveRegion="polite">
+        <Aparicion key={reserva}>
+          <Text style={s.ejemplo}>
+            RIR {reserva === 5 ? "5+" : reserva} · {RESERVA[reserva]}
+          </Text>
+        </Aparicion>
+      </View>
+      <Text style={s.tenue}>Prueba los números. Este ejemplo no se guarda.</Text>
+    </View>
+  )
+}
+
+/** Cada pregunta se abre por separado para que la anterior no arrastre
+ * el control que acaba de pulsarse al desaparecer. */
+function TemaDeGuia({ titulo, texto }: { titulo: string; texto: string }): React.JSX.Element {
+  const [abierto, mostrar] = useState(false)
+  const s = useEstilos()
+  return (
+    <>
+      <Pulsable
+        style={s.tema}
+        accessibilityState={{ expanded: abierto }}
+        onPress={() => mostrar((v) => !v)}
+      >
+        <Text style={[s.fuerte, s.textos, abierto && s.seleccionado]}>{titulo}</Text>
+        <FlechaDesplegable abierta={abierto} />
+      </Pulsable>
+      {abierto && (
+        <Aparicion>
+          <Text style={s.explicacion}>{texto}</Text>
+        </Aparicion>
+      )}
+    </>
+  )
+}
+
 export function Guia(): React.JSX.Element {
   const { tema } = useTema()
   const s = useEstilos()
-  const [reserva, setReserva] = useState(2)
-  const [abierto, setAbierto] = useState<string | null>(null)
   return (
     <View style={s.contenido}>
       <View style={s.grupo}>
         <Titulo>Repeticiones en reserva</Titulo>
         <Tarjeta>
-          <View style={s.practica}>
-            <Text style={s.fuerte}>
-              Has hecho 8 repeticiones. ¿Cuántas más podías hacer con la misma técnica?
-            </Text>
-            <ChipsRir valor={reserva} cambiar={setReserva} registro etiqueta="Practica el RIR" />
-            <Text style={s.ejemplo} accessibilityLiveRegion="polite">
-              RIR {reserva === 5 ? "5+" : reserva} · {RESERVA[reserva]}
-            </Text>
-            <Text style={s.tenue}>Prueba los números. Este ejemplo no se guarda.</Text>
-          </View>
+          <PracticaRir />
         </Tarjeta>
       </View>
       <View style={s.grupo}>
@@ -154,25 +195,11 @@ export function Guia(): React.JSX.Element {
       <View style={s.grupo}>
         <Titulo>Más</Titulo>
         <Tarjeta>
-          {TEMAS_DE_LA_GUIA.map((tema_, n) => {
-            const visible = abierto === tema_.titulo
-            return (
-              <View key={tema_.titulo} style={n > 0 && s.separado}>
-                <Pressable
-                  style={s.tema}
-                  accessibilityRole="button"
-                  accessibilityState={{ expanded: visible }}
-                  onPress={() => setAbierto(visible ? null : tema_.titulo)}
-                >
-                  <Text style={[s.fuerte, s.textos]}>{tema_.titulo}</Text>
-                  <View style={visible && s.girado} aria-hidden>
-                    <Icono nombre="adelante" color={tema.textoTenue} tamano={18} />
-                  </View>
-                </Pressable>
-                {visible && <Text style={s.explicacion}>{tema_.texto}</Text>}
-              </View>
-            )
-          })}
+          {TEMAS_DE_LA_GUIA.map((seccion, n) => (
+            <View key={seccion.titulo} style={n > 0 && s.separado}>
+              <TemaDeGuia {...seccion} />
+            </View>
+          ))}
         </Tarjeta>
       </View>
     </View>
@@ -184,14 +211,15 @@ const useEstilos = crearEstilos(({ tema }) =>
     contenido: { gap: 28 },
     grupo: { gap: 14 },
     practica: { gap: 12, paddingVertical: 16 },
-    ejemplo: { color: tema.acento, fontFamily: tema.fuenteBoton, fontSize: 15 },
+    respuesta: { minHeight: 40 },
+    ejemplo: { color: tema.acento, fontFamily: tema.fuenteBoton, fontSize: 15, lineHeight: 20 },
     punto: { width: 8, height: 8, borderRadius: 2, marginTop: 7 },
     textos: { flex: 1, gap: 2 },
     fuerte: { color: tema.texto, fontFamily: tema.fuenteBoton, fontSize: 15 },
     tenue: { color: tema.textoTenue, fontFamily: tema.fuenteTexto, fontSize: 14 },
     separado: { borderTopWidth: 1, borderTopColor: tema.borde },
     tema: { minHeight: 52, flexDirection: "row", alignItems: "center", gap: 12 },
-    girado: { transform: [{ rotate: "90deg" }] },
+    seleccionado: { color: tema.acento },
     explicacion: {
       color: tema.textoSecundario,
       fontFamily: tema.fuenteTexto,

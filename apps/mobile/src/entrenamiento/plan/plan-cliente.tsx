@@ -33,6 +33,7 @@ export function PlanCliente({
   api,
   abrir,
   pestana: controlada,
+  mostrarSelector = true,
   semanaElegida,
   elegirSemana,
 }: {
@@ -41,6 +42,7 @@ export function PlanCliente({
   abrir: (id: string) => void
   pestana?: Pestana
   /** Si la pantalla que lo contiene guarda la semana, para compartirla con la agenda. */
+  mostrarSelector?: boolean
   semanaElegida?: string
   elegirSemana?: (lunes: string) => void
 }): React.JSX.Element {
@@ -59,7 +61,9 @@ export function PlanCliente({
       {controlada === undefined && (
         <Pestanas opciones={PESTANAS} activa={pestana} cambiar={setPestana} />
       )}
-      {pestana !== "guia" && <SelectorDeSemana semana={semana} cambiarSemana={cambiarSemana} />}
+      {mostrarSelector && pestana !== "guia" && (
+        <SelectorDeSemana semana={semana} cambiarSemana={cambiarSemana} />
+      )}
       <SemanaEnPantalla
         key={clienteId + ":" + semana}
         clienteId={clienteId}

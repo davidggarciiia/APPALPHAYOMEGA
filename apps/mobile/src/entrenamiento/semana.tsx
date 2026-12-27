@@ -60,6 +60,7 @@ export function SemanaEntrenamiento({
   agendaCliente,
   resumenHoy = false,
   detectarEmpezadas = false,
+  mostrarSelector = true,
   recibirBloque,
   deportes,
   semanaElegida,
@@ -72,6 +73,7 @@ export function SemanaEntrenamiento({
   agendaCliente?: AgendaPersonal
   resumenHoy?: boolean
   detectarEmpezadas?: boolean
+  mostrarSelector?: boolean
   recibirBloque?: (bloque: Bloque | null) => void
   deportes?: DeporteDelPlan[]
   /** Si la pantalla que lo contiene guarda la semana, para compartirla con otras vistas. */
@@ -457,7 +459,7 @@ export function SemanaEntrenamiento({
         empezadas={empezadas}
         api={api}
         actualizado={actualizar}
-        cambiarSemana={(dias) => setSemana(sumarDias(semana, dias))}
+        cambiarSemana={mostrarSelector ? (dias) => setSemana(sumarDias(semana, dias)) : undefined}
       />
     </View>
   )
