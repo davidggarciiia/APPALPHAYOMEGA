@@ -382,13 +382,17 @@ describe("Catalogo de ejercicios", () => {
         .set(como(rol))
 
     it("devuelve los mismos identificadores, filtros y orden, sin los datos de técnica", async () => {
-      await crear(ficha("Press de banca", { gruposSecundarios: ["triceps"] }))
+      await crear(ficha("Press de banca", { gruposSecundarios: ["triceps", "hombros"] }))
       await crear(ficha("Press inclinado", { gruposSecundarios: ["triceps"] }))
       await crear(ficha("Fondos", { grupoPrincipal: "triceps" }))
       const casos: Array<Record<string, string | number>> = [
         { grupo: "triceps", limite: 1, desplazamiento: 1 },
         { buscar: PREFIJO + " press", limite: 2, desplazamiento: 0 },
         { grupoPrincipal: "pecho", limite: 1, desplazamiento: 5 },
+        { buscar: "", grupo: "hombros", limite: 5 },
+        { buscar: "", grupoPrincipal: "pecho", desplazamiento: 100000 },
+        { buscar: "sin coincidencias " + PREFIJO },
+        { buscar: PREFIJO, grupo: "hombros" },
       ]
       for (const filtros of casos) {
         const normal = await request(app.getHttpServer())
@@ -418,6 +422,25 @@ describe("Catalogo de ejercicios", () => {
       await indice("cliente", { estado: "retirado" }).expect(403)
       await indice("nutricionista").expect(403)
       await indice("entrenador", { limite: 101 }).expect(400)
+    })
+
+    it("incluye retirados solo cuando el entrenador los solicita, incluso sin texto", async () => {
+      const a = await crear(ficha("Remo sentado"))
+      const b = await crear(ficha("Remo inclinado"))
+      await request(app.getHttpServer())
+        .post(`/ejercicios/${a.id}/retirar`)
+        .set(como("entrenador"))
+        .expect(200)
+      for (const buscar of ["", PREFIJO]) {
+        const ids = async (rol: Rol, estado: string) => {
+          const respuesta = await indice(rol, { buscar, estado, limite: 100 }).expect(200)
+          return IndiceEjerciciosSchema.parse(respuesta.body).ejercicios.map((e) => e.id)
+        }
+        expect(await ids("cliente", "publicado")).not.toContain(a.id)
+        expect(await ids("entrenador", "retirado")).toContain(a.id)
+        expect(await ids("entrenador", "retirado")).not.toContain(b.id)
+        if (buscar) expect(await ids("entrenador", "todos")).toEqual([b.id, a.id])
+      }
     })
 
     it("el lote conserva el orden pedido y distingue los retirados de una plantilla", async () => {

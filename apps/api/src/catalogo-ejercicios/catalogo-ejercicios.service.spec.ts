@@ -59,8 +59,30 @@ describe("CatalogoEjerciciosService", () => {
       await expect(
         servicio.buscar("cliente", BuscarEjerciciosSchema.parse({ estado })),
       ).rejects.toBeInstanceOf(ForbiddenException)
+      await expect(
+        servicio.indice("cliente", BuscarEjerciciosSchema.parse({ estado })),
+      ).rejects.toBeInstanceOf(ForbiddenException)
     }
   })
+
+  it.each([undefined, "press banca", "%_"])(
+    "obtiene el total y los grupos en una sola lectura al buscar %j",
+    async (buscar) => {
+      let consultas = 0
+      const servicio = new CatalogoEjerciciosService({
+        $queryRaw: () => {
+          consultas += 1
+          return Promise.resolve([{ ejercicios: [], total: 14 }])
+        },
+      } as unknown as PrismaService)
+      const filtros = BuscarEjerciciosSchema.parse({ buscar, desplazamiento: 14 })
+      await expect(servicio.indice("cliente", filtros)).resolves.toEqual({
+        ejercicios: [],
+        total: 14,
+      })
+      expect(consultas).toBe(1)
+    },
+  )
 
   it("traduce el nombre repetido a 409 y la fila que falta a 404", async () => {
     const repetido = new CatalogoEjerciciosService(prismaQueFalla({ code: "P2002" }))

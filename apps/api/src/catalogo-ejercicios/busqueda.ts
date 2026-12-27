@@ -1,4 +1,3 @@
-import type { BuscarEjercicios } from "@alpha-omega/shared"
 import { Prisma } from "@prisma/client"
 
 import { CATALOGO_DATASET } from "./catalogo-dataset.js"
@@ -87,25 +86,9 @@ export function prepararBusqueda(buscar: string): {
   return { texto, terminos: [...new Set(terminos)], equivalentes: [...equivalentes], exactos }
 }
 
-/**
- * Prisma.contains no puede plegar tildes. PostgreSQL calcula el total y los
- * identificadores de esta página en una sola lectura. Los términos se enlazan
- * como datos y strpos trata % y _ literalmente, sin patrones del usuario.
- */
-export function paginaPorNombre(filtros: BuscarEjercicios, buscar: string): Prisma.Sql {
+/** Los términos son parámetros. strpos trata % y _ literalmente. */
+export function coincidenciasPorNombre(buscar: string, donde: Prisma.Sql): Prisma.Sql {
   const { texto, terminos, equivalentes, exactos } = prepararBusqueda(buscar)
-  const condiciones = [Prisma.sql`TRUE`]
-  if (filtros.estado !== "todos")
-    condiciones.push(Prisma.sql`e.estado = ${filtros.estado}::"EstadoEjercicio"`)
-  if (filtros.grupoPrincipal)
-    condiciones.push(Prisma.sql`e."grupoPrincipal" = ${filtros.grupoPrincipal}::"GrupoMuscular"`)
-  if (filtros.grupo)
-    condiciones.push(Prisma.sql`(
-    e."grupoPrincipal" = ${filtros.grupo}::"GrupoMuscular" OR EXISTS (
-      SELECT 1 FROM grupos_secundarios_de_ejercicio s
-      WHERE s."ejercicioId" = e.id AND s.grupo = ${filtros.grupo}::"GrupoMuscular"
-    )
-  )`)
   const palabras = terminos.map(
     (opciones) =>
       Prisma.sql`(${Prisma.join(
@@ -120,20 +103,21 @@ export function paginaPorNombre(filtros: BuscarEjercicios, buscar: string): Pris
     ? Prisma.sql`WHEN nombre IN (${Prisma.join(exactos)}) THEN 1`
     : Prisma.empty
   // Materializar evita plegar un nombre tantas veces como términos y sinónimos.
+  // En UTF-8 los nombres de un byte por carácter ya están en ASCII, sin tildes.
   return Prisma.sql`
     WITH nombres AS MATERIALIZED (
       SELECT e.id, e."nombreNormalizado" AS nombre,
-             translate(CASE WHEN e."nombreNormalizado" IS NFC NORMALIZED THEN e."nombreNormalizado"
-                            ELSE normalize(e."nombreNormalizado") END, 'áéíóúü', 'aeiouu') AS plano
-      FROM ejercicios e WHERE ${Prisma.join(condiciones, " AND ")}
-    ), coincidencias AS (
+             CASE WHEN octet_length(e."nombreNormalizado") = char_length(e."nombreNormalizado")
+                  THEN e."nombreNormalizado"
+                  ELSE translate(
+                    CASE WHEN e."nombreNormalizado" IS NFC NORMALIZED THEN e."nombreNormalizado"
+                         ELSE normalize(e."nombreNormalizado") END, 'áéíóúü', 'aeiouu')
+             END AS plano
+      FROM ejercicios e WHERE ${donde}
+    )
       SELECT id, nombre, CASE WHEN plano = ${texto} THEN 0
                               ${coincideAlias}
                               WHEN starts_with(plano, ${texto}) THEN 2 ELSE 3 END AS prioridad
       FROM nombres WHERE (${Prisma.join(palabras, " AND ")}) ${alias}
-    )
-    SELECT ARRAY(SELECT id FROM coincidencias ORDER BY prioridad, nombre, id
-                 LIMIT ${filtros.limite} OFFSET ${filtros.desplazamiento}) AS ids,
-           (SELECT count(*)::int FROM coincidencias) AS total
   `
 }
