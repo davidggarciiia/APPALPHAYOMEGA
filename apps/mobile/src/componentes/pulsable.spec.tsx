@@ -1,5 +1,5 @@
 import { act, fireEvent, render, screen } from "@testing-library/react-native"
-import { AccessibilityInfo, Platform, Text } from "react-native"
+import { AccessibilityInfo, Platform, StyleSheet, Text } from "react-native"
 import { cancelAnimation, withSpring } from "react-native-reanimated"
 
 import { tema } from "../tema"
@@ -149,11 +149,16 @@ it("en web pulsa sin montar una vista animada por borde y al reducir movimiento 
   )
   const fila = screen.getByTestId("fila")
   expect(screen.queryByTestId("pulsable-borde", { includeHiddenElements: true })).toBeNull()
-  expect(fila).toHaveStyle({ transform: [{ scale: 0.985 }], borderRadius: 8 })
+  expect(StyleSheet.flatten(fila.props.style)).toMatchObject({
+    transform: [{ scale: 0.985 }],
+    borderRadius: 8,
+    transitionProperty: "transform, box-shadow",
+  })
   await act(() => reducir(true))
-  expect(fila).toHaveStyle({
+  expect(StyleSheet.flatten(fila.props.style)).toMatchObject({
     transform: [{ scale: 1 }],
     boxShadow: expect.stringContaining(tema.acento),
+    transitionProperty: "none",
   })
 })
 it("una tarjeta web deshabilitada sigue sin interacción incluso si se desactiva durante la pulsación", async () => {

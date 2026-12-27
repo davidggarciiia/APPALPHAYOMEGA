@@ -84,7 +84,7 @@ function RespuestaWeb({
         const activa = pressed && !props.disabled
         const respuesta = {
           transform: [{ scale: activa && !reducido ? 0.985 : 1 }],
-          transitionProperty: "transform, box-shadow",
+          transitionProperty: reducido || props.disabled ? "none" : "transform, box-shadow",
           transitionDuration: reducido || props.disabled ? "0ms" : activa ? "86ms" : "168ms",
           transitionTimingFunction: activa
             ? "cubic-bezier(.15,0,.2,1)"
