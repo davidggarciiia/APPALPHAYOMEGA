@@ -22,17 +22,20 @@ it("da nombre al diálogo web tanto si tiene título como si no", async () => {
   Object.defineProperty(Platform, "OS", { configurable: true, value: "web" })
   try {
     await render(
-      <Hoja visible alCerrar={jest.fn()} titulo="Accesos rápidos">
+      <Hoja visible alCerrar={jest.fn()} titulo="Accesos rápidos" areaLectura="Secciones">
         <Text>Ficha</Text>
       </Hoja>,
     )
     expect(screen.getByTestId("hoja-modal")).toHaveProp("aria-label", "Accesos rápidos")
+    expect(screen.getByTestId("hoja-scroll")).toHaveProp("tabIndex", 0)
+    expect(screen.getByTestId("hoja-scroll")).toHaveProp("aria-label", "Secciones")
     await screen.rerender(
       <Hoja visible alCerrar={jest.fn()}>
         <Text>Ficha</Text>
       </Hoja>,
     )
     expect(screen.getByTestId("hoja-modal")).toHaveProp("aria-label", "Opciones")
+    expect(screen.getByTestId("hoja-scroll").props.tabIndex).toBeUndefined()
   } finally {
     Object.defineProperty(Platform, "OS", plataforma)
   }

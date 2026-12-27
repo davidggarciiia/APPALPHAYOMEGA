@@ -31,6 +31,7 @@ export function Hoja({
   anchoMaximo,
   alNavegar,
   listaPropia = false,
+  areaLectura,
   children,
 }: {
   visible: boolean
@@ -42,6 +43,8 @@ export function Hoja({
   alNavegar?: (paso: -1 | 1) => void
   /** El hijo ya administra su desplazamiento vertical (p. ej., FlatList). */
   listaPropia?: boolean
+  /** Los paneles de solo lectura necesitan un destino de teclado para poder desplazarse en web. */
+  areaLectura?: string
   children: ReactNode
 }): React.JSX.Element {
   const s = useEstilos()
@@ -184,6 +187,9 @@ export function Hoja({
           ) : (
             <ScrollView
               testID="hoja-scroll"
+              {...(Platform.OS === "web" && areaLectura && visible
+                ? { tabIndex: 0 as const, role: "region" as const, "aria-label": areaLectura }
+                : {})}
               style={s.scroll}
               keyboardShouldPersistTaps="handled"
               keyboardDismissMode={cierreAlDesplazar}
