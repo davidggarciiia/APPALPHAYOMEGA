@@ -1,3 +1,4 @@
+import { valoresDeFila } from "./formato-serie"
 import { Fragment, memo, useMemo, useState, type ReactNode } from "react"
 import { StyleSheet, Text, View, useWindowDimensions } from "react-native"
 import { Pulsable } from "../componentes/pulsable"
@@ -11,6 +12,7 @@ import type {
 import { ejerciciosOrdenados, kg, resumenPrescrito } from "./sesion/modelo"
 import { alto, espacio, radio, crearEstilos } from "../tema"
 
+export { valoresDeFila } from "./formato-serie"
 export { ConfirmacionSesion } from "./confirmacion-sesion"
 
 export type ResultadoConDistancia = ResultadoEntrenamiento
@@ -26,32 +28,6 @@ export function valoresLegibles(serie: SerieConDistancia | ValoresEjecutados): s
     case "distancia":
       return `${serie.metros} m${peso}`
   }
-}
-
-/** La tabla conserva la unidad y el rango prescrito, con la carga delante. */
-export function valoresDeFila(
-  serie: SerieConDistancia | ValoresEjecutados | Registro["series"][number],
-): string {
-  let cantidad: string
-  switch (serie.tipoMedicion) {
-    case "repeticiones": {
-      const maximo = "repeticionesMax" in serie ? serie.repeticionesMax : undefined
-      cantidad =
-        maximo !== undefined && maximo !== serie.repeticiones
-          ? `${serie.repeticiones}–${maximo}`
-          : String(serie.repeticiones ?? "—")
-      break
-    }
-    case "tiempo":
-      cantidad = `${serie.segundos ?? "—"} s`
-      break
-    case "distancia":
-      cantidad = `${serie.metros ?? "—"} m`
-      break
-  }
-  return serie.pesoKg === null
-    ? `${cantidad}${serie.tipoMedicion === "repeticiones" ? " rep" : ""}`
-    : `${kg(serie.pesoKg)} × ${cantidad}`
 }
 
 function cantidadDe(

@@ -1,18 +1,20 @@
 import {
+  FlatList,
   Platform,
-  Pressable,
   ScrollView,
   StyleSheet,
   Text,
   View,
-  useWindowDimensions,
+  type ScrollViewInstance,
+  type ScrollViewProps,
+  type ViewInstance,
 } from "react-native"
 import { Modal } from "../../componentes/modal"
 import { SafeAreaView } from "react-native-safe-area-context"
-import type { ReactNode } from "react"
+import { useState, useCallback, useLayoutEffect, useMemo, useRef, type ReactNode } from "react"
 import type { EjercicioPrescrito, Prescripcion, ResumenSesion } from "@alpha-omega/shared"
 
-import { MiniaturaEjercicio } from "../../catalogo-ejercicios/miniatura-ejercicio"
+import { EjercicioDePauta, SeriesDePauta } from "./ejercicio-de-pauta"
 import { crearEstilos, useTema } from "../../tema"
 import { Aparicion } from "../../componentes/aparicion"
 import { BotonPrincipal } from "../../componentes/botones"
@@ -20,16 +22,11 @@ import { Pulsable } from "../../componentes/pulsable"
 import { Icono } from "../../componentes/iconos"
 import { DiasDeRutina, detalleDeSesion, diaDeLaSemana } from "./dias-rutina"
 export { diaDeLaSemana } from "./dias-rutina"
-import { porSecciones } from "../sesion/modelo"
-import {
-  NOMBRES_DE_DIA,
-  fechaCorta,
-  cargaDeEjercicio,
-  detalleDeEjercicio,
-  dosisDeEjercicio,
-  minutosDeFinal,
-} from "./modelo"
-import { Fila, Titulo } from "./piezas"
+import { Buscador } from "../../componentes/buscador"
+import { cierreAlDesplazar } from "../../componentes/cierre-teclado"
+import { ordenarPauta, filtrarPauta, type FilaDePauta } from "./filas-de-pauta"
+import { NOMBRES_DE_DIA, fechaCorta } from "./modelo"
+import { Titulo } from "./piezas"
 
 export type DiaDelPlan = { resumen: ResumenSesion; prescripcion: Prescripcion | null }
 
@@ -125,8 +122,43 @@ function DetalleSesion({
         ? "Continuar"
         : "Empezar"
   const numero = diaDeLaSemana(resumen.agenda.fechaActual)
+  const [busqueda, cambiarBusqueda] = useState<string | null>(null)
+  const larga = !vistaPrevia && (prescripcion?.ejercicios.length ?? 0) > 10
+  const buscando = larga && busqueda !== null
+  const lupa = useRef<ViewInstance>(null)
+  const devolverFoco = useRef(false)
+  const cerrarBusqueda = () => {
+    devolverFoco.current = Platform.OS === "web"
+    cambiarBusqueda(null)
+  }
+  useLayoutEffect(() => {
+    if (!buscando && devolverFoco.current) {
+      devolverFoco.current = false
+      lupa.current?.focus()
+    }
+  }, [buscando])
+  const volver = buscando ? cerrarBusqueda : cerrar
+  const cabecera = (
+    <View style={s.cabecera}>
+      <Text style={s.nombre} accessibilityRole="header">
+        {resumen.nombre}
+      </Text>
+      {!!prescripcion && (
+        <Text style={s.estadisticas}>
+          {detalleDeSesion(dia)}
+          {prescripcion.duracion ? " · " + prescripcion.duracion : ""}
+        </Text>
+      )}
+    </View>
+  )
   const detalle = (
-    <PautaDelDia prescripcion={prescripcion} elegir={verTecnica} accion="Ver técnica" />
+    <PautaDelDia
+      prescripcion={prescripcion}
+      elegir={verTecnica}
+      accion="Ver técnica"
+      desglose
+      lista={larga ? { cabecera, texto: busqueda ?? "" } : undefined}
+    />
   )
   if (vistaPrevia)
     return (
@@ -145,38 +177,60 @@ function DetalleSesion({
     <Modal
       visible
       animationType="none"
-      onRequestClose={cerrar}
+      onRequestClose={volver}
       {...(Platform.OS === "web" ? { "aria-label": resumen.nombre } : {})}
     >
       <SafeAreaView style={s.pantallaDetalle}>
         <View style={s.limite}>
           <View style={s.barra}>
-            <Pulsable accessibilityLabel="Cerrar detalle" onPress={cerrar} style={s.cerrarDetalle}>
+            <Pulsable
+              accessibilityLabel={buscando ? "Cerrar búsqueda" : "Cerrar detalle"}
+              onPress={volver}
+              style={[s.cerrarDetalle, larga && s.conBusqueda]}
+            >
               <Icono nombre="atras" color={tema.texto} tamano={23} />
             </Pulsable>
-            <Text style={s.nombreDia}>
-              {NOMBRES_DE_DIA[numero - 1]}
-              {resumen.agenda.fechaActual === hoy ? " · hoy" : ""}
-              {resumen.enviadoEn !== null ? " · hecha" : ""}
-            </Text>
-            <Text style={s.fecha}>{fechaCorta(resumen.agenda.fechaActual)}</Text>
-          </View>
-          <ScrollView style={s.scroll} contentContainerStyle={s.interior}>
-            <Aparicion style={s.contenidoDetalle}>
-              <View style={s.cabecera}>
-                <Text style={s.nombre} accessibilityRole="header">
-                  {resumen.nombre}
+            {buscando ? (
+              <Aparicion style={s.scroll}>
+                <Buscador
+                  etiqueta="Buscar ejercicio en esta sesión"
+                  placeholder="Ejercicio, bloque o número"
+                  texto={busqueda}
+                  cambiar={cambiarBusqueda}
+                  enfocarAlAbrir
+                />
+              </Aparicion>
+            ) : (
+              <>
+                <Text style={s.nombreDia}>
+                  {NOMBRES_DE_DIA[numero - 1]}
+                  {resumen.agenda.fechaActual === hoy ? " · hoy" : ""}
+                  {resumen.enviadoEn !== null ? " · hecha" : ""}
                 </Text>
-                {!!prescripcion && (
-                  <Text style={s.estadisticas}>
-                    {detalleDeSesion(dia)}
-                    {prescripcion.duracion ? " · " + prescripcion.duracion : ""}
-                  </Text>
+                <Text style={s.fecha}>{fechaCorta(resumen.agenda.fechaActual)}</Text>
+                {larga && (
+                  <Pulsable
+                    ref={lupa}
+                    accessibilityLabel="Buscar ejercicio en esta sesión"
+                    onPress={() => cambiarBusqueda("")}
+                    style={s.cerrarDetalle}
+                  >
+                    <Icono nombre="buscar" color={tema.texto} tamano={23} />
+                  </Pulsable>
                 )}
-              </View>
-              {detalle}
-            </Aparicion>
-          </ScrollView>
+              </>
+            )}
+          </View>
+          {larga ? (
+            <Aparicion style={s.scroll}>{detalle}</Aparicion>
+          ) : (
+            <ScrollView style={s.scroll} contentContainerStyle={s.interior}>
+              <Aparicion style={s.contenidoDetalle}>
+                {cabecera}
+                {detalle}
+              </Aparicion>
+            </ScrollView>
+          )}
           <View style={s.accion}>
             <BotonPrincipal
               texto={accion}
@@ -198,18 +252,50 @@ export function PautaDelDia({
   prescripcion,
   elegir,
   accion,
+  desglose = false,
+  lista,
 }: {
+  lista?: { cabecera: ReactNode; texto: string }
+  desglose?: boolean
   prescripcion: Prescripcion | null
   elegir: (ejercicio: EjercicioPrescrito) => void
   accion: string
 }): React.JSX.Element {
   const s = useEstilos()
-  const { width, fontScale } = useWindowDimensions()
-  const conImagen = width >= 360 && fontScale <= 1.35
+  const [consultando, seleccionar] = useState<string | null>()
+  const mostrar = useCallback((ejercicio: EjercicioPrescrito) => seleccionar(ejercicio.id), [])
+  const filas = useMemo(() => (prescripcion ? ordenarPauta(prescripcion) : []), [prescripcion])
+  const ejercicioSeleccionado = consultando
+    ? filas.find((f) => f.ejercicio.id === consultando)
+    : null
   const partes = prescripcion?.partes
   const minutos = (clave: (typeof PARTES)[number]["clave"]): string | undefined => partes?.[clave]
-  return (
+  const texto = lista?.texto.trim() ?? ""
+  const visibles = useMemo(() => filtrarPauta(filas, texto), [filas, texto])
+  const dibujar = ({ item, index }: { item: FilaDePauta; index: number }) => {
+    const primera = visibles[index - 1]?.grupo !== item.grupo
+    return (
+      <View key={item.ejercicio.id}>
+        {primera && (
+          <View style={[s.seccion, index > 0 && s.otraSeccion]}>
+            <Titulo grande derecha={item.dato}>
+              {item.titulo}
+            </Titulo>
+          </View>
+        )}
+        <EjercicioDePauta
+          fila={item}
+          primera={primera}
+          elegir={elegir}
+          accion={accion}
+          desglosar={desglose ? mostrar : undefined}
+        />
+      </View>
+    )
+  }
+  const encabezado = (
     <>
+      {lista?.cabecera}
       {partes && PARTES.some((p) => minutos(p.clave)) && (
         <View style={s.partes}>
           {PARTES.filter((p) => minutos(p.clave)).map((p) => (
@@ -229,86 +315,112 @@ export function PautaDelDia({
         </View>
       )}
       {prescripcion?.nota && <Text style={s.nota}>{prescripcion.nota}</Text>}
-      {prescripcion === null ? (
+      {prescripcion === null && (
         <Text style={s.vacio}>Sin conexión: abre la sesión cuando vuelvas a tener red.</Text>
-      ) : (
-        porSecciones(prescripcion).map((grupo) => {
-          const titulo =
-            grupo.seccion === "calentamiento"
-              ? "Calentamiento"
-              : grupo.seccion === "principal"
-                ? "Parte principal"
-                : grupo.seccion === "circuito"
-                  ? (prescripcion.circuito?.nombre ?? "Circuito")
-                  : "Final"
-          const derecha =
-            grupo.seccion === "calentamiento"
-              ? partes?.calentamiento
-              : grupo.seccion === "principal"
-                ? partes?.fuerza
-                : grupo.seccion === "final"
-                  ? minutosDeFinal(partes)
-                  : null
-          return (
-            <View key={grupo.seccion} style={s.seccion}>
-              <Titulo
-                grande
-                derecha={
-                  grupo.seccion === "circuito"
-                    ? prescripcion.circuito
-                      ? `${prescripcion.circuito.vueltas} vueltas`
-                      : null
-                    : derecha
-                      ? `${derecha} min`
-                      : null
-                }
-              >
-                {titulo}
-              </Titulo>
-              <View>
-                {grupo.ejercicios.map((ejercicio, n) => {
-                  const detalle = detalleDeEjercicio(ejercicio)
-                  const carga = cargaDeEjercicio(ejercicio)
-                  const alternativas = ejercicio.alternativas ?? []
-                  const textoAlternativas =
-                    alternativas.length > 0 ? `Alternativas: ${alternativas.join(", ")}` : null
-                  return (
-                    <Pressable
-                      key={ejercicio.id}
-                      accessibilityRole="button"
-                      accessibilityLabel={
-                        Platform.OS === "web"
-                          ? undefined
-                          : `${ejercicio.nombre}, ${dosisDeEjercicio(ejercicio)}${detalle ? `, ${detalle}` : ""}${carga ? `, ${carga}` : ""}${ejercicio.nota ? `. ${ejercicio.nota}` : ""}${textoAlternativas ? `. ${textoAlternativas}` : ""}. ${accion}`
-                      }
-                      accessibilityHint={accion}
-                      onPress={() => elegir(ejercicio)}
-                    >
-                      <Fila primera={n === 0}>
-                        {conImagen && <MiniaturaEjercicio nombre={ejercicio.nombre} compacta />}
-                        <Text style={s.numero}>{n + 1}</Text>
-                        <View style={s.textosEjercicio}>
-                          <Text style={s.ejercicio}>{ejercicio.nombre}</Text>
-                          {ejercicio.nota && <Text style={s.notaEjercicio}>{ejercicio.nota}</Text>}
-                          {textoAlternativas && (
-                            <Text style={s.notaEjercicio}>{textoAlternativas}</Text>
-                          )}
-                        </View>
-                        <View style={s.dosis}>
-                          <Text style={s.textoDosis}>{dosisDeEjercicio(ejercicio)}</Text>
-                          {carga && <Text style={s.carga}>{carga}</Text>}
-                          {detalle && <Text style={s.detalle}>{detalle}</Text>}
-                        </View>
-                      </Fila>
-                    </Pressable>
-                  )
-                })}
-              </View>
-            </View>
-          )
-        })
       )}
     </>
+  )
+  return (
+    <>
+      {lista ? (
+        <ListaDePauta
+          total={filas.length}
+          texto={texto}
+          filas={visibles}
+          dibujar={dibujar}
+          encabezado={encabezado}
+        />
+      ) : (
+        <>
+          {encabezado}
+          {filas.length > 0 && <View>{filas.map((item, index) => dibujar({ item, index }))}</View>}
+        </>
+      )}
+      {desglose && consultando !== undefined && (
+        <SeriesDePauta fila={ejercicioSeleccionado ?? null} cerrar={() => seleccionar(null)} />
+      )}
+    </>
+  )
+}
+
+const idDeFila = (fila: FilaDePauta) => fila.ejercicio.id
+
+/** Solo la vista a pantalla completa es dueña del scroll. Las previsualizaciones
+ * del entrenador ya viven en otro contenedor desplazable. */
+function ListaDePauta({
+  total,
+  texto,
+  filas,
+  dibujar,
+  encabezado,
+}: {
+  texto: string
+  filas: FilaDePauta[]
+  total: number
+  dibujar: (arg: { item: FilaDePauta; index: number }) => React.JSX.Element
+  encabezado: ReactNode
+}): React.JSX.Element {
+  const s = useEstilos()
+  const lista = useRef<FlatList<FilaDePauta>>(null)
+  const corta = useRef<ScrollViewInstance>(null)
+  const posicion = useRef(0)
+  const previa = useRef(texto)
+  useLayoutEffect(() => {
+    if (previa.current === texto) return
+    previa.current = texto
+    const y = texto ? 0 : posicion.current
+    lista.current?.scrollToOffset({ offset: y, animated: false })
+    corta.current?.scrollTo({ y, animated: false })
+  }, [texto])
+  const scroll = {
+    scrollEventThrottle: 16,
+    onScroll: (e) => {
+      if (!texto) posicion.current = Math.max(0, e.nativeEvent.contentOffset.y)
+    },
+    keyboardDismissMode: cierreAlDesplazar,
+    keyboardShouldPersistTaps: "handled",
+    style: s.scroll,
+    contentContainerStyle: s.interior,
+  } satisfies ScrollViewProps
+  const titulo = (
+    <View style={[s.contenidoDetalle, s.inicioLista]}>
+      {texto ? (
+        <Text style={s.estadisticas} accessibilityLiveRegion="polite">
+          {filas.length === 0
+            ? "Sin coincidencias"
+            : filas.length === 1
+              ? "1 ejercicio"
+              : `${filas.length} ejercicios`}
+        </Text>
+      ) : (
+        encabezado
+      )}
+    </View>
+  )
+  const vacio = (
+    <Text style={s.vacio}>Prueba con el nombre, el bloque o el número del ejercicio.</Text>
+  )
+  // La ventana de la lista virtual cuesta más que dibujar directamente una sesión breve.
+  if (total <= 16)
+    return (
+      <ScrollView {...scroll} ref={corta}>
+        {titulo}
+        {filas.length ? filas.map((item, index) => dibujar({ item, index })) : vacio}
+      </ScrollView>
+    )
+  return (
+    <FlatList
+      {...scroll}
+      ref={lista}
+      data={filas}
+      keyExtractor={idDeFila}
+      initialNumToRender={6}
+      maxToRenderPerBatch={6}
+      windowSize={3}
+      ListHeaderComponent={titulo}
+      ListEmptyComponent={vacio}
+      renderItem={dibujar}
+    />
   )
 }
 
@@ -325,6 +437,7 @@ const useEstilos = crearEstilos(({ tema }) =>
       borderBottomWidth: 1,
       borderBottomColor: tema.borde,
     },
+    conBusqueda: { minHeight: 48 },
     cerrarDetalle: {
       width: 44,
       minHeight: 44,
@@ -391,39 +504,8 @@ const useEstilos = crearEstilos(({ tema }) =>
     min: { fontSize: 12 },
     etiquetaParte: { color: tema.textoTenue, fontFamily: tema.fuenteTexto, fontSize: 12 },
     nota: { color: tema.textoTenue, fontFamily: tema.fuenteTexto, fontSize: 13, lineHeight: 18 },
-    seccion: { gap: 12 },
-    numero: {
-      width: 18,
-      color: tema.acento,
-      fontFamily: tema.fuenteBoton,
-      fontSize: 13,
-      marginTop: 2,
-    },
-    textosEjercicio: { flex: 1, gap: 2 },
-    ejercicio: {
-      color: tema.texto,
-      fontFamily: tema.fuenteTexto,
-      fontSize: 15,
-      lineHeight: 21,
-    },
-    notaEjercicio: {
-      color: tema.textoTenue,
-      fontFamily: tema.fuenteTexto,
-      fontSize: 13,
-      lineHeight: 18,
-    },
-    dosis: { alignItems: "flex-end", gap: 2, maxWidth: "45%" },
-    textoDosis: {
-      color: tema.texto,
-      fontFamily: tema.fuenteBoton,
-      fontSize: 15,
-      textAlign: "right",
-    },
-    detalle: {
-      color: tema.textoTenue,
-      fontFamily: tema.fuenteTexto,
-      fontSize: 12,
-      textAlign: "right",
-    },
+    seccion: { marginBottom: 12 },
+    otraSeccion: { marginTop: 22 },
+    inicioLista: { marginBottom: 22 },
   }),
 )

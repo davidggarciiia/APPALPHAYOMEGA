@@ -1,4 +1,4 @@
-import { useEffect, useRef, type ReactNode } from "react"
+import { useEffect, useRef, type ReactNode, type ComponentPropsWithRef } from "react"
 import {
   Platform,
   Pressable,
@@ -20,7 +20,7 @@ import { ENTRADA, SALIDA, useMovimientoReducido } from "./movimiento"
 
 const PressableAnimado = Animated.createAnimatedComponent(Pressable)
 
-type Propiedades = Omit<PressableProps, "children" | "style"> & {
+type Propiedades = Omit<ComponentPropsWithRef<typeof Pressable>, "children" | "style"> & {
   children: ReactNode
   style?: StyleProp<ViewStyle>
 }
