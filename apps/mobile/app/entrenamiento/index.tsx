@@ -1,5 +1,5 @@
+import { useAbrirDetalle } from "../../src/componentes/abrir-detalle"
 import { useState } from "react"
-import { useRouter } from "expo-router"
 import { Text, View } from "react-native"
 import { BotonSecundario, PantallaDeFormulario } from "../../src/componentes/formulario"
 import { PlanCliente } from "../../src/entrenamiento/plan/plan-cliente"
@@ -20,12 +20,12 @@ export default function MiEntrenamiento(): React.JSX.Element {
   const { tema } = useTema()
   const { estado, salir, reintentar } = useSesion()
   const api = useEntrenamiento()
-  const router = useRouter()
+  const abrirDetalle = useAbrirDetalle()
   const [vista, setVista] = useState<"semana" | "rutina" | "guia">("semana")
   // La semana elegida es una sola: Semana y Rutina la comparten al cambiar de pestaña.
   const [semana, setSemana] = useState(lunesDeSemana)
   const abrir = (id: string): void =>
-    router.push({ pathname: "/entrenamiento/[id]", params: { id } })
+    abrirDetalle({ pathname: "/entrenamiento/[id]", params: { id } })
   return (
     <PantallaDeFormulario sinTarjeta>
       {"usuario" in estado && estado.usuario.rol === "cliente" ? (
@@ -34,7 +34,7 @@ export default function MiEntrenamiento(): React.JSX.Element {
           {estado.fase === "dentro" && vista === "semana" && (
             <BotonSecundario
               texto="Citas de esta semana"
-              onPress={() => router.push({ pathname: "/reservas", params: { fecha: semana } })}
+              onPress={() => abrirDetalle({ pathname: "/reservas", params: { fecha: semana } })}
             />
           )}
           {vista === "semana" ? (

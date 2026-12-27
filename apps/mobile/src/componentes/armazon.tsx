@@ -8,6 +8,7 @@ import { useSesion } from "../sesion"
 import { crearEstilos, marca, useTema } from "../tema"
 import { Icono, type NombreIcono } from "./iconos"
 import { ContenidoSeccion } from "./contenido-seccion"
+import { EnlacesDetalle } from "./abrir-detalle"
 import { useAbrirSeccion } from "./use-abrir-seccion"
 import { Aviso } from "./aviso"
 import { Pulsable } from "./pulsable"
@@ -90,9 +91,15 @@ export function Armazon({ children }: { children: ReactNode }): React.JSX.Elemen
     "usuario" in estado
       ? JSON.stringify([estado.usuario.id, estado.usuario.rol, estado.fase])
       : null
-  const { abrir, cargando, reintentar } = useAbrirSeccion(ruta, cuenta, (destino) =>
-    router.replace(destino),
-  )
+  const {
+    abrir,
+    detalle,
+    cancelar,
+    cargando: carga,
+    esDetalle,
+    reintentar,
+  } = useAbrirSeccion(ruta, cuenta, router.replace, router.push)
+  const cargando = esDetalle ? null : carga
   if (!("usuario" in estado)) return <>{children}</>
   const { usuario } = estado
   const principal = ruta.split("/").filter(Boolean)[0] ?? ""
@@ -122,7 +129,7 @@ export function Armazon({ children }: { children: ReactNode }): React.JSX.Elemen
     ? {
         nombre: "Crear rutina",
         etiqueta: "Crear",
-        pulsar: () => router.push({ pathname: "/rutinas/[id]", params: { id: "nueva" } }),
+        pulsar: () => detalle({ pathname: "/rutinas/[id]", params: { id: "nueva" } }),
       }
     : esCliente && estado.fase === "dentro"
       ? ruta !== "/"
@@ -136,12 +143,12 @@ export function Armazon({ children }: { children: ReactNode }): React.JSX.Elemen
               nombre: sesionHoy.nombre,
               etiqueta: sesionHoy.etiqueta,
               pulsar: () =>
-                router.push({ pathname: "/entrenamiento/[id]", params: { id: sesionHoy.id } }),
+                detalle({ pathname: "/entrenamiento/[id]", params: { id: sesionHoy.id } }),
             }
           : {
               nombre: "Consultar mis citas",
               etiqueta: "Citas",
-              pulsar: () => router.push("/reservas"),
+              pulsar: () => detalle("/reservas"),
             }
       : undefined
   const enPrincipal = PRINCIPALES.includes(ruta)
@@ -180,7 +187,7 @@ export function Armazon({ children }: { children: ReactNode }): React.JSX.Elemen
         style={s.avatar}
         accessibilityRole="button"
         accessibilityLabel={`${iniciales}, tu perfil`}
-        onPress={() => router.push("/perfil")}
+        onPress={() => detalle("/perfil")}
       >
         <Text style={s.iniciales}>{iniciales}</Text>
       </Pressable>
@@ -349,12 +356,29 @@ export function Armazon({ children }: { children: ReactNode }): React.JSX.Elemen
             indice={enPrincipal ? destinos.findIndex((d) => d.ruta === ruta) : -1}
             style={s.contenido}
           >
-            {children}
+            <EnlacesDetalle.Provider value={detalle}>{children}</EnlacesDetalle.Provider>
+            {esDetalle && carga !== null && (
+              <View style={s.apertura}>
+                <Icono nombre="reloj" tamano={18} color={tema.acento} />
+                <Text accessibilityLiveRegion="polite" style={s.abriendo}>
+                  Abriendo…
+                </Text>
+                <Pulsable
+                  accessibilityRole="button"
+                  accessibilityLabel="Cancelar apertura"
+                  onPress={cancelar}
+                  style={s.cancelar}
+                >
+                  <Text style={s.textoCancelar}>Cancelar</Text>
+                </Pulsable>
+              </View>
+            )}
             {reintentar && (
               <View style={s.avisoSeccion}>
                 <Aviso
                   tipo="error"
-                  mensaje="No se ha podido abrir la sección. Revisa la conexión."
+                  mensaje="No se pudo abrir. Comprueba la conexión."
+                  alCerrar={cancelar}
                   alReintentar={reintentar}
                 />
               </View>
@@ -431,7 +455,35 @@ const useEstilos = crearEstilos(({ fondoDeMarca, tema, tipo }) =>
       alignItems: "center",
       justifyContent: "center",
     },
-    avisoSeccion: { padding: 12 },
+    avisoSeccion: {
+      position: "absolute",
+      bottom: 12,
+      width: "94%",
+      maxWidth: 510,
+      zIndex: 6,
+      alignSelf: "center",
+      backgroundColor: tema.superficie,
+      borderRadius: 14,
+    },
+    apertura: {
+      position: "absolute",
+      bottom: 14,
+      alignSelf: "center",
+      maxWidth: "92%",
+      zIndex: 5,
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 10,
+      paddingLeft: 14,
+      paddingRight: 4,
+      borderRadius: 18,
+      backgroundColor: tema.superficie,
+      borderColor: tema.borde,
+      borderWidth: 1,
+    },
+    abriendo: { fontFamily: tema.fuenteSemi, fontSize: 14, color: tema.texto, flexShrink: 1 },
+    cancelar: { paddingHorizontal: 10, minHeight: 44, justifyContent: "center" },
+    textoCancelar: { fontFamily: tema.fuenteBoton, fontSize: 14, color: tema.acento },
     contenido: { flex: 1, minHeight: 0, width: "100%", maxWidth: 820, alignSelf: "center" },
     pie: { backgroundColor: tema.cabecera, borderTopColor: tema.borde, borderTopWidth: 1 },
     navegacion: {

@@ -2,12 +2,14 @@ type PropiedadesAviso = {
   mensaje: string
   tipo?: "error" | "conexion"
   alReintentar?: () => void
+  alCerrar?: () => void
 }
 
 export function Aviso({
   mensaje,
   tipo: variante = "conexion",
   alReintentar,
+  alCerrar,
 }: PropiedadesAviso): React.JSX.Element {
   const { tema } = useTema()
   const s = useEstilos()
@@ -31,6 +33,16 @@ export function Aviso({
           <Text style={[s.accion, { color: error ? tema.error : tema.aviso }]}>Reintentar</Text>
         </Pressable>
       )}
+      {alCerrar && (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Cerrar aviso"
+          onPress={alCerrar}
+          style={s.cerrar}
+        >
+          <Text style={[s.aspa, { color: error ? tema.error : tema.aviso }]}>×</Text>
+        </Pressable>
+      )}
     </View>
   )
 }
@@ -52,6 +64,13 @@ const useEstilos = crearEstilos(({ tema, tipo }) =>
     error: { backgroundColor: tema.errorSuave, borderWidth: 1, borderColor: tema.errorBorde },
     conexion: { backgroundColor: tema.acentoSuave },
     texto: { ...tipo.cuerpo, flex: 1 },
+    cerrar: {
+      minWidth: alto.tactil,
+      minHeight: alto.tactil,
+      alignItems: "center",
+      justifyContent: "center",
+    },
+    aspa: { fontFamily: tema.fuenteSemi, fontSize: 23 },
     reintentar: { minWidth: alto.tactil, minHeight: alto.tactil, justifyContent: "center" },
     accion: { fontFamily: tema.fuenteSemi, fontSize: 13 },
   }),

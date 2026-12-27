@@ -1,3 +1,4 @@
+import { useAbrirDetalle } from "../../../../../src/componentes/abrir-detalle"
 import { useCallback } from "react"
 import { useLocalSearchParams, useRouter } from "expo-router"
 import { Text } from "react-native"
@@ -16,6 +17,7 @@ export default function ProgresionDelEjercicio(): React.JSX.Element {
   const api = useEntrenamiento()
   const seguimiento = useSeguimiento()
   const router = useRouter()
+  const abrirDetalle = useAbrirDetalle()
   const leerFicha = useCallback(
     (signal?: AbortSignal) =>
       pedir(`/usuarios/${encodeURIComponent(id)}`, FichaDeUsuarioSchema, { signal }),
@@ -43,10 +45,10 @@ export default function ProgresionDelEjercicio(): React.JSX.Element {
                 })
           }
           ajustar={(ejercicioId) =>
-            router.push({ pathname: "/entrenador/cliente/[id]/plan", params: { id, ejercicioId } })
+            abrirDetalle({ pathname: "/entrenador/cliente/[id]/plan", params: { id, ejercicioId } })
           }
           abrirSesion={(id, nombre) =>
-            router.push({ pathname: "/entrenamiento/[id]", params: { id, nombre } })
+            abrirDetalle({ pathname: "/entrenamiento/[id]", params: { id, nombre } })
           }
         />
       ) : (

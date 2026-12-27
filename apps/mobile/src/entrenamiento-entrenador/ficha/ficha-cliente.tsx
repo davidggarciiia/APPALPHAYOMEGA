@@ -1,3 +1,4 @@
+import { useAbrirDetalle } from "../../componentes/abrir-detalle"
 import { useEffect, useState } from "react"
 import { useRouter } from "expo-router"
 import { Platform, StyleSheet, Text, View } from "react-native"
@@ -59,6 +60,7 @@ function FichaActual(props: Propiedades): React.JSX.Element {
   const [mostrandoDatos, setMostrandoDatos] = useState(datosIniciales)
   const [respondiendo, setRespondiendo] = useState<Molestia | null>(null)
   const router = useRouter()
+  const abrirDetalle = useAbrirDetalle()
   useEffect(() => {
     if (datosIniciales) setMostrandoDatos(true)
   }, [datosIniciales])
@@ -112,12 +114,12 @@ function FichaActual(props: Propiedades): React.JSX.Element {
   const nueva =
     !plan && datos.totalValoraciones === 0 && !datos.resultados.length && !abiertas.length
   const abrirValoracion = () =>
-    router.push({
+    abrirDetalle({
       pathname: "/entrenador/cliente/[id]/valoraciones",
       params: { id: clienteId, valoracionInicial: "1" },
     })
   const verSesion = (id: string) =>
-    router.push({ pathname: "/entrenamiento/[id]", params: { id, nombre } })
+    abrirDetalle({ pathname: "/entrenamiento/[id]", params: { id, nombre } })
   const acciones: Array<{
     titulo: string
     detalle: string
@@ -204,7 +206,7 @@ function FichaActual(props: Propiedades): React.JSX.Element {
               datos.resultados.length === 1 ? "1 enviada" : `${datos.resultados.length} enviadas`,
             icono: "entreno" as const,
             onPress: () =>
-              router.push({
+              abrirDetalle({
                 pathname: "/entrenador/cliente/[id]/sesiones",
                 params: { id: clienteId },
               }),
@@ -223,7 +225,7 @@ function FichaActual(props: Propiedades): React.JSX.Element {
                 : `${delta > 0 ? "+" : ""}${delta.toFixed(1).replace(".", ",")} kg desde el inicio`,
             icono: "progreso" as const,
             onPress: () =>
-              router.push({
+              abrirDetalle({
                 pathname: "/entrenador/cliente/[id]/progreso",
                 params: hayRegistros ? { id: clienteId } : { id: clienteId, visitas: "1" },
               }),
@@ -235,7 +237,7 @@ function FichaActual(props: Propiedades): React.JSX.Element {
       detalle: "Solicitudes y comparación por fechas",
       icono: "fotos",
       onPress: () =>
-        router.push({ pathname: "/entrenador/cliente/[id]/fotos", params: { id: clienteId } }),
+        abrirDetalle({ pathname: "/entrenador/cliente/[id]/fotos", params: { id: clienteId } }),
     },
     {
       titulo: "Valoraciones",
@@ -246,7 +248,7 @@ function FichaActual(props: Propiedades): React.JSX.Element {
           : "Sin datos disponibles",
       icono: "ejercicios",
       onPress: () =>
-        router.push({
+        abrirDetalle({
           pathname: "/entrenador/cliente/[id]/valoraciones",
           params: { id: clienteId },
         }),
@@ -258,7 +260,7 @@ function FichaActual(props: Propiedades): React.JSX.Element {
             detalle: detalleAvisos,
             icono: "notificaciones" as const,
             onPress: () =>
-              router.push({
+              abrirDetalle({
                 pathname: "/entrenador/cliente/[id]/molestias",
                 params: { id: clienteId },
               }),
@@ -277,7 +279,7 @@ function FichaActual(props: Propiedades): React.JSX.Element {
       titulo: "Citas y bonos",
       detalle: "Agenda, saldo y movimientos",
       icono: "plan",
-      onPress: () => router.push({ pathname: "/reservas", params: { clienteId, nombre } }),
+      onPress: () => abrirDetalle({ pathname: "/reservas", params: { clienteId, nombre } }),
     },
     {
       titulo: "Datos del cliente",
@@ -410,7 +412,7 @@ function FichaActual(props: Propiedades): React.JSX.Element {
                 resultados={datos.resultados}
                 lunes={lunes}
                 abrir={(ejercicioId) =>
-                  router.push({
+                  abrirDetalle({
                     pathname: "/entrenador/cliente/[id]/ejercicio/[ejercicioId]",
                     params: { id: clienteId, ejercicioId },
                   })

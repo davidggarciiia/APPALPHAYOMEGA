@@ -1,4 +1,5 @@
-import { useFocusEffect, useRouter } from "expo-router"
+import { useAbrirDetalle } from "../src/componentes/abrir-detalle"
+import { useFocusEffect } from "expo-router"
 import { memo, useCallback, useMemo, useState } from "react"
 import {
   FlatList,
@@ -52,7 +53,7 @@ export default function Cartera(): React.JSX.Element {
 
 function ListaClientes({ pedir }: { pedir: PeticionAutenticada }): React.JSX.Element {
   const estilos = useEstilos()
-  const router = useRouter()
+  const abrirDetalle = useAbrirDetalle()
   const { width, fontScale } = useWindowDimensions()
   const enLinea = width / fontScale >= 310
   const {
@@ -92,7 +93,7 @@ function ListaClientes({ pedir }: { pedir: PeticionAutenticada }): React.JSX.Ele
             etiquetaAccesible={
               Platform.OS === "web" ? "+ Nuevo cliente" : "Dar de alta a un cliente nuevo"
             }
-            onPress={() => router.push("/cliente/nuevo")}
+            onPress={() => abrirDetalle("/cliente/nuevo")}
           />
         </View>
       </View>
@@ -143,7 +144,7 @@ const Resultados = memo(function Resultados({
 }: ResultadosProps): React.JSX.Element {
   const { tema } = useTema()
   const estilos = useEstilos()
-  const router = useRouter()
+  const abrirDetalle = useAbrirDetalle()
   const clientes = datos?.clientes ?? VACIA
   const total = datos?.total ?? 0
   const [porApellidos, setPorApellidos] = useState(false)
@@ -158,9 +159,9 @@ const Resultados = memo(function Resultados({
   const bloquear = pendiente || !!fallo
   const abrir = useCallback(
     (id: string) => {
-      router.push({ pathname: "/entrenador/cliente/[id]", params: { id } })
+      abrirDetalle({ pathname: "/entrenador/cliente/[id]", params: { id } })
     },
-    [router],
+    [abrirDetalle],
   )
   const fila = useCallback(
     ({ item }: { item: ResumenUsuario }) => (
@@ -263,7 +264,7 @@ const Resultados = memo(function Resultados({
                       <BotonSecundario
                         texto="Dar de alta"
                         sinMargen
-                        onPress={() => router.push("/cliente/nuevo")}
+                        onPress={() => abrirDetalle("/cliente/nuevo")}
                       />
                     )}
                   </View>
@@ -297,7 +298,7 @@ const Resultados = memo(function Resultados({
           cerrar={() => setElegido(null)}
           abrir={(destino) => {
             setElegido(null)
-            router.push(destino)
+            abrirDetalle(destino)
           }}
         />
       )}

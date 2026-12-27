@@ -1,5 +1,5 @@
+import { useAbrirDetalle } from "../src/componentes/abrir-detalle"
 import { useState } from "react"
-import { useRouter } from "expo-router"
 import type { Bloque } from "@alpha-omega/shared"
 import { Platform, ActivityIndicator, Pressable, StyleSheet, Text, View } from "react-native"
 import { PantallaDeFormulario } from "../src/componentes/formulario"
@@ -20,7 +20,7 @@ export default function Inicio(): React.JSX.Element {
   const s = useEstilos()
   const { estado, salir, pedir } = useSesion()
   const api = useEntrenamiento()
-  const router = useRouter()
+  const abrirDetalle = useAbrirDetalle()
   const seguimiento = useSeguimiento()
   const nutricion = useNutricion()
   const agendaCliente = useAgendaPersonal(
@@ -58,7 +58,7 @@ export default function Inicio(): React.JSX.Element {
             resumenHoy
             recibirBloque={setBloque}
             deportes={bloque?.deportes}
-            abrir={(id) => router.push({ pathname: "/entrenamiento/[id]", params: { id } })}
+            abrir={(id) => abrirDetalle({ pathname: "/entrenamiento/[id]", params: { id } })}
           />
           <HoyInicio
             clienteId={usuario.id}
@@ -71,7 +71,7 @@ export default function Inicio(): React.JSX.Element {
         <InicioEntrenador
           nombre={usuario.nombre}
           pedir={pedir}
-          abrir={(ruta) => router.push(ruta)}
+          abrir={(ruta) => abrirDetalle(ruta)}
         />
       ) : (
         <View style={s.contenido}>
@@ -87,7 +87,7 @@ export default function Inicio(): React.JSX.Element {
               style={s.enlace}
               accessibilityRole="button"
               accessibilityLabel={Platform.OS === "web" ? undefined : "Mi perfil"}
-              onPress={() => router.push("/perfil")}
+              onPress={() => abrirDetalle("/perfil")}
             >
               <Text style={s.titulo}>Mi perfil</Text>
             </Pressable>

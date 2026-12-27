@@ -1,3 +1,4 @@
+import { useAbrirDetalle } from "../../componentes/abrir-detalle"
 import { useCallback, useState } from "react"
 import { randomUUID } from "expo-crypto"
 import { useLocalSearchParams, useRouter } from "expo-router"
@@ -117,6 +118,7 @@ function ContenidoDestino(
   const [respondiendo, setRespondiendo] = useState<Molestia | null>(null)
   const { proteger, proteccion } = useSalidaProtegida(editando)
   const router = useRouter()
+  const abrirDetalle = useAbrirDetalle()
   const volver = (): void =>
     router.canGoBack()
       ? router.back()
@@ -124,11 +126,11 @@ function ContenidoDestino(
   const nombre = datos ? [datos.ficha.nombre, datos.ficha.apellidos].filter(Boolean).join(" ") : ""
   const abrir = useCallback(
     (id: string, prescrito?: string): void =>
-      router.push({
+      abrirDetalle({
         pathname: "/entrenamiento/[id]",
         params: { id, nombre, ...(prescrito && { prescrito }) },
       }),
-    [router, nombre],
+    [abrirDetalle, nombre],
   )
   const cabecera = (
     <View style={destino === "fotos" ? s.grupo : s.contenido}>
@@ -209,7 +211,7 @@ function ContenidoDestino(
               <BotonEnlace
                 texto="Abrir valoraciones"
                 onPress={() =>
-                  router.push({
+                  abrirDetalle({
                     pathname: "/entrenador/cliente/[id]/valoraciones",
                     params: { id: clienteId },
                   })
@@ -254,7 +256,7 @@ function ContenidoDestino(
               modo="entrenador"
               resultados={datos.resultados}
               abrirEjercicio={(ejercicioId) =>
-                router.push({
+                abrirDetalle({
                   pathname: "/entrenador/cliente/[id]/ejercicio/[ejercicioId]",
                   params: { id: clienteId, ejercicioId },
                 })
@@ -272,13 +274,13 @@ function ContenidoDestino(
               consentimiento={seguimiento.consentimiento}
               correoFallido={props.correoFallido}
               acceso={() =>
-                router.push({
+                abrirDetalle({
                   pathname: "/cliente/[id]",
                   params: { id: clienteId, correoFallido: props.correoFallido ?? "0" },
                 })
               }
               plan={() =>
-                router.push({
+                abrirDetalle({
                   pathname: "/entrenador/cliente/[id]/plan",
                   params: { id: clienteId },
                 })
