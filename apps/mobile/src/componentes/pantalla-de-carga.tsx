@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react"
 import {
-  AccessibilityInfo,
   ActivityIndicator,
   Animated,
   Image,
@@ -13,97 +12,91 @@ import {
 
 import logo from "../../assets/video/logo-carga.png"
 import { tema } from "../tema"
+import { Icono } from "./iconos"
+import { useEstadoMovimiento } from "./movimiento"
+import type { ModoInicio } from "./preferencia-inicio"
 import { ReproductorIntroduccion } from "./reproductor-introduccion"
 
-/** Lo que dura el clip. Pasado un margen sin aviso de fin se da por terminado. */
 const DURACION_MS = 8400
 const MARGEN_MS = 300
-/** Si el clip no ha empezado a este tiempo, se queda el logo quieto y la app sigue. */
-const ARRANQUE_MS = DURACION_MS + 600
-/** Con «reducir movimiento» no hay clip: el logo quieto se deja el tiempo de verlo. */
-const QUIETO_MS = 600
+const ARRANQUE_MS = 1500
 const FUNDIDO_MS = 280
+const BREVE_MS = 180
 
-/**
- * Intro de arranque en frío con el vídeo del logo. Se cierra con un fundido
- * cuando `lista` (fuentes y sesión resueltas) y la intro han acabado. Nunca
- * retrasa lo primero ni bloquea lo segundo: un vídeo que falla o tarda se
- * sustituye por el logo quieto, que es el último fotograma del clip.
- *
- * Una vez cerrada no pinta nada más. Que no reaparezca depende de montarla en
- * la raíz, que no se desmonta al navegar ni al volver de segundo plano.
- */
-export function PantallaDeCarga({ lista }: { lista: boolean }): React.JSX.Element | null {
-  const [reducir, setReducir] = useState<boolean | null>(null)
+type Props = {
+  lista: boolean
+  modo?: ModoInicio | null
+  alLiberar?: () => void
+}
+
+/** La sesión y las fuentes se preparan en paralelo. No hay un tiempo mínimo
+ * de exposición del logo en modo rápido ni con movimiento reducido. */
+export function PantallaDeCarga({
+  lista,
+  modo = "completo",
+  alLiberar,
+}: Props): React.JSX.Element | null {
+  const { reducido, listo } = useEstadoMovimiento()
+  const [enfocado, setEnfocado] = useState(false)
   const [empezo, setEmpezo] = useState(false)
-  /** El clip acabó, falló, se saltó o no arrancó a tiempo. */
   const [terminada, setTerminada] = useState(false)
   const [cerrando, setCerrando] = useState(false)
   const [cerrada, setCerrada] = useState(false)
+  const liberada = useRef(false)
   const opacidad = useRef(new Animated.Value(1)).current
-  const terminar = useCallback(() => {
-    setTerminada(true)
-  }, [])
-  const alEmpezar = useCallback(() => {
-    setEmpezo(true)
-  }, [])
+  const terminar = useCallback(() => setTerminada(true), [])
+  const alEmpezar = useCallback(() => setEmpezo(true), [])
+  const reproducir = modo === "completo" && listo && !reducido && !terminada
 
-  useEffect(() => {
-    let vigente = true
-    AccessibilityInfo.isReduceMotionEnabled()
-      .catch(() => false)
-      .then((valor) => {
-        if (vigente) setReducir(valor)
-      })
-      .catch(() => undefined)
-    return () => {
-      vigente = false
-    }
-  }, [])
-
-  useEffect(() => {
-    if (reducir !== true) return
-    const id = setTimeout(terminar, QUIETO_MS)
-    return () => {
-      clearTimeout(id)
-    }
-  }, [reducir, terminar])
-
-  // Tope duro: sin arranque, o sin aviso de fin, la intro se da por acabada.
   useEffect(() => {
     if (terminada) return
-    const id = setTimeout(terminar, empezo ? DURACION_MS + MARGEN_MS : ARRANQUE_MS)
-    return () => {
-      clearTimeout(id)
+    if (listo && (reducido || modo === "rapido")) {
+      terminar()
+      return
     }
-  }, [terminada, empezo, terminar])
+    // El sistema puede dejar sin resolver el ajuste de accesibilidad. Ante la
+    // duda, pasamos a la app estática sin montar el reproductor.
+    const ms = !reproducir ? 340 : empezo ? DURACION_MS + MARGEN_MS : ARRANQUE_MS
+    const id = setTimeout(terminar, ms)
+    return () => clearTimeout(id)
+  }, [terminada, listo, reducido, modo, reproducir, empezo, terminar])
 
-  // El cierre no se revoca: si `lista` volviera a ser falsa, el fundido empezado acaba igual.
   useEffect(() => {
-    if (lista && terminada) setCerrando(true)
-  }, [lista, terminada])
+    if (!lista || !terminada || liberada.current) return
+    liberada.current = true
+    setCerrando(true)
+    alLiberar?.()
+  }, [lista, terminada, alLiberar])
 
   useEffect(() => {
-    if (!cerrando) return
+    if (!cerrando || cerrada) return
+    if (reducido) {
+      setCerrada(true)
+      return
+    }
+    const duration = modo === "rapido" ? BREVE_MS : FUNDIDO_MS
     const fundido = Animated.timing(opacidad, {
       toValue: 0,
-      duration: FUNDIDO_MS,
+      duration,
       useNativeDriver: Platform.OS !== "web",
     })
+    // Si el sistema interrumpe el fundido, la vista no puede quedar encima.
+    const limite = setTimeout(() => setCerrada(true), duration + 120)
     fundido.start(({ finished }) => {
       if (finished) setCerrada(true)
     })
     return () => {
+      clearTimeout(limite)
       fundido.stop()
     }
-  }, [cerrando, opacidad])
+  }, [cerrando, cerrada, opacidad, reducido, modo])
 
   if (cerrada) return null
 
   return (
-    // Durante el fundido deja pasar los toques: si la animación no acabara, no bloquea la app.
     <Animated.View
       testID="pantalla-de-carga"
+      accessibilityViewIsModal={!cerrando}
       style={[
         StyleSheet.absoluteFill,
         estilos.cubierta,
@@ -117,30 +110,41 @@ export function PantallaDeCarga({ lista }: { lista: boolean }): React.JSX.Elemen
         accessibilityLabel="Alpha & Omega Training, cargando"
       >
         <Image source={logo} style={estilos.llena} resizeMode="contain" accessible={false} />
-        {reducir === false && !terminada && (
-          <ReproductorIntroduccion alEmpezar={alEmpezar} alTerminar={terminar} />
-        )}
-        {terminada && !lista && (
-          <ActivityIndicator
-            testID="indicador-de-carga"
-            color={tema.acento}
-            style={estilos.indicador}
-          />
-        )}
+        {reproducir && <ReproductorIntroduccion alEmpezar={alEmpezar} alTerminar={terminar} />}
+        {terminada &&
+          !lista &&
+          (reducido ? (
+            <Text style={[estilos.indicador, estilos.textoPista]} aria-hidden>
+              Cargando…
+            </Text>
+          ) : (
+            <ActivityIndicator
+              testID="indicador-de-carga"
+              color={tema.acento}
+              style={estilos.indicador}
+            />
+          ))}
       </View>
-      {!terminada && (
+      {reproducir && (
         <Pressable
           style={StyleSheet.absoluteFill}
           onPress={terminar}
+          onFocus={() => setEnfocado(true)}
+          onBlur={() => setEnfocado(false)}
           accessibilityRole="button"
           accessibilityLabel="Saltar introducción"
           accessibilityHint="Toca para saltar la introducción"
         >
-          <View style={estilos.pista} pointerEvents="none">
-            <Text style={estilos.textoPista} importantForAccessibility="no" aria-hidden>
-              Toca para saltar
-            </Text>
-          </View>
+          {({ pressed }) => (
+            <View style={estilos.pista} pointerEvents="none">
+              <View style={[estilos.saltar, (enfocado || pressed) && estilos.activa]}>
+                <Text style={estilos.textoPista} importantForAccessibility="no" aria-hidden>
+                  Saltar introducción
+                </Text>
+                <Icono nombre="adelante" color={tema.acento} tamano={16} />
+              </View>
+            </View>
+          )}
         </Pressable>
       )}
     </Animated.View>
@@ -153,5 +157,24 @@ const estilos = StyleSheet.create({
   llena: { position: "absolute", top: 0, left: 0, width: "100%", height: "100%" },
   indicador: { position: "absolute", bottom: 72, alignSelf: "center" },
   pista: { flex: 1, alignItems: "center", justifyContent: "flex-end", paddingBottom: 40 },
-  textoPista: { color: tema.textoTenue, fontFamily: tema.fuenteTexto, fontSize: 13 },
+  saltar: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+    minHeight: 44,
+    maxWidth: "90%",
+    paddingHorizontal: 16,
+    paddingVertical: 8,
+    backgroundColor: tema.superficie,
+    borderRadius: 30,
+    borderWidth: 1,
+    borderColor: tema.borde,
+  },
+  activa: { borderColor: tema.acento, backgroundColor: tema.superficieAlta },
+  textoPista: {
+    flexShrink: 1,
+    color: tema.textoSecundario,
+    fontFamily: tema.fuenteSemi,
+    fontSize: 14,
+  },
 })

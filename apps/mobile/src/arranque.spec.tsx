@@ -192,7 +192,8 @@ it("restaurar la cuenta durante el arranque conserva el mismo vídeo en curso", 
   expect(mockCrearJugador).toHaveBeenCalledTimes(1)
 
   await act(async () => restaurar(sesion))
-  expect(screen.getByText("Salir")).toBeOnTheScreen()
+  expect(screen.queryByText("Salir")).toBeNull()
+  expect(screen.getByText("Salir", { includeHiddenElements: true })).toBeOnTheScreen()
   expect(screen.getByTestId("video-arranque")).toBeOnTheScreen()
   expect(mockCrearJugador).toHaveBeenCalledTimes(1)
 })
@@ -266,7 +267,9 @@ describe.each(["activar", "recuperar", "restablecer"])("enlace público %s", (ru
     mockSegmentos = [ruta]
     jest.mocked(leerTokenRefresco).mockResolvedValue("refresco")
     await render(<DisposicionRaiz />)
-    expect(screen.getByText(`Enlace de cuenta: ${ruta}`)).toBeOnTheScreen()
+    expect(
+      screen.getByText(`Enlace de cuenta: ${ruta}`, { includeHiddenElements: true }),
+    ).toBeOnTheScreen()
     expect(mockReplace).not.toHaveBeenCalled()
   })
 
@@ -284,7 +287,9 @@ describe.each(["activar", "recuperar", "restablecer"])("enlace público %s", (ru
       retirar: jest.fn(),
     })
     await render(<DisposicionRaiz />)
-    expect(screen.getByText(`Enlace de cuenta: ${ruta}`)).toBeOnTheScreen()
+    expect(
+      screen.getByText(`Enlace de cuenta: ${ruta}`, { includeHiddenElements: true }),
+    ).toBeOnTheScreen()
     expect(estadoConsentimiento).not.toHaveBeenCalled()
     expect(mockReplace).not.toHaveBeenCalled()
   })
@@ -299,7 +304,9 @@ describe.each(["activar", "recuperar", "restablecer"])("enlace público %s", (ru
       rol: "cliente",
     })
     await render(<DisposicionRaiz />)
-    expect(screen.getByText(`Enlace de cuenta: ${ruta}`)).toBeOnTheScreen()
+    expect(
+      screen.getByText(`Enlace de cuenta: ${ruta}`, { includeHiddenElements: true }),
+    ).toBeOnTheScreen()
     expect(mockReplace).not.toHaveBeenCalled()
   })
 
@@ -308,7 +315,9 @@ describe.each(["activar", "recuperar", "restablecer"])("enlace público %s", (ru
     jest.mocked(leerTokenRefresco).mockResolvedValue("refresco")
     jest.mocked(refrescarSesion).mockRejectedValue(new ErrorDeRed("Sin red"))
     await render(<DisposicionRaiz />)
-    expect(screen.getByText(`Enlace de cuenta: ${ruta}`)).toBeOnTheScreen()
+    expect(
+      screen.getByText(`Enlace de cuenta: ${ruta}`, { includeHiddenElements: true }),
+    ).toBeOnTheScreen()
     expect(screen.queryByText("No hemos podido conectar con el servidor.")).toBeNull()
     expect(mockReplace).not.toHaveBeenCalled()
   })

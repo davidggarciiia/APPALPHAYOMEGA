@@ -58,3 +58,16 @@ it("quitar la ventana intermedia no reactiva el fondo ni duplica el cierre", asy
   await screen.rerender(<Ventanas confirmar={false} />)
   expect(ventana("detalle")).not.toHaveProp("inert", true)
 })
+
+it("la introducción mantiene el fondo inerte aunque el contenido ya se haya cargado", async () => {
+  const inicio = (cubierto: boolean) => (
+    <PlanoPrincipal cubierto={cubierto}>
+      <Text>Detrás del vídeo</Text>
+    </PlanoPrincipal>
+  )
+  const vista = await render(inicio(true))
+  expect(screen.queryByText("Detrás del vídeo")).toBeNull()
+  expect(screen.getByText("Detrás del vídeo", { includeHiddenElements: true })).toBeOnTheScreen()
+  await vista.rerender(inicio(false))
+  expect(screen.getByText("Detrás del vídeo")).toBeOnTheScreen()
+})

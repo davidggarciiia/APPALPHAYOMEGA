@@ -162,9 +162,9 @@ describe("Pantalla de carga con el vídeo del logo", () => {
     expect(hayPantalla()).toBe(false)
   })
 
-  it("si el vídeo no arranca en 9 s, sigue con el logo quieto y libera el reproductor", async () => {
+  it("si el vídeo no arranca en 1,5 s, sigue con el logo quieto y libera el reproductor", async () => {
     await render(<PantallaDeCarga lista />)
-    await avanzar(8999)
+    await avanzar(1499)
     expect(screen.getByTestId("video")).toBeOnTheScreen()
 
     await avanzar(1)
@@ -176,7 +176,7 @@ describe("Pantalla de carga con el vídeo del logo", () => {
 
   it("si arranca pero no avisa del fin, lo da por acabado tras su duración", async () => {
     await render(<PantallaDeCarga lista />)
-    await avanzar(8000)
+    await avanzar(1200)
     await emitir("playingChange", { isPlaying: true })
     await avanzar(8699)
     expect(hayPantalla()).toBe(true)
@@ -188,24 +188,71 @@ describe("Pantalla de carga con el vídeo del logo", () => {
     expect(hayPantalla()).toBe(false)
   })
 
-  it("con «reducir movimiento» no carga el vídeo: logo quieto unos 600 ms y fundido", async () => {
+  it("respeta «reducir movimiento» y permite entrar al estar lista, sin temporizador", async () => {
     jest.spyOn(AccessibilityInfo, "isReduceMotionEnabled").mockResolvedValue(true)
-    await render(<PantallaDeCarga lista />)
-
+    const vista = await render(<PantallaDeCarga lista={false} />)
+    expect(hayPantalla()).toBe(true)
+    expect(screen.queryByTestId("indicador-de-carga")).toBeNull()
+    expect(screen.queryByRole("button", { name: "Saltar introducción" })).toBeNull()
+    await vista.rerender(<PantallaDeCarga lista />)
     expect(mockJugadores).toHaveLength(0)
-    expect(screen.queryByTestId("video")).toBeNull()
-    await avanzar(599)
-    expect(screen.getByRole("button", { name: "Saltar introducción" })).toBeOnTheScreen()
-    await avanzar(1)
-    await avanzar(300)
     expect(hayPantalla()).toBe(false)
   })
 
-  it("si no se puede consultar «reducir movimiento», reproduce igualmente", async () => {
+  it("evita el vídeo al no poder consultar la preferencia del sistema", async () => {
     jest.spyOn(AccessibilityInfo, "isReduceMotionEnabled").mockRejectedValue(new Error("sin API"))
     await render(<PantallaDeCarga lista />)
+    expect(mockJugadores).toHaveLength(0)
+    expect(hayPantalla()).toBe(false)
+  })
 
-    expect(screen.getByTestId("video")).toBeOnTheScreen()
+  it("libera el reproductor si se reduce el movimiento a mitad de la intro", async () => {
+    const suscripcion = jest.spyOn(AccessibilityInfo, "addEventListener")
+    await render(<PantallaDeCarga lista />)
+    await emitir("playingChange", { isPlaying: true })
+    const cambio = suscripcion.mock.calls.find(([evento]) => evento === "reduceMotionChanged")?.[1]
+    await act(() => (cambio as (activo: boolean) => void)(true))
+    expect(mockJugadores[0]?.liberado).toBe(true)
+    expect(hayPantalla()).toBe(false)
+  })
+
+  it("en modo rápido no crea un reproductor y solo espera a que la sesión esté lista", async () => {
+    const liberar = jest.fn()
+    const vista = await render(<PantallaDeCarga lista={false} modo="rapido" alLiberar={liberar} />)
+    await avanzar(5_000)
+    expect(hayPantalla()).toBe(true)
+    expect(screen.queryByRole("button", { name: "Saltar introducción" })).toBeNull()
+    expect(liberar).not.toHaveBeenCalled()
+    await vista.rerender(<PantallaDeCarga lista modo="rapido" alLiberar={liberar} />)
+    await avanzar(220)
+    expect(hayPantalla()).toBe(false)
+    expect(liberar).toHaveBeenCalledTimes(1)
+    expect(mockJugadores).toHaveLength(0)
+  })
+
+  it("no descarga el clip sin conocer el modo ni vuelve a montarlo si se saltó", async () => {
+    const vista = await render(<PantallaDeCarga lista={false} modo={null} />)
+    expect(mockJugadores).toHaveLength(0)
+    await vista.rerender(<PantallaDeCarga lista={false} modo="completo" />)
+    await fireEvent.press(screen.getByRole("button", { name: "Saltar introducción" }))
+    await avanzar(220)
+    expect(hayPantalla()).toBe(true)
+    await vista.rerender(<PantallaDeCarga lista modo="completo" />)
+    await avanzar(300)
+    expect(mockJugadores).toHaveLength(1)
+    expect(hayPantalla()).toBe(false)
+  })
+
+  it("sale sin vídeo incluso si la consulta del sistema se queda pendiente", async () => {
+    jest
+      .spyOn(AccessibilityInfo, "isReduceMotionEnabled")
+      .mockReturnValue(new Promise(() => undefined))
+    const liberar = jest.fn()
+    await render(<PantallaDeCarga lista alLiberar={liberar} />)
+    await avanzar(400)
+    expect(mockJugadores).toHaveLength(0)
+    expect(hayPantalla()).toBe(false)
+    expect(liberar).toHaveBeenCalledTimes(1)
   })
 
   it("no reaparece en la misma ejecución", async () => {
@@ -225,20 +272,24 @@ describe("Pantalla de carga con el vídeo del logo", () => {
 describe("pista para saltar la intro", () => {
   it("avisa de que se puede saltar mientras suena el clip y desaparece al terminar", async () => {
     await render(<PantallaDeCarga lista={false} />)
-    expect(screen.getByText("Toca para saltar", { includeHiddenElements: true })).toBeOnTheScreen()
+    expect(
+      screen.getByText("Saltar introducción", { includeHiddenElements: true }),
+    ).toBeOnTheScreen()
     expect(screen.getByRole("button", { name: "Saltar introducción" })).toHaveProp(
       "accessibilityHint",
       "Toca para saltar la introducción",
     )
     await emitir("playToEnd")
-    expect(screen.queryByText("Toca para saltar", { includeHiddenElements: true })).toBeNull()
+    expect(screen.queryByText("Saltar introducción", { includeHiddenElements: true })).toBeNull()
   })
 
   it("no cambia la duración: sin tocar, el clip sigue su curso", async () => {
     await render(<PantallaDeCarga lista />)
     await emitir("playingChange", { isPlaying: true })
     await avanzar(8000)
-    expect(screen.getByText("Toca para saltar", { includeHiddenElements: true })).toBeOnTheScreen()
+    expect(
+      screen.getByText("Saltar introducción", { includeHiddenElements: true }),
+    ).toBeOnTheScreen()
     expect(hayPantalla()).toBe(true)
   })
 })

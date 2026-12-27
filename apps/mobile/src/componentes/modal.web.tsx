@@ -58,10 +58,16 @@ function useAislamiento(id?: VentanaAbierta) {
   return bajoOtra ? { inert: true, "aria-hidden": true } : {}
 }
 
-export function PlanoPrincipal({ children }: { children: ReactNode }): React.JSX.Element {
+export function PlanoPrincipal({
+  children,
+  cubierto = false,
+}: {
+  children: ReactNode
+  cubierto?: boolean
+}): React.JSX.Element {
   const aislamiento = useAislamiento()
   return (
-    <View style={{ flex: 1 }} {...aislamiento}>
+    <View style={{ flex: 1 }} {...(cubierto ? { inert: true, "aria-hidden": true } : aislamiento)}>
       {children}
     </View>
   )

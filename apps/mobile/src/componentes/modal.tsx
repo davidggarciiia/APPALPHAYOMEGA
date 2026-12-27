@@ -1,7 +1,24 @@
 import type { ReactNode } from "react"
+import { View } from "react-native"
 
 export { Modal } from "react-native"
 
-export function PlanoPrincipal({ children }: { children: ReactNode }): React.JSX.Element {
-  return <>{children}</>
+/** El árbol que ya está hidratando la sesión no se desmonta al quitar el logo. */
+export function PlanoPrincipal({
+  children,
+  cubierto = false,
+}: {
+  children: ReactNode
+  cubierto?: boolean
+}): React.JSX.Element {
+  return (
+    <View
+      style={{ flex: 1 }}
+      accessibilityElementsHidden={cubierto}
+      importantForAccessibility={cubierto ? "no-hide-descendants" : "auto"}
+      pointerEvents={cubierto ? "none" : "auto"}
+    >
+      {children}
+    </View>
+  )
 }

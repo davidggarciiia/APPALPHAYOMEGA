@@ -25,6 +25,7 @@ import { crearEstilos, useTema } from "../src/tema"
 import { PlanoPrincipal } from "../src/componentes/modal"
 import { Armazon } from "../src/componentes/armazon"
 import { ProveedorNotificaciones } from "../src/notificaciones/contexto"
+import { useModoInicial } from "../src/componentes/preferencia-inicio"
 import { PantallaDeCarga } from "../src/componentes/pantalla-de-carga"
 import { PantallaDeError } from "../src/componentes/pantalla-de-error"
 import {
@@ -207,6 +208,9 @@ export default function DisposicionRaiz(): React.JSX.Element {
 }
 function Raiz() {
   const { claro } = useTema()
+  const modo = useModoInicial()
+  const [cubierto, fijarCubierto] = useState(true)
+  const liberar = useCallback(() => fijarCubierto(false), [])
   const [sesionComprobada, fijarSesionComprobada] = useState(false)
   const [fuentes, errorFuentes] = useFonts({
     Anton: anton,
@@ -223,14 +227,14 @@ function Raiz() {
       <ProveedorDeSesion>
         <StatusBar style={claro ? "dark" : "light"} />
         {fuentesListas && (
-          <PlanoPrincipal>
+          <PlanoPrincipal cubierto={cubierto}>
             <Enrutador />
           </PlanoPrincipal>
         )}
         <EsperaDeSesion alComprobar={fijarSesionComprobada} />
       </ProveedorDeSesion>
       {/* La intro vive fuera del árbol que se remonta al cambiar de cuenta. */}
-      <PantallaDeCarga lista={fuentesListas && sesionComprobada} />
+      <PantallaDeCarga modo={modo} alLiberar={liberar} lista={fuentesListas && sesionComprobada} />
     </>
   )
 }
