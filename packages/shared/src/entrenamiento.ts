@@ -639,6 +639,44 @@ export const SemanaPersonalSchema = ListadoSesionesSchema.extend({
 )
 export type SemanaPersonal = z.infer<typeof SemanaPersonalSchema>
 
+/** Pauta del titular. El estado de inicio no incluye notas ni series registradas. */
+export const PREFERENCIA_PAUTA = "pauta-semanal"
+export const SesionDePautaSchema = z
+  .strictObject({
+    agenda: SesionProgramadaSchema,
+    prescripcion: PrescripcionSchema,
+    enviadoEn: z.iso.datetime().nullable(),
+    empezada: z.boolean(),
+  })
+  .refine((s) => !s.empezada || !s.enviadoEn)
+export type SesionDePauta = z.infer<typeof SesionDePautaSchema>
+export const PautaSemanalSchema = PlanVigenteRespuestaSchema.extend({
+  clienteId: z.uuid(),
+  semana: SemanaSchema,
+  sesiones: z.array(SesionDePautaSchema),
+}).refine(
+  ({ sesiones, clienteId, semana }) => {
+    const lunes = Date.parse(semana)
+    const ids = new Set<string>()
+    for (const { agenda } of sesiones) {
+      const fecha = Date.parse(agenda.fechaActual)
+      if (
+        agenda.clienteId !== clienteId ||
+        ids.has(agenda.id) ||
+        fecha < lunes ||
+        fecha >= lunes + 7 * 86400000
+      )
+        return false
+      ids.add(agenda.id)
+    }
+    return true
+  },
+  { message: "Cada sesión debe pertenecer al titular y a la semana consultada, sin duplicados." },
+)
+export type PautaSemanal = z.infer<typeof PautaSemanalSchema>
+export const LecturaPautaSchema = PautaSemanalSchema.or(PlanVigenteRespuestaSchema)
+export type LecturaPauta = z.infer<typeof LecturaPautaSchema>
+
 /** Revisión de la actividad de una ficha ya abierta. Sin series, textos de avisos ni borradores. */
 export const PREFERENCIA_ACTIVIDAD = "actividad-ficha"
 export const PREFERENCIA_ENTREGAS = "solo-entregas"

@@ -70,6 +70,32 @@ describe("Bloque del plan", () => {
     expect(fuera.body).toEqual({ plan: null })
   })
 
+  it("elige el plan más reciente que todavía cubre esa semana y omite los campos de asignación", async () => {
+    const { app, como, ids, plan } = entorno
+    const base = `/entrenamiento/clientes/${ids.cliente}`
+    const asignarOtro = async (nombre: string, semanas: number) => {
+      const r = await request(app.getHttpServer())
+        .post(`${base}/planes`)
+        .set(como("entrenador"))
+        .send({ ...plan(), semanaInicial: "2025-01-06", nombre, semanas })
+        .expect(201)
+      return PlanAsignadoSchema.parse(r.body).id
+    }
+    const largo = await asignarOtro("Temporada", 52)
+    const corto = await asignarOtro("Semana técnica", 1)
+    const consultar = async (semana: string) => {
+      const r = await request(app.getHttpServer())
+        .get(`${base}/plan?semana=${semana}`)
+        .set(como("cliente"))
+        .expect(200)
+      return PlanVigenteRespuestaSchema.parse(r.body).plan
+    }
+    expect((await consultar("2025-01-06"))?.id).toBe(corto)
+    expect((await consultar("2025-01-13"))?.id).toBe(largo)
+    expect((await consultar("2025-12-29"))?.id).toBe(largo)
+    expect(await consultar("2026-01-05")).toBeNull()
+  })
+
   it("un plan sin bloque se lee con bloque nulo", async () => {
     const { app, como, ids } = entorno
     await request(app.getHttpServer())

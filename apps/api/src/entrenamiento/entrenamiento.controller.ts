@@ -25,6 +25,8 @@ import {
   type ConsultarResultados,
   type ListadoResultados,
   type PlanVigenteRespuesta,
+  PREFERENCIA_PAUTA,
+  type PautaSemanal,
   CambiarPrescripcionSchema,
   type CambiarPrescripcion,
   GuardarBorradorSchema,
@@ -229,11 +231,15 @@ export class EntrenamientoController {
 
   @Roles("cliente", "entrenador")
   @Get("clientes/:clienteId/plan")
+  @Header("Cache-Control", "private, no-store")
   plan(
     @Req() peticion: PeticionAutenticada,
     @Param("clienteId", new EntradaApiPipe(z.uuid())) clienteId: string,
     @Query(new EntradaApiPipe(ConsultarSemanaSchema)) consulta: ConsultarSemana,
-  ): Promise<PlanVigenteRespuesta> {
+    @Headers("prefer") preferencia?: string,
+  ): Promise<PlanVigenteRespuesta | PautaSemanal> {
+    if (preferencia === PREFERENCIA_PAUTA)
+      return this.planes.pauta(this.actor(peticion), clienteId, consulta.semana)
     return this.planes.vigente(this.actor(peticion), clienteId, consulta.semana)
   }
 

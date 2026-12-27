@@ -70,3 +70,38 @@ test("la actividad de la ficha solo contiene referencias y contadores y acepta u
     false,
   )
 })
+
+const ejercicios = [
+  {
+    id,
+    ejercicioId: clienteId,
+    nombre: "Remo",
+    indicaciones: null,
+    series: [{ id, tipoMedicion: "repeticiones", pesoKg: 45, repeticiones: 8 }],
+  },
+]
+const dia = {
+  agenda,
+  prescripcion: { nombre: "Fuerza", ejercicios },
+  enviadoEn: null,
+  empezada: true,
+}
+const pauta = { clienteId, semana: "2026-12-21", plan: null, sesiones: [dia] }
+test("la rutina de la semana separa la pauta de las marcas y admite una respuesta antigua", () => {
+  const { LecturaPautaSchema, PautaSemanalSchema } = require("../dist")
+  assert.deepEqual(LecturaPautaSchema.parse({ plan: null }), { plan: null })
+  assert.deepEqual(PautaSemanalSchema.parse(pauta), pauta)
+  assert.deepEqual(LecturaPautaSchema.parse({ ...pauta, sesiones: [] }).sesiones, [])
+  for (const sesiones of [
+    [dia, dia],
+    [{ ...dia, borrador: null }],
+    [{ ...dia, registro: {} }],
+    [{ ...dia, enviadoEn: fecha.actualizadoEn }],
+    [{ ...dia, agenda: { ...agenda, clienteId: id } }],
+    [{ ...dia, agenda: { ...agenda, fechaActual: "2026-12-28" } }],
+    [{ ...dia, agenda: { ...agenda, fechaActual: "2026-12-20" } }],
+  ])
+    assert.equal(LecturaPautaSchema.safeParse({ ...pauta, sesiones }).success, false)
+  const otra = { ...dia, agenda: { ...agenda, id: clienteId } }
+  assert.equal(LecturaPautaSchema.safeParse({ ...pauta, sesiones: [dia, otra] }).success, true)
+})

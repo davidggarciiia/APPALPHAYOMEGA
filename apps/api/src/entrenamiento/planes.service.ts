@@ -11,6 +11,7 @@ import {
   type PlanAsignado,
   type PlanVigente,
   type PlanVigenteRespuesta,
+  type PautaSemanal,
 } from "@alpha-omega/shared"
 import type { PlanEntrenamiento } from "@prisma/client"
 import { PrismaService } from "../prisma/prisma.service.js"
@@ -24,6 +25,17 @@ import {
   leerDocumento,
   prescripcionConNombres,
 } from "./documentos.js"
+import { sesionesDePauta } from "./semana-personal.js"
+
+// El patrón completo y la respuesta a la asignación pueden cubrir 52 semanas.
+const datosDelBloque = {
+  id: true,
+  nombre: true,
+  semanaInicial: true,
+  semanas: true,
+  version: true,
+  bloque: true,
+} as const
 
 @Injectable()
 export class PlanesService {
@@ -159,6 +171,7 @@ export class PlanesService {
     })
     if (!cliente) throw new NotFoundException("Cliente no disponible")
     const candidatos = await this.prisma.planEntrenamiento.findMany({
+      select: datosDelBloque,
       where: {
         clienteId,
         semanaInicial: { lte: fechaSql(semana), gt: fechaSql(sumarDias(semana, -52 * 7)) },
@@ -171,6 +184,20 @@ export class PlanesService {
     return { plan: plan ? planVigente(plan) : null }
   }
 
+  async pauta(
+    identidad: IdentidadVerificada,
+    clienteId: string,
+    semana: string,
+  ): Promise<PautaSemanal> {
+    if (identidad.rol !== "cliente") throw new ForbiddenException()
+    if (identidad.sub !== clienteId) throw new NotFoundException("Plan no disponible")
+    const [{ plan }, sesiones] = await Promise.all([
+      this.vigente(identidad, clienteId, semana),
+      sesionesDePauta(this.prisma, identidad.sub, semana),
+    ])
+    return { clienteId, semana, plan, sesiones }
+  }
+
   async cambiarBloque(
     identidad: IdentidadVerificada,
     planId: string,
@@ -179,7 +206,10 @@ export class PlanesService {
     if (identidad.rol !== "entrenador") throw new ForbiddenException()
     return this.prisma.$transaction(async (tx) => {
       await tx.$queryRaw`SELECT "id" FROM "planes_entrenamiento" WHERE "id" = ${planId} FOR UPDATE`
-      const plan = await tx.planEntrenamiento.findUnique({ where: { id: planId } })
+      const plan = await tx.planEntrenamiento.findUnique({
+        where: { id: planId },
+        select: datosDelBloque,
+      })
       if (!plan) throw new NotFoundException("Plan no disponible")
       if (plan.version !== datos.version)
         throw conflicto(
@@ -197,6 +227,7 @@ export class PlanesService {
           "Los ajustes se aplican al asignar. Crea un plan nuevo para cambiar la prescripción de una fase.",
         )
       const actualizado = await tx.planEntrenamiento.update({
+        select: datosDelBloque,
         where: { id: planId },
         data: { bloque: datos.bloque, version: { increment: 1 } },
       })
@@ -219,7 +250,7 @@ function ajustesPorSemana(bloque: Bloque | null, semanas: number): unknown[] {
   })
 }
 
-function planVigente(fila: PlanEntrenamiento): PlanVigente {
+function planVigente(fila: Pick<PlanEntrenamiento, keyof typeof datosDelBloque>): PlanVigente {
   return {
     id: fila.id,
     nombre: fila.nombre,

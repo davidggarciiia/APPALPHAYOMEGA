@@ -8,6 +8,7 @@ import {
   ListadoAnterioresSchema,
   ListadoSesionesSchema,
   PREFERENCIA_INICIOS,
+  PautaSemanalSchema,
   PREFERENCIA_REVISION,
   RevisionEntrenadorSchema,
   SemanaPersonalSchema,
@@ -240,6 +241,59 @@ describe("Borrador privado y envío atómico", () => {
       .send({ ...borrador, revisionBorrador: 3, operacionId: randomUUID() })
       .expect(200)
     expect(await inicio()).toBeUndefined()
+  })
+
+  it("devuelve la rutina y la marca de inicio solo al titular, sin incluir su registro", async () => {
+    const { id, base, semana, borrador } = await preparar()
+    const { app, como, ids } = entorno
+    const servidor = app.getHttpServer()
+    const ruta = `/entrenamiento/clientes/${ids.cliente}/plan?semana=${semana}`
+    const consultar = (rol = "cliente") =>
+      request(servidor).get(ruta).set(como(rol)).set("Prefer", "pauta-semanal")
+    const clasico = await request(servidor).get(ruta).set(como("cliente")).expect(200)
+    expect(clasico.body).not.toHaveProperty("sesiones")
+    const completa = await request(servidor).get(base).set(como("cliente")).expect(200)
+    const estado = async () => {
+      const r = await consultar().expect(200).expect("Cache-Control", "private, no-store")
+      const datos = PautaSemanalSchema.parse(r.body)
+      expect(r.text).not.toContain("Nota privada")
+      expect(r.text).not.toContain("borrador")
+      expect(r.text).not.toContain("tiempoActivoSegundos")
+      expect(datos.plan).toEqual(clasico.body.plan)
+      expect(datos.clienteId).toBe(ids.cliente)
+      expect(datos.semana).toBe(semana)
+      const dia = datos.sesiones.find((s) => s.agenda.id === id)!
+      expect(dia.prescripcion).toEqual(completa.body.prescripcion)
+      return dia
+    }
+    await consultar("entrenador").expect(403)
+    await consultar("nutricionista").expect(403)
+    await consultar("otro").expect(404)
+    expect((await estado()).empezada).toBe(false)
+    const guardar = (revisionBorrador: number, registro: GuardarBorrador["registro"]) =>
+      request(servidor)
+        .put(base + "/borrador")
+        .set(como("cliente"))
+        .send({ ...borrador, revisionBorrador, registro, operacionId: randomUUID() })
+        .expect(200)
+    const pendiente = {
+      ...borrador.registro,
+      series: borrador.registro.series.map((s) => ({ ...s, hecha: false })),
+    }
+    await guardar(0, pendiente)
+    expect((await estado()).empezada).toBe(false)
+    await guardar(1, { ...pendiente, checkin: { sensacion: 3, molestia: "nada" } })
+    expect((await estado()).empezada).toBe(true)
+    await guardar(2, { ...pendiente, inicio: "2026-09-14T09:00:00.000Z" })
+    expect((await estado()).empezada).toBe(true)
+    await guardar(3, borrador.registro)
+    expect((await estado()).empezada).toBe(true)
+    await request(servidor)
+      .post(base + "/enviar")
+      .set(como("cliente"))
+      .send({ ...borrador, revisionBorrador: 4, operacionId: randomUUID() })
+      .expect(200)
+    expect(await estado()).toMatchObject({ empezada: false, enviadoEn: expect.any(String) })
   })
 
   it("comprueba si hay novedades sin devolver la sesión privada ni permitir otras cuentas", async () => {
