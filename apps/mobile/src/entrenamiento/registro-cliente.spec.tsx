@@ -1996,6 +1996,79 @@ describe("RegistroCliente · sesión y envío en un toque", () => {
       return api
     }
 
+    it("el reintento de la guía guarda kilos y RIR sin bloquear los ajustes ni repetir un envío", async () => {
+      jest.useFakeTimers()
+      try {
+        const api = await abrir()
+        AppState.currentState = "active"
+        api.guardar.mockRejectedValueOnce(new ErrorDeRed("sin red"))
+        await fireEvent.press(screen.getByRole("radio", { name: "RIR 0" }))
+        await act(async () => jest.advanceTimersByTime(5100))
+        expect(api.guardar).toHaveBeenCalledTimes(1)
+        const duda = api.guardar.mock.calls[0]![1]
+        expect(duda.registro.series[0]).toMatchObject({ rir: 0 })
+        expect(screen.getByText("Sin conexión")).toBeOnTheScreen()
+        await pulsar(/^Subir peso/)
+        await fireEvent.press(screen.getByRole("radio", { name: "RIR 5 o más" }))
+        let confirmar!: () => void
+        api.guardar
+          .mockImplementationOnce(
+            (_id, datos) =>
+              new Promise<Borrador>((resolve) => {
+                confirmar = () =>
+                  resolve({
+                    revision: 1,
+                    revisionPrescripcion: 0,
+                    registro: datos.registro,
+                    actualizadoEn: new Date().toISOString(),
+                  })
+              }),
+          )
+          .mockImplementation(borradorGuardado)
+        await pulsar(/Reintentar/)
+        expect(screen.getByText("Sincronizando…")).toBeOnTheScreen()
+        expect(await boton(/^Subir peso/)).toBeEnabled()
+        await pulsar(/^Subir repeticiones/)
+        expect(api.guardar).toHaveBeenCalledTimes(2)
+        expect(api.guardar.mock.calls[1]![1]).toEqual(duda)
+        await act(async () => confirmar())
+        expect(api.guardar).toHaveBeenCalledTimes(3)
+        expect(api.guardar.mock.calls[2]![1].registro.series[0]).toMatchObject({
+          pesoKg: 41.25,
+          repeticiones: 9,
+          rir: 5,
+          hecha: false,
+        })
+        expect(screen.getByRole("radio", { name: "RIR 5 o más" })).toBeChecked()
+        expect(screen.getByText("Sincronizado")).toBeOnTheScreen()
+        await act(async () => jest.advanceTimersByTime(3000))
+        expect(screen.queryByText("Sincronizado")).toBeNull()
+        expect(api.enviar).not.toHaveBeenCalled()
+      } finally {
+        jest.useRealTimers()
+      }
+    })
+
+    it("si falla otra vez el reintento conserva el aviso, el valor y la acción para volver a intentar", async () => {
+      jest.useFakeTimers()
+      try {
+        const api = await abrir()
+        AppState.currentState = "active"
+        api.guardar.mockRejectedValue(new ErrorDeRed("sin red"))
+        await fireEvent.press(screen.getByRole("radio", { name: "RIR 0" }))
+        await act(async () => jest.advanceTimersByTime(5100))
+        await pulsar(/Reintentar/)
+        expect(await boton(/Reintentar/)).toBeEnabled()
+        expect(screen.getByRole("radio", { name: "RIR 0" })).toBeChecked()
+        expect(screen.queryByText("Sincronizado")).toBeNull()
+        expect(screen.queryByText(/No se pudo confirmar la operación/)).toBeNull()
+        expect(api.guardar).toHaveBeenCalledTimes(2)
+        expect(api.enviar).not.toHaveBeenCalled()
+      } finally {
+        jest.useRealTimers()
+      }
+    })
+
     it("el progreso de la guía responde al registrar y deshacer sin alterar el RIR", async () => {
       await abrir()
       const progreso = () => screen.getByRole("progressbar", { name: "Progreso de la sesión" })

@@ -1,4 +1,4 @@
-import { memo, useId, useMemo, useState } from "react"
+import { memo, useId, useMemo, useState, type ReactNode } from "react"
 import {
   Platform,
   Image,
@@ -108,6 +108,7 @@ const Foto = memo(function Foto({
 })
 
 type PropsExtra = {
+  conexion?: ReactNode
   verTecnica: () => void
 }
 
@@ -275,7 +276,13 @@ export function PortadaEjercicio(props: Props & PropsExtra): React.JSX.Element {
         />
       </Animated.View>
       <Animated.View
-        style={[s.identidad, doble && s.identidadLateral, ilustrada && s.ilustrada, revelarNombre]}
+        style={[
+          s.identidad,
+          doble && s.identidadLateral,
+          ilustrada && s.ilustrada,
+          !!props.conexion && { paddingTop: Math.max(58, Math.ceil(36 * fontScale + 20)) },
+          revelarNombre,
+        ]}
       >
         <Pressable
           accessibilityRole="button"
@@ -337,6 +344,11 @@ export function PortadaEjercicio(props: Props & PropsExtra): React.JSX.Element {
           <Icono nombre="reproducir" tamano={24} color="#FFFFFF" />
         </Pressable>
       </Animated.View>
+      {props.conexion && (
+        <View pointerEvents="box-none" style={[s.conexion, doble && s.conexionLateral]}>
+          {props.conexion}
+        </View>
+      )}
       <Hoja visible={visible} titulo="Ejercicios" alCerrar={() => abrir(false)}>
         {visible && (
           <View style={s.hoja}>
@@ -372,6 +384,8 @@ const useEstilos = crearEstilos(({ tema, tipo }) =>
       justifyContent: "flex-end",
       backgroundColor: "#101113",
     },
+    conexion: { position: "absolute", top: 6, left: 14, right: 10 },
+    conexionLateral: { left: 8, right: 8 },
     portadaLateral: { marginHorizontal: -8, borderRadius: 12 },
     identidadLateral: { paddingHorizontal: 12, paddingBottom: 10, paddingTop: 16, gap: 7 },
     identidad: {

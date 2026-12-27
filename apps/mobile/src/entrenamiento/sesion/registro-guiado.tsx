@@ -44,6 +44,7 @@ type Props = {
   verTecnica: () => void
   verMolestia?: () => void
   textoFinal?: string
+  conexion?: ReactNode
   cabecera: ReactNode
   pie: ReactNode
   deshacer: ReactNode
@@ -119,6 +120,7 @@ export function RegistroGuiado({
   verTecnica,
   verMolestia,
   textoFinal = "Terminar y enviar",
+  conexion,
   cabecera,
   pie,
   deshacer,
@@ -151,6 +153,7 @@ export function RegistroGuiado({
   }
   const navegacion = (
     <PortadaEjercicio
+      conexion={conexion}
       verTecnica={verTecnica}
       grupos={grupos}
       orden={orden}

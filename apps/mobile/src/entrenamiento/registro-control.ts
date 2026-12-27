@@ -71,6 +71,9 @@ export class RegistroControl {
   sinRed = false
   private vigente = true
   private enCurso: Promise<void> | null = null
+  private revisionEnCurso: Promise<void> | null = null
+  private readonly salida = new AbortController()
+  reintentando = false
   private enviando = false
   private lectura = 0
   private versionLocal: unknown | null = null
@@ -97,6 +100,7 @@ export class RegistroControl {
 
   cerrar(): void {
     this.vigente = false
+    this.salida.abort()
   }
   private exigir(): DocumentoSesion {
     if (!this.vigente || !this.documento) throw new Error("La sesión no está abierta")
@@ -369,6 +373,41 @@ export class RegistroControl {
   }
   async reintentarGuardado(): Promise<void> {
     await this.persistir()
+  }
+  /** El reloj y el botón pueden coincidir. Comparten la lectura y los acuses. */
+  comprobar(signal: AbortSignal = this.salida.signal): Promise<void> {
+    if (!this.vigente || signal.aborted || !this.documento) return Promise.resolve()
+    if (this.revisionEnCurso) return this.revisionEnCurso
+    const avisar = this.sinRed
+    if (avisar) this.reintentando = true
+    this.revisionEnCurso = this.verificarCambios(signal).finally(() => {
+      this.revisionEnCurso = null
+      if (avisar) {
+        this.reintentando = false
+        if (this.vigente && !signal.aborted) this.cambio()
+      }
+    })
+    if (avisar) this.cambio()
+    return this.revisionEnCurso
+  }
+  private async verificarCambios(signal: AbortSignal): Promise<void> {
+    const local = this.exigir()
+    if (local.intencionEnvio || local.envioPendiente || this.enviando) return
+    await this.sincronizar()
+    if (!this.vigente || signal.aborted || this.enviando) return
+    // Se puede haber repetido un borrador de antes del corte. Guarda la versión más
+    // reciente una vez, sin encadenar peticiones indefinidamente mientras se edita.
+    const actual = this.exigir()
+    if (
+      !actual.resultado &&
+      !actual.intencionEnvio &&
+      !actual.envioPendiente &&
+      actual.secuencia > actual.sincronizada
+    ) {
+      await this.sincronizar()
+      if (!this.vigente || signal.aborted || this.enviando) return
+    }
+    await this.actualizar(signal)
   }
   sincronizar(): Promise<void> {
     this.enCurso ??= this.guardar().finally(() => {

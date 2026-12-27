@@ -678,6 +678,111 @@ it("recupera solo series compatibles y conserva las nuevas visibles y vacías", 
     checkin: { sensacion: 4, molestia: "nada" },
   })
 })
+describe("reconexión de la libreta de series", () => {
+  const local = (peso: string, rir: number) => ({
+    notas: "",
+    series: [{ serieId, peso, valor: "10", hecha: false, rir }],
+  })
+  const recibir = (revision: number, registro: Borrador["registro"]): Borrador => ({
+    revision,
+    revisionPrescripcion: 0,
+    registro,
+    actualizadoEn: new Date().toISOString(),
+  })
+  async function sinConexion() {
+    const { api, control, almacen } = preparar()
+    const guardar = jest.spyOn(api, "guardar").mockRejectedValueOnce(new ErrorDeRed("sin red"))
+    const estado = jest
+      .fn()
+      .mockResolvedValue({ ...estadoInicial, revisionBorrador: 2, permiteAjuste: false })
+    api.estadoCliente = estado
+    const entregar = jest.spyOn(api, "enviar")
+    await control.abrir()
+    await control.editar(local("52,5", 0))
+    await expect(control.sincronizar()).rejects.toThrow("sin red")
+    await control.editar(local("55", 5))
+    return { api, control, almacen, guardar, estado, entregar }
+  }
+  it("repite la operación dudosa y después guarda la última edición sin esperar otro ciclo", async () => {
+    const { control, guardar, estado, entregar, almacen, api } = await sinConexion()
+    guardar.mockImplementation(async (_id, datos) =>
+      recibir(datos.revisionBorrador + 1, datos.registro),
+    )
+    const { signal } = new AbortController()
+    await Promise.all([control.comprobar(signal), control.comprobar(signal)])
+    expect(guardar).toHaveBeenCalledTimes(3)
+    const peticiones = guardar.mock.calls.map(([, p]) => p)
+    expect(peticiones[1]).toEqual(peticiones[0])
+    expect(peticiones[2]!.operacionId).not.toBe(peticiones[1]!.operacionId)
+    expect(peticiones[1]!.registro.series[0]).toMatchObject({ pesoKg: 52.5, rir: 0 })
+    expect(peticiones[2]!).toMatchObject({
+      revisionBorrador: 1,
+      registro: { series: [{ pesoKg: 55, rir: 5, hecha: false }] },
+    })
+    expect(estado).toHaveBeenCalledTimes(1)
+    expect(api.leerCliente).toHaveBeenCalledTimes(1)
+    expect(control.sinRed).toBe(false)
+    expect(control.documento!.sincronizada).toBe(control.documento!.secuencia)
+    expect(entregar).not.toHaveBeenCalled()
+    const guardado = await almacen.leer(cuenta, claveSesion(id), DocumentoSesionSchema)
+    expect(guardado?.pendiente).toBeNull()
+    expect(guardado?.sesion.borrador?.registro.series[0]).toMatchObject({
+      pesoKg: 55,
+      rir: 5,
+      hecha: false,
+    })
+  })
+
+  it("si falla el segundo guardado preserva su propia operación para reanudarlo", async () => {
+    const { control, guardar, estado, entregar } = await sinConexion()
+    guardar
+      .mockImplementationOnce(async (_id, d) => recibir(1, d.registro))
+      .mockRejectedValueOnce(new ErrorDeRed("segunda caída"))
+      .mockImplementationOnce(async (_id, d) => recibir(2, d.registro))
+    const { signal } = new AbortController()
+    await expect(control.comprobar(signal)).rejects.toThrow("segunda caída")
+    expect(control.sinRed).toBe(true)
+    expect(estado).not.toHaveBeenCalled()
+    expect(control.documento?.edicion.series[0]).toMatchObject({ peso: "55", rir: 5 })
+    await control.comprobar(signal)
+    expect(guardar.mock.calls[3]![1]).toEqual(guardar.mock.calls[2]![1])
+    expect(control.documento!.sincronizada).toBe(control.documento!.secuencia)
+    expect(control.sinRed).toBe(false)
+    expect(entregar).not.toHaveBeenCalled()
+  })
+
+  it("si se abandona la pantalla no inicia otro guardado ni una lectura tardía", async () => {
+    const { control, guardar, estado } = await sinConexion()
+    const salir = new AbortController()
+    guardar.mockImplementationOnce(async (_id, d) => {
+      salir.abort()
+      return recibir(1, d.registro)
+    })
+    await control.comprobar(salir.signal)
+    expect(guardar).toHaveBeenCalledTimes(2)
+    expect(estado).not.toHaveBeenCalled()
+    expect(control.documento!.secuencia).toBeGreaterThan(control.documento!.sincronizada)
+    expect(control.documento?.edicion.series[0]).toMatchObject({ peso: "55", rir: 5 })
+  })
+
+  it("al seguir tocando limita cada ciclo a dos operaciones y conserva incluso el último cambio", async () => {
+    const { control, guardar, estado } = await sinConexion()
+    guardar.mockImplementation(async (_id, d) => {
+      await control.editar(local(d.revisionBorrador === 0 ? "57,5" : "60", 2))
+      return recibir(d.revisionBorrador + 1, d.registro)
+    })
+    await control.comprobar(new AbortController().signal)
+    expect(guardar).toHaveBeenCalledTimes(3)
+    expect(estado).toHaveBeenCalledTimes(1)
+    expect(control.documento!.secuencia).toBeGreaterThan(control.documento!.sincronizada)
+    expect(control.documento?.edicion.series[0]).toMatchObject({ peso: "60", rir: 2 })
+    expect(control.documento?.sesion.borrador?.registro.series[0]).toMatchObject({
+      pesoKg: 57.5,
+      rir: 2,
+    })
+  })
+})
+
 it("recupera offline y reutiliza la operación cuya respuesta se perdió", async () => {
   const { control, api, almacen } = preparar()
   await control.abrir()

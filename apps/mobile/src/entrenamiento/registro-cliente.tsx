@@ -56,6 +56,7 @@ import { usePantallaEncendida } from "./sesion/pantalla-encendida"
 import { fechaLegible } from "./fechas"
 import { RegistrarMolestiaPantalla, type LugarDeMolestia } from "./sesion/molestia"
 import { CabeceraSesion, Descanso } from "./sesion/partes"
+import { ConexionRegistro } from "./sesion/conexion-registro"
 import {
   ajustarDescanso,
   duracionDeSesion,
@@ -432,9 +433,10 @@ export function RegistroCliente({
           return
         comprobando = true
         try {
-          if (c.documento.intencionEnvio || c.documento.envioPendiente) await c.enviar()
-          else await c.sincronizar()
-          if (vigente) await c.actualizar(sondeo.signal)
+          if (c.documento.intencionEnvio || c.documento.envioPendiente) {
+            await c.enviar()
+            if (vigente) await c.actualizar(sondeo.signal)
+          } else await c.comprobar(sondeo.signal)
         } catch {
           /* La copia local se conserva; el estado permite un reintento explícito. */
         } finally {
@@ -809,12 +811,6 @@ export function RegistroCliente({
           />
         </>
       )}
-      {control.sinRed && (
-        <Aviso
-          mensaje="Sin conexión. Conservas tu copia local."
-          alReintentar={() => void accion(() => control.actualizar())}
-        />
-      )}
       {control.sinConsentimiento && (
         <AvisoDeError mensaje="Acepta el consentimiento de salud en tu perfil para enviar; conservas tu copia local." />
       )}
@@ -1022,13 +1018,36 @@ export function RegistroCliente({
     })
     setFase("molestia")
   }
+  const conexionOculta = control.errorLocal || control.sinConsentimiento || control.conflicto
+  const conexion = conexionOculta
+    ? "oculto"
+    : control.reintentando
+      ? "comprobando"
+      : control.sinRed
+        ? "sinRed"
+        : documento.pendiente || documento.secuencia > documento.sincronizada
+          ? "pendiente"
+          : "listo"
+  const reintentarRed = (): void => {
+    if (control.reintentando) return
+    void control.comprobar().catch(() => {
+      // Cada fallo ya tiene un aviso específico y los controles siguen disponibles.
+      if (
+        !control.sinRed &&
+        !control.conflicto &&
+        !control.sinConsentimiento &&
+        !control.errorLocal
+      )
+        setError("Revisa los valores de la serie antes de sincronizar.")
+    })
+  }
   const cabeceraLista = (
     <View
       style={[
         e.bloques,
         (pausado ||
           control.errorLocal ||
-          control.sinRed ||
+          (!guiada && (control.sinRed || control.reintentando)) ||
           control.sinConsentimiento ||
           control.conflicto ||
           documento.respaldo) &&
@@ -1044,6 +1063,13 @@ export function RegistroCliente({
         </View>
       )}
       <EstadoGuardado control={control} />
+      {!guiada && (conexion === "sinRed" || conexion === "comprobando") && (
+        <Aviso
+          mensaje="Sin conexión. Conservas tu copia local."
+          alReintentar={reintentarRed}
+          reintentando={control.reintentando}
+        />
+      )}
       {avisos}
       {prescripcion.nota && (
         <View
@@ -1203,6 +1229,7 @@ export function RegistroCliente({
           verTecnica={() => setTecnica(individual)}
           verMolestia={() => abrirMolestia(individual)}
           error={errorSerie?.ejercicioId === individual.id ? errorSerie.mensaje : undefined}
+          conexion={<ConexionRegistro estado={conexion} reintentar={reintentarRed} />}
           cabecera={cabeceraLista}
           pie={pieLista}
         />

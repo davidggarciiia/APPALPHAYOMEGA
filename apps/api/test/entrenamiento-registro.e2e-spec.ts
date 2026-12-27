@@ -349,6 +349,59 @@ describe("Borrador privado y envío atómico", () => {
     }
   })
 
+  it("al recuperar dos ediciones de la misma serie conserva la última sin darla por hecha ni enviarla", async () => {
+    const { base, borrador } = await preparar()
+    const { app, como } = entorno
+    const guardar = (datos: GuardarBorrador) =>
+      request(app.getHttpServer())
+        .put(`${base}/borrador`)
+        .set(como("cliente"))
+        .send(datos)
+        .expect(200)
+    const edicion = (
+      revisionBorrador: number,
+      pesoKg: number,
+      repeticiones: number,
+      rir: number,
+    ): GuardarBorrador => ({
+      ...borrador,
+      revisionBorrador,
+      operacionId: randomUUID(),
+      registro: {
+        ...borrador.registro,
+        series: [
+          {
+            serieId: borrador.registro.series[0]!.serieId,
+            tipoMedicion: "repeticiones",
+            hecha: false,
+            pesoKg,
+            repeticiones,
+            rir,
+          },
+        ],
+      },
+    })
+    const inicial = edicion(0, 52.5, 9, 0)
+    const ultima = edicion(1, 55, 10, 5)
+    const guardado = await guardar(inicial)
+    // Se pierde el acuse del primer guardado. El móvil lo repite antes de mandar el cambio pendiente.
+    const reintento = await guardar(inicial)
+    expect(reintento.body).toEqual(guardado.body)
+    expect(reintento.body.registro.series[0].rir).toBe(0)
+    const respuesta = await guardar(ultima)
+    expect(respuesta.body.revision).toBe(2)
+    // Un reintento tardío tampoco debe pisar el valor actual.
+    await guardar(inicial)
+    const sesion = await request(app.getHttpServer()).get(base).set(como("cliente")).expect(200)
+    expect(sesion.body.borrador).toMatchObject({ revision: 2, registro: ultima.registro })
+    const estado = await request(app.getHttpServer())
+      .get(`${base}?soloEstado=1`)
+      .set(como("cliente"))
+      .expect(200)
+    expect(estado.body).toMatchObject({ revisionBorrador: 2, enviadoEn: null })
+    await request(app.getHttpServer()).get(`${base}/resultado`).set(como("entrenador")).expect(404)
+  })
+
   it("dos dispositivos no se pisan y una operación no acepta un cuerpo distinto", async () => {
     const { base, borrador } = await preparar()
     const { app, como } = entorno
