@@ -1,14 +1,4 @@
-import {
-  FlatList,
-  Platform,
-  ScrollView,
-  StyleSheet,
-  Text,
-  View,
-  type ScrollViewInstance,
-  type ScrollViewProps,
-  type ViewInstance,
-} from "react-native"
+import { Platform, ScrollView, StyleSheet, Text, View, type ViewInstance } from "react-native"
 import { Modal } from "../../componentes/modal"
 import { SafeAreaView } from "react-native-safe-area-context"
 import { useState, useCallback, useLayoutEffect, useMemo, useRef, type ReactNode } from "react"
@@ -23,7 +13,7 @@ import { Icono } from "../../componentes/iconos"
 import { DiasDeRutina, detalleDeSesion, diaDeLaSemana } from "./dias-rutina"
 export { diaDeLaSemana } from "./dias-rutina"
 import { Buscador } from "../../componentes/buscador"
-import { cierreAlDesplazar } from "../../componentes/cierre-teclado"
+import { ListaDeSesion } from "../lista-de-sesion"
 import { ordenarPauta, filtrarPauta, type FilaDePauta } from "./filas-de-pauta"
 import { NOMBRES_DE_DIA, fechaCorta } from "./modelo"
 import { Titulo } from "./piezas"
@@ -323,12 +313,30 @@ export function PautaDelDia({
   return (
     <>
       {lista ? (
-        <ListaDePauta
+        <ListaDeSesion
           total={filas.length}
-          texto={texto}
+          filtro={texto}
           filas={visibles}
           dibujar={dibujar}
-          encabezado={encabezado}
+          interior={s.interior}
+          titulo={
+            <View style={[s.contenidoDetalle, s.inicioLista]}>
+              {texto ? (
+                <Text style={s.estadisticas} accessibilityLiveRegion="polite">
+                  {visibles.length === 0
+                    ? "Sin coincidencias"
+                    : visibles.length === 1
+                      ? "1 ejercicio"
+                      : `${visibles.length} ejercicios`}
+                </Text>
+              ) : (
+                encabezado
+              )}
+            </View>
+          }
+          vacio={
+            <Text style={s.vacio}>Prueba con el nombre, el bloque o el número del ejercicio.</Text>
+          }
         />
       ) : (
         <>
@@ -340,87 +348,6 @@ export function PautaDelDia({
         <SeriesDePauta fila={ejercicioSeleccionado ?? null} cerrar={() => seleccionar(null)} />
       )}
     </>
-  )
-}
-
-const idDeFila = (fila: FilaDePauta) => fila.ejercicio.id
-
-/** Solo la vista a pantalla completa es dueña del scroll. Las previsualizaciones
- * del entrenador ya viven en otro contenedor desplazable. */
-function ListaDePauta({
-  total,
-  texto,
-  filas,
-  dibujar,
-  encabezado,
-}: {
-  texto: string
-  filas: FilaDePauta[]
-  total: number
-  dibujar: (arg: { item: FilaDePauta; index: number }) => React.JSX.Element
-  encabezado: ReactNode
-}): React.JSX.Element {
-  const s = useEstilos()
-  const lista = useRef<FlatList<FilaDePauta>>(null)
-  const corta = useRef<ScrollViewInstance>(null)
-  const posicion = useRef(0)
-  const previa = useRef(texto)
-  useLayoutEffect(() => {
-    if (previa.current === texto) return
-    previa.current = texto
-    const y = texto ? 0 : posicion.current
-    lista.current?.scrollToOffset({ offset: y, animated: false })
-    corta.current?.scrollTo({ y, animated: false })
-  }, [texto])
-  const scroll = {
-    scrollEventThrottle: 16,
-    onScroll: (e) => {
-      if (!texto) posicion.current = Math.max(0, e.nativeEvent.contentOffset.y)
-    },
-    keyboardDismissMode: cierreAlDesplazar,
-    keyboardShouldPersistTaps: "handled",
-    style: s.scroll,
-    contentContainerStyle: s.interior,
-  } satisfies ScrollViewProps
-  const titulo = (
-    <View style={[s.contenidoDetalle, s.inicioLista]}>
-      {texto ? (
-        <Text style={s.estadisticas} accessibilityLiveRegion="polite">
-          {filas.length === 0
-            ? "Sin coincidencias"
-            : filas.length === 1
-              ? "1 ejercicio"
-              : `${filas.length} ejercicios`}
-        </Text>
-      ) : (
-        encabezado
-      )}
-    </View>
-  )
-  const vacio = (
-    <Text style={s.vacio}>Prueba con el nombre, el bloque o el número del ejercicio.</Text>
-  )
-  // La ventana de la lista virtual cuesta más que dibujar directamente una sesión breve.
-  if (total <= 16)
-    return (
-      <ScrollView {...scroll} ref={corta}>
-        {titulo}
-        {filas.length ? filas.map((item, index) => dibujar({ item, index })) : vacio}
-      </ScrollView>
-    )
-  return (
-    <FlatList
-      {...scroll}
-      ref={lista}
-      data={filas}
-      keyExtractor={idDeFila}
-      initialNumToRender={6}
-      maxToRenderPerBatch={6}
-      windowSize={3}
-      ListHeaderComponent={titulo}
-      ListEmptyComponent={vacio}
-      renderItem={dibujar}
-    />
   )
 }
 

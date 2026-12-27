@@ -1,5 +1,5 @@
 import type { EjercicioPrescrito, Prescripcion } from "@alpha-omega/shared"
-import { normalizar, buscarEjercicios } from "../../lib/busqueda"
+import { normalizar } from "../../lib/busqueda"
 import { porSecciones, tituloDeSeccion, type Seccion } from "../sesion/modelo"
 import { minutosDeFinal } from "./modelo"
 
@@ -57,9 +57,4 @@ export function ordenarPauta(prescripcion: Prescripcion): FilaDePauta[] {
   return filas
 }
 
-export function filtrarPauta(filas: FilaDePauta[], texto: string): FilaDePauta[] {
-  const termino = texto.trim()
-  if (!termino) return filas
-  if (/^\d+$/.test(termino)) return filas.filter((f) => f.numero === Number(termino))
-  return buscarEjercicios(filas, termino).sort((a, b) => a.numero - b.numero)
-}
+export { buscarEnSesion as filtrarPauta } from "../buscar-en-sesion"

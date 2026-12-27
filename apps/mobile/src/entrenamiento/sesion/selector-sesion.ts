@@ -1,8 +1,8 @@
-import type { EjercicioPrescrito, GrupoMuscular } from "@alpha-omega/shared"
+import type { EjercicioPrescrito, GrupoMuscular, Prescripcion } from "@alpha-omega/shared"
 import { ETIQUETA_DE_GRUPO } from "../../catalogo-ejercicios/grupos"
 import { normalizar } from "../../lib/busqueda"
 import type { SerieReal } from "./campos-serie"
-import { kg, objetivoDeSerie } from "./modelo"
+import { kg, objetivoDeSerie, tituloDeSeccion } from "./modelo"
 
 function primeraSerie(ejercicio: EjercicioPrescrito): string {
   const primera = ejercicio.series[0]
@@ -61,4 +61,33 @@ export function indiceDeSesion(
       ] as const
     }),
   )
+}
+
+export type FilaDeSesion = EntradaSesion & {
+  numero: number
+  ejercicio: EjercicioPrescrito
+  seccion: NonNullable<EjercicioPrescrito["seccion"]>
+  titulo: string
+}
+
+export function filasDeSesion(
+  orden: readonly EjercicioPrescrito[],
+  zonas: ReadonlyMap<string, GrupoMuscular>,
+  series: readonly SerieReal[],
+  circuito: Prescripcion["circuito"],
+): FilaDeSesion[] {
+  const entradas = indiceDeSesion(orden, zonas, series)
+  return orden.map((ejercicio) => {
+    const dato = entradas.get(ejercicio.id)!
+    const seccion = ejercicio.seccion ?? "principal"
+    const titulo = tituloDeSeccion(seccion, circuito)
+    return {
+      ...dato,
+      numero: dato.posicion + 1,
+      ejercicio,
+      seccion,
+      titulo,
+      clave: dato.clave + " " + seccion + " " + normalizar(titulo),
+    }
+  })
 }

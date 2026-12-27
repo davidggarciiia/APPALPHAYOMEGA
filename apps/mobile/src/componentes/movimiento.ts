@@ -19,7 +19,9 @@ export const CURVA = {
 }
 export const ENTRADA = { damping: 22, stiffness: 520, mass: 0.5 }
 export const SALIDA = { damping: 9, stiffness: 340, mass: 0.55 }
-export const HOJA = { damping: 28, stiffness: 300, mass: 0.9 }
+// Las hojas recorren toda la altura de la ventana. Llegan al borde de una sola vez
+// para mantener quietas las acciones de la cabecera incluso en tabletas.
+export const HOJA = { damping: 31, stiffness: 450, mass: 0.6, overshootClamping: true }
 export const INDICADOR = { damping: 20, stiffness: 260, mass: 0.7 }
 
 type EstadoMovimiento = { reducido: boolean; listo: boolean }

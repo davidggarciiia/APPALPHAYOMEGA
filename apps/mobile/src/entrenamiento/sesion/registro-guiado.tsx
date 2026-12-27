@@ -37,7 +37,8 @@ type Props = {
   foco: FocoSerie | null
   error?: string
   seleccionar: (destino: EjercicioPrescrito) => void
-  tabla: () => void
+  serieInicial?: string
+  tabla: (serieId?: string) => void
   cambiar: (id: string, cambio: Partial<SerieReal>) => boolean
   enfocar: (nuevo: FocoSerie | null) => void
   avisar: (aviso: DeshacerSerie) => void
@@ -113,6 +114,7 @@ export function RegistroGuiado({
   foco,
   error,
   seleccionar,
+  serieInicial,
   tabla,
   cambiar,
   enfocar,
@@ -130,7 +132,7 @@ export function RegistroGuiado({
   const ventana = useWindowDimensions()
   const { height } = ventana
   const doble = registroEnDosColumnas(ventana)
-  const [elegida, elegir] = useState<string | null>(null)
+  const [elegida, elegir] = useState<string | null>(serieInicial ?? null)
   const [detalle, abrir] = useState<"marcas" | "opciones" | null>(null)
   const [sinFoto, mostrarContexto] = useState(false)
   const [confirmacion, confirmar] = useState("")
@@ -156,14 +158,13 @@ export function RegistroGuiado({
     <PortadaEjercicio
       conexion={conexion}
       verTecnica={verTecnica}
-      grupos={grupos}
       orden={orden}
       indice={indice}
       circuito={prescripcion.circuito}
       zonas={zonas}
       series={series}
       elegir={seleccionar}
-      tabla={tabla}
+      tabla={() => tabla(serie?.prescrita.id)}
     />
   )
   if (!serie)
@@ -512,7 +513,7 @@ export function RegistroGuiado({
               accessibilityRole="button"
               onPress={() => {
                 abrir(null)
-                tabla()
+                tabla(prescrita.id)
               }}
               style={s.enlace}
             >

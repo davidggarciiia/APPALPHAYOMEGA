@@ -1,33 +1,30 @@
-import { memo, useId, useMemo, useState, type ReactNode } from "react"
+import { memo, useId, useState, type ReactNode } from "react"
 import {
   Platform,
   Image,
   Pressable,
   StyleSheet,
   Text,
-  TextInput,
   View,
   useWindowDimensions,
 } from "react-native"
 import Animated, { useAnimatedStyle } from "react-native-reanimated"
 import Svg, { Defs, LinearGradient, Path, Rect, Stop } from "react-native-svg"
-import type { EjercicioPrescrito, GrupoMuscular, Prescripcion } from "@alpha-omega/shared"
+import type { EjercicioPrescrito, GrupoMuscular } from "@alpha-omega/shared"
 import { ETIQUETA_DE_GRUPO } from "../../catalogo-ejercicios/grupos"
-import { MiniaturaEjercicio, IconoMaterial } from "../../catalogo-ejercicios/miniatura-ejercicio"
+import { IconoMaterial } from "../../catalogo-ejercicios/miniatura-ejercicio"
 import { fotoDeMaterial } from "../../catalogo-ejercicios/fotos-material"
 import { materialDelEjercicio } from "../../catalogo-ejercicios/material-ejercicio"
 import { ZonaDestacada } from "../../catalogo-ejercicios/zona-destacada"
-import { normalizar } from "../../lib/busqueda"
 import { useEntrada } from "../../componentes/transiciones"
 import { Pulsable } from "../../componentes/pulsable"
-import { indiceDeSesion } from "./selector-sesion"
+import { EjerciciosDeSesion, MIN_PARA_BUSCAR, type DatosDeEjercicios } from "./ejercicios-de-sesion"
 import { registroEnDosColumnas } from "./guia-series"
 import { Hoja } from "../../componentes/hoja"
 import { Icono } from "../../componentes/iconos"
-import { crearEstilos, marca, radio, useTema } from "../../tema"
+import { crearEstilos, marca } from "../../tema"
 import { imagenDeEjercicio } from "./imagenes-ejercicio"
-import type { SerieReal } from "./campos-serie"
-import { tituloDeSeccion, type Seccion } from "./modelo"
+import { tituloDeSeccion } from "./modelo"
 
 function Numero({ numero }: { numero: number }): React.JSX.Element {
   return (
@@ -41,28 +38,20 @@ const Foto = memo(function Foto({
   ejercicio,
   numero,
   grupo,
-  mini = false,
   apaisada = false,
 }: {
   ejercicio: EjercicioPrescrito
   numero: number
   grupo?: GrupoMuscular
-  mini?: boolean
   apaisada?: boolean
 }): React.JSX.Element {
   const s = useEstilos()
   const fondo = useId()
-  const ejercicioReal = imagenDeEjercicio(ejercicio.nombre, mini)
-  const fuente = ejercicioReal ?? fotoDeMaterial(ejercicio.nombre, mini)
-  const limitarAncho = !!fuente && apaisada && !mini
-  if (mini && !fuente && grupo)
-    return <MiniaturaEjercicio nombre={ejercicio.nombre} grupo={grupo} />
+  const ejercicioReal = imagenDeEjercicio(ejercicio.nombre)
+  const fuente = ejercicioReal ?? fotoDeMaterial(ejercicio.nombre)
+  const limitarAncho = !!fuente && apaisada
   return (
-    <View
-      style={mini ? s.mini : limitarAncho ? s.apaisada : s.foto}
-      aria-hidden
-      pointerEvents="none"
-    >
+    <View style={limitarAncho ? s.apaisada : s.foto} aria-hidden pointerEvents="none">
       {fuente ? (
         <Image
           source={fuente}
@@ -72,11 +61,11 @@ const Foto = memo(function Foto({
           fadeDuration={0}
         />
       ) : (
-        <View style={mini ? s.miniSinFoto : s.sinFoto}>
+        <View style={s.sinFoto}>
           {grupo ? <ZonaDestacada grupo={grupo} /> : <Numero numero={numero} />}
         </View>
       )}
-      {!mini && !!fuente && (
+      {!!fuente && (
         <Svg style={StyleSheet.absoluteFill} width="100%" height="100%">
           <Defs>
             {ejercicioReal ? (
@@ -112,130 +101,9 @@ type PropsExtra = {
   verTecnica: () => void
 }
 
-type Props = {
-  grupos: Seccion[]
-  circuito: Prescripcion["circuito"]
-  orden: EjercicioPrescrito[]
-  indice: number
-  zonas: ReadonlyMap<string, GrupoMuscular>
-  series: readonly SerieReal[]
-  elegir: (ejercicio: EjercicioPrescrito) => void
-  tabla: () => void
-}
+type Props = DatosDeEjercicios & { tabla: () => void }
 
-function Tira({
-  grupos,
-  circuito,
-  orden,
-  indice,
-  zonas,
-  series,
-  elegir,
-}: Omit<Props, "tabla">): React.JSX.Element {
-  const s = useEstilos()
-  const { tema } = useTema()
-  const [buscar, setBuscar] = useState("")
-  const [soloPendientes, pendientes] = useState(false)
-  const datos = useMemo(() => indiceDeSesion(orden, zonas, series), [orden, zonas, series])
-  const terminos = normalizar(buscar).split(/\s+/).filter(Boolean)
-  const visibles = grupos
-    .map((g) => ({
-      ...g,
-      ejercicios: g.ejercicios.filter((e) => {
-        const dato = datos.get(e.id)
-        return (
-          dato &&
-          (!soloPendientes || dato.pendiente) &&
-          terminos.every((palabra) => dato.clave.includes(palabra))
-        )
-      }),
-    }))
-    .filter((g) => g.ejercicios.length)
-  const nPendientes = Array.from(datos.values()).filter((e) => e.pendiente).length
-  return (
-    <View style={s.lista}>
-      {orden.length >= 7 && (
-        <View style={s.buscador}>
-          <View style={s.busqueda}>
-            <TextInput
-              style={s.campo}
-              placeholder="Buscar por nombre o músculo"
-              placeholderTextColor={tema.textoTenue}
-              accessibilityLabel="Buscar en esta sesión"
-              value={buscar}
-              onChangeText={setBuscar}
-              maxLength={120}
-              autoCapitalize="none"
-              autoCorrect={false}
-              returnKeyType="search"
-            />
-            {buscar.length > 0 && (
-              <Pulsable onPress={() => setBuscar("")} style={s.accion}>
-                <Text style={s.textoTabla}>Limpiar</Text>
-              </Pulsable>
-            )}
-          </View>
-          {nPendientes > 0 && nPendientes < orden.length && (
-            <Pulsable
-              style={s.accion}
-              accessibilityState={{ selected: soloPendientes }}
-              onPress={() => pendientes(!soloPendientes)}
-            >
-              <Text style={s.textoTabla}>
-                {soloPendientes ? "Ver todos" : "Solo pendientes (" + nPendientes + ")"}
-              </Text>
-            </Pulsable>
-          )}
-        </View>
-      )}
-      {!visibles.length && (
-        <Text style={s.resumen} accessibilityLiveRegion="polite">
-          Ningún ejercicio coincide con tu búsqueda.
-        </Text>
-      )}
-      {visibles.map((g) => (
-        <View key={g.seccion} style={s.seccion}>
-          <Text style={s.subtitulo}>{tituloDeSeccion(g.seccion, circuito)}</Text>
-          {g.ejercicios.map((e) => {
-            const { posicion: i, completa, resumen, pauta, grupo } = datos.get(e.id)!
-            const actual = i === indice
-            return (
-              <Pressable
-                key={e.id}
-                accessibilityRole="button"
-                accessibilityState={{ selected: actual }}
-                {...(Platform.OS === "web" && { "aria-pressed": actual })}
-                accessibilityLabel={
-                  Platform.OS === "web"
-                    ? undefined
-                    : `${i + 1}. ${e.nombre}, ${pauta ? "primera serie " + pauta + ", " : ""}${resumen}${actual ? ", en pantalla" : ""}`
-                }
-                onPress={() => elegir(e)}
-                style={({ pressed }) => [s.item, actual && s.elegido, pressed && s.pulsado]}
-              >
-                <Foto ejercicio={e} grupo={grupo} numero={i + 1} mini />
-                <View style={s.info}>
-                  <Text style={s.nombre}>
-                    {i + 1}. {e.nombre}
-                  </Text>
-                  {pauta && <Text style={s.pauta}>1.ª serie · {pauta}</Text>}
-                  <Text style={[s.resumen, completa && s.completa]}>{resumen}</Text>
-                </View>
-                <Icono
-                  nombre={completa ? "hecho" : "adelante"}
-                  color={completa ? tema.exito : actual ? tema.acento : tema.textoTenue}
-                  tamano={19}
-                />
-              </Pressable>
-            )
-          })}
-        </View>
-      ))}
-    </View>
-  )
-}
-
-/** La foto es también la entrada al selector. El indicador va unido al nombre. */
+/** Tocando el nombre se cambia de ejercicio. El botón de reproducción abre la técnica. */
 export function PortadaEjercicio(props: Props & PropsExtra): React.JSX.Element {
   const { orden, indice, tabla, elegir, zonas, verTecnica, circuito } = props
   const actual = orden[indice]!
@@ -349,27 +217,37 @@ export function PortadaEjercicio(props: Props & PropsExtra): React.JSX.Element {
           {props.conexion}
         </View>
       )}
-      <Hoja visible={visible} titulo="Ejercicios" alCerrar={() => abrir(false)}>
+      <Hoja
+        visible={visible}
+        titulo="Ejercicios"
+        anchoMaximo={690}
+        listaPropia={orden.length >= MIN_PARA_BUSCAR}
+        alCerrar={() => abrir(false)}
+        accionCabecera={
+          <Pulsable
+            accessibilityLabel="Ver tabla del bloque"
+            onPress={() => {
+              abrir(false)
+              tabla()
+            }}
+            style={s.tabla}
+          >
+            <Text style={s.textoTabla}>{width / fontScale < 355 ? "Tabla" : "Ver tabla"}</Text>
+          </Pulsable>
+        }
+      >
         {visible && (
-          <View style={s.hoja}>
-            <Tira
-              {...props}
-              elegir={(e) => {
-                abrir(false)
-                elegir(e)
-              }}
-            />
-            <Pressable
-              accessibilityRole="button"
-              onPress={() => {
-                abrir(false)
-                tabla()
-              }}
-              style={({ pressed }) => [s.tabla, pressed && s.pulsado]}
-            >
-              <Text style={s.textoTabla}>Ver tabla del bloque</Text>
-            </Pressable>
-          </View>
+          <EjerciciosDeSesion
+            orden={orden}
+            indice={indice}
+            zonas={zonas}
+            circuito={circuito}
+            series={props.series}
+            elegir={(e) => {
+              abrir(false)
+              elegir(e)
+            }}
+          />
         )}
       </Hoja>
     </View>
@@ -399,8 +277,15 @@ const useEstilos = crearEstilos(({ tema, tipo }) =>
     abrir: { flex: 1, minHeight: 64, gap: 5, justifyContent: "flex-end" },
     posicion: { flexDirection: "row", gap: 6, alignItems: "center" },
     pulsado: { opacity: 0.72 },
-    hoja: { gap: 8, maxWidth: 650, width: "100%", alignSelf: "center" },
-    tabla: { minHeight: 48, alignItems: "center", justifyContent: "center" },
+    tabla: {
+      minHeight: 44,
+      minWidth: 56,
+      paddingHorizontal: 10,
+      justifyContent: "center",
+      alignItems: "center",
+      backgroundColor: tema.acentoSuave,
+      borderRadius: 12,
+    },
     textoTabla: { fontFamily: tema.fuenteSemi, fontSize: 15, color: tema.acento },
     foto: { ...StyleSheet.absoluteFill, overflow: "hidden" },
     imagen: { width: "100%", height: "100%" },
@@ -415,14 +300,6 @@ const useEstilos = crearEstilos(({ tema, tipo }) =>
       aspectRatio: 16 / 9,
       overflow: "hidden",
     },
-    mini: {
-      width: 78,
-      height: 60,
-      borderRadius: 10,
-      overflow: "hidden",
-      backgroundColor: tema.superficieAlta,
-    },
-    miniSinFoto: { flex: 1, alignItems: "center", justifyContent: "center" },
     sinFoto: {
       position: "absolute",
       top: 10,
@@ -448,23 +325,6 @@ const useEstilos = crearEstilos(({ tema, tipo }) =>
       bottom: 9,
       backgroundColor: "rgba(4,4,5,0.82)",
     },
-    buscador: { gap: 4 },
-    busqueda: { flexDirection: "row", alignItems: "center", gap: 10 },
-    campo: {
-      flex: 1,
-      minWidth: 0,
-      minHeight: 46,
-      paddingVertical: 9,
-      paddingHorizontal: 12,
-      borderRadius: 12,
-      borderWidth: 1,
-      borderColor: tema.borde,
-      backgroundColor: tema.fondo,
-      color: tema.texto,
-      fontSize: 15,
-    },
-    accion: { minHeight: 44, justifyContent: "center", alignSelf: "flex-start" },
-    pauta: { fontSize: 13, fontFamily: tema.fuenteSemi, color: tema.acento },
     numero: { fontFamily: tema.fuenteDeporte, color: tema.textoTenue, fontSize: 32 },
     bloque: { ...tipo.micro, color: marca.luz, flexShrink: 1, fontSize: 12, letterSpacing: 1.35 },
     titulo: {
@@ -489,22 +349,5 @@ const useEstilos = crearEstilos(({ tema, tipo }) =>
       justifyContent: "center",
       marginBottom: 2,
     },
-    lista: { gap: 18, maxWidth: 650, width: "100%", alignSelf: "center", paddingBottom: 12 },
-    seccion: { gap: 8 },
-    subtitulo: { ...tipo.micro, color: tema.textoTenue, marginTop: 8, marginBottom: 2 },
-    item: {
-      flexDirection: "row",
-      gap: 11,
-      alignItems: "center",
-      padding: 8,
-      borderRadius: radio.tarjetaInterna,
-      borderColor: tema.borde,
-      borderWidth: 1,
-    },
-    elegido: { backgroundColor: tema.acentoSuave, borderColor: tema.acento },
-    info: { flex: 1, gap: 3 },
-    nombre: { fontFamily: tema.fuenteBoton, color: tema.texto, fontSize: 15 },
-    resumen: { fontFamily: tema.fuenteTexto, color: tema.textoSecundario, fontSize: 13 },
-    completa: { color: tema.exito },
   }),
 )
