@@ -154,9 +154,9 @@ export function EditorRutina({
           {falta && <AvisoDeError mensaje={falta} />}
           <BotonPrincipal texto="Guardar rutina" onPress={() => void guardar()} />
           <BotonExportarRutina
-            preparar={async () => {
+            preparar={async (signal) => {
               const datos = datosDeRutina()
-              const fichas = await fichasDelPatron(datos.patron, catalogo).then(
+              const fichas = await fichasDelPatron(datos.patron, catalogo, {}, signal).then(
                 (r) => r.fichas,
                 () => undefined,
               )

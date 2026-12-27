@@ -7,6 +7,11 @@ import {
 import type { ApiRutinas } from "./api-rutinas"
 import { EditorRutina } from "./editor-rutina"
 
+jest.mock("expo-router", () => ({
+  useFocusEffect: (efecto: () => void) =>
+    jest.requireActual<typeof import("react")>("react").useEffect(efecto, [efecto]),
+}))
+
 jest.mock("expo-router/react-navigation", () => ({
   NavigationContext: jest.requireActual<typeof import("react")>("react").createContext(null),
   usePreventRemove: () => undefined,

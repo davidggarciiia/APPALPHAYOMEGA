@@ -1236,10 +1236,15 @@ export function ConstructorPlan({
             {lugarDelMensaje === "plantilla" && mensaje}
             <BotonExportarRutina
               deshabilitado={!ajusteValido}
-              preparar={async () => {
+              preparar={async (signal) => {
                 const { nombre, patron, semanas, semanaInicial, bloque } = construir(nuevoId())
                 // En una recuperación sin cobertura siguen disponibles las dosis y nombres locales.
-                const tecnicas = await fichasDelPatron(patron, catalogo, fichas.current).then(
+                const tecnicas = await fichasDelPatron(
+                  patron,
+                  catalogo,
+                  fichas.current,
+                  signal,
+                ).then(
                   (r) => r.fichas,
                   () => fichas.current,
                 )

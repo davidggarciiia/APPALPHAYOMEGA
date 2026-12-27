@@ -224,10 +224,26 @@ export function ListadoDeRutinas({ api, elegir, modo, catalogo, crear }: Props):
                   <BotonExportarRutina
                     nombre={r.nombre}
                     deshabilitado={bloquear}
-                    preparar={async () => {
-                      const actual = await detallePlantilla(api, r)
-                      const { nombres, fichas } = await fichasDelPatron(actual.patron, catalogo)
-                      return { nombre: actual.nombre, patron: actual.patron, nombres, fichas }
+                    preparar={async (signal) => {
+                      informar("")
+                      try {
+                        const actual = await detallePlantilla(api, r, signal)
+                        if (signal.aborted) throw new Error("Exportación cancelada.")
+                        const { nombres, fichas } = await fichasDelPatron(
+                          actual.patron,
+                          catalogo,
+                          {},
+                          signal,
+                        )
+                        return { nombre: actual.nombre, patron: actual.patron, nombres, fichas }
+                      } catch (causa) {
+                        if (!signal.aborted && causa instanceof RutinaModificada) {
+                          desplegar(null)
+                          informar(causa.message)
+                          refrescar()
+                        }
+                        throw causa
+                      }
                     }}
                   />
                 </>

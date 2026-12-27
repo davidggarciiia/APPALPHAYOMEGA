@@ -10,10 +10,14 @@ import logo from "../../../assets/logotipo.png"
 import emblema from "../../../assets/emblema.png"
 import type { RutinaPdf } from "./modelo"
 
-async function recurso(modulo: typeof deporte | typeof logo): Promise<Uint8Array> {
+async function recurso(
+  modulo: typeof deporte | typeof logo,
+  signal?: AbortSignal,
+): Promise<Uint8Array> {
+  if (signal?.aborted) throw new Error("Exportación cancelada.")
   const asset = Asset.fromModule(modulo as Parameters<typeof Asset.fromModule>[0])
   if (Platform.OS === "web") {
-    const respuesta = await fetch(asset.uri)
+    const respuesta = await fetch(asset.uri, { signal })
     if (!respuesta.ok) throw new Error("No se pudo cargar un recurso del PDF.")
     return new Uint8Array(await respuesta.arrayBuffer())
   }
@@ -24,7 +28,12 @@ async function recurso(modulo: typeof deporte | typeof logo): Promise<Uint8Array
   return new File(localUri).bytes()
 }
 
-export async function entregarPdf(nombre: string, contenido: Uint8Array): Promise<void> {
+export async function entregarPdf(
+  nombre: string,
+  contenido: Uint8Array,
+  signal?: AbortSignal,
+): Promise<void> {
+  if (signal?.aborted) return
   const base = nombre
     .normalize("NFD")
     .replace(/[\u0300-\u036f]/g, "")
@@ -49,21 +58,28 @@ export async function entregarPdf(nombre: string, contenido: Uint8Array): Promis
   }
   // Las versiones instaladas sin Expo Sharing aún pueden abrir el visor local.
   const compartir = await import("expo-sharing").catch(() => null)
-  return entregarEnMovil(archivo, contenido, compartir)
+  return entregarEnMovil(archivo, contenido, compartir, signal)
 }
 
 export async function entregarEnMovil(
   archivo: string,
   contenido: Uint8Array,
   compartir: Pick<typeof import("expo-sharing"), "isAvailableAsync" | "shareAsync"> | null,
+  signal?: AbortSignal,
 ): Promise<void> {
+  if (signal?.aborted) return
   const mimeType = "application/pdf"
   const carpeta = new Directory(Paths.cache, "rutina-" + randomUUID())
   carpeta.create()
   const pdf = new File(carpeta, archivo)
+  let abierta = false
   try {
     await pdf.write(contenido)
-    if (compartir && (await compartir.isAvailableAsync())) {
+    if (signal?.aborted) return
+    const disponible = compartir && (await compartir.isAvailableAsync())
+    if (signal?.aborted) return
+    abierta = true
+    if (compartir && disponible) {
       await compartir.shareAsync(pdf.uri, {
         mimeType,
         UTI: "com.adobe.pdf",
@@ -74,30 +90,42 @@ export async function entregarEnMovil(
     }
   } finally {
     // El selector de Android puede cerrarse antes de que el destino lea el archivo.
-    setTimeout(() => {
-      if (carpeta.exists) carpeta.delete()
-    }, 5 * 60_000)
+    const limpiar = () => {
+      try {
+        if (carpeta.exists) carpeta.delete()
+      } catch {
+        // El sistema puede retirar una carpeta de caché entre la consulta y el borrado.
+      }
+    }
+    if (abierta) setTimeout(limpiar, 5 * 60_000)
+    else limpiar()
   }
 }
 
-export async function exportarRutina(datos: RutinaPdf, tematica: Tematica): Promise<void> {
+export async function exportarRutina(
+  datos: RutinaPdf,
+  tematica: Tematica,
+  signal?: AbortSignal,
+): Promise<void> {
+  if (signal?.aborted) return
   // La carga del motor y de la foto se difiere hasta la primera exportación.
   const [{ generarPdf }, titulo, texto, fuerte, logotipo, sello] = await Promise.all([
     import("./documento"),
-    recurso(deporte),
-    recurso(regular),
-    recurso(negrita),
-    recurso(logo),
-    recurso(emblema),
+    recurso(deporte, signal),
+    recurso(regular, signal),
+    recurso(negrita, signal),
+    recurso(logo, signal),
+    recurso(emblema, signal),
   ])
+  if (signal?.aborted) return
   const contenido = await generarPdf(datos, {
     titulo,
     texto,
     fuerte,
     tematica,
-    cargarFoto: (id) => recurso(RECURSO_FOTO[id]),
+    cargarFoto: (id) => recurso(RECURSO_FOTO[id], signal),
     logotipo,
     sello,
   })
-  await entregarPdf(datos.nombre, contenido)
+  await entregarPdf(datos.nombre, contenido, signal)
 }

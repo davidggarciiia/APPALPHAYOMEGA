@@ -217,6 +217,7 @@ it("exporta la plantilla guardada sin publicarla ni asociarla a un cliente y blo
       },
     },
     "Policía",
+    expect.objectContaining({ aborted: false }),
   )
   await act(async () => terminar())
   expect(boton).toBeEnabled()
@@ -252,6 +253,38 @@ describe("biblioteca ligera", () => {
   const boton = (name: string) => screen.getByRole("button", { name })
   const buscar = () => screen.getByLabelText("Buscar rutina")
 
+  it("avisa y vuelve a leer si cambia la plantilla antes de exportarla", async () => {
+    const api = fuentes()
+    api.leer.mockResolvedValueOnce({ ...PIERNA, revision: PIERNA.revision + 1 })
+    await render(
+      <ListadoDeRutinas api={api} elegir={jest.fn()} modo="editar" catalogo={catalogo} />,
+    )
+    await fireEvent.press(boton("Detalles de Pierna"))
+    await fireEvent.press(boton("Exportar rutina Pierna"))
+    expect(screen.getByText(/La plantilla ha cambiado/)).toBeOnTheScreen()
+    expect(api.listar).toHaveBeenCalledTimes(2)
+    expect(exportarRutina).not.toHaveBeenCalled()
+    expect(catalogo.leer).not.toHaveBeenCalled()
+  })
+  it("si cierro el detalle durante la preparación, cancela la descarga pendiente", async () => {
+    const api = fuentes()
+    let resolver!: (r: RutinaGuardada) => void
+    api.leer.mockReturnValueOnce(
+      new Promise((res) => {
+        resolver = res
+      }),
+    )
+    await render(
+      <ListadoDeRutinas api={api} elegir={jest.fn()} modo="editar" catalogo={catalogo} />,
+    )
+    await fireEvent.press(boton("Detalles de Pierna"))
+    await fireEvent.press(boton("Exportar rutina Pierna"))
+    await fireEvent.press(boton("Ocultar detalles de Pierna"))
+    await act(async () => resolver(PIERNA))
+    expect(exportarRutina).not.toHaveBeenCalled()
+    expect(catalogo.leer).not.toHaveBeenCalled()
+    expect(screen.queryByRole("alert")).toBeNull()
+  })
   it("abre el editor por id sin volver a leer el documento", async () => {
     const api = fuentes(),
       elegir = jest.fn()

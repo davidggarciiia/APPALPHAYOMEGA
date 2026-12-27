@@ -44,19 +44,28 @@ type NuevaPagina = (oscuro?: boolean) => Pagina
 const dia = (s: SesionEnRutina): string => NOMBRES_DE_DIA[s.diaSemana - 1]!.toUpperCase()
 
 async function portada(p: Pagina, f: Recursos, datos: RutinaPdf): Promise<void> {
-  p.imagen((await f.foto()).imagen, 0, 0, ANCHO)
-  p.rect(0, 0, ANCHO, (ANCHO * 2) / 3, tinta, 0.18)
-  for (let i = 0; i < 30; i++) p.rect(0, 0, ANCHO, 8 + 5 * i, tinta, 0.042)
-  // El mismo rayo quebrado que recorre las portadas de la app.
+  const { imagen } = await f.foto()
+  // Las fotos son panorámicas o 3:2. Anclar por la derecha conserva al atleta y
+  // cubre hasta la banda de cifras, sin estirar la imagen ni dejar una franja vacía.
+  const ancho = Math.max(ANCHO, (396 * imagen.width) / imagen.height)
+  p.imagen(imagen, ANCHO - ancho, 0, ancho)
+  p.rect(0, 0, ANCHO, 396, tinta, 0.07)
+  // Se oscurece la zona de lectura. El borde superior conserva la luz del retrato.
+  for (let i = 0; i < 36; i++) {
+    const hasta = 32 + 11 * i
+    const desde = Math.max(0, (hasta - 160) * 0.56)
+    p.rect(0, desde, hasta, 396 - desde, tinta, 0.07)
+  }
+  // La marca queda en la zona del texto, lejos de las caras.
   p.hoja.drawSvgPath(
     "M500 0 L379 139 H435 L335 269 H386 L290 397 L434 253 H392 L493 122 H438 L531 0Z",
     {
-      x: 0,
+      x: -250,
       y: ALTO,
       color: oro,
-      opacity: 0.18,
+      opacity: 0.05,
       borderColor: oro,
-      borderOpacity: 0.55,
+      borderOpacity: 0.18,
       borderWidth: 0.6,
     },
   )

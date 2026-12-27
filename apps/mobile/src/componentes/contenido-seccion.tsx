@@ -6,6 +6,7 @@ import Animated, {
   useSharedValue,
   withTiming,
 } from "react-native-reanimated"
+import { teclasOpciones } from "./teclas-opciones"
 import { CURVA, useMovimientoReducido } from "./movimiento"
 
 /** La pila permanece en el mismo sitio. Solo un cambio entre pestañas mueve su contenido. */
@@ -35,5 +36,9 @@ export function ContenidoSeccion({
     const distancia = reducido ? 0 : origen.value
     return { opacity: 1 - 0.24 * Math.abs(distancia), transform: [{ translateX: distancia * 12 }] }
   })
-  return <Animated.View style={[style, entrada]}>{children}</Animated.View>
+  return (
+    <Animated.View {...teclasOpciones} style={[style, entrada]}>
+      {children}
+    </Animated.View>
+  )
 }

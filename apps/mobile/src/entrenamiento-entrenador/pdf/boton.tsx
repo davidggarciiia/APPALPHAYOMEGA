@@ -1,10 +1,11 @@
-import { useState } from "react"
+import { useCallback, useRef, useState } from "react"
+import { useFocusEffect } from "expo-router"
 import { Image, Platform, StyleSheet, Text, View } from "react-native"
 import { Pulsable } from "../../componentes/pulsable"
-import { Icono } from "../../componentes/iconos"
-import { crearEstilos, useTema } from "../../tema"
-import { portadaDe } from "./seleccion-fotos"
-import { RECURSO_FOTO, TEMATICAS, type Tematica } from "./fotos"
+import { FlechaDesplegable } from "../../componentes/flecha-desplegable"
+import { Aparicion } from "../../componentes/aparicion"
+import { crearEstilos } from "../../tema"
+import { MINIATURA_TEMA, TEMATICAS, type Tematica } from "./fotos"
 import { z } from "zod"
 import { AvisoDeError, BotonPrincipal, BotonSecundario } from "../../componentes/formulario"
 import { useEnvioUnico } from "../../lib/envio-unico"
@@ -17,26 +18,40 @@ export function BotonExportarRutina({
   nombre,
   deshabilitado,
 }: {
-  preparar: () => RutinaPdf | Promise<RutinaPdf>
+  preparar: (signal: AbortSignal) => RutinaPdf | Promise<RutinaPdf>
   nombre?: string
   deshabilitado?: boolean
 }): React.JSX.Element {
   const s = useEstilos()
-  const { tema } = useTema()
+  const preparacion = useRef<AbortController | null>(null)
+  const volver = useRef<(() => void) | null>(null)
+  useFocusEffect(
+    useCallback(
+      () => () => {
+        preparacion.current?.abort()
+        volver.current = null
+      },
+      [],
+    ),
+  )
   const [tematica, elegir] = useState<Tematica>("Gimnasio")
   const [abierto, mostrar] = useState(false)
   const Boton = nombre ? BotonPrincipal : BotonSecundario
   const [ocupado, setOcupado] = useState(false)
   const [error, setError] = useState("")
   const exportar = useEnvioUnico(async () => {
+    const operacion = new AbortController()
+    preparacion.current = operacion
+    const { signal } = operacion
     mostrar(false)
     setOcupado(true)
     setError("")
     try {
       let datos: RutinaPdf
       try {
-        datos = await preparar()
+        datos = await preparar(signal)
       } catch (e) {
+        if (signal.aborted) return
         if (nombre)
           setError("No se pudieron cargar los ejercicios. Revisa la conexión y reintenta.")
         else
@@ -49,15 +64,34 @@ export function BotonExportarRutina({
           )
         return
       }
-      await exportarRutina(datos, tematica)
+      if (!signal.aborted) await exportarRutina(datos, tematica, signal)
     } catch {
+      if (signal.aborted) return
       setError("No se pudo exportar la rutina en PDF. Vuelve a intentarlo.")
     } finally {
+      preparacion.current = null
       setOcupado(false)
     }
   })
+  const cerrar = () => {
+    mostrar(false)
+    volver.current?.()
+    volver.current = null
+  }
   return (
-    <View style={{ gap: 6 }}>
+    <View
+      style={{ gap: 6 }}
+      {...(Platform.OS === "web" && abierto
+        ? {
+            onKeyDown: (e: { nativeEvent: { key: string }; stopPropagation: () => void }) => {
+              if (e.nativeEvent.key === "Escape") {
+                e.stopPropagation()
+                cerrar()
+              }
+            },
+          }
+        : {})}
+    >
       <View style={s.acciones}>
         <Pulsable
           style={s.tema}
@@ -69,16 +103,27 @@ export function BotonExportarRutina({
           accessibilityHint={nombre ? "Elegir fotos de " + nombre : undefined}
           accessibilityState={{ expanded: abierto }}
           aria-expanded={abierto}
-          disabled={ocupado}
-          onPress={() => mostrar(!abierto)}
+          disabled={ocupado || deshabilitado}
+          onPress={(evento) => {
+            if (abierto) {
+              cerrar()
+              return
+            }
+            if (Platform.OS === "web") {
+              const origen =
+                evento?.currentTarget instanceof HTMLElement
+                  ? evento.currentTarget
+                  : document.activeElement
+              if (origen instanceof HTMLElement) volver.current = () => origen.focus()
+            }
+            mostrar(true)
+          }}
         >
           <View>
             <Text style={s.etiqueta}>FOTOS DEL PDF{Platform.OS === "web" ? " " : null}</Text>
             <Text style={s.opcion}>{tematica}</Text>
           </View>
-          <View style={{ transform: [{ rotate: abierto ? "-90deg" : "90deg" }] }}>
-            <Icono nombre="adelante" color={tema.acento} tamano={16} />
-          </View>
+          <FlechaDesplegable abierta={abierto} />
         </Pulsable>
         <View style={s.exportar}>
           <Boton
@@ -94,25 +139,39 @@ export function BotonExportarRutina({
         </View>
       </View>
       {abierto && (
-        <View accessibilityRole="radiogroup" accessibilityLabel="Fotos del PDF" style={s.acciones}>
-          {TEMATICAS.map((opcion) => (
-            <Pulsable
-              key={opcion}
-              accessibilityLabel={opcion}
-              accessibilityRole="radio"
-              accessibilityState={{ checked: tematica === opcion }}
-              aria-checked={tematica === opcion}
-              onPress={() => {
-                elegir(opcion)
-                mostrar(false)
-              }}
-              style={[s.muestra, tematica === opcion && s.activa]}
-            >
-              <Image source={RECURSO_FOTO[portadaDe(opcion)]} style={s.foto} accessible={false} />
-              <Text style={s.opcion}>{opcion}</Text>
-            </Pulsable>
-          ))}
-        </View>
+        <Aparicion>
+          <View
+            accessibilityRole="radiogroup"
+            {...(Platform.OS === "web" ? { dataSet: { confirmacion: "manual" } } : {})}
+            accessibilityLabel="Fotos del PDF"
+            style={s.acciones}
+          >
+            {TEMATICAS.map((opcion) => (
+              <Pulsable
+                key={opcion}
+                accessibilityLabel={opcion}
+                accessibilityRole="radio"
+                accessibilityState={{ checked: tematica === opcion }}
+                aria-checked={tematica === opcion}
+                onPress={() => {
+                  elegir(opcion)
+                  cerrar()
+                }}
+                style={[s.muestra, tematica === opcion && s.activa]}
+              >
+                <View style={s.foto}>
+                  <Image
+                    source={MINIATURA_TEMA[opcion]}
+                    style={s.contenidoFoto}
+                    resizeMode="cover"
+                    accessible={false}
+                  />
+                </View>
+                <Text style={s.opcion}>{opcion}</Text>
+              </Pulsable>
+            ))}
+          </View>
+        </Aparicion>
       )}
       {error !== "" && <AvisoDeError mensaje={error} />}
     </View>
@@ -144,7 +203,7 @@ const useEstilos = crearEstilos(({ tema }) =>
     muestra: {
       alignItems: "center",
       flexGrow: 1,
-      flexBasis: 84,
+      flexBasis: 78,
       gap: 5,
       paddingBottom: 6,
       borderRadius: 10,
@@ -153,6 +212,7 @@ const useEstilos = crearEstilos(({ tema }) =>
       overflow: "hidden",
     },
     activa: { borderColor: tema.acento, backgroundColor: tema.acentoSuave },
-    foto: { height: 52, width: "100%" },
+    contenidoFoto: { width: "100%", height: "100%" },
+    foto: { minHeight: 48, maxHeight: 128, aspectRatio: 1.75, width: "100%" },
   }),
 )

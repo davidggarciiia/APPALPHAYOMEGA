@@ -79,3 +79,39 @@ it("descarga en web con un nombre seguro y revoca el enlace local sin abrir vent
     else Reflect.deleteProperty(globalThis, "document")
   }
 })
+
+it("una cancelación mientras se comprueba el menú limpia el archivo sin compartirlo", async () => {
+  const operacion = new AbortController()
+  mockDisponible.mockImplementationOnce(async () => {
+    operacion.abort()
+    return true
+  })
+  await entregarEnMovil(
+    "Fuerza.pdf",
+    contenido,
+    { isAvailableAsync: mockDisponible, shareAsync: mockCompartir },
+    operacion.signal,
+  )
+  expect(mockEscribir).toHaveBeenCalledTimes(1)
+  expect(mockBorrar).toHaveBeenCalledTimes(1)
+  expect(mockCompartir).not.toHaveBeenCalled()
+  expect(mockPrevisualizar).not.toHaveBeenCalled()
+})
+it("si se abandona la pantalla antes de entregar, ni crea el archivo ni abre el visor", async () => {
+  const operacion = new AbortController()
+  operacion.abort()
+  await entregarEnMovil("Fuerza.pdf", contenido, null, operacion.signal)
+  expect(mockEscribir).not.toHaveBeenCalled()
+  expect(mockPrevisualizar).not.toHaveBeenCalled()
+  jest.replaceProperty(Platform, "OS", "web")
+  const crear = jest.spyOn(URL, "createObjectURL")
+  await entregarPdf("Fuerza", contenido, operacion.signal)
+  expect(crear).not.toHaveBeenCalled()
+})
+it("si falla la escritura local, la carpeta se elimina de inmediato", async () => {
+  mockEscribir.mockRejectedValueOnce(new Error("sin espacio"))
+  await expect(entregarEnMovil("Fuerza.pdf", contenido, null)).rejects.toThrow("sin espacio")
+  expect(mockBorrar).toHaveBeenCalledTimes(1)
+  expect(mockCompartir).not.toHaveBeenCalled()
+  expect(mockPrevisualizar).not.toHaveBeenCalled()
+})
