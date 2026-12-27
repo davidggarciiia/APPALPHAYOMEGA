@@ -1,4 +1,5 @@
 import { useAbrirDetalle } from "../src/componentes/abrir-detalle"
+import { cierreAlDesplazar } from "../src/componentes/cierre-teclado"
 import { useFocusEffect } from "expo-router"
 import { memo, useCallback, useMemo, useState } from "react"
 import {
@@ -223,7 +224,7 @@ const Resultados = memo(function Resultados({
               keyExtractor={(cliente) => cliente.id}
               contentContainerStyle={estilos.lista}
               keyboardShouldPersistTaps="handled"
-              keyboardDismissMode="on-drag"
+              keyboardDismissMode={cierreAlDesplazar}
               refreshControl={
                 <RefreshControl
                   refreshing={refrescando}

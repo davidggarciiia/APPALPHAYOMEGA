@@ -16,6 +16,7 @@ import { AvisoDeError, BotonSecundario } from "../componentes/formulario"
 import { Pulsable } from "../componentes/pulsable"
 import { normalizar } from "../lib/busqueda"
 import { crearEstilos, radio } from "../tema"
+import { cierreAlDesplazar } from "../componentes/cierre-teclado"
 import { FilaSelector } from "./selector-ejercicios-fila"
 import { OrdenAnadidos, type EdicionSeleccion } from "./selector-ejercicios-orden"
 
@@ -397,7 +398,7 @@ export function SelectorEjercicios({
               onEndReached={errorMas ? undefined : cargarMas}
               onEndReachedThreshold={0.45}
               keyboardShouldPersistTaps="handled"
-              keyboardDismissMode="on-drag"
+              keyboardDismissMode={cierreAlDesplazar}
               ListHeaderComponent={corta ? filtros : undefined}
               ListEmptyComponent={vacio}
               ListFooterComponent={mas ?? undefined}

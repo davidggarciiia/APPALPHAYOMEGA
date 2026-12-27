@@ -39,6 +39,7 @@ import type { ApiEntrenamiento } from "../../entrenamiento/api"
 import { lunesDeSemana, sumarDias } from "../../entrenamiento/fechas"
 import { fechaCorta, NOMBRES_DE_DIA } from "../../entrenamiento/plan/modelo"
 import { Pestanas, Titulo } from "../../entrenamiento/plan/piezas"
+import { cierreAlDesplazar } from "../../componentes/cierre-teclado"
 import { VistaClientePlan } from "./vista-cliente"
 import { BotonAtras, Dialogo, Enlace } from "../../entrenamiento/sesion/controles"
 import { VerTecnica } from "../../entrenamiento/ver-tecnica"
@@ -820,7 +821,7 @@ export function ConstructorPlan({
       <ScrollView
         testID="scroll-del-plan"
         keyboardShouldPersistTaps="handled"
-        keyboardDismissMode="on-drag"
+        keyboardDismissMode={cierreAlDesplazar}
         contentContainerStyle={[s.contenido, ajustando !== null && s.conAjuste]}
       >
         <View style={s.barraSuperior}>

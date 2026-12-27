@@ -58,6 +58,21 @@ function revisar(texto: string, archivo: string): { total: number; hallazgos: Ha
       const etiqueta = apertura.tagName.getText()
       const nombres = atributos(apertura)
       const conNombre = nombres.some((n) => ETIQUETAS.includes(n))
+      // En React Native Web, "on-drag" retira el foco incluso al desplazar una
+      // lista desde el código. Un filtro acaba conservando solo la primera tecla.
+      if (
+        (etiqueta === "FlatList" || etiqueta === "ScrollView" || etiqueta === "SectionList") &&
+        !archivo.endsWith(".native.tsx")
+      ) {
+        for (const propiedad of apertura.attributes.properties) {
+          if (!ts.isJsxAttribute(propiedad) || propiedad.name.getText() !== "keyboardDismissMode")
+            continue
+          const valor = propiedad.initializer
+          const literal = valor && ts.isJsxExpression(valor) ? valor.expression : valor
+          if (literal && ts.isStringLiteral(literal) && literal.text === "on-drag")
+            marcar("Desplazamiento que quita el foco al escribir en web", propiedad)
+        }
+      }
       if (etiqueta === "Pressable") {
         total++
         if (!nombres.includes("accessibilityRole") && !nombres.includes("role"))
@@ -164,7 +179,17 @@ describe("revisión estática de accesibilidad", () => {
     expect(hallazgos).toEqual([])
   })
 
-  it("la app no tiene pulsables sin rol ni nombre, campos sin etiqueta ni imágenes sin nombre", () => {
+  it("avisa si una lista compartida descarta el teclado al volver al principio en web", () => {
+    const ejemplo = `<>
+      <FlatList keyboardDismissMode="on-drag" />
+      <ScrollView keyboardDismissMode={'on-drag'} />
+      <SectionList keyboardDismissMode={cierreAlDesplazar} />
+    </>`
+    expect(revisar(ejemplo, "ejemplo.tsx").hallazgos.map((h) => h.linea)).toEqual([2, 3])
+    expect(revisar(ejemplo, "ejemplo.native.tsx").hallazgos).toEqual([])
+  })
+
+  it("la app protege el foco al desplazarse y etiqueta controles e imágenes", () => {
     const raiz = join(__dirname, "..")
     const archivos = [join(raiz, "src"), join(raiz, "app")].flatMap(archivosTsx)
     const revisiones = archivos.map((ruta) =>

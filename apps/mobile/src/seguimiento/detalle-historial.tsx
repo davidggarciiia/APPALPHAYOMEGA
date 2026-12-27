@@ -6,6 +6,7 @@ import { useMovimientoReducido } from "../componentes/movimiento"
 import { Pulsable } from "../componentes/pulsable"
 import { MiniaturaProgresion, fotoDeProgresion } from "../entrenamiento/miniatura-progresion"
 import { crearEstilos, useTema } from "../tema"
+import { cierreAlDesplazar } from "../componentes/cierre-teclado"
 import { buscarPorFecha } from "./buscar-fecha"
 import { GraficaExplorador, useExplorador } from "./explorador-serie"
 import type { Punto } from "./grafica"
@@ -183,7 +184,7 @@ export function DetalleHistorial({
         key={buscar ? "resultados" : "historial"}
         ref={lista}
         keyboardShouldPersistTaps="handled"
-        keyboardDismissMode="on-drag"
+        keyboardDismissMode={cierreAlDesplazar}
         contentContainerStyle={s.lista}
         data={filas}
         keyExtractor={(fila) => fila.fecha + "-" + fila.indice}

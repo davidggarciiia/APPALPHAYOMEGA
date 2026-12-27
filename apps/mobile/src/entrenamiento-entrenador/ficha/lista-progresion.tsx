@@ -28,6 +28,7 @@ import { buscarEjercicios, normalizar } from "../../lib/busqueda"
 import { MiniaturaProgresion, fotoDeProgresion } from "../../entrenamiento/miniatura-progresion"
 import { Pulsable } from "../../componentes/pulsable"
 import { radio, crearEstilos, useTema } from "../../tema"
+import { cierreAlDesplazar } from "../../componentes/cierre-teclado"
 import {
   conRirDelHistorial,
   decimal,
@@ -287,7 +288,7 @@ export function ListaProgresion({
             renderItem={fila}
             keyExtractor={identificar}
             keyboardShouldPersistTaps="handled"
-            keyboardDismissMode={Platform.OS === "web" ? "none" : "on-drag"}
+            keyboardDismissMode={cierreAlDesplazar}
             initialNumToRender={7}
             windowSize={2}
             maxToRenderPerBatch={5}

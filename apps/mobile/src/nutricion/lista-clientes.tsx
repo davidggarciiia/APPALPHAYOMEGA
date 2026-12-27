@@ -16,6 +16,7 @@ import { InsigniaDeEstado } from "../componentes/insignia-estado"
 import { Pestanas } from "../componentes/piezas"
 import { Pulsable } from "../componentes/pulsable"
 import { alto, crearEstilos, radio, useTema } from "../tema"
+import { cierreAlDesplazar } from "../componentes/cierre-teclado"
 import { BuscarCliente, Iniciales } from "./accesos-cliente"
 import {
   filtrarClientes,
@@ -179,7 +180,7 @@ export function ListaClientes({
         keyExtractor={(cliente) => cliente.id}
         contentContainerStyle={s.lista}
         keyboardShouldPersistTaps="handled"
-        keyboardDismissMode="on-drag"
+        keyboardDismissMode={cierreAlDesplazar}
         renderItem={({ item }) => {
           const nombre = nombreCompleto(item)
           const expandido = abierto === item.id

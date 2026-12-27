@@ -24,6 +24,7 @@ import {
 import { SafeAreaView } from "react-native-safe-area-context"
 
 import { alto, radio, crearEstilos, useTema } from "../tema"
+import { cierreAlDesplazar } from "./cierre-teclado"
 import { Aviso } from "./aviso"
 
 // Los botones viven en su archivo; se reexportan para no tocar los imports de las pantallas.
@@ -68,9 +69,7 @@ export function PantallaDeFormulario({
           ref={scroll}
           contentContainerStyle={[estilos.contenido, acceso && estilos.contenidoAcceso]}
           keyboardShouldPersistTaps="handled"
-          // En web, el desplazamiento automático al tabular también dispara on-drag y
-          // le quitaba el foco al campo que el navegador acababa de poner a la vista.
-          keyboardDismissMode={Platform.OS === "web" ? "none" : "on-drag"}
+          keyboardDismissMode={cierreAlDesplazar}
         >
           {acceso && (
             <View style={estilos.identidad}>

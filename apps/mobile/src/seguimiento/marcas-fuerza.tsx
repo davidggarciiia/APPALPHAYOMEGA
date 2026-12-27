@@ -9,6 +9,7 @@ import { Modal } from "../componentes/modal"
 import { Pulsable } from "../componentes/pulsable"
 import { buscarEjercicios, normalizar } from "../lib/busqueda"
 import { crearEstilos, useTema } from "../tema"
+import { cierreAlDesplazar } from "../componentes/cierre-teclado"
 import { miles } from "./modelo"
 import { filaDeMarca, type Marca } from "./secciones-progreso"
 import { FilaComparativa } from "./tarjetas-progreso"
@@ -109,7 +110,7 @@ export function MarcasFuerza({
             keyExtractor={identificar}
             contentContainerStyle={s.lista}
             keyboardShouldPersistTaps="handled"
-            keyboardDismissMode="on-drag"
+            keyboardDismissMode={cierreAlDesplazar}
             initialNumToRender={8}
             windowSize={3}
             maxToRenderPerBatch={8}

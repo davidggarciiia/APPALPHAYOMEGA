@@ -24,6 +24,7 @@ import {
 } from "react-native"
 import { ZodError } from "zod"
 import type { EjercicioPrescrito, SesionCliente } from "@alpha-omega/shared"
+import { cierreAlDesplazar } from "../componentes/cierre-teclado"
 import type { ApiEntrenamiento } from "./api"
 import { almacenDispositivo } from "./almacen-dispositivo"
 import { ErrorDeCopiaLocal } from "./almacen-local"
@@ -1245,7 +1246,7 @@ export function RegistroCliente({
           removeClippedSubviews={false}
           contentContainerStyle={[e.contenido, e.lista]}
           keyboardShouldPersistTaps="handled"
-          keyboardDismissMode="on-drag"
+          keyboardDismissMode={cierreAlDesplazar}
           automaticallyAdjustKeyboardInsets
           ListHeaderComponent={cabeceraLista}
           renderItem={({ item: ejercicio, index }) => {

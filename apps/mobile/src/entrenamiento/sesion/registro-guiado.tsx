@@ -11,6 +11,7 @@ import {
 import type { Anterior, EjercicioPrescrito, GrupoMuscular, Prescripcion } from "@alpha-omega/shared"
 import { BotonPrincipal, vibrar } from "../../componentes/botones"
 import { Hoja } from "../../componentes/hoja"
+import { cierreAlDesplazar } from "../../componentes/cierre-teclado"
 import { RirRegistro } from "./rir-registro"
 import { crearEstilos } from "../../tema"
 import type { DeshacerSerie, FocoSerie, RecordPersonal } from "../tabla-series"
@@ -426,7 +427,7 @@ export function RegistroGuiado({
           const oculto = evento.nativeEvent.contentOffset.y > Math.min(190, height * 0.19)
           if (oculto !== sinFoto) mostrarContexto(oculto)
         }}
-        keyboardDismissMode="on-drag"
+        keyboardDismissMode={cierreAlDesplazar}
       >
         {doble ? (
           <>

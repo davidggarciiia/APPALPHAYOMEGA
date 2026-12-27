@@ -9,6 +9,7 @@ import {
   View,
   useWindowDimensions,
 } from "react-native"
+import { cierreAlDesplazar } from "./cierre-teclado"
 import { Modal } from "./modal"
 import Animated, {
   cancelAnimation,
@@ -185,7 +186,7 @@ export function Hoja({
               testID="hoja-scroll"
               style={s.scroll}
               keyboardShouldPersistTaps="handled"
-              keyboardDismissMode="on-drag"
+              keyboardDismissMode={cierreAlDesplazar}
             >
               {panel?.children}
             </ScrollView>

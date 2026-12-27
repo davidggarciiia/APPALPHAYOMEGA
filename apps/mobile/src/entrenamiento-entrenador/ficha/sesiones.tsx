@@ -9,6 +9,7 @@ import {
   useWindowDimensions,
 } from "react-native"
 import type { EjercicioPrescrito, Molestia } from "@alpha-omega/shared"
+import { cierreAlDesplazar } from "../../componentes/cierre-teclado"
 import { buscarSesiones, indiceDeSesiones, marcaDeSesion, type Sesion } from "./buscar-sesiones"
 import { fotoDeProgresion, MiniaturaProgresion } from "../../entrenamiento/miniatura-progresion"
 import { Aparicion } from "../../componentes/aparicion"
@@ -77,7 +78,7 @@ export function SesionesDelCliente({
       maxToRenderPerBatch={6}
       windowSize={5}
       keyboardShouldPersistTaps="handled"
-      keyboardDismissMode="on-drag"
+      keyboardDismissMode={cierreAlDesplazar}
       contentContainerStyle={s.contenido}
       ListHeaderComponent={
         cabecera || mostrarBusqueda ? (

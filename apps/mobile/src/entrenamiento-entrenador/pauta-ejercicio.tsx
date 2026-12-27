@@ -16,6 +16,7 @@ import { Pulsable } from "../componentes/pulsable"
 import { modoDeRir } from "../entrenamiento/sesion/campos-serie"
 import { textoRir } from "../entrenamiento/sesion/modelo"
 import { crearEstilos, radio } from "../tema"
+import { cierreAlDesplazar } from "../componentes/cierre-teclado"
 import { nuevaSerie, type EjercicioEditable } from "./editor-modelo"
 import { FilaObjetivo } from "./fila-objetivo"
 import { problemaDeSerie } from "./resumen-prescripcion"
@@ -101,7 +102,7 @@ export function PautaEjercicio({
         style={s.contenido}
         contentContainerStyle={s.panel}
         keyboardShouldPersistTaps="handled"
-        keyboardDismissMode="on-drag"
+        keyboardDismissMode={cierreAlDesplazar}
       >
         {!fijo && titulo}
         <View style={s.grupo}>

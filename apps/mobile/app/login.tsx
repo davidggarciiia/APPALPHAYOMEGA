@@ -21,6 +21,7 @@ import Svg, { Circle, Defs, LinearGradient, Path, Rect, Stop } from "react-nativ
 
 import logotipo from "../assets/logotipo.png"
 import { CambiarApariencia } from "../src/componentes/apariencia"
+import { cierreAlDesplazar } from "../src/componentes/cierre-teclado"
 import { AvisoDeError, BotonEnlace, BotonPrincipal, Campo } from "../src/componentes/formulario"
 import { ErrorDeRed, ErrorDeSesion } from "../src/lib/api"
 import { useEnvioUnico } from "../src/lib/envio-unico"
@@ -88,7 +89,7 @@ export default function Login(): React.JSX.Element {
         <ScrollView
           contentContainerStyle={[s.contenido, amplio && s.escritorio]}
           keyboardShouldPersistTaps="handled"
-          keyboardDismissMode="on-drag"
+          keyboardDismissMode={cierreAlDesplazar}
         >
           <View style={[s.identidad, amplio && s.lateral]}>
             <View style={s.recorteFoto} pointerEvents="none" aria-hidden>

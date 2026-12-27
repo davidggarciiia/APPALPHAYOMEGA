@@ -20,6 +20,7 @@ import { Icono } from "../componentes/iconos"
 import { espacio, crearEstilos, useTema } from "../tema"
 import { faltaDe } from "../lib/errores"
 import { ErrorDePermiso, ErrorDeSesion } from "../lib/http"
+import { cierreAlDesplazar } from "../componentes/cierre-teclado"
 import { resumenDeResultado } from "./ficha-modelo"
 import { PautaPendiente } from "./pauta-pendiente"
 import { EjerciciosRevision } from "./ejercicios-revision"
@@ -168,7 +169,7 @@ function RevisionSesion({
           style={s.pantalla}
           contentContainerStyle={s.contenido}
           keyboardShouldPersistTaps="handled"
-          keyboardDismissMode="on-drag"
+          keyboardDismissMode={cierreAlDesplazar}
         >
           {error !== "" && (
             <View>
