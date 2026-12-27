@@ -56,6 +56,24 @@ function enviada(n: number, ejercicios = [ejercicio(20, 60)], hecha = true) {
   }
 }
 type Enviada = ReturnType<typeof enviada>
+/** La proyección de fuerza ya trae los identificadores de los bloques
+ * principales. El filtrado de secciones se prueba también contra PostgreSQL
+ * con los mismos movimientos en calentamiento, circuito y parte principal. */
+function servicioFuerza(fila: Enviada, principales = fila.resultado.prescripcion.ejercicios) {
+  return new SesionesService({
+    $queryRaw: async () => [
+      {
+        id: fila.id,
+        version: fila.version,
+        fechaActual: fila.agenda.fechaActual,
+        valida: fila.id === fila.resultado.sesionId,
+        ejercicios: principales.map((e) => [e.ejercicioId, e.nombre, e.series.map((s) => s.id)]),
+        series: fila.resultado.series,
+      },
+    ],
+  } as unknown as PrismaService)
+}
+
 function servicio(filas: Enviada[]) {
   const prisma = {
     usuario: { findFirst: async () => ({ id: clienteId }) },
@@ -120,7 +138,7 @@ describe("SesionesService: ejecuciones anteriores", () => {
         valores: { tipoMedicion: "repeticiones", pesoKg: 500, repeticiones: 5, rir: null },
       })
     }
-    const resultado = await servicio([fila]).fuerza(actor, clienteId)
+    const resultado = await servicioFuerza(fila, [principal]).fuerza(actor, clienteId)
     expect(resultado.ejercicios.map(({ ejercicioId }) => ejercicioId)).toEqual([catalogoId])
   })
   it("elige la mejor serie entre calentamiento y principal del mismo ejercicio", async () => {
@@ -324,10 +342,9 @@ describe("SesionesService: ejecuciones anteriores", () => {
     )
   })
   it("da un único punto de fuerza por ejercicio y sesión aunque se repita", async () => {
-    const resultado = await servicio([enviada(100, [ejercicio(20, 20), ejercicio(30, 60)])]).fuerza(
-      actor,
-      clienteId,
-    )
+    const resultado = await servicioFuerza(
+      enviada(100, [ejercicio(20, 20), ejercicio(30, 60)]),
+    ).fuerza(actor, clienteId)
     expect(resultado.ejercicios[0]?.puntos).toEqual([
       { fecha: "2026-09-28", pesoKg: 60, repeticiones: 5, estimado: 70 },
     ])
@@ -353,12 +370,24 @@ describe("SesionesService: ejecuciones anteriores", () => {
     const fila = enviada(100, [calentamiento, principal])
     fila.resultado.series[1] = { serieId: uuid(22), hecha: false, omitida: true }
 
-    const resultado = await servicio([fila]).fuerza(actor, clienteId)
+    const resultado = await servicioFuerza(fila).fuerza(actor, clienteId)
 
     expect(resultado.ejercicios[0]?.puntos).toEqual([
       { fecha: "2026-09-28", pesoKg: 62.5, repeticiones: 7, estimado: 77.1 },
     ])
   })
+  it("rechaza asociaciones erróneas y series duplicadas en la proyección de fuerza", async () => {
+    const fila = enviada(100)
+    await expect(
+      servicioFuerza({ ...fila, id: uuid(101) }).fuerza(actor, clienteId),
+    ).rejects.toThrow("No se puede asociar")
+    await expect(servicioFuerza({ ...fila, version: 2 }).fuerza(actor, clienteId)).rejects.toThrow(
+      "No se puede leer",
+    )
+    fila.resultado.series.push(fila.resultado.series[0]!)
+    await expect(servicioFuerza(fila).fuerza(actor, clienteId)).rejects.toThrow("Series duplicadas")
+  })
+
   it("encuentra la última ejecución tras 60 sesiones de otros ejercicios", async () => {
     const recientes = Array.from({ length: 60 }, (_, n) =>
       enviada(100 + n, [ejercicio(20, 10, uuid(5))]),
@@ -377,8 +406,10 @@ describe("SesionesService: ejecuciones anteriores", () => {
 
 it("no carga borradores de cliente ni resultados duplicados para semana, histórico o fuerza", async () => {
   const findMany = jest.fn(async (_lectura: Prisma.SesionEntrenamientoFindManyArgs) => [])
+  const consultar = jest.fn(async (_sql: TemplateStringsArray, _id: string) => [{ id: null }])
   const servicio = new SesionesService({
     usuario: { findFirst: async () => ({ id: clienteId }) },
+    $queryRaw: consultar,
     sesionEntrenamiento: { findMany },
   } as unknown as PrismaService)
   await servicio.semana(actor, clienteId, "2026-09-28")
@@ -388,7 +419,15 @@ it("no carga borradores de cliente ni resultados duplicados para semana, histór
   expect(findMany.mock.calls.map(([q]) => q.select)).toEqual([
     { agenda: true, prescripcion: true, version: true, enviadoEn: true },
     historial,
-    historial,
   ])
   expect(findMany.mock.calls.every(([q]) => !q.include)).toBe(true)
+  expect(consultar).toHaveBeenCalledTimes(1)
+  const [plantilla, id] = consultar.mock.calls[0]!
+  const sql = plantilla.join("?").replace(/\s+/g, " ")
+  expect(id).toBe(clienteId)
+  expect(sql).not.toContain(clienteId)
+  expect(sql).toContain("u.id=?")
+  expect(sql).toContain("LIMIT 200")
+  expect(sql).toContain("COALESCE(e.dato->>'seccion','principal')='principal'")
+  expect(sql).not.toMatch(/borrador|notas|indicaciones/i)
 })
