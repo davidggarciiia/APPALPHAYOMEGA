@@ -45,7 +45,13 @@ export function Apariencia({ children }: { children: ReactNode }): React.JSX.Ele
   )
 }
 
-export function CambiarApariencia({ compacto = false }: { compacto?: boolean }): React.JSX.Element {
+export function CambiarApariencia({
+  compacto = false,
+  integrada = false,
+}: {
+  compacto?: boolean
+  integrada?: boolean
+}): React.JSX.Element {
   const { tema, claro: luz } = useTema()
   const cambiar = useContext(Cambiar)
   const accion = luz ? "Usar modo oscuro" : "Usar modo claro"
@@ -57,7 +63,7 @@ export function CambiarApariencia({ compacto = false }: { compacto?: boolean }):
       onPress={cambiar}
       style={({ pressed }) => [
         s.fila,
-        compacto ? s.circulo : s.tarjeta,
+        compacto ? s.circulo : integrada ? s.integrada : s.tarjeta,
         {
           backgroundColor: pressed ? tema.superficieAlta : tema.superficie,
           borderColor: tema.borde,
@@ -101,4 +107,11 @@ const s = StyleSheet.create({
   fila: { flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 12 },
   circulo: { width: 44, height: 44, borderRadius: 22, borderWidth: 1 },
   tarjeta: { padding: 20, borderRadius: 20 },
+  integrada: {
+    minHeight: 56,
+    paddingHorizontal: 16,
+    paddingVertical: 12,
+    borderTopLeftRadius: 20,
+    borderTopRightRadius: 20,
+  },
 })

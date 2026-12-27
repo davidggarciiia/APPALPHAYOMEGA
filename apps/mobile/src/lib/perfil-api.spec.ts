@@ -48,3 +48,11 @@ it("renueva al guardar pero espera un reintento explícito antes de repetir el P
   await expect(guardarPerfil(pedir, { nombre: "Cliente" })).resolves.toEqual(perfil)
   expect(fetchMock).toHaveBeenCalledTimes(2)
 })
+
+it("no inicia la lectura de un perfil que ya se ha abandonado", async () => {
+  const controlador = new AbortController()
+  controlador.abort()
+  const pedir = crearPeticionAutenticada(() => "acceso")
+  await expect(leerPerfil(pedir, controlador.signal)).rejects.toThrow()
+  expect(fetchMock).not.toHaveBeenCalled()
+})

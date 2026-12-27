@@ -55,8 +55,11 @@ export async function activarCuenta(token: string, contrasena: string): Promise<
   await pedir("/auth/activar", { method: "POST", body: JSON.stringify({ token, contrasena }) })
 }
 
-export async function leerPerfil(peticion: PeticionAutenticada): Promise<PerfilPropio> {
-  return peticion("/perfil", PerfilPropioSchema)
+export async function leerPerfil(
+  peticion: PeticionAutenticada,
+  signal?: AbortSignal,
+): Promise<PerfilPropio> {
+  return peticion("/perfil", PerfilPropioSchema, { signal })
 }
 
 export async function guardarPerfil(

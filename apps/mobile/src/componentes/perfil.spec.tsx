@@ -1,6 +1,6 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react-native"
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react-native"
 import Perfil from "../../app/perfil"
-import { guardarPerfil, leerPerfil } from "../lib/api"
+import { ErrorDePermiso, ErrorDeRed, guardarPerfil, leerPerfil } from "../lib/api"
 import { useSesion } from "../sesion"
 import { TarjetaConsentimiento } from "../consentimiento"
 
@@ -11,6 +11,8 @@ jest.mock("expo-constants", () => ({
   default: { expoConfig: { version: "1.4.2" } },
 }))
 jest.mock("expo-router", () => ({
+  useFocusEffect: (efecto: () => void) =>
+    jest.requireActual<typeof import("react")>("react").useEffect(efecto, [efecto]),
   useRouter: () => ({
     push: mockPush,
     replace: mockReplace,
@@ -18,7 +20,12 @@ jest.mock("expo-router", () => ({
     canGoBack: () => false,
   }),
 }))
+jest.mock("expo-router/react-navigation", () => ({
+  NavigationContext: jest.requireActual<typeof import("react")>("react").createContext(null),
+  usePreventRemove: () => undefined,
+}))
 jest.mock("react-native-safe-area-context", () => ({
+  useSafeAreaInsets: () => ({ top: 0, right: 0, bottom: 0, left: 0 }),
   SafeAreaView: jest.requireActual("react-native").View,
 }))
 jest.mock("../lib/direccion-api", () => ({ direccionDeLaApi: () => "http://localhost:3000" }))
@@ -105,7 +112,9 @@ it("presenta un esqueleto mientras espera el perfil", async () => {
   expect(
     screen.getAllByTestId("esqueleto", { includeHiddenElements: true }).length,
   ).toBeGreaterThan(1)
-  expect(screen.queryByRole("progressbar")).toBeNull()
+  // Solo el grupo anuncia la carga. Los bloques no deben ser controles separados.
+  expect(screen.getAllByRole("progressbar")).toHaveLength(1)
+  expect(screen.getByRole("progressbar", { name: "Cargando tu perfil" })).toBeOnTheScreen()
 })
 
 it("mantiene los teclados de teléfono y fecha al abrir la edición", async () => {
@@ -227,4 +236,113 @@ it("permite consultar citas y saldo desde el perfil", async () => {
   await render(<Perfil />)
   await fireEvent.press(await screen.findByRole("button", { name: /^Mis citas/ }))
   expect(mockPush).toHaveBeenCalledWith("/reservas")
+})
+
+const editarPerfil = async () => {
+  await render(<Perfil />)
+  await fireEvent.press(await screen.findByRole("button", { name: "Editar datos personales" }))
+  await fireEvent.changeText(screen.getByLabelText("Nombre"), "Alejandro")
+}
+
+it("protege las ediciones al volver y permite continuar sin borrar los datos", async () => {
+  await editarPerfil()
+  await fireEvent.press(screen.getByRole("button", { name: "Volver" }))
+  expect(mockReplace).not.toHaveBeenCalled()
+  await fireEvent.press(screen.getByRole("button", { name: "Seguir editando" }))
+  expect(screen.getByDisplayValue("Alejandro")).toBeOnTheScreen()
+  await fireEvent.press(screen.getByRole("button", { name: "Volver" }))
+  await fireEvent.press(screen.getByRole("button", { name: "Salir sin guardar" }))
+  expect(mockReplace).toHaveBeenCalledWith("/")
+  expect(guardarPerfil).not.toHaveBeenCalled()
+})
+
+it("volver sin cambios no exige confirmar", async () => {
+  await render(<Perfil />)
+  await fireEvent.press(await screen.findByRole("button", { name: "Editar datos personales" }))
+  await fireEvent.press(screen.getByRole("button", { name: "Volver" }))
+  expect(mockReplace).toHaveBeenCalledWith("/")
+  expect(screen.queryByText("Seguir editando")).toBeNull()
+})
+
+it("una cuenta distinta desmonta el formulario de inmediato y cancela la lectura anterior", async () => {
+  await editarPerfil()
+  const peticion = jest.mocked(leerPerfil).mock.calls[0]?.[1]
+  expect(peticion?.aborted).toBe(false)
+  const sesion = jest.mocked(useSesion).mock.results[0]!.value as ReturnType<typeof useSesion>
+  const siguiente = { ...perfil, id: "otro", nombre: "Mario", email: "otro@prueba.local" }
+  jest.mocked(useSesion).mockReturnValue({
+    ...sesion,
+    estado: { fase: "dentro", usuario: siguiente, tokenAcceso: "otro" },
+  })
+  let completar = (_: typeof siguiente): void => undefined
+  jest.mocked(leerPerfil).mockReturnValue(
+    new Promise((res) => {
+      completar = res
+    }),
+  )
+  await screen.rerender(<Perfil />)
+  expect(peticion?.aborted).toBe(true)
+  expect(screen.queryByDisplayValue("Alejandro")).toBeNull()
+  expect(screen.queryByText(perfil.email)).toBeNull()
+  expect(screen.getByRole("progressbar", { name: "Cargando tu perfil" })).toBeOnTheScreen()
+  await act(async () => completar(siguiente))
+  expect(screen.getByText("Mario Demo")).toBeOnTheScreen()
+  expect(screen.queryByLabelText("Nombre")).toBeNull()
+})
+
+it("descarta la respuesta si no corresponde al titular de la cuenta", async () => {
+  jest.mocked(leerPerfil).mockResolvedValue({ ...perfil, id: "ajeno", nombre: "Otro perfil" })
+  await render(<Perfil />)
+  expect(screen.queryByText(/Otro perfil/)).toBeNull()
+  expect(screen.queryByText(perfil.email)).toBeNull()
+  expect(screen.getByRole("alert")).toBeOnTheScreen()
+})
+
+it.each([new ErrorDePermiso(), { ...perfil, id: "otra", nombre: "Extraño" }])(
+  "retira también el formulario si se pierde el acceso al guardar (%p)",
+  async (error) => {
+    if (error instanceof Error) jest.mocked(guardarPerfil).mockRejectedValue(error)
+    else jest.mocked(guardarPerfil).mockResolvedValue(error)
+    await editarPerfil()
+    await fireEvent.press(screen.getByRole("button", { name: "Guardar cambios" }))
+    expect(await screen.findByRole("alert")).toBeOnTheScreen()
+    expect(screen.queryByText(perfil.email)).toBeNull()
+    expect(screen.queryByText(/Extraño/)).toBeNull()
+    expect(screen.queryByDisplayValue("Alejandro")).toBeNull()
+  },
+)
+
+it("conserva el nombre tras una caída de red y reintenta solo al volver a guardar", async () => {
+  jest
+    .mocked(guardarPerfil)
+    .mockRejectedValueOnce(new ErrorDeRed())
+    .mockResolvedValue({ ...perfil, nombre: "Alejandro" })
+  await editarPerfil()
+  await fireEvent.press(screen.getByRole("button", { name: "Guardar cambios" }))
+  expect(await screen.findByRole("alert")).toHaveTextContent(/conexión/)
+  expect(screen.getByDisplayValue("Alejandro")).toBeOnTheScreen()
+  expect(guardarPerfil).toHaveBeenCalledTimes(1)
+  await fireEvent.press(screen.getByRole("button", { name: "Guardar cambios" }))
+  expect(await screen.findByText("Datos guardados")).toBeOnTheScreen()
+  expect(guardarPerfil).toHaveBeenCalledTimes(2)
+})
+
+it("dos confirmaciones con Intro en el mismo instante solo guardan una vez", async () => {
+  let terminar = (_: typeof perfil): void => undefined
+  jest.mocked(guardarPerfil).mockReturnValue(
+    new Promise((res) => {
+      terminar = res
+    }),
+  )
+  await editarPerfil()
+  const guardar = screen.getByRole("button", { name: "Guardar cambios" })
+  const ultimo = screen.getByLabelText("Fecha de nacimiento")
+  await act(async () => {
+    ultimo.props.onSubmitEditing()
+    ultimo.props.onSubmitEditing()
+  })
+  expect(guardar).toBeDisabled()
+  expect(guardarPerfil).toHaveBeenCalledTimes(1)
+  await act(async () => terminar({ ...perfil, nombre: "Alejandro" }))
+  expect(await screen.findByText("Alejandro Demo")).toBeOnTheScreen()
 })

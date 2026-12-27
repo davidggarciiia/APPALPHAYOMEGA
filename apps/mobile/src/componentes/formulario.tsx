@@ -68,7 +68,9 @@ export function PantallaDeFormulario({
           ref={scroll}
           contentContainerStyle={[estilos.contenido, acceso && estilos.contenidoAcceso]}
           keyboardShouldPersistTaps="handled"
-          keyboardDismissMode="on-drag"
+          // En web, el desplazamiento automático al tabular también dispara on-drag y
+          // le quitaba el foco al campo que el navegador acababa de poner a la vista.
+          keyboardDismissMode={Platform.OS === "web" ? "none" : "on-drag"}
         >
           {acceso && (
             <View style={estilos.identidad}>
