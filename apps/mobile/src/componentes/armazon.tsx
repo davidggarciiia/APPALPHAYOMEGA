@@ -1,6 +1,14 @@
 import { useState, type ReactNode } from "react"
 import { useCanGoBack, usePathname, useRouter, type Href } from "expo-router"
-import { Image, Pressable, StyleSheet, Text, useWindowDimensions, View } from "react-native"
+import {
+  Image,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  useWindowDimensions,
+  View,
+} from "react-native"
 import { SafeAreaView } from "react-native-safe-area-context"
 import { AccionHoy, type AccionSesion } from "./accion-hoy"
 import logotipo from "../../assets/logotipo.png"
@@ -157,6 +165,12 @@ export function Armazon({ children }: { children: ReactNode }): React.JSX.Elemen
   const enFotos =
     esEntrenador &&
     (ruta === "/entrenador/fotos" || /^\/entrenador\/cliente\/[^/]+\/fotos$/.test(ruta))
+  const enFicha =
+    esEntrenador &&
+    !enFotos &&
+    (ruta.startsWith("/entrenador/cliente/") ||
+      /^\/entrenamiento\/[^/]+$/.test(ruta) ||
+      principal === "cliente")
   const cabeceraPropia =
     principal === "reservas" ||
     principal === "perfil" ||
@@ -239,73 +253,88 @@ export function Armazon({ children }: { children: ReactNode }): React.JSX.Elemen
       <View style={[s.raiz, escritorio && s.escritorio]}>
         {escritorio && (
           <SafeAreaView edges={["top", "bottom", "left"]} role="navigation" style={s.lateral}>
-            <Image
-              source={logotipo}
-              style={s.logotipo}
-              tintColor={claro ? tema.texto : marca.marfil}
-              resizeMode="contain"
-              accessibilityRole="image"
-              accessibilityLabel="Alpha & Omega Training"
-            />
-            <View style={s.menu} accessibilityRole="tablist">
-              {lateral.map((d) => {
-                const activa =
-                  ruta === d.ruta ||
-                  `/${principal}` === d.ruta ||
-                  (enFotos && d.ruta === "/entrenador/fotos")
-                return (
-                  <Pulsable
-                    key={String(d.ruta)}
-                    accessibilityRole="tab"
-                    accessibilityState={{
-                      selected: activa,
-                      ...(cargando === d.ruta && { busy: true }),
-                    }}
-                    aria-busy={cargando === d.ruta || undefined}
-                    accessibilityLabel={d.nombre}
-                    onPress={() => abrir(d.ruta)}
-                    style={[s.opcionMenu, activa && s.opcionMenuActiva]}
-                  >
-                    <Icono
-                      nombre={cargando === d.ruta ? "reloj" : d.icono}
-                      color={activa ? tema.acento : tema.textoTenue}
-                      tamano={20}
-                    />
-                    <Text style={[s.textoMenu, activa && s.textoMenuActivo]}>{d.nombre}</Text>
-                  </Pulsable>
-                )
-              })}
-            </View>
-            <Pulsable
-              style={[s.opcionMenu, s.cuenta, principal === "perfil" && s.opcionMenuActiva]}
-              accessibilityRole="button"
-              accessibilityLabel="Mi cuenta"
-              onPress={() => abrir("/perfil")}
+            <ScrollView
+              style={s.desplazable}
+              contentContainerStyle={s.destinos}
+              keyboardShouldPersistTaps="handled"
             >
-              <Text style={[s.textoMenu, principal === "perfil" && s.textoMenuActivo]}>
-                Mi cuenta
-              </Text>
-            </Pulsable>
+              <Image
+                source={logotipo}
+                style={s.logotipo}
+                tintColor={claro ? tema.texto : marca.marfil}
+                resizeMode="contain"
+                accessibilityRole="image"
+                accessibilityLabel="Alpha & Omega Training"
+              />
+              <View style={s.menu} accessibilityRole="tablist">
+                {lateral.map((d) => {
+                  const activa =
+                    ruta === d.ruta ||
+                    `/${principal}` === d.ruta ||
+                    (enFotos && d.ruta === "/entrenador/fotos") ||
+                    (enFicha && d.ruta === "/cartera")
+                  return (
+                    <Pulsable
+                      key={String(d.ruta)}
+                      accessibilityRole="tab"
+                      accessibilityState={{
+                        selected: activa,
+                        ...(cargando === d.ruta && { busy: true }),
+                      }}
+                      aria-busy={cargando === d.ruta || undefined}
+                      accessibilityLabel={d.nombre}
+                      onPress={() => abrir(d.ruta)}
+                      style={[s.opcionMenu, activa && s.opcionMenuActiva]}
+                    >
+                      <Icono
+                        nombre={cargando === d.ruta ? "reloj" : d.icono}
+                        color={activa ? tema.acento : tema.textoTenue}
+                        tamano={20}
+                      />
+                      <Text style={[s.textoMenu, activa && s.textoMenuActivo]}>{d.nombre}</Text>
+                    </Pulsable>
+                  )
+                })}
+              </View>
+            </ScrollView>
+            <View style={s.pieLateral}>
+              <Pulsable
+                style={[s.opcionMenu, s.cuenta, principal === "perfil" && s.opcionMenuActiva]}
+                accessibilityRole="button"
+                accessibilityLabel="Mi cuenta"
+                onPress={() => abrir("/perfil")}
+              >
+                <View aria-hidden style={s.avatarLateral}>
+                  <Icono nombre="perfil" tamano={19} color={tema.acento} />
+                </View>
+                <Text
+                  style={[s.textoMenu, s.textoCuenta, principal === "perfil" && s.textoMenuActivo]}
+                >
+                  Mi cuenta
+                </Text>
+              </Pulsable>
+              {estado.fase === "dentro" && principal !== "notificaciones" && (
+                <BotonNotificaciones />
+              )}
+            </View>
           </SafeAreaView>
         )}
         <SafeAreaView edges={escritorio ? ["top", "right"] : []} style={s.principalEscritorio}>
           <SafeAreaView edges={escritorio ? [] : ["top", "left", "right"]} style={s.transparente}>
             {escritorio ? (
-              <View role="banner" style={[s.cabecera, s.cabeceraEscritorio]}>
-                <View style={s.fila}>
-                  {!enFotos && atras}
-                  <View style={s.titulos}>
-                    {enFotos ? (
-                      <Text style={s.contexto}>Área del entrenador</Text>
-                    ) : (
+              !cabeceraPropia && (
+                <View role="banner" style={[s.cabecera, s.cabeceraEscritorio]}>
+                  <View style={s.fila}>
+                    {atras}
+                    <View style={s.titulos}>
                       <Text accessibilityRole="header" aria-level={1} style={s.titulo}>
                         {titulo}
                       </Text>
-                    )}
+                      {sinConexion}
+                    </View>
                   </View>
-                  {avatar}
                 </View>
-              </View>
+              )
             ) : (
               <>
                 {!sesionCompleta &&
@@ -354,7 +383,7 @@ export function Armazon({ children }: { children: ReactNode }): React.JSX.Elemen
           </SafeAreaView>
           <ContenidoSeccion
             indice={enPrincipal ? destinos.findIndex((d) => d.ruta === ruta) : -1}
-            style={s.contenido}
+            style={[s.contenido, escritorio && cabeceraPropia && s.contenidoInterior]}
           >
             <EnlacesDetalle.Provider value={detalle}>{children}</EnlacesDetalle.Provider>
             {esDetalle && carga !== null && (
@@ -425,7 +454,7 @@ const useEstilos = crearEstilos(({ fondoDeMarca, tema, tipo }) =>
     cabeceraEscritorio: { paddingTop: 36 },
     fila: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 12 },
     titulos: { flex: 1, gap: 6 },
-    contexto: { color: tema.textoTenue, fontFamily: tema.fuenteSemi, fontSize: 15 },
+    contenidoInterior: { paddingTop: 20 },
     emblema: { width: 124, height: 46 },
     titulo: {
       ...tipo.tituloPantalla,
@@ -500,8 +529,8 @@ const useEstilos = crearEstilos(({ fondoDeMarca, tema, tipo }) =>
       borderRightWidth: 1,
       paddingHorizontal: 12,
       paddingTop: 28,
-      paddingBottom: 20,
-      gap: 32,
+      paddingBottom: 18,
+      gap: 14,
     },
     logotipo: { width: 168, height: 59, marginHorizontal: 12 },
     menu: { gap: 2 },
@@ -514,9 +543,28 @@ const useEstilos = crearEstilos(({ fondoDeMarca, tema, tipo }) =>
       gap: 14,
     },
     opcionMenuActiva: { backgroundColor: tema.acentoSuave },
-    textoMenu: { color: tema.textoTenue, fontFamily: tema.fuenteSemi, fontSize: 15 },
+    textoMenu: { flexShrink: 1, color: tema.textoTenue, fontFamily: tema.fuenteSemi, fontSize: 15 },
     textoMenuActivo: { color: tema.acento, fontFamily: tema.fuenteBoton },
-    cuenta: { marginTop: "auto" },
+    desplazable: { flex: 1, minHeight: 0 },
+    destinos: { gap: 32, paddingBottom: 8 },
+    pieLateral: {
+      borderTopWidth: 1,
+      borderTopColor: tema.borde,
+      paddingTop: 14,
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 6,
+    },
+    cuenta: { flex: 1, minWidth: 0, gap: 10, paddingHorizontal: 8 },
+    textoCuenta: { flexShrink: 1 },
+    avatarLateral: {
+      minWidth: 34,
+      minHeight: 34,
+      borderRadius: 17,
+      alignItems: "center",
+      justifyContent: "center",
+      backgroundColor: tema.acentoSuave,
+    },
     principalEscritorio: { flex: 1, minWidth: 0, overflow: "hidden" },
   }),
 )

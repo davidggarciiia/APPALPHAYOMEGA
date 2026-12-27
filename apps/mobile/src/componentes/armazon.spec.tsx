@@ -230,6 +230,23 @@ it.each([
   ["/entrenador/cliente/abc/valoraciones", "Valoraciones"],
   ["/entrenador/cliente/abc/molestias", "Molestias"],
   ["/entrenador/cliente/abc/ejercicio/press", "Ejercicio"],
+  ["/entrenamiento/abc", "Tu plan"],
+])(
+  "en escritorio %s indica Clientes y delega «%s» y Volver en la pantalla protegida",
+  async (ruta, titulo) => {
+    mockAncho = 1440
+    jest.mocked(usePathname).mockReturnValue(ruta)
+    await render(<Pantalla />)
+    expect(screen.queryByRole("button", { name: "Volver" })).toBeNull()
+    expect(screen.queryByRole("header", { name: titulo })).toBeNull()
+    expect(screen.getByRole("tab", { name: "Clientes" })).toBeSelected()
+    expect(screen.getByRole("button", { name: "Mi cuenta" })).toBeOnTheScreen()
+    await fireEvent.press(screen.getByRole("tab", { name: "Clientes" }))
+    expect(mockRouter.replace).toHaveBeenCalledWith("/cartera")
+  },
+)
+
+it.each([
   ["/entrenador/sesion/abc/ajustar", "Ajustar sesión"],
   ["/catalogo", "Ejercicios"],
   ["/cliente/nuevo", "Alta"],
