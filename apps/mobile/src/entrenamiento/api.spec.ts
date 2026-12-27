@@ -364,3 +364,44 @@ describe("Confirmación del borrador de entrenamiento", () => {
     expect(fetchMock).toHaveBeenCalledTimes(1)
   })
 })
+
+it("pide la rutina del titular en la ruta habitual y sigue aceptando un plan sin sesiones", async () => {
+  const clienteId = "10000000-0000-4000-8000-000000000001"
+  const semana = "2026-12-21"
+  const respuesta = { clienteId, semana, plan: null, sesiones: [] }
+  const signal = new AbortController().signal
+  fetchMock.mockResolvedValueOnce(new Response(JSON.stringify(respuesta)))
+  await expect(api.pautaSemanal!(clienteId, semana, signal)).resolves.toEqual(respuesta)
+  const [ruta, opciones] = fetchMock.mock.calls[0]!
+  expect(String(ruta)).toContain(`/entrenamiento/clientes/${clienteId}/plan?semana=${semana}`)
+  expect(new Headers(opciones?.headers).get("Prefer")).toBe("pauta-semanal")
+  expect(opciones?.signal?.aborted).toBe(false)
+  fetchMock.mockResolvedValueOnce(new Response(JSON.stringify({ plan: null })))
+  await expect(api.pautaSemanal!(clienteId, semana)).resolves.toEqual({ plan: null })
+  expect(fetchMock).toHaveBeenCalledTimes(2)
+})
+
+it("al salir de la rutina se aborta la descarga que realmente está en curso", async () => {
+  const control = new AbortController()
+  let lista!: () => void
+  const iniciada = new Promise<void>((resolve) => {
+    lista = resolve
+  })
+  fetchMock.mockImplementationOnce(
+    async (_ruta, opciones) =>
+      new Promise<Response>((_si, no) => {
+        opciones?.signal?.addEventListener("abort", () => no(new Error("Interrumpida")))
+        lista()
+      }),
+  )
+  const peticion = api.pautaSemanal!(
+    "10000000-0000-4000-8000-000000000001",
+    "2026-12-21",
+    control.signal,
+  )
+  await iniciada
+  control.abort()
+  await expect(peticion).rejects.toThrow()
+  expect(fetchMock.mock.calls[0]![1]?.signal?.aborted).toBe(true)
+  expect(fetchMock).toHaveBeenCalledTimes(1)
+})

@@ -2,6 +2,9 @@ import {
   AsignarPlanSchema,
   ListadoSesionesSchema,
   PREFERENCIA_INICIOS,
+  PREFERENCIA_PAUTA,
+  LecturaPautaSchema,
+  type LecturaPauta,
   PREFERENCIA_REVISION,
   LecturaRevisionSchema,
   type LecturaRevision,
@@ -109,6 +112,7 @@ export type ApiEntrenamiento = {
   atenderMolestia: (id: string, respuesta: string) => Promise<Molestia>
   /** El plan que cubre la semana (su bloque, fases y notas), o null. */
   plan: (clienteId: string, semana: string, signal?: AbortSignal) => Promise<PlanVigenteRespuesta>
+  pautaSemanal?: (clienteId: string, semana: string, signal?: AbortSignal) => Promise<LecturaPauta>
   cambiarBloque: (planId: string, datos: CambiarBloque) => Promise<PlanVigente>
   progresionEjercicio?: (
     clienteId: string,
@@ -283,6 +287,12 @@ export function crearApiEntrenamiento(pedir: PeticionAutenticada): ApiEntrenamie
         method: "POST",
         body: JSON.stringify({ respuesta }),
       }),
+    pautaSemanal: (clienteId, semana, signal) =>
+      pedir(
+        `/entrenamiento/clientes/${encodeURIComponent(clienteId)}/plan?semana=${encodeURIComponent(semana)}`,
+        LecturaPautaSchema,
+        { signal, headers: { Prefer: PREFERENCIA_PAUTA } },
+      ),
     plan: (clienteId, semana, signal) =>
       pedir(
         `/entrenamiento/clientes/${encodeURIComponent(clienteId)}/plan?semana=${encodeURIComponent(semana)}`,

@@ -1,6 +1,6 @@
 import { describe, it, jest } from "@jest/globals"
 import { StyleSheet } from "react-native"
-import { fireEvent, render, screen, waitFor } from "@testing-library/react-native"
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react-native"
 import { PrescripcionSchema, type EjercicioPrescrito, type PlanVigente } from "@alpha-omega/shared"
 
 import { objetivoDeSerie } from "../sesion/modelo"
@@ -499,13 +499,18 @@ describe("Plan: semana compartida y sesión en curso", () => {
         elegirSemana={elegirSemana}
       />,
     )
-    await waitFor(() => expect(api.semana).toHaveBeenLastCalledWith(u(99), siguiente))
+    await waitFor(() =>
+      expect(api.semana).toHaveBeenLastCalledWith(u(99), siguiente, expect.any(AbortSignal)),
+    )
   })
 
   it("la Guía no lleva selector de semana", async () => {
     const api = apiConBorrador(null)
     await render(<PlanCliente clienteId={u(99)} api={api} abrir={jest.fn()} pestana="guia" />)
     expect(screen.queryByRole("button", { name: "Semana siguiente" })).toBeNull()
+    expect(api.semana).not.toHaveBeenCalled()
+    expect(api.plan).not.toHaveBeenCalled()
+    expect(api.leerCliente).not.toHaveBeenCalled()
   })
 })
 
@@ -555,5 +560,221 @@ describe("Guía del flujo actual de la sesión", () => {
       await fireEvent.press(screen.getByRole("button", { name: titulo }))
       expect(screen.getByText(texto)).toBeOnTheScreen()
     }
+  })
+})
+
+describe("Apertura de la pauta semanal", () => {
+  const semana = lunesDeSemana()
+  const clienteId = u(99)
+  const pauta = (nombre = "Empuje", semanaConsultada = semana) => {
+    const sesion = dia(2, semanaConsultada, nombre)
+    return {
+      clienteId,
+      semana: semanaConsultada,
+      plan: null,
+      sesiones: [
+        {
+          agenda: sesion.resumen.agenda,
+          prescripcion: sesion.prescripcion!,
+          enviadoEn: null,
+          empezada: true,
+        },
+      ],
+    }
+  }
+  const mensual = (leer: () => Promise<unknown>) =>
+    ({
+      pautaSemanal: jest.fn(leer),
+      semana: jest.fn(),
+      leerCliente: jest.fn(),
+      plan: jest.fn(),
+    }) as unknown as ApiEntrenamiento
+  const vista = (
+    api: ApiEntrenamiento,
+    lunes = semana,
+    id = clienteId,
+    pestana: "rutina" | "guia" = "rutina",
+  ) => (
+    <PlanCliente
+      api={api}
+      clienteId={id}
+      semanaElegida={lunes}
+      pestana={pestana}
+      abrir={jest.fn()}
+    />
+  )
+  beforeEach(() => {
+    jest.mocked(almacenDispositivo.guardar).mockClear()
+    jest.mocked(almacenDispositivo.leer).mockReset()
+  })
+  it("usa una sola consulta, conserva el formato de la copia sin marcas y no envía peticiones al consultar Guía", async () => {
+    const api = mensual(async () => pauta())
+    const pantalla = await render(vista(api, semana, clienteId, "guia"))
+    expect(api.pautaSemanal).not.toHaveBeenCalled()
+    await pantalla.rerender(vista(api))
+    await fireEvent.press(await screen.findByRole("button", { name: /: Empuje/ }))
+    expect(screen.getByRole("button", { name: "Continuar Empuje" })).toBeOnTheScreen()
+    expect(api.pautaSemanal).toHaveBeenCalledTimes(1)
+    expect(api.plan).not.toHaveBeenCalled()
+    expect(api.semana).not.toHaveBeenCalled()
+    expect(api.leerCliente).not.toHaveBeenCalled()
+    expect(almacenDispositivo.guardar).toHaveBeenCalledWith(clienteId, `plan-${semana}`, {
+      plan: null,
+      listado: { sesiones: [dia(2, semana, "Empuje").resumen], total: 1 },
+      prescripciones: { [u(2)]: empuje },
+      empezadas: { [u(2)]: true },
+    })
+  })
+  it("al volver desde Guía reutiliza la semana consultada mientras la pantalla siga abierta", async () => {
+    const api = mensual(async () => pauta())
+    const pantalla = await render(vista(api))
+    await screen.findByRole("button", { name: /: Empuje/ })
+    await pantalla.rerender(vista(api, semana, clienteId, "guia"))
+    expect(screen.queryByRole("button", { name: /: Empuje/ })).toBeNull()
+    await pantalla.rerender(vista(api))
+    expect(screen.getByRole("button", { name: /: Empuje/ })).toBeOnTheScreen()
+    expect(api.pautaSemanal).toHaveBeenCalledTimes(1)
+    mockFoco += 1
+    await pantalla.rerender(vista(api))
+    expect(api.pautaSemanal).toHaveBeenCalledTimes(2)
+  })
+  it("abre una copia antigua sin red y actualiza al reintentar sin exponerla en Guía", async () => {
+    const api = mensual(async () => {
+      throw new Error("Sin respuesta")
+    })
+    jest.mocked(almacenDispositivo.leer).mockImplementationOnce(async (_cuenta, _clave, esquema) =>
+      esquema.parse({
+        listado: { sesiones: [dia(2, semana, "Copia anterior").resumen], total: 1 },
+        prescripciones: { [u(2)]: empuje },
+        plan: null,
+      }),
+    )
+    await render(vista(api))
+    await screen.findByRole("button", { name: /: Copia anterior/ })
+    jest.mocked(api.pautaSemanal!).mockResolvedValueOnce(pauta("Actual"))
+    await fireEvent.press(screen.getByRole("button", { name: "Reintentar" }))
+    await screen.findByRole("button", { name: /: Actual/ })
+    expect(screen.queryByText("Copia anterior")).toBeNull()
+    expect(screen.queryByRole("alert")).toBeNull()
+  })
+  it("si una lectura falla con permiso denegado no recupera la copia aunque falle antes el listado", async () => {
+    const api = mensual(async () => ({ plan: null }))
+    delete api.pautaSemanal
+    jest.mocked(api.semana).mockRejectedValueOnce(new Error("Sin respuesta"))
+    jest.mocked(api.plan).mockRejectedValueOnce(new ErrorDePermiso())
+    await render(vista(api))
+    await screen.findByText(/No tienes permiso/)
+    expect(almacenDispositivo.leer).not.toHaveBeenCalled()
+  })
+  it("una denegación retira la pauta abierta sin esperar otra petición bloqueada", async () => {
+    const api = mensual(async () => pauta())
+    const pantalla = await render(vista(api))
+    await screen.findByRole("button", { name: /: Empuje/ })
+    jest.mocked(api.pautaSemanal!).mockResolvedValueOnce({ plan: null })
+    jest.mocked(api.semana).mockResolvedValueOnce({
+      sesiones: [dia(2, semana, "Empuje").resumen, dia(4, semana, "Tracción").resumen],
+      total: 2,
+    })
+    jest
+      .mocked(api.leerCliente)
+      .mockImplementationOnce(() => new Promise(() => {}))
+      .mockRejectedValueOnce(new ErrorDePermiso())
+    mockFoco += 1
+    await pantalla.rerender(vista(api))
+    await screen.findByText(/No tienes permiso/)
+    expect(screen.queryByRole("button", { name: /: Empuje/ })).toBeNull()
+    expect(jest.mocked(api.leerCliente).mock.calls[0]![1]?.aborted).toBe(true)
+    expect(almacenDispositivo.leer).not.toHaveBeenCalled()
+  })
+  it("al reconocer la API anterior recupera los detalles sin duplicar la petición del plan", async () => {
+    const api = mensual(async () => ({ plan: null }))
+    const sesion = dia(2, semana, "Empuje")
+    jest.mocked(api.semana).mockResolvedValue({ sesiones: [sesion.resumen], total: 1 })
+    jest.mocked(api.leerCliente).mockResolvedValue({
+      agenda: sesion.resumen.agenda,
+      prescripcion: empuje,
+      enviadoEn: null,
+      borrador: null,
+    } as Awaited<ReturnType<ApiEntrenamiento["leerCliente"]>>)
+    await render(vista(api))
+    await screen.findByRole("button", { name: /: Empuje/ })
+    expect(api.pautaSemanal).toHaveBeenCalledTimes(1)
+    expect(api.plan).not.toHaveBeenCalled()
+    expect(api.semana).toHaveBeenCalledTimes(1)
+    expect(api.leerCliente).toHaveBeenCalledTimes(1)
+  })
+  it("al reconocer una API antigua vuelve a pedir en paralelo el bloque y la agenda de las siguientes semanas", async () => {
+    const api = mensual(async () => ({ plan: null }))
+    jest.mocked(api.semana).mockResolvedValue({ sesiones: [], total: 0 })
+    jest.mocked(api.plan).mockResolvedValue({ plan: null })
+    const pantalla = await render(vista(api))
+    await screen.findByText("No tienes sesiones esta semana.")
+    await pantalla.rerender(vista(api, sumarDias(semana, 7)))
+    await screen.findByText("No tienes sesiones esta semana.")
+    expect(api.pautaSemanal).toHaveBeenCalledTimes(1)
+    expect(api.semana).toHaveBeenCalledTimes(2)
+    expect(api.plan).toHaveBeenCalledTimes(1)
+    const actual = mensual(async () => pauta())
+    await pantalla.rerender(vista(actual))
+    await screen.findByRole("button", { name: /: Empuje/ })
+    expect(actual.pautaSemanal).toHaveBeenCalledTimes(1)
+  })
+  it("aborta al cambiar de semana y descarta la primera respuesta si llega después", async () => {
+    const proxima = sumarDias(semana, 7)
+    let resolver!: (datos: ReturnType<typeof pauta>) => void
+    const api = mensual(
+      () =>
+        new Promise((r) => {
+          resolver = r
+        }),
+    )
+    const pantalla = await render(vista(api))
+    const pendiente = jest.mocked(api.pautaSemanal!).mock.calls[0]![2]!
+    jest.mocked(api.pautaSemanal!).mockResolvedValueOnce(pauta("Pierna", proxima))
+    await pantalla.rerender(vista(api, proxima))
+    expect(pendiente.aborted).toBe(true)
+    await screen.findByRole("button", { name: /: Pierna/ })
+    await act(async () => resolver(pauta()))
+    expect(screen.queryByRole("button", { name: /: Empuje/ })).toBeNull()
+    expect(almacenDispositivo.guardar).toHaveBeenCalledTimes(1)
+  })
+  it("si Guía sustituye una carga en curso se cancela sin publicar su error", async () => {
+    let fallar!: (e: Error) => void
+    const api = mensual(
+      () =>
+        new Promise((_r, no) => {
+          fallar = no
+        }),
+    )
+    const pantalla = await render(vista(api))
+    const pendiente = jest.mocked(api.pautaSemanal!).mock.calls[0]![2]!
+    await pantalla.rerender(vista(api, semana, clienteId, "guia"))
+    expect(pendiente.aborted).toBe(true)
+    await act(async () => fallar(new Error("sin red")))
+    expect(screen.queryByRole("alert")).toBeNull()
+    expect(almacenDispositivo.leer).not.toHaveBeenCalled()
+  })
+  it.each([{ clienteId: u(8) }, { semana: sumarDias(semana, 7) }])(
+    "si la respuesta pertenece a otra consulta, retira lo anterior sin ofrecer la copia %p",
+    async (cambio) => {
+      const api = mensual(async () => pauta())
+      const pantalla = await render(vista(api))
+      await screen.findByRole("button", { name: /: Empuje/ })
+      jest.mocked(api.pautaSemanal!).mockResolvedValueOnce({ ...pauta(), ...cambio })
+      mockFoco += 1
+      await pantalla.rerender(vista(api))
+      expect(await screen.findByText(/No tienes permiso/)).toBeOnTheScreen()
+      expect(screen.queryByRole("button", { name: /: Empuje/ })).toBeNull()
+      expect(almacenDispositivo.leer).not.toHaveBeenCalled()
+    },
+  )
+  it("al cambiar de persona retira de inmediato el nombre, las indicaciones y la ficha abierta", async () => {
+    const api = mensual(async () => pauta())
+    const pantalla = await render(vista(api))
+    await fireEvent.press(await screen.findByRole("button", { name: /: Empuje/ }))
+    jest.mocked(api.pautaSemanal!).mockImplementationOnce(() => new Promise(() => {}))
+    await pantalla.rerender(vista(api, semana, u(97)))
+    expect(screen.queryByText("Empuje")).toBeNull()
+    expect(screen.queryByRole("button", { name: "Cerrar detalle" })).toBeNull()
   })
 })
