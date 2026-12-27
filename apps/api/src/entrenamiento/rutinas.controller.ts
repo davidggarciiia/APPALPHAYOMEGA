@@ -2,6 +2,8 @@ import {
   Body,
   Controller,
   Get,
+  Header,
+  Headers,
   Param,
   Patch,
   Post,
@@ -14,6 +16,8 @@ import {
   ConsultarRutinasSchema,
   EditarRutinaSchema,
   GuardarRutinaSchema,
+  PREFERENCIA_RUTINAS,
+  type ResumenRutinas,
   type ConsultarRutinas,
   type EditarRutina,
   type GuardarRutina,
@@ -30,9 +34,12 @@ import { RutinasService } from "./rutinas.service.js"
 export class RutinasController {
   constructor(private readonly rutinas: RutinasService) {}
   @Get()
+  @Header("Cache-Control", "private, no-store")
   listar(
     @Query(new EntradaApiPipe(ConsultarRutinasSchema)) consulta: ConsultarRutinas,
-  ): Promise<ListadoRutinas> {
+    @Headers("prefer") preferencia?: string,
+  ): Promise<ListadoRutinas | ResumenRutinas> {
+    if (preferencia === PREFERENCIA_RUTINAS) return this.rutinas.resumir(consulta)
     return this.rutinas.listar(consulta)
   }
   @Get(":id")

@@ -2,6 +2,8 @@ import request from "supertest"
 import { randomUUID } from "node:crypto"
 import {
   PlanAsignadoSchema,
+  PREFERENCIA_RUTINAS,
+  ResumenRutinasSchema,
   RutinaGuardadaSchema,
   SesionEntrenadorSchema,
 } from "@alpha-omega/shared"
@@ -60,6 +62,68 @@ describe("Rutinas reutilizables y ajustes seguros", () => {
         .get(`/entrenamiento/rutinas/${rutina.id}`)
         .set(como(rol))
         .expect(403)
+  })
+  it("resume solo el calendario y las cantidades, con paginación y permisos de entrenador", async () => {
+    const { app, como, plan } = entorno
+    const base = plan().patron.sesiones[0]!
+    const sesion = (diaSemana: number, nombre: string) => ({
+      ...structuredClone(base),
+      diaSemana,
+      nombre,
+      id: randomUUID(),
+    })
+    const patron = { sesiones: [sesion(5, "Tarde"), sesion(1, "Mañana"), sesion(1, "Refuerzo")] }
+    const marca = "Fuerza " + randomUUID()
+    const crear = async (nombre: string) =>
+      RutinaGuardadaSchema.parse(
+        (
+          await request(app.getHttpServer())
+            .post("/entrenamiento/rutinas")
+            .set(como("entrenador"))
+            .send({ nombre, patron })
+            .expect(201)
+        ).body,
+      )
+    const b = await crear(marca + " B")
+    const a = await crear(marca + " A")
+    const lista = (desplazamiento: number) =>
+      request(app.getHttpServer())
+        .get("/entrenamiento/rutinas")
+        .query({ buscar: marca.toLowerCase(), limite: 1, desplazamiento })
+        .set("Prefer", PREFERENCIA_RUTINAS)
+    for (const [i, r] of [a, b].entries()) {
+      const res = await lista(i).set(como("entrenador")).expect(200)
+      expect(res.headers["cache-control"]).toContain("no-store")
+      expect(ResumenRutinasSchema.parse(res.body)).toEqual({
+        total: 2,
+        rutinas: [
+          {
+            id: r.id,
+            nombre: r.nombre,
+            revision: r.revision,
+            sesiones: patron.sesiones.map((s) => ({
+              nombre: s.nombre,
+              diaSemana: s.diaSemana,
+              ejercicios: s.ejercicios.length,
+            })),
+          },
+        ],
+      })
+      expect(JSON.stringify(res.body)).not.toContain("ejercicioId")
+      expect(JSON.stringify(res.body)).not.toContain("series")
+      expect(JSON.stringify(res.body)).not.toContain("creadorId")
+    }
+    const vacia = await lista(2).set(como("entrenador")).expect(200)
+    expect(vacia.body).toEqual({ rutinas: [], total: 2 })
+    const original = await request(app.getHttpServer())
+      .get("/entrenamiento/rutinas")
+      .query({ buscar: marca })
+      .set(como("entrenador"))
+      .expect(200)
+    expect(original.body.rutinas).toEqual([a, b])
+    await lista(0).expect(401)
+    for (const rol of ["cliente", "nutricionista", "empleado"])
+      await lista(0).set(como(rol)).expect(403)
   })
   it("ajusta una sola sesión, rechaza revisiones viejas y congela al guardar el primer borrador", async () => {
     const { app, como, ids, plan } = entorno

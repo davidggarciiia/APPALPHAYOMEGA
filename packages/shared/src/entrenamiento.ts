@@ -344,6 +344,29 @@ export const ListadoRutinasSchema = z.strictObject({
   total: z.number().int().nonnegative(),
 })
 export type ListadoRutinas = z.infer<typeof ListadoRutinasSchema>
+/** Página de la biblioteca. Las prescripciones se leen solo al abrir una plantilla. */
+export const PREFERENCIA_RUTINAS = "resumen-rutinas"
+export const ResumenRutinaSchema = z.strictObject({
+  id: z.uuid(),
+  nombre: NombreSchema,
+  revision: RevisionSchema,
+  sesiones: z
+    .array(
+      z.strictObject({
+        nombre: NombreSchema,
+        diaSemana: z.number().int().min(1).max(7),
+        ejercicios: z.number().int().min(1).max(40),
+      }),
+    )
+    .min(1)
+    .max(14),
+})
+export type ResumenRutina = z.infer<typeof ResumenRutinaSchema>
+export const ResumenRutinasSchema = ListadoRutinasSchema.extend({
+  rutinas: z.array(ResumenRutinaSchema),
+})
+export type ResumenRutinas = z.infer<typeof ResumenRutinasSchema>
+
 export const ConsultarRutinasSchema = z.strictObject({
   buscar: z.string().trim().max(120).default(""),
   limite: z.coerce.number().int().min(1).max(100).default(30),

@@ -1,6 +1,8 @@
 import { Injectable, NotFoundException } from "@nestjs/common"
 import {
   RutinaGuardadaSchema,
+  ResumenRutinaSchema,
+  type ResumenRutinas,
   PatronRutinaSchema,
   type ConsultarRutinas,
   type EditarRutina,
@@ -35,6 +37,46 @@ export class RutinasService {
       this.prisma.rutinaGuardada.count({ where }),
     ])
     return { rutinas: filas.map((fila) => this.publica(fila)), total }
+  }
+  /** Solo se abre el JSON de las filas de esta página. El total se conserva incluso tras la última. */
+  async resumir(consulta: ConsultarRutinas): Promise<ResumenRutinas> {
+    const { buscar, limite, desplazamiento } = consulta
+    const filas = await this.prisma.$queryRaw<
+      {
+        total: number
+        id: string | null
+        nombre: string
+        revision: number
+        version: number
+        sesiones: unknown
+      }[]
+    >`
+      WITH candidatas AS MATERIALIZED (
+        SELECT id, nombre FROM "rutinas_guardadas" WHERE nombre ILIKE ${"%" + buscar + "%"}
+      ), pagina AS (
+        SELECT id, nombre FROM candidatas ORDER BY nombre, id LIMIT ${limite} OFFSET ${desplazamiento}
+      )
+      SELECT n.total, p.id, p.nombre, r.revision, r.version,
+        (SELECT jsonb_agg(jsonb_build_object(
+           'nombre', s.datos->'nombre',
+           'diaSemana', s.datos->'diaSemana',
+           'ejercicios', jsonb_array_length(s.datos->'ejercicios')
+         ) ORDER BY s.posicion)
+         FROM jsonb_array_elements(r.patron->'sesiones') WITH ORDINALITY AS s(datos,posicion)
+        ) AS sesiones
+      FROM (SELECT count(*)::int AS total FROM candidatas) n
+      LEFT JOIN pagina p ON TRUE
+      LEFT JOIN "rutinas_guardadas" r ON r.id=p.id
+      ORDER BY p.nombre, p.id
+    `
+    return {
+      total: filas[0]?.total ?? 0,
+      rutinas: filas.flatMap(({ id, nombre, revision, version, sesiones }) =>
+        id === null
+          ? []
+          : [leerDocumento({ id, nombre, revision, sesiones }, ResumenRutinaSchema, version)],
+      ),
+    }
   }
   async leer(id: string): Promise<RutinaGuardada> {
     const fila = await this.prisma.rutinaGuardada.findUnique({ where: { id } })
