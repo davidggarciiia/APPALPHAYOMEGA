@@ -6,8 +6,8 @@ import { useAjusteContinuo } from "../../componentes/use-ajuste-continuo"
 import { useCambioNumerico } from "../../componentes/transiciones"
 import { pasoDeAjuste } from "../../componentes/barra-ajuste"
 import { vibrar } from "../../componentes/botones"
-import { Icono } from "../../componentes/iconos"
-import { crearEstilos, radio, useTema } from "../../tema"
+import { crearEstilos, radio } from "../../tema"
+import { alturaRegistro } from "./altura-registro"
 import { UNIDADES, decimal, type SerieReal } from "./campos-serie"
 import {
   ETIQUETAS,
@@ -95,7 +95,9 @@ export function ControlDeValor({
   const doble = registroEnDosColumnas({ width, height, fontScale })
   // La geometría depende de la pantalla, no de la posición de la serie.
   const compacto = height < 915
-  const altoMinimo = (doble ? 58 : compacto ? 66 : 77) * fontScale
+  const espacio = alturaRegistro({ width, height, fontScale })
+  const ajustado = doble || espacio !== "normal"
+  const altoMinimo = (ajustado ? 58 : compacto ? 66 : 77) * fontScale
   // Con texto muy ampliado la cifra tiene toda la fila y los dos pasos quedan juntos.
   const dosFilas = fontScale > 1.45 || (texto.length > 6 && width < 360)
   return (
@@ -103,7 +105,7 @@ export function ControlDeValor({
       style={[
         s.control,
         !compacto && s.controlAmplio,
-        doble && s.controlLateral,
+        ajustado && s.controlLateral,
         dosFilas && s.vertical,
       ]}
     >
@@ -135,7 +137,7 @@ export function ControlDeValor({
               s.numero,
               movimiento,
               compacto && s.numeroPequeno,
-              doble && s.numeroLateral,
+              ajustado && s.numeroLateral,
               (texto.length > 5 || (texto.length === 5 && (width < 356 || doble))) && s.largo,
             ]}
           >

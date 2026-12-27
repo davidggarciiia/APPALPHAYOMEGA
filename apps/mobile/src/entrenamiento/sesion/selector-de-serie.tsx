@@ -11,6 +11,7 @@ import { useSubrayado } from "../../componentes/subrayado"
 import { useCambioNumerico } from "../../componentes/transiciones"
 import { crearEstilos, useTema } from "../../tema"
 import type { SerieReal } from "./campos-serie"
+import { alturaRegistro } from "./altura-registro"
 import { registroEnDosColumnas, marcaDeSerie } from "./guia-series"
 
 type Datos = {
@@ -36,6 +37,7 @@ function SelectorCompacto({ ejercicio, registros, actual, seleccionar }: Datos):
   const s = useEstilos()
   const { tema } = useTema()
   const [abierta, mostrar] = useState(false)
+  const minima = alturaRegistro(useWindowDimensions()) === "minima"
   const indice = ejercicio.series.findIndex((f) => f.id === actual)
   const anterior = ejercicio.series[indice - 1]
   const siguiente = ejercicio.series[indice + 1]
@@ -61,7 +63,7 @@ function SelectorCompacto({ ejercicio, registros, actual, seleccionar }: Datos):
     )
   }
   return (
-    <View style={s.navegacion}>
+    <View style={[s.navegacion, minima && s.minima]}>
       {paso(true)}
       <Pulsable
         accessibilityLabel={titulo + ". Elegir otra serie de " + ejercicio.nombre}
@@ -116,6 +118,7 @@ function Opciones({
   const s = useEstilos()
   const { tema } = useTema()
   const subrayado = useSubrayado(actual)
+  const minima = alturaRegistro(useWindowDimensions()) === "minima"
   return (
     <View style={s.series}>
       {ejercicio.series.map(({ id, tipoMedicion }, i) => {
@@ -138,6 +141,7 @@ function Opciones({
             accessibilityState={{ selected: activa }}
             style={({ pressed }) => [
               s.serie,
+              minima && s.minima,
               real?.hecha && s.hecha,
               activa && subrayado.estatico && s.activa,
               pressed && s.pulsado,
@@ -171,6 +175,7 @@ function Opciones({
 const useEstilos = crearEstilos(({ tema, tipo }) =>
   StyleSheet.create({
     navegacion: { flexDirection: "row", alignItems: "stretch", gap: 6, minHeight: 50 },
+    minima: { minHeight: 44 },
     paso: {
       width: 48,
       alignItems: "center",

@@ -19,6 +19,7 @@ import { ZonaDestacada } from "../../catalogo-ejercicios/zona-destacada"
 import { useEntrada } from "../../componentes/transiciones"
 import { Pulsable } from "../../componentes/pulsable"
 import { EjerciciosDeSesion, MIN_PARA_BUSCAR, type DatosDeEjercicios } from "./ejercicios-de-sesion"
+import { alturaRegistro } from "./altura-registro"
 import { registroEnDosColumnas } from "./guia-series"
 import { Hoja } from "../../componentes/hoja"
 import { Icono } from "../../componentes/iconos"
@@ -125,9 +126,18 @@ export function PortadaEjercicio(props: Props & PropsExtra): React.JSX.Element {
       : null
   const rotulo = (bloque ? bloque + " · " : "") + `Ejercicio ${indice + 1} / ${orden.length}`
   const doble = registroEnDosColumnas({ width, height, fontScale })
+  const espacio = alturaRegistro({ width, height, fontScale })
+  const minima = espacio === "minima"
   const alto = doble
     ? 146
-    : Math.min(290, Math.max(145, Math.min(Math.round(width * 0.58), Math.round(height * 0.275))))
+    : minima
+      ? Math.max(134, height - 504)
+      : espacio === "baja"
+        ? Math.min(196, Math.max(178, height - 497))
+        : Math.min(
+            290,
+            Math.max(145, Math.min(Math.round(width * 0.58), Math.round(height * 0.275))),
+          )
   const grupo = zonas.get(actual.ejercicioId)
   const ilustrada = !imagenDeEjercicio(actual.nombre)
   const material = ilustrada ? materialDelEjercicio(actual.nombre) : null
@@ -148,7 +158,15 @@ export function PortadaEjercicio(props: Props & PropsExtra): React.JSX.Element {
           s.identidad,
           doble && s.identidadLateral,
           ilustrada && s.ilustrada,
-          !!props.conexion && { paddingTop: Math.max(58, Math.ceil(36 * fontScale + 20)) },
+          espacio === "baja" && s.baja,
+          minima && s.minima,
+          !!props.conexion &&
+            !minima && {
+              paddingTop:
+                espacio === "baja"
+                  ? Math.max(54, Math.ceil(36 * fontScale + 18))
+                  : Math.max(58, Math.ceil(36 * fontScale + 20)),
+            },
           revelarNombre,
         ]}
       >
@@ -162,7 +180,7 @@ export function PortadaEjercicio(props: Props & PropsExtra): React.JSX.Element {
           accessibilityHint="Elegir otro ejercicio o ver la tabla del bloque"
           accessibilityState={{ expanded: visible }}
           onPress={() => abrir(true)}
-          style={({ pressed }) => [s.abrir, pressed && s.pulsado]}
+          style={({ pressed }) => [s.abrir, espacio !== "normal" && s.cerca, pressed && s.pulsado]}
         >
           <View style={s.posicion}>
             <Text style={s.bloque}>{rotulo}</Text>
@@ -184,15 +202,21 @@ export function PortadaEjercicio(props: Props & PropsExtra): React.JSX.Element {
               s.titulo,
               (extenso || width < 350 || doble) && s.tituloLargo,
               ilustrada && extenso && s.variante,
+              espacio === "baja" && extenso && s.varianteBaja,
+              minima && s.nombreMinimo,
             ]}
           >
             {actual.nombre.toUpperCase()}
           </Text>
           {ilustrada && !!etiqueta && (
-            <View style={s.material}>
+            <View style={[s.material, espacio !== "normal" && s.materialCorto]}>
               {material && (
                 <View aria-hidden>
-                  <IconoMaterial material={material} color={marca.luz} tamano={27} />
+                  <IconoMaterial
+                    material={material}
+                    color={marca.luz}
+                    tamano={espacio === "normal" ? 27 : minima ? 20 : 18}
+                  />
                 </View>
               )}
               <Text style={s.etiqueta}>{etiqueta}</Text>
@@ -205,7 +229,7 @@ export function PortadaEjercicio(props: Props & PropsExtra): React.JSX.Element {
           accessibilityLabel={"Ver técnica — " + actual.nombre}
           style={({ pressed }) => [
             s.tecnica,
-            ilustrada && s.tecnicaSobreMapa,
+            (ilustrada || minima) && s.tecnicaSobreMapa,
             pressed && s.pulsado,
           ]}
         >
@@ -213,7 +237,10 @@ export function PortadaEjercicio(props: Props & PropsExtra): React.JSX.Element {
         </Pressable>
       </Animated.View>
       {props.conexion && (
-        <View pointerEvents="box-none" style={[s.conexion, doble && s.conexionLateral]}>
+        <View
+          pointerEvents="box-none"
+          style={[s.conexion, doble && s.conexionLateral, minima && s.conexionCorta]}
+        >
           {props.conexion}
         </View>
       )}
@@ -264,6 +291,21 @@ const useEstilos = crearEstilos(({ tema, tipo }) =>
     },
     conexion: { position: "absolute", top: 6, left: 14, right: 10 },
     conexionLateral: { left: 8, right: 8 },
+    conexionCorta: { left: "auto", right: 8, top: 5, width: 94 },
+    baja: { paddingBottom: 7 },
+    minima: {
+      paddingTop: 9,
+      paddingBottom: 9,
+      paddingLeft: 16,
+      paddingRight: 108,
+      justifyContent: "center",
+      alignItems: "center",
+      flex: 1,
+    },
+    cerca: { gap: 2 },
+    varianteBaja: { fontSize: 22, lineHeight: 26 },
+    nombreMinimo: { fontSize: 21, lineHeight: 25 },
+    materialCorto: { marginTop: 1 },
     portadaLateral: { marginHorizontal: -8, borderRadius: 12 },
     identidadLateral: { paddingHorizontal: 12, paddingBottom: 10, paddingTop: 16, gap: 7 },
     identidad: {

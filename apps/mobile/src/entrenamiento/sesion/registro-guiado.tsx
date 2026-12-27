@@ -16,6 +16,7 @@ import { RirRegistro } from "./rir-registro"
 import { crearEstilos } from "../../tema"
 import type { DeshacerSerie, FocoSerie, RecordPersonal } from "../tabla-series"
 import { completarSerie, decimal, modoDeRir, type SerieReal } from "./campos-serie"
+import { alturaRegistro } from "./altura-registro"
 import { SelectorDeSerie } from "./selector-de-serie"
 import { ControlDeValor, ReferenciasDeSerie } from "./controles-serie"
 import { marcaDeSerie, proximoEjercicio, registroEnDosColumnas, serieGuiada } from "./guia-series"
@@ -135,6 +136,7 @@ export function RegistroGuiado({
   const ventana = useWindowDimensions()
   const { height } = ventana
   const doble = registroEnDosColumnas(ventana)
+  const espacio = alturaRegistro(ventana)
   const [elegida, elegir] = useState<string | null>(serieInicial ?? null)
   const [detalle, abrir] = useState<"marcas" | "opciones" | null>(null)
   const [sinFoto, mostrarContexto] = useState(false)
@@ -346,7 +348,7 @@ export function RegistroGuiado({
         </Pressable>
       ) : (
         <>
-          <View style={s.valores}>
+          <View style={[s.valores, espacio !== "normal" && s.pegados]}>
             {conPeso && (
               <ControlDeValor
                 ejercicio={ejercicio}
@@ -432,7 +434,12 @@ export function RegistroGuiado({
       <ScrollView
         keyboardShouldPersistTaps="handled"
         automaticallyAdjustKeyboardInsets
-        contentContainerStyle={[s.contenido, height < 720 && s.estrecha, doble && s.dosColumnas]}
+        contentContainerStyle={[
+          s.contenido,
+          (height < 720 || espacio !== "normal") && s.estrecha,
+          espacio !== "normal" && height < 696 && s.pegados,
+          doble && s.dosColumnas,
+        ]}
         scrollEventThrottle={64}
         onScroll={(evento) => {
           const oculto = evento.nativeEvent.contentOffset.y > Math.min(190, height * 0.19)
@@ -541,6 +548,7 @@ const useEstilos = crearEstilos(({ tema, tipo }) =>
     raiz: { flex: 1 },
     contenido: { gap: 10, paddingHorizontal: 22, paddingBottom: 12 },
     estrecha: { gap: 5 },
+    pegados: { gap: 2 },
     dosColumnas: { flexDirection: "row", gap: 22, paddingHorizontal: 14, paddingBottom: 6 },
     ladoEjercicio: { flex: 1, minWidth: 0, gap: 5, paddingHorizontal: 8 },
     ladoSerie: { flex: 1.2, minWidth: 0, gap: 4 },

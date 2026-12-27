@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from "react"
-import { Platform, StyleSheet, Text, View } from "react-native"
+import { Platform, StyleSheet, Text, View, useWindowDimensions } from "react-native"
 import { Aparicion } from "../../componentes/aparicion"
 import { Icono } from "../../componentes/iconos"
 import { Pulsable } from "../../componentes/pulsable"
+import { alturaRegistro } from "./altura-registro"
 import { crearEstilos, marca } from "../../tema"
 
 type Estado = "sinRed" | "comprobando" | "listo" | "pendiente" | "oculto"
@@ -16,6 +17,7 @@ export function ConexionRegistro({
   reintentar: () => void
 }): React.JSX.Element | null {
   const s = useEstilos()
+  const corta = alturaRegistro(useWindowDimensions()) === "minima"
   const huboCorte = useRef(false)
   const [recuperado, mostrar] = useState(false)
   useEffect(() => {
@@ -42,13 +44,13 @@ export function ConexionRegistro({
           accessibilityLiveRegion="polite"
           accessibilityHint="Sincroniza los cambios sin terminar el entrenamiento"
           onPress={reintentar}
-          style={s.aviso}
+          style={[s.aviso, corta && s.apilado]}
         >
-          <View style={s.copia}>
-            <Text style={s.titulo}>Sin conexión</Text>
-            <Text style={s.detalle}>Guardado aquí</Text>
+          <View style={[s.copia, corta && s.copiaCorta]}>
+            <Text style={[s.titulo, corta && s.corto]}>Sin conexión</Text>
+            <Text style={[s.detalle, corta && s.corto]}>Guardado aquí</Text>
           </View>
-          <Text style={s.accion}>Reintentar</Text>
+          <Text style={[s.accion, corta && s.corto]}>Reintentar</Text>
         </Pulsable>
       </Aparicion>
     )
@@ -56,14 +58,16 @@ export function ConexionRegistro({
   if (!ocupado && (!recuperado || estado !== "listo")) return null
   return (
     <Aparicion key={estado} style={s.lugar}>
-      <View style={s.estado} accessible accessibilityLiveRegion="polite">
-        <Icono
-          nombre={ocupado ? "reloj" : "hecho"}
-          color={ocupado ? marca.luz : "#8FE3B2"}
-          tamano={18}
-        />
-        <Text style={[s.titulo, !ocupado && s.correcto]}>
-          {ocupado ? "Sincronizando…" : "Sincronizado"}
+      <View style={[s.estado, corta && s.estadoCorto]} accessible accessibilityLiveRegion="polite">
+        {!corta && (
+          <Icono
+            nombre={ocupado ? "reloj" : "hecho"}
+            color={ocupado ? marca.luz : "#8FE3B2"}
+            tamano={18}
+          />
+        )}
+        <Text style={[s.titulo, !ocupado && s.correcto, corta && s.corto]}>
+          {ocupado ? (corta ? "Guardando…" : "Sincronizando…") : "Sincronizado"}
         </Text>
       </View>
     </Aparicion>
@@ -84,6 +88,17 @@ const useEstilos = crearEstilos(({ tema }) =>
       borderColor: "rgba(245,208,117,0.50)",
     },
     copia: { flexShrink: 1, paddingVertical: 5 },
+    apilado: {
+      flexDirection: "column",
+      gap: 0,
+      paddingHorizontal: 3,
+      paddingVertical: 3,
+      borderRadius: 10,
+      justifyContent: "center",
+    },
+    copiaCorta: { paddingVertical: 0, alignItems: "center" },
+    corto: { fontSize: 12, lineHeight: 15, textAlign: "center" },
+    estadoCorto: { paddingHorizontal: 4, minHeight: 32 },
     titulo: { fontFamily: tema.fuenteBoton, fontSize: 13, lineHeight: 17, color: "#FFFFFF" },
     detalle: { fontFamily: tema.fuenteSemi, fontSize: 12, lineHeight: 15, color: "#D6D6D9" },
     accion: { fontFamily: tema.fuenteBoton, fontSize: 13, color: marca.luz },
