@@ -12,6 +12,7 @@ import {
   MedidaSchema,
   PaginaMedidasSchema,
   PaginaPruebasSchema,
+  PREFERENCIA_FUERZA_RIR,
   ProgresionFuerzaSchema,
   PruebaFisicaSchema,
   RegistrarMedidaSchema,
@@ -139,7 +140,7 @@ export function crearApiSeguimiento(pedir: PeticionAutenticada): ApiSeguimiento 
       pedir(
         `/entrenamiento/clientes/${encodeURIComponent(clienteId)}/fuerza`,
         ProgresionFuerzaSchema,
-        { signal },
+        { signal, headers: { Prefer: PREFERENCIA_FUERZA_RIR } },
       ),
     consentimiento: (clienteId) =>
       pedir(`${base(clienteId)}/consentimiento`, EstadoConsentimientoSchema),

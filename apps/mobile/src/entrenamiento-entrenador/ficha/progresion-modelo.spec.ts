@@ -63,6 +63,13 @@ it("el empate del mismo día conserva el RIR de la primera sesión cronológica 
     historial,
   )[0]
   expect(conRirDelHistorial(semana, historial)?.rir).toBe(1)
+  for (const rir of [0, 5, null]) {
+    const recibida = semanasDeFuerza(
+      [{ fecha: "2026-10-26", pesoKg: 60, repeticiones: 10, estimado: 80, rir }],
+      historial,
+    )[0]
+    expect(conRirDelHistorial(recibida, historial)?.rir).toBe(rir)
+  }
 })
 
 it("separa cada ejercicio, conserva omitidas, RIR nulo y unidades originales y ordena por fecha de agenda", () => {

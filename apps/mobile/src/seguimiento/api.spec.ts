@@ -382,6 +382,7 @@ describe("cancelación de historiales", () => {
     const fuente = api(pedir)
     await fuente.medidas(CLIENTE, signal)
     await fuente.fuerza(CLIENTE, signal)
+    expect(pedir.mock.calls[2]?.[2]?.headers).toEqual({ Prefer: "fuerza-con-rir" })
     expect(pedir.mock.calls.map((c) => c[2]?.signal)).toEqual([signal, signal, signal])
   })
 })

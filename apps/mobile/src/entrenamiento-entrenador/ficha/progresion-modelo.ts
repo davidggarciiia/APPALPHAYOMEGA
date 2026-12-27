@@ -108,7 +108,10 @@ export function conRirDelHistorial(
   historial: SesionDelEjercicio[],
 ): SerieRegistradaRepeticiones | null {
   if (!semana) return null
-  if (historial.some((s) => s.series.includes(semana.serie))) return semana.serie
+  // Un nulo explícito también pertenece a esta marca. Solo el formato
+  // anterior, sin el campo, necesita buscar por fecha, kilos y repeticiones.
+  if (semana.serie.rir !== undefined || historial.some((s) => s.series.includes(semana.serie)))
+    return semana.serie
   const encontrada = mejorSerieDeSemana(
     historial
       .filter((s) => s.fecha === semana.fecha)
@@ -139,13 +142,22 @@ export function semanasDeFuerza(
         hecha: true,
         pesoKg: p.pesoKg,
         repeticiones: p.repeticiones,
+        ...(p.rir !== undefined ? { rir: p.rir } : {}),
       },
     ],
   }))
   sesiones.push(...historial)
-  return [...new Set(sesiones.map((p) => lunesDeSemana(p.fecha)))].sort().flatMap((semana) => {
-    const serie = mejorSerieDeSemana(sesiones, semana)
-    const sesion = serie && sesiones.find((s) => s.series.includes(serie))
+  const porSemana = new Map<string, SesionDeProgresion[]>()
+  for (const sesion of sesiones) {
+    const lunes = lunesDeSemana(sesion.fecha)
+    const grupo = porSemana.get(lunes)
+    if (grupo) grupo.push(sesion)
+    else porSemana.set(lunes, [sesion])
+  }
+  return [...porSemana.keys()].sort().flatMap((semana) => {
+    const grupo = porSemana.get(semana)!
+    const serie = mejorSerieDeSemana(grupo, semana)
+    const sesion = serie && grupo.find((s) => s.series.includes(serie))
     return sesion && serie
       ? [{ semana, fecha: sesion.fecha, serie, estimado: estimar1RM(serie)! }]
       : []
