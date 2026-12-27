@@ -45,8 +45,10 @@ export function PantallaDeFormulario({
   children,
   acceso = false,
   sinTarjeta = false,
+  pie,
 }: {
   children: ReactNode
+  pie?: ReactNode
   acceso?: boolean
   sinTarjeta?: boolean
 }): React.JSX.Element {
@@ -89,6 +91,7 @@ export function PantallaDeFormulario({
             </SubirFormulario.Provider>
           </View>
         </ScrollView>
+        {pie}
       </KeyboardAvoidingView>
     </SafeAreaView>
   )

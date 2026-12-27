@@ -1,14 +1,16 @@
-import { useState } from "react"
-import { Text, View, ScrollView, StyleSheet } from "react-native"
+import { memo, useState } from "react"
+import { Text, View, StyleSheet } from "react-native"
 import { randomUUID } from "expo-crypto"
 import type { ApiDeCatalogo } from "../catalogo-ejercicios/api"
+import { FlechaDesplegable } from "../componentes/flecha-desplegable"
 import { Pulsable } from "../componentes/pulsable"
 import { crearEstilos, radio } from "../tema"
 import { nuevaSesion, type SesionEditable } from "./editor-modelo"
 import { copiarSesion, diaParaCopia, nombreDeCopia } from "./reutilizar-rutina"
+import { SelectorSesion } from "./selector-sesion"
 import { EditorSesion } from "./editor-sesion"
 
-export function EditorPatron({
+export const EditorPatron = memo(function EditorPatron({
   sesiones,
   cambiar,
   catalogo,
@@ -19,6 +21,8 @@ export function EditorPatron({
 }): React.JSX.Element {
   const s = useEstilos()
   const [indice, setIndice] = useState(0)
+  const [abierta, editarDatos] = useState(false)
+  const mostrarDatos = sesiones.length === 1 || abierta
   const [retirada, recordar] = useState<{ sesion: SesionEditable; indice: number } | null>(null)
   const seleccion = Math.min(indice, sesiones.length - 1)
   const sesion = sesiones[seleccion]!
@@ -32,41 +36,33 @@ export function EditorPatron({
     if (duplicar) nueva.nombre = nombreDeCopia(sesion.nombre)
     cambiar([...sesiones, nueva])
     setIndice(sesiones.length)
+    editarDatos(true)
   }
   return (
     <View style={s.editor}>
       {sesiones.length > 1 && (
-        <Text style={s.cuenta} accessibilityLiveRegion="polite">
-          Sesión {seleccion + 1} de {sesiones.length}
-        </Text>
-      )}
-      {sesiones.length > 1 && (
-        <ScrollView
-          horizontal
-          showsHorizontalScrollIndicator={false}
-          keyboardShouldPersistTaps="handled"
-          contentContainerStyle={s.lista}
-        >
-          {sesiones.map((dia, i) => {
-            const activo = i === seleccion
-            const nombre = `Sesión ${i + 1}${dia.nombre ? ` · ${dia.nombre}` : ""}`
-            return (
-              <Pulsable
-                key={dia.id}
-                style={[s.opcion, activo && s.activa]}
-                accessibilityState={{ selected: activo }}
-                onPress={() => setIndice(i)}
-              >
-                <Text numberOfLines={1} style={[s.texto, activo && s.destacado]}>
-                  {nombre}
-                </Text>
-              </Pulsable>
-            )
-          })}
-        </ScrollView>
+        <SelectorSesion
+          sesiones={sesiones}
+          seleccion={seleccion}
+          elegir={setIndice}
+          editando={mostrarDatos}
+        />
       )}
       <View style={s.acciones}>
-        {sesiones.length === 1 && <Text style={s.cuenta}>Sesión 1</Text>}
+        {sesiones.length === 1 ? (
+          <Text style={s.cuenta}>Sesión 1</Text>
+        ) : (
+          <Pulsable
+            style={s.desplegar}
+            accessibilityLabel="Nombre y día de la sesión"
+            accessibilityState={{ expanded: abierta }}
+            aria-expanded={abierta}
+            onPress={() => editarDatos(!abierta)}
+          >
+            <Text style={s.enlace}>Nombre y día</Text>
+            <FlechaDesplegable abierta={abierta} />
+          </Pulsable>
+        )}
         {sesiones.length < 14 && (
           <>
             <Pulsable
@@ -85,19 +81,6 @@ export function EditorPatron({
             </Pulsable>
           </>
         )}
-        {sesiones.length > 1 && (
-          <Pulsable
-            style={s.accion}
-            accessibilityLabel="Quitar esta sesión del plan"
-            onPress={() => {
-              recordar({ sesion, indice: seleccion })
-              cambiar(sesiones.filter((_, i) => i !== seleccion))
-              setIndice(Math.max(0, seleccion - 1))
-            }}
-          >
-            <Text style={s.quitar}>Quitar</Text>
-          </Pulsable>
-        )}
       </View>
       {retirada && sesiones.length < 14 && (
         <View style={s.aviso}>
@@ -111,6 +94,7 @@ export function EditorPatron({
               copia.splice(posicion, 0, retirada.sesion)
               cambiar(copia)
               setIndice(posicion)
+              editarDatos(true)
               recordar(null)
             }}
           >
@@ -118,27 +102,38 @@ export function EditorPatron({
           </Pulsable>
         </View>
       )}
-      <EditorSesion key={sesion.id} valor={sesion} cambiar={editar} catalogo={catalogo} />
+      <EditorSesion
+        key={sesion.id}
+        valor={sesion}
+        cambiar={editar}
+        catalogo={catalogo}
+        mostrarDatos={mostrarDatos}
+        pieDatos={
+          sesiones.length > 1 && mostrarDatos ? (
+            <Pulsable
+              style={[s.accion, { alignSelf: "flex-start" }]}
+              accessibilityLabel="Quitar esta sesión del plan"
+              onPress={() => {
+                recordar({ sesion, indice: seleccion })
+                cambiar(sesiones.filter((_, i) => i !== seleccion))
+                setIndice(Math.max(0, seleccion - 1))
+              }}
+            >
+              <Text style={s.quitar}>Quitar esta sesión</Text>
+            </Pulsable>
+          ) : undefined
+        }
+      />
     </View>
   )
-}
+})
 
 const useEstilos = crearEstilos(({ tema, tipo }) =>
   StyleSheet.create({
     editor: { gap: 4 },
-    cuenta: { ...tipo.secundario },
-    lista: { gap: 8 },
-    opcion: {
-      maxWidth: 208,
-      borderWidth: 1,
-      borderRadius: radio.pastilla,
-      borderColor: tema.borde,
-      paddingHorizontal: 14,
-      justifyContent: "center",
-    },
-    activa: { backgroundColor: tema.boton, borderColor: tema.boton },
+    desplegar: { flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 3 },
+    cuenta: { ...tipo.secundario, color: tema.textoTenue },
     texto: { fontFamily: tema.fuenteSemi, color: tema.texto, fontSize: 14, flexShrink: 1 },
-    destacado: { color: tema.sobreAcento },
     acciones: {
       flexDirection: "row",
       alignItems: "center",

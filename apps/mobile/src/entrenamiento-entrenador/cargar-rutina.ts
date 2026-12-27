@@ -52,7 +52,8 @@ export async function fichasDelPatron(
 export async function cargarRutina(
   patron: PatronRutina,
   catalogo: ApiDeCatalogo,
+  signal?: AbortSignal,
 ): Promise<{ sesiones: SesionEditable[]; retirados: string[] }> {
-  const { nombres, retirados, fichas } = await fichasDelPatron(patron, catalogo)
+  const { nombres, retirados, fichas } = await fichasDelPatron(patron, catalogo, {}, signal)
   return { sesiones: patron.sesiones.map((s) => desdeSesion(s, nombres, fichas)), retirados }
 }

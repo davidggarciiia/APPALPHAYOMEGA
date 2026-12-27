@@ -1,9 +1,18 @@
 import Animated from "react-native-reanimated"
 import { useOrdenAnimado } from "../componentes/orden-animado"
-import { useMemo, useState } from "react"
+import {
+  memo,
+  useRef,
+  useLayoutEffect,
+  useCallback,
+  useMemo,
+  useState,
+  type ReactNode,
+} from "react"
 import { Text, View, StyleSheet, useWindowDimensions, Keyboard, Platform } from "react-native"
 import type { ApiDeCatalogo } from "../catalogo-ejercicios/api"
 import { MiniaturaEjercicio } from "../catalogo-ejercicios/miniatura-ejercicio"
+import { Aparicion } from "../componentes/aparicion"
 import { Campo } from "../componentes/formulario"
 import { Hoja } from "../componentes/hoja"
 import { Icono } from "../componentes/iconos"
@@ -16,7 +25,7 @@ import { resumenDeEjercicio, revisarEjercicio } from "./resumen-prescripcion"
 
 const DIAS = ["Lunes", "Martes", "Miércoles", "Jueves", "Viernes", "Sábado", "Domingo"] as const
 
-function DiaDeSesion({
+const DiaDeSesion = memo(function DiaDeSesion({
   valor,
   cambiar,
 }: {
@@ -60,7 +69,7 @@ function DiaDeSesion({
       </View>
     </View>
   )
-}
+})
 
 const useDia = crearEstilos(({ tema }) =>
   StyleSheet.create({
@@ -97,22 +106,20 @@ const useDia = crearEstilos(({ tema }) =>
   }),
 )
 
-function FilaEjercicio({
+const FilaEjercicio = memo(function FilaEjercicio({
   ejercicio,
   indice,
   total,
   abrir,
-  ordenar,
   orden,
   mover,
 }: {
   ejercicio: EjercicioEditable
   indice: number
   total: number
-  abrir: () => void
-  ordenar: boolean
-  orden: ReturnType<typeof useOrdenAnimado>
-  mover: (direccion: -1 | 1) => void
+  abrir: (id: string) => void
+  orden?: ReturnType<typeof useOrdenAnimado>
+  mover?: (direccion: -1 | 1) => void
 }): React.JSX.Element {
   const { tema } = useTema()
   const s = useEstilos()
@@ -132,7 +139,7 @@ function FilaEjercicio({
       </View>
     </>
   )
-  if (ordenar) {
+  if (orden && mover) {
     return (
       <Animated.View
         style={[s.fila, s.modoOrden, orden.frente(ejercicio.id)]}
@@ -173,27 +180,40 @@ function FilaEjercicio({
           ? undefined
           : "Editar " + numero + ". " + ejercicio.nombre + ", " + resumen
       }
-      onPress={abrir}
+      onPress={() => abrir(ejercicio.id)}
     >
       {contenido}
       <Icono nombre="adelante" color={tema.textoTenue} tamano={19} />
     </Pulsable>
   )
-}
+})
 
 export function EditorSesion({
   valor,
   cambiar,
   mostrarDia = true,
+  mostrarDatos = true,
+  pieDatos,
   catalogo,
 }: {
   valor: SesionEditable
   cambiar: (sesion: SesionEditable) => void
   mostrarDia?: boolean
+  mostrarDatos?: boolean
+  pieDatos?: ReactNode
   catalogo?: ApiDeCatalogo
 }): React.JSX.Element {
   const s = useEstilos()
   const [id, elegir] = useState<string | null>(null)
+  // Los siete días conservan la misma acción al escribir en el nombre.
+  const ultima = useRef({ valor, cambiar })
+  useLayoutEffect(() => {
+    ultima.current = { valor, cambiar }
+  }, [valor, cambiar])
+  const cambiarDia = useCallback((diaSemana: number) => {
+    const actual = ultima.current
+    actual.cambiar({ ...actual.valor, diaSemana })
+  }, [])
   const [ordenar, reordenar] = useState(false)
   const [retirado, guardar] = useState<{ ejercicio: EjercicioEditable; indice: number } | null>(
     null,
@@ -203,6 +223,10 @@ export function EditorSesion({
   const cuantos = valor.ejercicios.length
   const verOrden = cuantos > 1 && ordenar
   const orden = useOrdenAnimado(verOrden)
+  const abrir = useCallback((id: string) => {
+    Keyboard.dismiss()
+    elegir(id)
+  }, [])
   function quitar(ejercicio: EjercicioEditable): void {
     guardar({ ejercicio, indice })
     elegir(null)
@@ -217,20 +241,20 @@ export function EditorSesion({
   }
   return (
     <View style={s.editor}>
-      <View>
-        <Campo
-          etiqueta="Nombre de sesión"
-          value={valor.nombre}
-          onChangeText={(nombre) => cambiar({ ...valor, nombre })}
-          maxLength={120}
-          placeholder="Ej. Tren superior"
-        />
-      </View>
-      {mostrarDia && (
-        <DiaDeSesion
-          valor={valor.diaSemana}
-          cambiar={(diaSemana) => cambiar({ ...valor, diaSemana })}
-        />
+      {mostrarDatos && (
+        <Aparicion style={s.datosSesion}>
+          <View>
+            <Campo
+              etiqueta="Nombre de sesión"
+              value={valor.nombre}
+              onChangeText={(nombre) => cambiar({ ...valor, nombre })}
+              maxLength={120}
+              placeholder="Ej. Tren superior"
+            />
+          </View>
+          {mostrarDia && <DiaDeSesion valor={valor.diaSemana} cambiar={cambiarDia} />}
+          {pieDatos}
+        </Aparicion>
       )}
       {cuantos > 0 && (
         <View>
@@ -254,13 +278,13 @@ export function EditorSesion({
               ejercicio={ejercicio}
               indice={i}
               total={cuantos}
-              ordenar={verOrden}
-              orden={orden}
-              abrir={() => {
-                Keyboard.dismiss()
-                elegir(ejercicio.id)
-              }}
-              mover={(direccion) => cambiar(moverEjercicio(valor, i, direccion))}
+              abrir={abrir}
+              {...(verOrden
+                ? {
+                    orden,
+                    mover: (direccion: -1 | 1) => cambiar(moverEjercicio(valor, i, direccion)),
+                  }
+                : {})}
             />
           ))}
         </View>
@@ -308,6 +332,7 @@ export function EditorSesion({
 const useEstilos = crearEstilos(({ tema, tipo }) =>
   StyleSheet.create({
     editor: { gap: 14 },
+    datosSesion: { gap: 10 },
     contenido: {
       flex: 1,
       minHeight: 0,

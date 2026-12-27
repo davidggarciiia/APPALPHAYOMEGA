@@ -132,6 +132,16 @@ it.each(["/", "/cartera"])(
   },
 )
 
+it.each([
+  ["/rutinas", "Mis rutinas"],
+  ["/rutinas/nueva", "Nueva rutina"],
+  ["/rutinas/123", "Editar rutina"],
+])("distingue la lista y el editor en %s", async (ruta, titulo) => {
+  jest.mocked(usePathname).mockReturnValue(ruta)
+  await render(<Pantalla />)
+  expect(screen.getByRole("header", { name: titulo })).toBeOnTheScreen()
+})
+
 it("reserva la cabecera de Notificaciones para volver y su título en móvil", async () => {
   jest.mocked(usePathname).mockReturnValue("/notificaciones")
   await render(<Pantalla />)

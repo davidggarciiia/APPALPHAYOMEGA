@@ -55,6 +55,8 @@ const titulosDeFicha: Record<string, string> = {
 }
 function tituloDeRuta(ruta: string, principal: string): string | undefined {
   if (ruta === "/cliente/nuevo") return "Alta"
+  if (ruta === "/rutinas/nueva") return "Nueva rutina"
+  if (ruta.startsWith("/rutinas/")) return "Editar rutina"
   if (principal !== "entrenador") return titulos[principal]
   const [, grupo, , apartado] = ruta.split("/").filter(Boolean)
   if (grupo === "fotos") return "Fotos de progreso"
@@ -324,7 +326,12 @@ export function Armazon({ children }: { children: ReactNode }): React.JSX.Elemen
                         <View style={s.titulos}>
                           <Text
                             accessibilityRole="header"
-                            style={[s.titulo, width < 360 && s.tituloCompacto]}
+                            style={[
+                              s.titulo,
+                              width < 360 && s.tituloCompacto,
+                              !enPrincipal && width < 415 && s.tituloInterior,
+                              !enPrincipal && width < 356 && s.tituloInteriorEstrecho,
+                            ]}
                             numberOfLines={2}
                           >
                             {titulo}
@@ -403,6 +410,8 @@ const useEstilos = crearEstilos(({ fondoDeMarca, tema, tipo }) =>
       color: tema.texto,
     },
     tituloCompacto: { fontSize: 29, lineHeight: 34 },
+    tituloInterior: { fontSize: 29, lineHeight: 34 },
+    tituloInteriorEstrecho: { fontSize: 22, lineHeight: 28 },
     aviso: { color: tema.aviso, fontFamily: tema.fuenteSemi, fontSize: 13 },
     avatar: {
       width: 44,

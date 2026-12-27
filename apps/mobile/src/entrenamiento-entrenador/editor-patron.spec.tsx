@@ -43,7 +43,7 @@ it("la plantilla se abre sin pedir el catálogo y conserva el origen de cada sel
   await screen.findByRole("button", { name: "Añadir Remo" })
   expect(screen.queryByText("Ya en la sesión")).toBeNull()
   await pulsar("Cerrar")
-  await pulsar("Sesión 1")
+  await pulsar("Sesión anterior")
   await pulsar("Añadir ejercicios")
   expect(await screen.findByText("Ya en la sesión")).toBeOnTheScreen()
   await pulsar("Cerrar")
@@ -84,7 +84,8 @@ it("duplica una sesión a un día libre y recupera una retirada sin perder los d
   await fireEvent.changeText(screen.getByLabelText("Nombre de sesión"), "Tirón adaptado")
   await fireEvent.press(screen.getByRole("button", { name: "Deshacer retirada de sesión" }))
   expect(screen.getByLabelText("Nombre de sesión")).toHaveDisplayValue("Tirón (copia)")
-  await fireEvent.press(screen.getByRole("button", { name: "Sesión 1 · Tirón adaptado" }))
+  await pulsar(/^Sesión 2 de 2/)
+  await pulsar(/^Sesión 1 · Tirón adaptado/)
   expect(screen.getByLabelText("Nombre de sesión")).toHaveDisplayValue("Tirón adaptado")
 })
 
@@ -117,4 +118,31 @@ it("ordena dos apariciones de la misma ficha sin intercambiar sus objetivos", as
   await pulsar("Terminar orden")
   expect(screen.getByRole("button", { name: /^Editar 1\. Remo, 1 × 12 rep/ })).toBeOnTheScreen()
   expect(screen.getByRole("button", { name: /^Editar 2\. Remo, 1 × 8 rep/ })).toBeOnTheScreen()
+})
+
+it("permite ir a la sesión 14 y distinguir dos sesiones con el mismo nombre y día", async () => {
+  function Extensa(): React.JSX.Element {
+    const [sesiones, cambiar] = useState(() =>
+      Array.from({ length: 14 }, (_, i) => ({
+        ...nuevaSesion(),
+        nombre: "Tren superior",
+        diaSemana: (i % 7) + 1,
+      })),
+    )
+    return <EditorPatron sesiones={sesiones} cambiar={cambiar} catalogo={catalogo} />
+  }
+  await render(<Extensa />)
+  expect(screen.getByRole("button", { name: "Sesión anterior" })).toBeDisabled()
+  expect(screen.queryByRole("button", { name: "Duplicar sesión" })).toBeNull()
+  await pulsar(/^Sesión 1 de 14/)
+  expect(screen.getByRole("button", { name: /^Sesión 1 · Tren superior. Lunes/ })).toBeSelected()
+  await pulsar(/^Sesión 14 · Tren superior. Domingo/)
+  expect(screen.queryByLabelText("Nombre de sesión")).toBeNull()
+  await pulsar("Nombre y día de la sesión")
+  expect(screen.getByRole("button", { name: "Sesión siguiente" })).toBeDisabled()
+  await fireEvent.changeText(screen.getByLabelText("Nombre de sesión"), "Último día")
+  await pulsar("Sesión anterior")
+  expect(screen.getByLabelText("Nombre de sesión")).toHaveDisplayValue("Tren superior")
+  await pulsar("Sesión siguiente")
+  expect(screen.getByLabelText("Nombre de sesión")).toHaveDisplayValue("Último día")
 })
