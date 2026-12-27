@@ -21,7 +21,7 @@ export async function leerResumenMedidas(
       if (!rutaAnterior(causa, signal)) throw causa
     }
   }
-  const { medidas } = await api.medidas(clienteId)
+  const { medidas } = await api.medidas(clienteId, signal)
   const pesos = medidas.filter((m) => m.pesoKg !== null)
   return {
     hayMedidas: medidas.length > 0,
@@ -43,7 +43,7 @@ export async function leerCinturaDia(
       if (!rutaAnterior(causa, signal)) throw causa
     }
   }
-  const { medidas } = await api.medidas(clienteId)
+  const { medidas } = await api.medidas(clienteId, signal)
   for (let i = medidas.length - 1; i >= 0; i--) {
     const medida = medidas[i]!
     if (medida.fecha === fecha && medida.cinturaCm !== null) return medida.cinturaCm

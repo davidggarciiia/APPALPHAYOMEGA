@@ -26,12 +26,17 @@ export async function historicoCompleto<
   pedirPagina: (cursor: string | undefined) => Promise<P>,
   filasDe: (pagina: P) => readonly F[],
   orden: (a: F, b: F) => number,
+  signal?: AbortSignal,
 ): Promise<{ primera: P; filas: F[] }> {
   const porId = new Map<string, F>()
   const cursores = new Set<string>()
+  // La respuesta puede llegar aunque ya se haya cerrado la pantalla.
+  // Evitar arrancar otra página y nunca devolver un histórico a medias.
+  if (signal?.aborted) throw new Error("Petición cancelada")
   const primera = await pedirPagina(undefined)
   let pagina = primera
   for (;;) {
+    if (signal?.aborted) throw new Error("Petición cancelada")
     const filas = filasDe(pagina)
     // Si una fila se repitiera, gana la de la página más reciente.
     for (const fila of filas) if (!porId.has(fila.id)) porId.set(fila.id, fila)

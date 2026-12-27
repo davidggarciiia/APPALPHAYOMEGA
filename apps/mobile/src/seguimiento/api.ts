@@ -49,16 +49,16 @@ export type ApiSeguimiento = {
   resumenMedidas?: (clienteId: string, signal?: AbortSignal) => Promise<ResumenMedidas>
   cinturaDia?: (clienteId: string, fecha: string, signal?: AbortSignal) => Promise<CinturaDia>
   /** Todas las medidas, de la más antigua a la más reciente; rechaza si falta alguna página. */
-  medidas: (clienteId: string) => Promise<ListadoMedidas>
+  medidas: (clienteId: string, signal?: AbortSignal) => Promise<ListadoMedidas>
   registrarMedida: (clienteId: string, datos: RegistrarMedida) => Promise<Medida>
   /** Borra una medida que tomó el propio cliente; lo ajeno o ya borrado responde 404. */
   borrarMedida: (clienteId: string, medidaId: string) => Promise<Medida>
   /** Todas las pruebas, por nombre y fecha; rechaza si falta alguna página. */
-  pruebas: (clienteId: string) => Promise<ListadoPruebas>
+  pruebas: (clienteId: string, signal?: AbortSignal) => Promise<ListadoPruebas>
   registrarPrueba: (clienteId: string, datos: RegistrarPrueba) => Promise<PruebaFisica>
   /** Igual que `borrarMedida`, para una prueba que anotó el propio cliente. */
   borrarPrueba: (clienteId: string, pruebaId: string) => Promise<PruebaFisica>
-  fuerza: (clienteId: string) => Promise<ProgresionFuerza>
+  fuerza: (clienteId: string, signal?: AbortSignal) => Promise<ProgresionFuerza>
   /** Consentimiento de datos de salud del cliente; solo lectura para su equipo. */
   consentimiento: (clienteId: string) => Promise<EstadoConsentimiento>
 }
@@ -99,11 +99,12 @@ export function crearApiSeguimiento(pedir: PeticionAutenticada): ApiSeguimiento 
       pedir(`${base(clienteId)}/medidas/cintura/${encodeURIComponent(fecha)}`, CinturaDiaSchema, {
         signal,
       }),
-    medidas: async (clienteId) => {
+    medidas: async (clienteId, signal) => {
       const { primera, filas } = await historicoCompleto(
-        (cursor) => pedir(pagina(clienteId, "medidas", cursor), PaginaMedidasSchema),
+        (cursor) => pedir(pagina(clienteId, "medidas", cursor), PaginaMedidasSchema, { signal }),
         (leida) => leida.medidas,
         ordenMedidas,
+        signal,
       )
       return { medidas: filas, fechaNacimiento: primera.fechaNacimiento }
     },
@@ -116,11 +117,12 @@ export function crearApiSeguimiento(pedir: PeticionAutenticada): ApiSeguimiento 
       pedir(`${base(clienteId)}/medidas/${encodeURIComponent(medidaId)}`, MedidaSchema, {
         method: "DELETE",
       }),
-    pruebas: async (clienteId) => {
+    pruebas: async (clienteId, signal) => {
       const { filas } = await historicoCompleto(
-        (cursor) => pedir(pagina(clienteId, "pruebas", cursor), PaginaPruebasSchema),
+        (cursor) => pedir(pagina(clienteId, "pruebas", cursor), PaginaPruebasSchema, { signal }),
         (leida) => leida.pruebas,
         ordenPruebas,
+        signal,
       )
       return { pruebas: filas }
     },
@@ -133,10 +135,11 @@ export function crearApiSeguimiento(pedir: PeticionAutenticada): ApiSeguimiento 
       pedir(`${base(clienteId)}/pruebas/${encodeURIComponent(pruebaId)}`, PruebaFisicaSchema, {
         method: "DELETE",
       }),
-    fuerza: (clienteId) =>
+    fuerza: (clienteId, signal) =>
       pedir(
         `/entrenamiento/clientes/${encodeURIComponent(clienteId)}/fuerza`,
         ProgresionFuerzaSchema,
+        { signal },
       ),
     consentimiento: (clienteId) =>
       pedir(`${base(clienteId)}/consentimiento`, EstadoConsentimientoSchema),

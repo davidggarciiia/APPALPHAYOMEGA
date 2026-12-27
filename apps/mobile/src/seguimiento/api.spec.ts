@@ -138,11 +138,13 @@ describe("histórico completo de medidas y pruebas", () => {
       1,
       `${RUTA}/medidas/pagina?limite=500`,
       PaginaMedidasSchema,
+      { signal: undefined },
     )
     expect(pedir).toHaveBeenNthCalledWith(
       2,
       `${RUTA}/medidas/pagina?limite=500&cursor=${CURSOR}`,
       PaginaMedidasSchema,
+      { signal: undefined },
     )
     // El formato anterior, sin campos de paginación.
     expect(Object.keys(resultado).sort()).toEqual(["fechaNacimiento", "medidas"])
@@ -167,11 +169,13 @@ describe("histórico completo de medidas y pruebas", () => {
       1,
       `${RUTA}/pruebas/pagina?limite=500`,
       PaginaPruebasSchema,
+      { signal: undefined },
     )
     expect(pedir).toHaveBeenNthCalledWith(
       2,
       `${RUTA}/pruebas/pagina?limite=500&cursor=${CURSOR}`,
       PaginaPruebasSchema,
+      { signal: undefined },
     )
     expect(Object.keys(resultado)).toEqual(["pruebas"])
     const esperadas = ["Flexiones", "Plancha", "Sentadilla"].flatMap((nombre) =>
@@ -200,6 +204,7 @@ describe("histórico completo de medidas y pruebas", () => {
       2,
       `${RUTA}/medidas/pagina?limite=500&cursor=a%2Fb%2Bc%3D`,
       PaginaMedidasSchema,
+      { signal: undefined },
     )
   })
 
@@ -341,4 +346,42 @@ it("propaga la señal de salida también a los días", async () => {
     expect.anything(),
     { signal },
   )
+})
+
+describe("cancelación de historiales", () => {
+  it.each(["medidas", "pruebas"] as const)(
+    "deja de pedir páginas de %s al salir, aunque llegue la anterior",
+    async (tipo) => {
+      const control = new AbortController()
+      const pedir = pedirEnOrden(
+        tipo === "medidas"
+          ? [paginaMedidas(medidas(1), CURSOR), paginaMedidas([], null)]
+          : [paginaPruebas(pruebas(1), CURSOR), paginaPruebas([], null)],
+      )
+      const carga = api(pedir)[tipo](CLIENTE, control.signal)
+      control.abort()
+      await expect(carga).rejects.toThrow()
+      expect(pedir).toHaveBeenCalledTimes(1)
+      expect(pedir.mock.calls[0]?.[2]?.signal).toBe(control.signal)
+    },
+  )
+  it("no inicia páginas para una pantalla ya cerrada", async () => {
+    const control = new AbortController()
+    control.abort()
+    const pedir = pedirEnOrden([paginaMedidas([], null)])
+    await expect(api(pedir).medidas(CLIENTE, control.signal)).rejects.toThrow()
+    expect(pedir).not.toHaveBeenCalled()
+  })
+  it("una misma señal viaja hasta la última página y el histórico de fuerza", async () => {
+    const { signal } = new AbortController()
+    const pedir = pedirEnOrden([
+      paginaMedidas(medidas(1), CURSOR),
+      paginaMedidas([], null),
+      { ejercicios: [] },
+    ])
+    const fuente = api(pedir)
+    await fuente.medidas(CLIENTE, signal)
+    await fuente.fuerza(CLIENTE, signal)
+    expect(pedir.mock.calls.map((c) => c[2]?.signal)).toEqual([signal, signal, signal])
+  })
 })
