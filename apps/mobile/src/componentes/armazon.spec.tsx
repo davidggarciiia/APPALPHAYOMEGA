@@ -101,8 +101,12 @@ it("ofrece los cuatro destinos del entrenador y selecciona Inicio solo en la ra�
   expect(screen.getByRole("tab", { name: "Inicio" }).props.accessibilityState).toEqual({
     selected: true,
   })
+
+  mockRouter.replace.mockClear()
   await fireEvent.press(screen.getByRole("tab", { name: "Inicio" }))
-  expect(mockRouter.replace).toHaveBeenCalledWith("/")
+  expect(mockRouter.replace).not.toHaveBeenCalled()
+  await fireEvent.press(screen.getByRole("tab", { name: "Clientes" }))
+  expect(mockRouter.replace).toHaveBeenCalledWith("/cartera")
 
   jest.mocked(usePathname).mockReturnValue("/cartera")
   await screen.rerender(<Pantalla />)
@@ -195,6 +199,7 @@ it.each([430, 1440])(
     expect(screen.getByDisplayValue("Plan sin publicar")).toBeOnTheScreen()
     await fireEvent.press(screen.getByRole("tab", { name: "Ejercicios" }))
     expect(mockRouter.replace).toHaveBeenCalledWith("/catalogo")
+    jest.mocked(usePathname).mockReturnValue("/catalogo")
     mockAncho = ancho
     await screen.rerender(<Pantalla />)
     expect(screen.getByDisplayValue("Plan sin publicar")).toBeOnTheScreen()
@@ -247,7 +252,25 @@ it.each(["/entrenador/fotos", "/entrenador/cliente/abc/fotos"])(
     expect(fotos).toBeSelected()
     expect(screen.queryByRole("button", { name: "Volver" })).toBeNull()
     expect(screen.queryByRole("header", { name: "Fotos de progreso" })).toBeNull()
+    mockRouter.replace.mockClear()
     await fireEvent.press(fotos)
-    expect(mockRouter.replace).toHaveBeenCalledWith("/entrenador/fotos")
+    if (ruta === "/entrenador/fotos") expect(mockRouter.replace).not.toHaveBeenCalled()
+    else expect(mockRouter.replace).toHaveBeenCalledWith("/entrenador/fotos")
+  },
+)
+
+it.each([390, 1200])(
+  "conserva la búsqueda del catálogo si se pulsa dos veces la pestaña en %i",
+  async (ancho) => {
+    mockRouter.replace.mockClear()
+    jest.mocked(usePathname).mockReturnValue("/catalogo")
+    mockAncho = ancho
+    await render(<Pantalla />)
+    await fireEvent.changeText(screen.getByLabelText("Nombre del plan"), "press banca")
+    await fireEvent.press(screen.getByRole("tab", { name: "Ejercicios" }))
+    expect(mockRouter.replace).not.toHaveBeenCalled()
+    expect(screen.getByDisplayValue("press banca")).toBeOnTheScreen()
+    await fireEvent.press(screen.getByRole("tab", { name: "Clientes" }))
+    expect(mockRouter.replace).toHaveBeenCalledWith("/cartera")
   },
 )

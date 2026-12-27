@@ -7,6 +7,9 @@ import logotipo from "../../assets/logotipo.png"
 import { useSesion } from "../sesion"
 import { crearEstilos, marca, useTema } from "../tema"
 import { Icono, type NombreIcono } from "./iconos"
+import { useAbrirSeccion } from "./use-abrir-seccion"
+import { Aviso } from "./aviso"
+import { Pulsable } from "./pulsable"
 import { BarraPestanas } from "./barra-pestanas"
 import { BotonNotificaciones } from "../notificaciones/contexto"
 
@@ -80,6 +83,13 @@ export function Armazon({ children }: { children: ReactNode }): React.JSX.Elemen
   const router = useRouter()
   const puedeVolver = useCanGoBack()
   const { width } = useWindowDimensions()
+  const cuenta =
+    "usuario" in estado
+      ? JSON.stringify([estado.usuario.id, estado.usuario.rol, estado.fase])
+      : null
+  const { abrir, cargando, reintentar } = useAbrirSeccion(ruta, cuenta, (destino) =>
+    router.replace(destino),
+  )
   if (!("usuario" in estado)) return <>{children}</>
   const { usuario } = estado
   const principal = ruta.split("/").filter(Boolean)[0] ?? ""
@@ -116,7 +126,7 @@ export function Armazon({ children }: { children: ReactNode }): React.JSX.Elemen
         ? {
             nombre: "Ir al entrenamiento de hoy",
             etiqueta: "Hoy",
-            pulsar: () => router.replace("/"),
+            pulsar: () => abrir("/"),
           }
         : sesionHoy
           ? {
@@ -234,34 +244,38 @@ export function Armazon({ children }: { children: ReactNode }): React.JSX.Elemen
                   `/${principal}` === d.ruta ||
                   (enFotos && d.ruta === "/entrenador/fotos")
                 return (
-                  <Pressable
+                  <Pulsable
                     key={String(d.ruta)}
                     accessibilityRole="tab"
-                    accessibilityState={{ selected: activa }}
+                    accessibilityState={{
+                      selected: activa,
+                      ...(cargando === d.ruta && { busy: true }),
+                    }}
+                    aria-busy={cargando === d.ruta || undefined}
                     accessibilityLabel={d.nombre}
-                    onPress={() => router.replace(d.ruta)}
+                    onPress={() => abrir(d.ruta)}
                     style={[s.opcionMenu, activa && s.opcionMenuActiva]}
                   >
                     <Icono
-                      nombre={d.icono}
+                      nombre={cargando === d.ruta ? "reloj" : d.icono}
                       color={activa ? tema.acento : tema.textoTenue}
                       tamano={20}
                     />
                     <Text style={[s.textoMenu, activa && s.textoMenuActivo]}>{d.nombre}</Text>
-                  </Pressable>
+                  </Pulsable>
                 )
               })}
             </View>
-            <Pressable
+            <Pulsable
               style={[s.opcionMenu, s.cuenta, principal === "perfil" && s.opcionMenuActiva]}
               accessibilityRole="button"
               accessibilityLabel="Mi cuenta"
-              onPress={() => router.replace("/perfil")}
+              onPress={() => abrir("/perfil")}
             >
               <Text style={[s.textoMenu, principal === "perfil" && s.textoMenuActivo]}>
                 Mi cuenta
               </Text>
-            </Pressable>
+            </Pulsable>
           </SafeAreaView>
         )}
         <SafeAreaView edges={escritorio ? ["top", "right"] : []} style={s.principalEscritorio}>
@@ -323,7 +337,18 @@ export function Armazon({ children }: { children: ReactNode }): React.JSX.Elemen
               </>
             )}
           </SafeAreaView>
-          <View style={s.contenido}>{children}</View>
+          <View style={s.contenido}>
+            {children}
+            {reintentar && (
+              <View style={s.avisoSeccion}>
+                <Aviso
+                  tipo="error"
+                  mensaje="No se ha podido abrir la sección. Revisa la conexión."
+                  alReintentar={reintentar}
+                />
+              </View>
+            )}
+          </View>
           {!escritorio && (
             <SafeAreaView
               edges={["bottom", "left", "right"]}
@@ -335,7 +360,8 @@ export function Armazon({ children }: { children: ReactNode }): React.JSX.Elemen
                     destinos={destinos.map((d) => ({ ...d, clave: String(d.ruta) }))}
                     accion={accion}
                     activa={ruta}
-                    alCambiar={(clave) => router.replace(clave as Href)}
+                    cargando={cargando === null ? null : String(cargando)}
+                    alCambiar={(clave) => abrir(clave as Href)}
                   />
                 </View>
               )}
@@ -391,6 +417,7 @@ const useEstilos = crearEstilos(({ fondoDeMarca, tema, tipo }) =>
       alignItems: "center",
       justifyContent: "center",
     },
+    avisoSeccion: { padding: 12 },
     contenido: { flex: 1, minHeight: 0, width: "100%", maxWidth: 820, alignSelf: "center" },
     pie: { backgroundColor: tema.cabecera, borderTopColor: tema.borde, borderTopWidth: 1 },
     navegacion: {

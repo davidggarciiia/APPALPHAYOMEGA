@@ -72,3 +72,15 @@ it("cancela el movimiento al activar el ajuste del sistema con la barra abierta"
   expect(withTiming).not.toHaveBeenCalled()
   expect(screen.getByRole("tab", { name: "Plan" }).props.accessibilityState.selected).toBe(true)
 })
+
+it("identifica una carga lenta manteniendo la ubicación seleccionada", async () => {
+  const cambiar = jest.fn()
+  await render(
+    <BarraPestanas destinos={destinos} activa="/" cargando="/plan" alCambiar={cambiar} />,
+  )
+  expect(screen.getByRole("tab", { name: "Inicio" })).toBeSelected()
+  const plan = screen.getByRole("tab", { name: "Plan" })
+  expect(plan.props.accessibilityState).toMatchObject({ selected: false, busy: true })
+  await fireEvent.press(screen.getByRole("tab", { name: "Inicio" }))
+  expect(cambiar).toHaveBeenCalledWith("/")
+})

@@ -26,11 +26,13 @@ export function BarraPestanas({
   destinos,
   accion,
   activa,
+  cargando,
   alCambiar,
 }: {
   accion?: { nombre: string; etiqueta: string; pulsar: () => void }
   destinos: Destino[]
   activa: string | null
+  cargando?: string | null
   alCambiar: (clave: string) => void
 }): React.JSX.Element {
   const { tema } = useTema()
@@ -115,6 +117,7 @@ export function BarraPestanas({
             anterior={anterior}
             tinte={tinte}
             activa={indice === i}
+            cargando={cargando === destino.clave}
             alPulsar={() => {
               vibrar("suave")
               alCambiar(destino.clave)
@@ -134,6 +137,7 @@ function Pestana({
   anterior,
   tinte,
   activa,
+  cargando,
   alPulsar,
 }: {
   destacado: boolean
@@ -143,6 +147,7 @@ function Pestana({
   anterior: SharedValue<number>
   tinte: SharedValue<number>
   activa: boolean
+  cargando: boolean
   alPulsar: () => void
 }): React.JSX.Element {
   const { tema } = useTema()
@@ -160,12 +165,15 @@ function Pestana({
     <Pressable
       accessibilityRole={Platform.OS === "web" ? "link" : "tab"}
       aria-current={Platform.OS === "web" && activa ? "page" : undefined}
+      aria-busy={cargando || undefined}
       accessibilityLabel={destino.nombre}
-      accessibilityState={{ selected: activa }}
+      accessibilityState={{ selected: activa, ...(cargando && { busy: true }) }}
       onPress={alPulsar}
       style={s.destino}
     >
-      {destacado ? (
+      {cargando ? (
+        <Icono nombre="reloj" color={tema.acento} />
+      ) : destacado ? (
         <View style={s.botonCartera} aria-hidden>
           <Image
             source={emblema}
