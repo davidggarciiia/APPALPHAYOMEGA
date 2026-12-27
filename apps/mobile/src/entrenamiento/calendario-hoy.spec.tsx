@@ -1,11 +1,16 @@
+import { AppState, type AppStateStatus } from "react-native"
 import { act, fireEvent, render, screen } from "@testing-library/react-native"
 import type { ListadoSesiones } from "@alpha-omega/shared"
 
 import { CalendarioHoy } from "./calendario-hoy"
+import { filasDelMes } from "./mes-calendario"
 import { fechaLegible, lunesDeSemana } from "./fechas"
 import { ErrorDePermiso, ErrorDeSesion } from "../lib/http"
 
 jest.mock("../componentes/iconos", () => ({ Icono: () => null }))
+jest.mock("react-native-safe-area-context", () => ({
+  useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }),
+}))
 let mockFoco = 0
 jest.mock("expo-router", () => ({
   useFocusEffect: (efecto: () => void) =>
@@ -201,7 +206,123 @@ it("cancela el mes anterior al navegar y deja de descargar al cerrar", async () 
   await fireEvent.press(screen.getByRole("button", { name: "Mes siguiente" }))
   expect(peticiones[0]?.aborted).toBe(true)
   expect(peticiones[1]?.aborted).toBe(false)
-  await fireEvent.press(screen.getByRole("button", { name: "Ver semana" }))
+  await fireEvent.press(screen.getByRole("button", { name: "Cerrar" }))
   expect(peticiones[1]?.aborted).toBe(true)
   await vista.unmount()
+})
+
+it("siempre alinea las siete columnas del lunes al domingo, incluso en febrero bisiesto", () => {
+  for (const mes of ["2026-12", "2027-01", "2027-02", "2028-02", "2028-10"]) {
+    const filas = filasDelMes(mes)
+    for (const fila of filas) {
+      expect(fila).toHaveLength(7)
+      fila.forEach((fecha, columna) => {
+        if (fecha) expect((new Date(fecha + "T00:00:00Z").getUTCDay() + 6) % 7).toBe(columna)
+      })
+    }
+    const fechas = filas.flat().filter(Boolean)
+    expect(fechas[0]).toBe(mes + "-01")
+    expect(new Set(fechas).size).toBe(fechas.length)
+  }
+  expect(filasDelMes("2026-12")[3]?.[6]).toBe("2026-12-27")
+  expect(filasDelMes("2027-02")).toHaveLength(4)
+  expect(filasDelMes("2028-02").flat().filter(Boolean)).toHaveLength(29)
+})
+
+it("el atajo de hoy vuelve al mes de la semana actual tras varios cambios", async () => {
+  await render(<CalendarioHoy {...propiedades} />)
+  await fireEvent.press(screen.getByRole("button", { name: "Ver mes" }))
+  await fireEvent.press(screen.getByRole("button", { name: "Mes anterior" }))
+  await fireEvent.press(screen.getByRole("button", { name: "Mes anterior" }))
+  await fireEvent.press(screen.getByRole("button", { name: "Volver al mes de hoy" }))
+  expect(screen.getByRole("header", { name: "febrero de 2028" })).toBeOnTheScreen()
+  expect(screen.queryByRole("button", { name: "Volver al mes de hoy" })).toBeNull()
+})
+
+it("si hay dos entrenos pendientes el mismo día se puede abrir el segundo", async () => {
+  const abrir = jest.fn()
+  const agenda = {
+    clienteId: "cliente",
+    fechaOriginal: hoy,
+    fechaActual: hoy,
+    estado: "abierta" as const,
+    revision: 0,
+  }
+  await render(
+    <CalendarioHoy
+      {...propiedades}
+      abrir={abrir}
+      sesiones={[
+        { agenda: { ...agenda, id: "a" }, nombre: "Sentadilla", enviadoEn: null },
+        { agenda: { ...agenda, id: "b" }, nombre: "Movilidad", enviadoEn: null },
+      ]}
+    />,
+  )
+  await fireEvent.press(screen.getByRole("button", { name: "Ver mes" }))
+  await fireEvent.press(
+    screen.getByRole("button", { name: /Sentadilla, pendiente, Movilidad, pendiente/ }),
+  )
+  expect(abrir).not.toHaveBeenCalled()
+  await fireEvent.press(screen.getByRole("button", { name: "Abrir Movilidad" }))
+  expect(abrir).toHaveBeenCalledWith("b")
+})
+
+it("al volver al mes reciente no descarga otra vez y cierra la copia al salir", async () => {
+  jest.useFakeTimers()
+  jest.setSystemTime(new Date("2028-02-15T12:00:00Z"))
+  try {
+    const cargarMes = jest.fn().mockResolvedValue([])
+    const pulsar = async (name: string) => fireEvent.press(screen.getByRole("button", { name }))
+    const vista = await render(<CalendarioHoy {...propiedades} cargarMes={cargarMes} />)
+    await pulsar("Ver mes")
+    await pulsar("Mes siguiente")
+    await pulsar("Volver al mes de hoy")
+    expect(cargarMes).toHaveBeenCalledTimes(2)
+    await act(async () => jest.advanceTimersByTimeAsync(12_001))
+    await pulsar("Mes siguiente")
+    expect(cargarMes).toHaveBeenCalledTimes(3)
+    await pulsar("Cerrar")
+    await act(async () => jest.advanceTimersByTimeAsync(220))
+    await pulsar("Ver mes")
+    await pulsar("Mes siguiente")
+    expect(cargarMes).toHaveBeenCalledTimes(5)
+    await vista.unmount()
+  } finally {
+    jest.useRealTimers()
+  }
+})
+
+it.each([{ sinDatos: ["2028-02-14"] }, { deCopia: true }])(
+  "una respuesta parcial o de la copia nunca se reutiliza al navegar: %o",
+  async (datos) => {
+    const cargarMes = jest.fn().mockResolvedValue({ sesiones: [], ...datos })
+    const vista = await render(<CalendarioHoy {...propiedades} cargarMes={cargarMes} />)
+    for (const name of ["Ver mes", "Mes siguiente", "Mes anterior"])
+      await fireEvent.press(screen.getByRole("button", { name }))
+    expect(cargarMes).toHaveBeenCalledTimes(3)
+    await vista.unmount()
+  },
+)
+
+it("al ir a segundo plano interrumpe el mes y al volver consulta de nuevo", async () => {
+  const anterior = AppState.currentState
+  AppState.currentState = "active"
+  const escuchar = jest.spyOn(AppState, "addEventListener")
+  const cargarMes = jest.fn().mockResolvedValue([])
+  try {
+    const vista = await render(<CalendarioHoy {...propiedades} cargarMes={cargarMes} />)
+    await fireEvent.press(screen.getByRole("button", { name: "Ver mes" }))
+    expect(cargarMes).toHaveBeenCalledTimes(1)
+    const aviso = escuchar.mock.calls.find(([evento]) => evento === "change")![1] as (
+      estado: AppStateStatus,
+    ) => void
+    await act(async () => aviso("background"))
+    expect(cargarMes.mock.calls[0][1].aborted).toBe(true)
+    await act(async () => aviso("active"))
+    expect(cargarMes).toHaveBeenCalledTimes(2)
+    await vista.unmount()
+  } finally {
+    escuchar.mockRestore()
+    AppState.currentState = anterior
+  }
 })

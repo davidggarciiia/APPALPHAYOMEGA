@@ -140,6 +140,24 @@ describe("Hoy toca", () => {
     expect(abrir).toHaveBeenCalledWith(agenda.id)
   })
 
+  it("si una sesión de ayer ya empezó muestra su fecha sin llamarla pendiente", async () => {
+    await render(
+      <TarjetaHoy
+        sesion={{ ...resumen, agenda: { ...agenda, fechaActual: "2026-09-22" } }}
+        sinSesion="Descanso"
+        hoy={HOY}
+        empezada
+        pendienteDesde="2026-09-22"
+        semana={{ hechas: 2, total: 3 }}
+        abrir={jest.fn()}
+      />,
+    )
+    expect(screen.getByText("En curso")).toBeOnTheScreen()
+    expect(screen.getByText(`Sesión del ${fechaLegible("2026-09-22")}`)).toBeOnTheScreen()
+    expect(screen.queryByText(/Pendiente/)).toBeNull()
+    expect(screen.getByLabelText("2 de 3 sesiones completadas esta semana")).toBeOnTheScreen()
+  })
+
   it("una sesión enviada ofrece ver su resumen", async () => {
     await render(
       <TarjetaHoy

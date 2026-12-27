@@ -204,3 +204,29 @@ it("permite una lista virtualizada independiente sin anidar el desplazamiento ve
   )
   expect(screen.getByTestId("hoja-scroll")).toBeOnTheScreen()
 })
+
+it("no cambia la cabecera durante la salida aunque no tenga cuerpo", async () => {
+  jest.useFakeTimers()
+  jest.mocked(useMovimientoReducido).mockReturnValue(false)
+  try {
+    const vista = await render(
+      <Hoja visible titulo="Enero" accionCabecera={<Text>Hoy</Text>} alCerrar={jest.fn()}>
+        {null}
+      </Hoja>,
+    )
+    await vista.rerender(
+      <Hoja visible={false} titulo="Diciembre" alCerrar={jest.fn()}>
+        {null}
+      </Hoja>,
+    )
+    const oculto = { includeHiddenElements: true }
+    expect(screen.getByText("Enero", oculto)).toBeOnTheScreen()
+    expect(screen.getByText("Hoy", oculto)).toBeOnTheScreen()
+    expect(screen.queryByText("Diciembre", oculto)).toBeNull()
+    await act(() => jest.advanceTimersByTime(205))
+    expect(screen.queryByText("Enero", oculto)).toBeNull()
+    await vista.unmount()
+  } finally {
+    jest.useRealTimers()
+  }
+})

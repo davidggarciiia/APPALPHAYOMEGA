@@ -26,12 +26,16 @@ export function Hoja({
   visible,
   alCerrar,
   titulo,
+  accionCabecera,
+  anchoMaximo,
   listaPropia = false,
   children,
 }: {
   visible: boolean
   alCerrar: () => void
   titulo?: string
+  accionCabecera?: ReactNode
+  anchoMaximo?: number
   /** El hijo ya administra su desplazamiento vertical (p. ej., FlatList). */
   listaPropia?: boolean
   children: ReactNode
@@ -41,10 +45,11 @@ export function Hoja({
   const insets = useSafeAreaInsets()
   const { height } = useWindowDimensions()
   const [montada, fijarMontada] = useState(visible)
-  const contenido = useRef(children)
+  // Conserva también la cabecera hasta terminar la salida, incluso si el contenido estaba vacío.
+  const contenido = useRef(visible ? { children, titulo, accionCabecera } : null)
   useEffect(() => {
-    if (visible) contenido.current = children
-  }, [children, visible])
+    if (visible) contenido.current = { children, titulo, accionCabecera }
+  }, [visible, children, titulo, accionCabecera])
   const anterior = useRef(false)
   const y = useSharedValue(height)
   const opacidad = useSharedValue(0)
@@ -66,15 +71,16 @@ export function Hoja({
         ? withSpring(0, HOJA)
         : withTiming(height, { duration: 200, easing: CURVA.salida })
     opacidad.value = !animar ? (visible ? 1 : 0) : withTiming(visible ? 1 : 0, { duration: 200 })
-    const salida = !visible
-      ? setTimeout(
-          () => {
-            contenido.current = null
-            fijarMontada(false)
-          },
-          animar ? 200 : 0,
-        )
-      : undefined
+    const salida =
+      !visible && contenido.current !== null
+        ? setTimeout(
+            () => {
+              contenido.current = null
+              fijarMontada(false)
+            },
+            animar ? 200 : 0,
+          )
+        : undefined
     return () => {
       cancelAnimation(y)
       cancelAnimation(opacidad)
@@ -83,10 +89,11 @@ export function Hoja({
   }, [visible, reducido, height, y, opacidad])
   const hoja = useAnimatedStyle(() => ({ transform: [{ translateY: y.value }] }))
   const scrim = useAnimatedStyle(() => ({ opacity: opacidad.value }))
+  const panel = visible ? { children, titulo, accionCabecera } : contenido.current
   return (
     <Modal
       testID="hoja-modal"
-      {...(Platform.OS === "web" ? { "aria-label": titulo || "Opciones" } : {})}
+      {...(Platform.OS === "web" ? { "aria-label": panel?.titulo || "Opciones" } : {})}
       visible={montada}
       transparent
       animationType="none"
@@ -116,6 +123,11 @@ export function Hoja({
           testID="hoja-contenido"
           style={[
             s.hoja,
+            anchoMaximo !== undefined && {
+              width: "100%",
+              maxWidth: anchoMaximo,
+              alignSelf: "center",
+            },
             {
               maxHeight: height - insets.top - espacio[20],
               ...(listaPropia && { height: height * 0.94 }),
@@ -126,13 +138,14 @@ export function Hoja({
         >
           <View style={s.asa} accessible={false} />
           <View style={s.cabecera}>
-            {titulo ? (
+            {panel?.titulo ? (
               <Text accessibilityRole="header" style={s.titulo}>
-                {titulo}
+                {panel.titulo}
               </Text>
             ) : (
               <View style={s.flexible} />
             )}
+            {panel?.accionCabecera}
             <Pressable
               accessibilityRole="button"
               accessibilityLabel="Cerrar"
@@ -145,11 +158,7 @@ export function Hoja({
             </Pressable>
           </View>
           {listaPropia ? (
-            visible ? (
-              children
-            ) : (
-              contenido.current
-            )
+            panel?.children
           ) : (
             <ScrollView
               testID="hoja-scroll"
@@ -157,7 +166,7 @@ export function Hoja({
               keyboardShouldPersistTaps="handled"
               keyboardDismissMode="on-drag"
             >
-              {visible ? children : contenido.current}
+              {panel?.children}
             </ScrollView>
           )}
         </Animated.View>

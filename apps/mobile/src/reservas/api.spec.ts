@@ -77,3 +77,16 @@ it("una página sin avance no se presenta como agenda completa", async () => {
   await expect(crearApiReservas(pedir).huecos(periodo)).rejects.toThrow()
   expect(pedir).toHaveBeenCalledTimes(1)
 })
+
+it("si se cierra la vista durante la consulta no pide otra página de citas", async () => {
+  const pendiente = new AbortController()
+  const pedir = jest.fn().mockImplementationOnce(async () => {
+    pendiente.abort()
+    return { reservas: [{ id: "A", clienteId: id }], total: 2 }
+  })
+  await expect(crearApiReservas(pedir).citas(periodo, id, pendiente.signal)).rejects.toThrow(
+    "cancelada",
+  )
+  expect(pedir).toHaveBeenCalledTimes(1)
+  expect(pedir.mock.calls[0]?.[2].signal).toBe(pendiente.signal)
+})

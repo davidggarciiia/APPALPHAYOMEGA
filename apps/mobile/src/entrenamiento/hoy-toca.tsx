@@ -3,6 +3,7 @@ import type { ResumenSesion } from "@alpha-omega/shared"
 
 import fuerza from "../../assets/color/preparacion.jpg"
 import potencia from "../../assets/potencia.webp"
+import { Avance } from "../componentes/avance"
 import { FotoPortada } from "../componentes/foto-portada"
 import { useAccionHoy } from "../componentes/accion-hoy"
 import { crearEstilos, oscuro, ContextoTema, marca } from "../tema"
@@ -67,7 +68,7 @@ export function TarjetaHoy({
           {!sesion && <Text style={s.detalle}>{siguiente ?? fechaLegible(hoy)}</Text>}
           {sesion && pendienteDesde && (
             <Text style={[s.detalle, portada && s.blanco]}>
-              Pendiente desde el {fechaLegible(pendienteDesde)}
+              {empezada ? "Sesión del" : "Pendiente desde el"} {fechaLegible(pendienteDesde)}
             </Text>
           )}
         </View>
@@ -88,14 +89,23 @@ export function TarjetaHoy({
               </ContextoTema.Provider>
             )}
             {semana && semana.total > 0 && (
-              <Text
-                style={[s.progreso, portada && s.blanco]}
-                accessibilityLabel={
-                  semana.hechas + " de " + semana.total + " sesiones completadas esta semana"
-                }
-              >
-                {semana.hechas} / {semana.total} esta semana
-              </Text>
+              <View style={s.resumen}>
+                <Text
+                  style={[s.progreso, portada && s.blanco]}
+                  accessibilityLabel={
+                    semana.hechas + " de " + semana.total + " sesiones completadas esta semana"
+                  }
+                >
+                  {semana.hechas} / {semana.total} esta semana
+                </Text>
+                {portada && (
+                  <ContextoTema.Provider value={oscuro}>
+                    <View style={s.pista} aria-hidden>
+                      <Avance actual={semana.hechas} total={semana.total} />
+                    </View>
+                  </ContextoTema.Provider>
+                )}
+              </View>
             )}
           </View>
         )}
@@ -161,6 +171,13 @@ const useEstilos = crearEstilos(({ tema, tipo }) =>
     accion: { minWidth: 164, maxWidth: "100%" },
     bloque: { gap: 10 },
     etiqueta: { ...tipo.micro, color: tema.acento },
+    resumen: { gap: 6, maxWidth: "100%" },
+    pista: {
+      height: 3,
+      backgroundColor: "rgba(255,255,255,0.28)",
+      borderRadius: 3,
+      overflow: "hidden",
+    },
     progreso: { ...tipo.secundario, ...tipo.cifras, fontFamily: tema.fuenteSemi },
     nombre: { ...tipo.tituloPantalla, color: tema.texto },
     detalle: { color: tema.textoTenue, fontFamily: tema.fuenteTexto, fontSize: 16 },

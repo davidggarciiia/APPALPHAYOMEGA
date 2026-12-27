@@ -149,14 +149,17 @@ it("despliega el mes, abre sesiones de otra semana y vuelve a la tira semanal", 
   const desplegar = screen.getByRole("button", { name: "Ver mes" })
   expect(desplegar.props.accessibilityState).toEqual({ expanded: false })
   await fireEvent.press(desplegar)
-  expect(cargarMes).toHaveBeenCalledWith(hoy.slice(0, 7))
+  expect(cargarMes).toHaveBeenCalledWith(hoy.slice(0, 7), expect.any(AbortSignal))
   const dia = await screen.findByRole("button", {
     name: `${fechaLegible(fecha)}: Tracción, hecha`,
   })
   await fireEvent.press(dia)
   expect(abrir).toHaveBeenCalledWith("otra")
-  const plegar = screen.getByRole("button", { name: "Ver semana" })
-  expect(plegar.props.accessibilityState).toEqual({ expanded: true })
+  const plegar = screen.getByRole("button", { name: "Cerrar" })
+  expect(
+    screen.getByRole("button", { name: "Ver mes", includeHiddenElements: true }).props
+      .accessibilityState,
+  ).toEqual({ expanded: true })
   await fireEvent.press(plegar)
   expect(screen.getByRole("button", { name: "Ver mes" })).toBeOnTheScreen()
   expect(screen.queryByRole("button", { name: "Mes siguiente" })).toBeNull()

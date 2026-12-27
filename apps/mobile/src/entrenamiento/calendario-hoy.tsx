@@ -11,14 +11,15 @@ import {
 } from "react-native"
 import type { DeporteDelPlan, ListadoSesiones } from "@alpha-omega/shared"
 
-import { EnlaceCita, type AgendaPersonal, type CitaBreve } from "../reservas/cliente"
+import { EnlaceCita, type AgendaPersonal } from "../reservas/cliente"
+import { CuadriculaMes, DIAS, NavegacionMes } from "./mes-calendario"
 import { Hoja } from "../componentes/hoja"
 import { Aviso } from "../componentes/aviso"
 import { AvisoDeError, BotonSecundario } from "../componentes/formulario"
 import { Esqueleto, GrupoEsqueletos } from "../componentes/esqueleto"
 import { Icono } from "../componentes/iconos"
 import { crearEstilos, useTema } from "../tema"
-import { faltaDe, type Falta } from "../lib/errores"
+import { useCalendarioMensual } from "./use-calendario-mensual"
 import { fechaLegible, lunesDeSemana, sumarDias } from "./fechas"
 
 export type SesionCalendario = ListadoSesiones["sesiones"][number] & { empezadaEn?: string }
@@ -32,7 +33,6 @@ export type ResultadoMes = {
   deCopia?: boolean
 }
 export type CargarMes = (mes: string, signal?: AbortSignal) => Promise<Sesiones | ResultadoMes>
-const DIAS = ["L", "M", "X", "J", "V", "S", "D"]
 
 export function CalendarioHoy({
   semana,
@@ -57,69 +57,25 @@ export function CalendarioHoy({
   const s = useEstilos()
   const { width } = useWindowDimensions()
   const [expandido, setExpandido] = useState(false)
-  const [mes, setMes] = useState(hoy.slice(0, 7))
-  const [cargado, setCargado] = useState<{
-    mes: string
-    sesiones: Sesiones
-    sinDatos: string[]
-    deCopia: boolean
-  } | null>(null)
-  const [error, setError] = useState<Falta | null>(null)
+  const mesActual = hoy.slice(0, 7)
+  const [mes, setMes] = useState(mesActual)
+  const [direccion, orientar] = useState(0)
+  const [enFoco, enfocar] = useState(true)
+  useFocusEffect(
+    useCallback(() => {
+      enfocar(true)
+      return () => enfocar(false)
+    }, []),
+  )
   const [intento, setIntento] = useState(0)
   const [elegirDia, setElegirDia] = useState<string | null>(null)
-  const [delCalendario, guardarCitas] = useState<{
-    mes: string
-    filas: CitaBreve[]
-    fallo: boolean
-  } | null>(null)
-  const leerMes = agendaCliente?.leerMes
   const [sinSesion, setSinSesion] = useState("")
-  useFocusEffect(
-    useCallback(() => {
-      if (!expandido || !cargarMes) return
-      let vigente = true
-      setError(null)
-      setCargado(null)
-      setSinSesion("")
-      const peticion = new AbortController()
-      cargarMes(mes, peticion.signal).then(
-        (resultado) => {
-          if (!vigente) return
-          const completo = Array.isArray(resultado) ? { sesiones: resultado } : resultado
-          setCargado({
-            mes,
-            sesiones: completo.sesiones,
-            sinDatos: completo.sinDatos ?? [],
-            deCopia: completo.deCopia ?? false,
-          })
-        },
-        (error) => {
-          if (vigente) setError(faltaDe(error, "No se pudo cargar el mes."))
-        },
-      )
-      return () => {
-        vigente = false
-        peticion.abort()
-      }
-    }, [expandido, mes, cargarMes, intento]),
-  )
-  useFocusEffect(
-    useCallback(() => {
-      if (!expandido || !leerMes) return
-      let vigente = true
-      guardarCitas(null)
-      void leerMes(mes).then(
-        (filas) => {
-          if (vigente) guardarCitas({ mes, filas, fallo: false })
-        },
-        () => {
-          if (vigente) guardarCitas({ mes, filas: [], fallo: true })
-        },
-      )
-      return () => {
-        vigente = false
-      }
-    }, [expandido, mes, leerMes, intento]),
+  const { cargado, delCalendario, error } = useCalendarioMensual(
+    expandido,
+    mes,
+    intento,
+    cargarMes,
+    agendaCliente?.leerMes,
   )
   const citas = (
     expandido
@@ -128,13 +84,7 @@ export function CalendarioHoy({
         : []
       : (agendaCliente?.citas ?? [])
   ).filter((c) => c.estado === "confirmada")
-  const inicio = `${mes}-01`
-  const siguiente = new Date(`${inicio}T00:00:00Z`)
-  siguiente.setUTCMonth(siguiente.getUTCMonth() + 1)
-  const fin = siguiente.toISOString().slice(0, 10)
-  const dias = expandido
-    ? Array.from({ length: Number(sumarDias(fin, -1).slice(-2)) }, (_, i) => sumarDias(inicio, i))
-    : DIAS.map((_, i) => sumarDias(semana, i))
+  const dias = DIAS.map((_, i) => sumarDias(semana, i))
   const delMes = cargarMes ? (cargado?.mes === mes ? cargado.sesiones : null) : sesiones
   const sinDatos = expandido && cargado?.mes === mes ? cargado.sinDatos : []
   const deCopia = expandido && cargado?.mes === mes && cargado.deCopia
@@ -142,21 +92,42 @@ export function CalendarioHoy({
   const inicioDe = (sesion: SesionCalendario): string =>
     empezadas[sesion.agenda.id] ?? sesion.empezadaEn ?? ""
   const cambiarMes = (paso: number): void => {
-    const fecha = new Date(`${inicio}T00:00:00Z`)
-    fecha.setUTCMonth(fecha.getUTCMonth() + paso)
-    setMes(fecha.toISOString().slice(0, 7))
+    setMes((anterior) => {
+      const fecha = new Date(`${anterior}-01T00:00:00Z`)
+      fecha.setUTCMonth(fecha.getUTCMonth() + paso)
+      return fecha.toISOString().slice(0, 7)
+    })
+    orientar(paso)
     setSinSesion("")
   }
-  const dia = (fecha: string): React.JSX.Element => {
+  const cerrar = (): void => {
+    setElegirDia(null)
+    setExpandido(false)
+    setSinSesion("")
+  }
+  const dia = (fecha: string, alto?: number): React.JSX.Element => {
+    const mensual = alto !== undefined
     const n = (new Date(`${fecha}T00:00:00Z`).getUTCDay() + 6) % 7
-    const delDia = (visibles ?? []).filter((s) => s.agenda.fechaActual === fecha)
-    const citasDia = citas.filter((c) => c.fecha === fecha)
+    const delDia = (mensual ? (visibles ?? []) : sesiones).filter(
+      (s) => s.agenda.fechaActual === fecha,
+    )
+    const citasDia = (mensual ? citas : (agendaCliente?.citas ?? [])).filter(
+      (c) => c.fecha === fecha && c.estado === "confirmada",
+    )
     const otros = deportes.filter((d) => d.dias.includes(n + 1))
-    const destino =
-      delDia
-        .filter((s) => s.enviadoEn === null)
-        .sort((a, b) => inicioDe(b).localeCompare(inicioDe(a)))[0] ?? delDia[0]
-    const sinCargar = sinDatos.includes(lunesDeSemana(fecha))
+    const pendientes = delDia.filter((s) => !s.enviadoEn)
+    const enMarcha = pendientes.filter((s) => inicioDe(s))
+    const destino = enMarcha[0] ?? pendientes[0] ?? delDia[0]
+    const sinCargar = mensual && sinDatos.includes(lunesDeSemana(fecha))
+    const varias = delDia.length > 1
+    const elegir =
+      citasDia.length > 1 ||
+      (citasDia.length > 0 && destino) ||
+      (varias && pendientes.length !== 1 && enMarcha.length !== 1)
+    const verTodas = () => {
+      setElegirDia(fecha)
+      setSinSesion("")
+    }
     const que = [
       ...delDia.map(
         (s) => `${s.nombre}${s.enviadoEn ? ", hecha" : inicioDe(s) ? ", en curso" : ", pendiente"}`,
@@ -173,34 +144,40 @@ export function CalendarioHoy({
     return (
       <Pressable
         key={fecha}
-        style={[
+        style={({ pressed }) => [
           s.dia,
           width < 372 && { minWidth: 36 },
-          expandido && s.diaMes,
+          mensual && [s.diaMes, { minHeight: alto }],
           sinCargar && s.sinCargar,
+          pressed && s.pulsado,
         ]}
         accessibilityRole="button"
-        accessibilityLabel={`${Platform.OS === "web" && !expandido ? DIAS[n] + "" + Number(fecha.slice(-2)) + ", " : ""}${fechaLegible(fecha)}${fecha === hoy ? ", hoy" : ""}: ${sinCargar ? "sin cargar" : que.length ? que.join(", ") : "descanso"}`}
+        accessibilityLabel={`${Platform.OS === "web" && !mensual ? DIAS[n] + "" + Number(fecha.slice(-2)) + ", " : ""}${fechaLegible(fecha)}${fecha === hoy ? ", hoy" : ""}: ${sinCargar ? "sin cargar" : que.length ? que.join(", ") : "descanso"}`}
         accessibilityHint={
-          sinCargar ? undefined : `${delDia.length} ${delDia.length === 1 ? "sesión" : "sesiones"}`
+          sinCargar
+            ? undefined
+            : varias && !elegir
+              ? "Mantén pulsado para ver todas las sesiones del día"
+              : `${delDia.length} ${delDia.length === 1 ? "sesión" : "sesiones"}`
         }
+        onLongPress={varias && !elegir ? verTodas : undefined}
         onPress={() => {
-          if (citasDia.length > 1 || (citasDia.length > 0 && destino)) setElegirDia(fecha)
+          if (elegir) verTodas()
           else if (agendaCliente && citasDia[0]) agendaCliente.abrir(citasDia[0])
           else if (sinCargar) setSinSesion("Esa semana no se ha podido cargar. Reintenta el mes.")
           else if (destino) abrir(destino.agenda.id)
           else setSinSesion(`Sin sesión el ${fechaLegible(fecha)}`)
         }}
       >
-        {!expandido && (
+        {!mensual && (
           <Text aria-hidden style={s.letra}>
             {DIAS[n]}
           </Text>
         )}
-        <View style={[s.fecha, fecha === hoy && s.diaMarcado]}>
+        <View style={[s.fecha, mensual && s.fechaMes, fecha === hoy && s.diaMarcado]}>
           <Text style={[s.numero, fecha === hoy && s.acento]}>{Number(fecha.slice(-2))}</Text>
         </View>
-        <View style={s.marcas}>
+        <View style={[s.marcas, citasDia.length > 0 && delDia.length > 1 && s.marcasJuntas]}>
           {citasDia.length > 0 && <View style={s.cita} />}
           {delDia.slice(0, 2).map((sesion) => (
             <MarcaDeSesion
@@ -215,154 +192,183 @@ export function CalendarioHoy({
       </Pressable>
     )
   }
+  const panelAbierto = expandido || elegirDia !== null
+  const aviso = sinSesion !== "" && (
+    <Text style={s.letra} accessibilityLiveRegion="polite">
+      {sinSesion}
+    </Text>
+  )
+  const accion =
+    expandido && !elegirDia && mes !== mesActual ? (
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel="Volver al mes de hoy"
+        style={s.control}
+        onPress={() => {
+          orientar(mes < mesActual ? 1 : -1)
+          setMes(mesActual)
+          setSinSesion("")
+        }}
+      >
+        <Text style={s.hoy}>Hoy</Text>
+      </Pressable>
+    ) : undefined
   return (
-    <View style={s.calendario}>
-      <View style={s.cabecera}>
-        {!expandido && (
+    <>
+      <View
+        style={s.calendario}
+        aria-hidden={panelAbierto}
+        importantForAccessibility={panelAbierto ? "no-hide-descendants" : "auto"}
+      >
+        <View style={s.cabecera}>
           <Text style={s.semanaTitulo} accessibilityRole="header">
             Tu semana
           </Text>
-        )}
-        {expandido && (
-          <Text style={s.mes} accessibilityRole="header">
-            {new Intl.DateTimeFormat("es-ES", {
-              month: "long",
-              year: "numeric",
-              timeZone: "UTC",
-            }).format(new Date(`${inicio}T00:00:00Z`))}
-          </Text>
-        )}
-        <Pressable
-          style={s.control}
-          accessibilityRole="button"
-          accessibilityLabel={expandido ? "Ver semana" : "Ver mes"}
-          accessibilityState={{ expanded: expandido }}
-          onPress={() => {
-            setExpandido(!expandido)
-            setSinSesion("")
-          }}
-        >
-          <Text style={s.enlace}>{expandido ? "Ver semana" : "Ver mes"}</Text>
-          <Icono nombre="plan" color={tema.textoTenue} tamano={18} />
-        </Pressable>
-      </View>
-      {expandido ? (
-        <>
-          <View style={s.navegacion}>
-            {([-1, 1] as const).map((paso) => (
-              <Pressable
-                key={paso}
-                style={s.flecha}
-                accessibilityRole="button"
-                accessibilityLabel={paso < 0 ? "Mes anterior" : "Mes siguiente"}
-                onPress={() => cambiarMes(paso)}
-              >
-                <Icono
-                  nombre={paso < 0 ? "atras" : "adelante"}
-                  color={tema.textoTenue}
-                  tamano={20}
-                />
-              </Pressable>
-            ))}
-          </View>
-          {error ? (
-            <>
-              <AvisoDeError mensaje={error.texto} />
-              {error.reintentable && (
-                <BotonSecundario texto="Reintentar mes" onPress={() => setIntento((n) => n + 1)} />
-              )}
-            </>
-          ) : visibles === null ? (
-            <View accessible accessibilityRole="progressbar" accessibilityLabel="Cargando mes">
-              <GrupoEsqueletos>
-                <Esqueleto alto={264} />
-              </GrupoEsqueletos>
-            </View>
-          ) : (
-            <View>
-              {sinDatos.length > 0 && (
-                <>
-                  <AvisoDeError mensaje="No se han podido cargar todas las semanas del mes." />
-                  <BotonSecundario
-                    texto="Reintentar mes"
-                    onPress={() => setIntento((n) => n + 1)}
-                  />
-                </>
-              )}
-              {sinDatos.length === 0 && deCopia && (
-                <Aviso
-                  mensaje="Sin conexión: parte del mes es de la última copia guardada."
-                  tipo="conexion"
-                />
-              )}
-              <View style={s.semana}>
-                {DIAS.map((d, i) => (
-                  <Text key={i} style={[s.letra, s.celdaLetra]}>
-                    {d}
-                  </Text>
-                ))}
-              </View>
-              <View style={s.cuadricula}>
-                {Array.from(
-                  { length: (new Date(`${inicio}T00:00:00Z`).getUTCDay() + 6) % 7 },
-                  (_, i) => (
-                    <View key={`vacio-${i}`} style={s.hueco} />
-                  ),
-                )}
-                {dias.map(dia)}
-              </View>
-            </View>
-          )}
-        </>
-      ) : (
+          <Pressable
+            style={s.control}
+            accessibilityRole="button"
+            accessibilityLabel="Ver mes"
+            accessibilityState={{ expanded: expandido }}
+            onPress={() => {
+              setMes(mesActual)
+              orientar(0)
+              setExpandido(true)
+              setSinSesion("")
+            }}
+          >
+            <Text style={s.enlace}>Ver mes</Text>
+            <Icono nombre="plan" color={tema.textoTenue} tamano={18} />
+          </Pressable>
+        </View>
         <ScrollView
           horizontal
           showsHorizontalScrollIndicator={false}
           contentContainerStyle={s.dias}
         >
-          {dias.map(dia)}
+          {dias.map((fecha) => dia(fecha))}
         </ScrollView>
-      )}
-      {expandido && delCalendario?.mes === mes && delCalendario.fallo && (
-        <Text style={s.letra}>No se pudieron consultar las citas de este mes.</Text>
-      )}
-      {elegirDia && (
-        <Hoja visible titulo={fechaLegible(elegirDia)} alCerrar={() => setElegirDia(null)}>
-          <View style={s.opcionesDia}>
-            {agendaCliente &&
-              citas
-                .filter((c) => c.fecha === elegirDia)
-                .map((c) => (
-                  <EnlaceCita
-                    key={c.id}
-                    cita={c}
-                    abrir={(cita) => {
+        {!panelAbierto && aviso}
+      </View>
+      <Hoja
+        visible={enFoco && panelAbierto}
+        anchoMaximo={560}
+        titulo={elegirDia ? fechaLegible(elegirDia) : "Calendario"}
+        accionCabecera={accion}
+        alCerrar={cerrar}
+      >
+        {elegirDia ? (
+          <>
+            {expandido && (
+              <Pressable
+                style={s.control}
+                accessibilityRole="button"
+                accessibilityLabel="Volver al mes"
+                onPress={() => setElegirDia(null)}
+              >
+                <Icono nombre="atras" color={tema.acento} tamano={16} />
+                <Text style={s.hoy}>Volver al mes</Text>
+              </Pressable>
+            )}
+            <View style={s.opcionesDia}>
+              {agendaCliente &&
+                citas
+                  .filter((c) => c.fecha === elegirDia)
+                  .map((c) => (
+                    <EnlaceCita
+                      key={c.id}
+                      cita={c}
+                      abrir={(cita) => {
+                        setElegirDia(null)
+                        agendaCliente.abrir(cita)
+                      }}
+                    />
+                  ))}
+              {(visibles ?? [])
+                .filter((s) => s.agenda.fechaActual === elegirDia)
+                .map((sesion) => (
+                  <BotonSecundario
+                    key={sesion.agenda.id}
+                    texto={"Abrir " + sesion.nombre}
+                    onPress={() => {
                       setElegirDia(null)
-                      agendaCliente.abrir(cita)
+                      abrir(sesion.agenda.id)
                     }}
                   />
                 ))}
-            {(visibles ?? [])
-              .filter((s) => s.agenda.fechaActual === elegirDia)
-              .map((sesion) => (
-                <BotonSecundario
-                  key={sesion.agenda.id}
-                  texto={"Abrir " + sesion.nombre}
-                  onPress={() => {
-                    setElegirDia(null)
-                    abrir(sesion.agenda.id)
-                  }}
-                />
-              ))}
-          </View>
-        </Hoja>
-      )}
-      {sinSesion !== "" && (
-        <Text style={s.letra} accessibilityLiveRegion="polite">
-          {sinSesion}
-        </Text>
-      )}
-    </View>
+            </View>
+          </>
+        ) : expandido ? (
+          <>
+            <NavegacionMes mes={mes} cambiar={cambiarMes} />
+            <View style={s.cuerpoMes}>
+              {error ? (
+                <>
+                  <AvisoDeError mensaje={error.texto} />
+                  {error.reintentable && (
+                    <BotonSecundario
+                      texto="Reintentar mes"
+                      onPress={() => setIntento((n) => n + 1)}
+                    />
+                  )}
+                </>
+              ) : visibles === null ? (
+                <View accessible accessibilityRole="progressbar" accessibilityLabel="Cargando mes">
+                  <GrupoEsqueletos>
+                    <Esqueleto alto={300} />
+                  </GrupoEsqueletos>
+                </View>
+              ) : (
+                <View>
+                  {sinDatos.length > 0 && (
+                    <>
+                      <AvisoDeError mensaje="No se han podido cargar todas las semanas del mes." />
+                      <BotonSecundario
+                        texto="Reintentar mes"
+                        onPress={() => setIntento((n) => n + 1)}
+                      />
+                    </>
+                  )}
+                  {sinDatos.length === 0 && deCopia && (
+                    <Aviso
+                      mensaje="Sin conexión: parte del mes es de la última copia guardada."
+                      tipo="conexion"
+                    />
+                  )}
+
+                  <CuadriculaMes mes={mes} key={mes} direccion={direccion} dia={dia} />
+                </View>
+              )}
+            </View>
+            {!error && (
+              <View style={s.leyenda} aria-hidden>
+                <View style={s.estado}>
+                  <MarcaDeSesion estado="pendiente" />
+                  <Text style={s.letra}>Pendiente</Text>
+                </View>
+                <View style={s.estado}>
+                  <MarcaDeSesion estado="enCurso" />
+                  <Text style={s.letra}>En curso</Text>
+                </View>
+                <View style={s.estado}>
+                  <MarcaDeSesion estado="hecha" />
+                  <Text style={s.letra}>Hecha</Text>
+                </View>
+                {citas.length > 0 && (
+                  <View style={s.estado}>
+                    <View style={s.cita} />
+                    <Text style={s.letra}>Cita</Text>
+                  </View>
+                )}
+              </View>
+            )}
+            {delCalendario?.mes === mes && delCalendario.fallo && (
+              <Text style={s.letra}>No se pudieron consultar las citas de este mes.</Text>
+            )}
+            {aviso}
+          </>
+        ) : null}
+      </Hoja>
+    </>
   )
 }
 
@@ -402,12 +408,19 @@ const useEstilos = crearEstilos(({ tema, tipo }) =>
     },
     calendario: { gap: 8 },
     cabecera: { flexDirection: "row", alignItems: "center", justifyContent: "flex-end" },
-    mes: {
-      flex: 1,
-      color: tema.texto,
-      fontFamily: tema.fuenteSemi,
-      fontSize: 17,
-      textTransform: "capitalize",
+    hoy: { fontSize: 15, color: tema.acento, fontFamily: tema.fuenteSemi },
+    estado: { flexDirection: "row", alignItems: "center", gap: 4 },
+    cuerpoMes: { minHeight: 305, marginTop: 4 },
+    leyenda: {
+      borderTopWidth: 1,
+      borderTopColor: tema.borde,
+      marginTop: 8,
+      paddingTop: 16,
+      flexDirection: "row",
+      justifyContent: "center",
+      gap: 16,
+      alignItems: "center",
+      flexWrap: "wrap",
     },
     control: {
       minHeight: 44,
@@ -417,8 +430,9 @@ const useEstilos = crearEstilos(({ tema, tipo }) =>
       gap: 8,
     },
     enlace: { color: tema.textoTenue, fontFamily: tema.fuenteSemi, fontSize: 13 },
-    navegacion: { flexDirection: "row", justifyContent: "space-between" },
-    flecha: { width: 44, height: 44, alignItems: "center", justifyContent: "center" },
+    pulsado: { backgroundColor: tema.acentoSuave },
+    marcasJuntas: { gap: 1 },
+    fechaMes: { minHeight: 32, minWidth: 32 },
     dias: { flexGrow: 1, gap: 4 },
     dia: {
       flex: 1,
@@ -429,7 +443,7 @@ const useEstilos = crearEstilos(({ tema, tipo }) =>
       justifyContent: "center",
       gap: 4,
     },
-    diaMes: { flex: 0, width: "14.285714%", minHeight: 52, borderRadius: 10 },
+    diaMes: { gap: 0, borderRadius: 10 },
     fecha: {
       minWidth: 36,
       minHeight: 36,
@@ -466,9 +480,5 @@ const useEstilos = crearEstilos(({ tema, tipo }) =>
     opcionesDia: { gap: 10 },
     marcaHueca: { borderWidth: 1.5, borderColor: tema.naranja },
     acento: { color: tema.sobreAcento },
-    semana: { flexDirection: "row", paddingVertical: 8 },
-    celdaLetra: { width: "14.285714%", textAlign: "center" },
-    cuadricula: { flexDirection: "row", flexWrap: "wrap" },
-    hueco: { width: "14.285714%", minHeight: 52 },
   }),
 )

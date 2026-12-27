@@ -29,7 +29,7 @@ export type AgendaPersonal = {
   citas: CitaBreve[]
   abrir: (cita: CitaBreve) => void
   verProgreso: () => void
-  leerMes: (mes: string) => Promise<CitaBreve[]>
+  leerMes: (mes: string, signal?: AbortSignal) => Promise<CitaBreve[]>
   fallo?: boolean
 }
 
@@ -51,14 +51,18 @@ export function useAgendaPersonal(
       let actual = 0
       let vigente = true
       let reloj: ReturnType<typeof setTimeout>
+      let consultaActiva: AbortController | undefined
       const cargar = async () => {
         clearTimeout(reloj)
         const consulta = ++actual
+        consultaActiva?.abort()
+        consultaActiva = new AbortController()
         const hoy = hoyAgenda()
         try {
           const citas = await api.citas(
             { desde: lunesDeSemana(hoy), hasta: sumarDias(hoy, 30) },
             clienteId,
+            consultaActiva.signal,
           )
           if (vigente && consulta === actual)
             guardar({ clienteId, citas: citas.filter((c) => c.estado === "confirmada") })
@@ -73,18 +77,20 @@ export function useAgendaPersonal(
         if (estado === "active") void cargar()
         else {
           actual++
+          consultaActiva?.abort()
           clearTimeout(reloj)
         }
       })
       return () => {
         vigente = false
+        consultaActiva?.abort()
         actividad.remove()
         clearTimeout(reloj)
       }
     }, [api, clienteId]),
   )
   const leerMes = useCallback(
-    async (mes: string) => {
+    async (mes: string, signal?: AbortSignal) => {
       if (!clienteId) return []
       const desde = mes + "-01"
       const siguiente = new Date(desde + "T00:00:00Z")
@@ -93,6 +99,7 @@ export function useAgendaPersonal(
         await api.citas(
           { desde, hasta: sumarDias(siguiente.toISOString().slice(0, 10), -1) },
           clienteId,
+          signal,
         )
       ).filter((c) => c.estado === "confirmada")
     },

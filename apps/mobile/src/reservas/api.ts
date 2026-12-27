@@ -74,8 +74,9 @@ export function crearApiReservas(pedir: PeticionAutenticada): ApiReservas {
         })
         return { filas: usuarios, total }
       }),
-    citas: (periodo: PeriodoAgenda, clienteId?: string) =>
+    citas: (periodo: PeriodoAgenda, clienteId?: string, signal?: AbortSignal) =>
       paginas(async (inicio) => {
+        if (signal?.aborted) throw new Error("Consulta de citas cancelada")
         const ruta =
           clienteId === undefined
             ? "/reservas"
@@ -83,6 +84,7 @@ export function crearApiReservas(pedir: PeticionAutenticada): ApiReservas {
         const { reservas, total } = await pedir(
           ruta + consulta(periodo, inicio),
           ListadoReservasSchema,
+          { signal },
         )
         if (clienteId !== undefined) for (const r of reservas) titular(clienteId, r)
         return { filas: reservas, total }
@@ -153,7 +155,7 @@ export function crearApiReservas(pedir: PeticionAutenticada): ApiReservas {
 }
 export type ApiReservas = {
   clientes: () => Promise<ResumenUsuario[]>
-  citas: (periodo: PeriodoAgenda, clienteId?: string) => Promise<Reserva[]>
+  citas: (periodo: PeriodoAgenda, clienteId?: string, signal?: AbortSignal) => Promise<Reserva[]>
   huecos: (periodo: PeriodoAgenda) => Promise<HuecoDisponibilidad[]>
   saldo: (clienteId: string) => Promise<SaldoBonos>
   movimientos: (clienteId: string, desplazamiento?: number) => Promise<ListadoMovimientosBono>
