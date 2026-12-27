@@ -27,6 +27,7 @@ describe("Progresión de todos los ejercicios del cliente", () => {
         .get(`/entrenamiento/clientes/${id}/fuerza`)
         .set(como("entrenador"))
         .set("Prefer", "fuerza-con-rir")
+    if (!ids.otro) throw new Error("Falta el cliente de prueba sin envíos")
     expect((await obtener(ids.otro).expect(200)).body).toEqual({ ejercicios: [] })
     await obtener(randomUUID()).expect(404)
   })
