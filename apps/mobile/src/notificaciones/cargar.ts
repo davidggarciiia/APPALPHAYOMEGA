@@ -74,6 +74,10 @@ export async function contadorEntrenador(
   }
 }
 
+/** Un fallo transitorio del listado agrupado. Los errores de permiso o de
+ * contrato nunca autorizan a mantener datos anteriores en pantalla. */
+export class ResumenInterrumpido extends Error {}
+
 async function porLotes(
   pedir: PeticionAutenticada,
   signal?: AbortSignal,
@@ -103,6 +107,11 @@ async function porLotes(
       ruta = `${RUTA}?despues=${encodeURIComponent(pagina.siguiente)}`
     } catch (error) {
       if (ruta === RUTA && error instanceof ErrorDelServidor && error.codigo === 404) return null
+      if (
+        !signal?.aborted &&
+        (error instanceof ErrorDeRed || (error instanceof ErrorDelServidor && error.codigo >= 500))
+      )
+        throw new ResumenInterrumpido()
       throw error
     }
   }

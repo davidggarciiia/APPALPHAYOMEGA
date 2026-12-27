@@ -3,6 +3,7 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useEffectEvent,
   useRef,
   useState,
   type ReactNode,
@@ -22,6 +23,7 @@ import {
   contadorEntrenador,
   cargarNotificaciones,
   contadoresEntrenamiento,
+  ResumenInterrumpido,
   type BuzonCliente,
 } from "./cargar"
 
@@ -86,13 +88,17 @@ export function ProveedorNotificaciones({ children }: { children: ReactNode }): 
     if (enCurso.current || Date.now() - ultimaCarga.current < VIGENCIA_MS) return
     recargar()
   }, [recargar])
+  // El proveedor se remonta por id y rol. Una edición puramente visual
+  // del perfil no invalida toda la bandeja ni reinicia una lectura activa.
+  const actual = useEffectEvent(() => ({ cuenta: usuario, hayDatos: clientes !== null }))
   useEffect(() => {
-    if (!usuario) return
+    const { cuenta, hayDatos } = actual()
+    if (!cuenta) return
     const propia = ++consulta.current
     const controlador = new AbortController()
     cargaActual.current = controlador
     setCargando(true)
-    const ligera = usuario.rol === "entrenador" && anterior.current !== "/notificaciones"
+    const ligera = cuenta.rol === "entrenador" && anterior.current !== "/notificaciones"
     enCurso.current = ligera ? "contador" : "bandeja"
     const cargar = async () => {
       if (ligera) {
@@ -100,7 +106,7 @@ export function ProveedorNotificaciones({ children }: { children: ReactNode }): 
         if (contador !== null) return { contador, buzones: null }
       }
       const buzones = await cargarNotificaciones(
-        usuario,
+        cuenta,
         pedir,
         api,
         seguimiento,
@@ -116,12 +122,20 @@ export function ProveedorNotificaciones({ children }: { children: ReactNode }): 
         setClientes(buzones)
         setError("")
       })
-      .catch(() => {
+      .catch((causa: unknown) => {
         if (propia !== consulta.current) return
         ultimaCarga.current = 0
+        if (hayDatos && causa instanceof ResumenInterrumpido) {
+          setError("Sin actualizar. Se muestran los últimos avisos disponibles.")
+          return
+        }
         setSoloContador(null)
         setClientes(null)
-        setError("No se pudieron cargar las notificaciones.")
+        setError(
+          causa instanceof ErrorDePermiso || causa instanceof ErrorDeSesion
+            ? "Ya no tienes permiso para consultar estos avisos."
+            : "No se pudieron cargar las notificaciones.",
+        )
       })
       .finally(() => {
         if (propia === consulta.current) {
@@ -134,13 +148,25 @@ export function ProveedorNotificaciones({ children }: { children: ReactNode }): 
       enCurso.current = null
       controlador.abort()
     }
-  }, [usuario, pedir, api, seguimiento, intento])
+  }, [usuario?.id, usuario?.rol, pedir, api, seguimiento, intento])
   useEffect(() => {
     if (ruta === "/notificaciones" && anterior.current !== ruta) {
       // La campana no sustituye al detalle, aunque la consulta sea reciente o esté en curso.
       if (usuario?.rol === "entrenador" && (clientes === null || enCurso.current === "contador"))
         recargar()
       else recargarSiHaceFalta()
+    }
+    if (
+      anterior.current === "/notificaciones" &&
+      ruta !== anterior.current &&
+      usuario?.rol === "entrenador" &&
+      enCurso.current === "bandeja"
+    ) {
+      consulta.current += 1
+      cargaActual.current?.abort()
+      enCurso.current = null
+      ultimaCarga.current = 0
+      setCargando(false)
     }
     anterior.current = ruta
   }, [ruta, usuario, clientes, recargar, recargarSiHaceFalta])
@@ -213,7 +239,13 @@ export function ProveedorNotificaciones({ children }: { children: ReactNode }): 
     )
   }
   const marcarTodoLeido = async (): Promise<void> => {
-    if (lecturaActual.current || !clientes || cargando || clientes.some((c) => c.reservas === null))
+    if (
+      error ||
+      lecturaActual.current ||
+      !clientes ||
+      cargando ||
+      clientes.some((c) => c.reservas === null)
+    )
       return
     const lectura = new AbortController()
     lecturaActual.current = lectura

@@ -85,7 +85,7 @@ export function BandejaNotificaciones(): React.JSX.Element | null {
           />
         </>
       )}
-      {sinLeer > 0 && !faltanReservas && (
+      {sinLeer > 0 && !faltanReservas && !buzon.error && (
         <BotonSecundario
           texto="Marcar todo como leído"
           etiquetaAccesible={`Marcar todo como leído, ${sinLeer} sin leer`}

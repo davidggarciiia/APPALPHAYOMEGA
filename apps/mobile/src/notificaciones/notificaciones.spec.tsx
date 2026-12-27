@@ -800,3 +800,70 @@ it("al marcar un resumen incluye fotos anteriores sin marcar como leídas las ya
   expect(mockSeguimiento.avisos).toHaveBeenCalledTimes(1)
   await screen.findByText("Todo al día")
 })
+
+it("un cambio de nombre en la misma cuenta no vuelve a descargar los avisos", async () => {
+  const sesion = jest.mocked(useSesion).getMockImplementation()!()
+  const vista = await render(<Pantalla />)
+  await screen.findByRole("button", { name: "Notificaciones, 3 sin leer" })
+  if (sesion.estado.fase !== "dentro") throw new Error("Falta la cuenta")
+  jest
+    .mocked(useSesion)
+    .mockReturnValue({
+      ...sesion,
+      estado: { ...sesion.estado, usuario: { ...sesion.estado.usuario, nombre: "Elena" } },
+    })
+  await vista.rerender(<Pantalla />)
+  expect(mockEntrenamiento.novedades).toHaveBeenCalledTimes(1)
+  expect(mockSeguimiento.avisos).toHaveBeenCalledTimes(1)
+})
+
+it("al abandonar la bandeja interrumpe el recorrido de páginas y mantiene el contador", async () => {
+  const pedir = jest
+    .fn()
+    .mockResolvedValueOnce({ sinLeer: 3 })
+    .mockReturnValueOnce(new Promise(() => undefined))
+    .mockResolvedValue({ clientes: [], siguiente: null })
+  iniciarCon(pedir, "entrenador")
+  const vista = await render(<Pantalla />)
+  await screen.findByRole("button", { name: "Notificaciones, 3 sin leer" })
+  mockRuta = "/notificaciones"
+  await vista.rerender(<Pantalla />)
+  expect(pedir).toHaveBeenCalledTimes(2)
+  const signal = pedir.mock.calls[1][2].signal as AbortSignal
+  expect(signal.aborted).toBe(false)
+  mockRuta = "/cartera"
+  await vista.rerender(<Pantalla />)
+  expect(signal.aborted).toBe(true)
+  expect(screen.getByRole("button", { name: "Notificaciones, 3 sin leer" })).toBeOnTheScreen()
+  mockRuta = "/notificaciones"
+  await vista.rerender(<Pantalla />)
+  await screen.findByText("Todo al día")
+  expect(pedir).toHaveBeenCalledTimes(3)
+})
+
+it("conserva los avisos identificados si el resumen se interrumpe y los retira en un 403", async () => {
+  mockRuta = "/notificaciones"
+  const pedir = jest
+    .fn()
+    .mockResolvedValueOnce({
+      clientes: [{ id: "cliente", nombre: "Lara", entrenamiento: novedades, seguimiento: avisos }],
+      siguiente: null,
+    })
+    .mockRejectedValueOnce(new ErrorDelServidor(503))
+    .mockRejectedValueOnce(new ErrorDePermiso())
+  iniciarCon(pedir, "entrenador")
+  await render(
+    <ProveedorNotificaciones>
+      <Notificaciones />
+    </ProveedorNotificaciones>,
+  )
+  await screen.findByText("Lara")
+  const refresco = screen.getByTestId("lista-notificaciones").props.refreshControl
+  await act(async () => refresco.props.onRefresh())
+  await screen.findByText("Sin actualizar. Se muestran los últimos avisos disponibles.")
+  expect(screen.getByText("Lara")).toBeOnTheScreen()
+  expect(screen.queryByRole("button", { name: /Marcar todo como leído/ })).toBeNull()
+  await fireEvent.press(screen.getByRole("button", { name: "Reintentar notificaciones" }))
+  await screen.findByText(/Ya no tienes permiso/)
+  expect(screen.queryByText("Lara")).toBeNull()
+})
