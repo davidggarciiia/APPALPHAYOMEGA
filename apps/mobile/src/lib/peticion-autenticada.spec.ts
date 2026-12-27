@@ -1,6 +1,6 @@
 import { z } from "zod"
 import { crearPeticionAutenticada } from "./peticion-autenticada"
-import { ErrorDeSesion } from "./http"
+import { ErrorDeRed, ErrorDeSesion } from "./http"
 
 jest.mock("./direccion-api", () => ({ direccionDeLaApi: () => "http://localhost:3000" }))
 const respuesta = (): Response => new Response(JSON.stringify({ ok: true }))
@@ -62,5 +62,75 @@ describe("Renovación coordinada de peticiones", () => {
     completar("nuevo")
     await rechazo
     expect(fetchMock).toHaveBeenCalledTimes(1)
+  })
+  it("una petición cancelada antes de empezar no consulta el acceso ni inicia una renovación", async () => {
+    const control = new AbortController()
+    control.abort()
+    const renovar = jest.fn(async () => "nuevo")
+    const leer = jest.fn(() => null)
+    const pedir = crearPeticionAutenticada(leer, { renovar, epoca: () => 0 })
+    await expect(pedir("/ejercicios", esquema, { signal: control.signal })).rejects.toBeInstanceOf(
+      ErrorDeRed,
+    )
+    expect(renovar).not.toHaveBeenCalled()
+    expect(leer).not.toHaveBeenCalled()
+    expect(fetchMock).not.toHaveBeenCalled()
+  })
+
+  it("una pantalla cancelada deja de esperar sin interrumpir la renovación que otra está usando", async () => {
+    const control = new AbortController()
+    let terminar = (_: string): void => undefined
+    const renovar = jest.fn(
+      () =>
+        new Promise<string>((resolve) => {
+          terminar = resolve
+        }),
+    )
+    const revocada = jest.fn(async () => undefined)
+    fetchMock.mockResolvedValue(respuesta())
+    const pedir = crearPeticionAutenticada(() => null, { renovar, epoca: () => 0, revocada })
+    let abandonada = false
+    const a = pedir("/primera", esquema, { signal: control.signal }).catch((error: unknown) => {
+      abandonada = true
+      return error
+    })
+    const b = pedir("/segunda", esquema)
+    control.abort()
+    await new Promise<void>((resolve) => setTimeout(resolve, 0))
+    const inmediata = abandonada
+    terminar("nuevo")
+    expect(await a).toBeInstanceOf(ErrorDeRed)
+    await expect(b).resolves.toEqual({ ok: true })
+    expect(inmediata).toBe(true)
+    expect(renovar).toHaveBeenCalledTimes(1)
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    expect(revocada).not.toHaveBeenCalled()
+  })
+
+  it("no renueva la sesión si el navegador entrega un 401 después de una cancelación", async () => {
+    const controlador = new AbortController()
+    const renovar = jest.fn(async () => "nuevo")
+    fetchMock.mockImplementationOnce(async () => {
+      controlador.abort()
+      return new Response(null, { status: 401 })
+    })
+    const pedir = crearPeticionAutenticada(() => "anterior", { renovar, epoca: () => 0 })
+    await expect(
+      pedir("/cancelada", esquema, { signal: controlador.signal }),
+    ).rejects.toBeInstanceOf(ErrorDeRed)
+    expect(renovar).not.toHaveBeenCalled()
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+  })
+
+  it("no entrega una lectura tardía si el entorno ya había recibido el cuerpo al cancelar", async () => {
+    const controlador = new AbortController()
+    fetchMock.mockImplementationOnce(async () => {
+      controlador.abort()
+      return respuesta()
+    })
+    const pedir = crearPeticionAutenticada(() => "activo")
+    await expect(
+      pedir("/cancelada", esquema, { signal: controlador.signal }),
+    ).rejects.toBeInstanceOf(ErrorDeRed)
   })
 })

@@ -1,5 +1,5 @@
 import { z } from "zod"
-import { ErrorDeSesion, pedirJson } from "./http"
+import { ErrorDeRed, ErrorDeSesion, pedirJson } from "./http"
 
 export type PeticionAutenticada = <T>(
   ruta: string,
@@ -23,26 +23,52 @@ function permiteReintento(opciones: RequestInit): boolean {
   }
 }
 
+// La renovación es compartida. Desmontar una pantalla solo retira su espera,
+// sin abortar la actualización de la cuenta que pueden necesitar otras rutas.
+function esperarRespuesta(promesa: Promise<string>, signal?: AbortSignal | null): Promise<string> {
+  if (!signal) return promesa
+  return new Promise((resolver, rechazar) => {
+    const cancelar = () => {
+      signal.removeEventListener("abort", cancelar)
+      rechazar(new ErrorDeRed("Petición cancelada"))
+    }
+    signal.addEventListener("abort", cancelar)
+    if (signal.aborted) cancelar()
+    void promesa.then(
+      (valor) => {
+        signal.removeEventListener("abort", cancelar)
+        resolver(valor)
+      },
+      (error: unknown) => {
+        signal.removeEventListener("abort", cancelar)
+        rechazar(error)
+      },
+    )
+  })
+}
+
 /** La renovación pertenece a la sesión. Este transporte no persiste credenciales. */
 export function crearPeticionAutenticada(
   leerToken: () => string | null,
   renovacion?: Renovacion,
 ): PeticionAutenticada {
   let enVuelo: Promise<string> | null = null
-  const renovar = (): Promise<string> => {
+  const renovar = (signal?: AbortSignal | null): Promise<string> => {
     if (!renovacion) return Promise.reject(new ErrorDeSesion("Sin sesión"))
     enVuelo ??= renovacion.renovar().finally(() => {
       enVuelo = null
     })
-    return enVuelo
+    return esperarRespuesta(enVuelo, signal)
   }
   return async <T>(ruta: string, esquema: z.ZodType<T>, opciones: RequestInit = {}): Promise<T> => {
     const epoca = renovacion?.epoca()
     const comprobar = (): void => {
       if (epoca !== renovacion?.epoca()) throw new ErrorDeSesion("La sesión ha cambiado")
+      if (opciones.signal?.aborted) throw new ErrorDeRed("Petición cancelada")
     }
+    comprobar()
     let token = leerToken()
-    if (!token) token = await renovar()
+    if (!token) token = await renovar(opciones.signal)
     comprobar()
     const intentar = async (actual: string): Promise<T> => {
       const headers = new Headers(opciones.headers)
@@ -57,7 +83,7 @@ export function crearPeticionAutenticada(
       comprobar()
       if (!(error instanceof ErrorDeSesion) || !renovacion) throw error
       const vigente = leerToken()
-      const nuevo = vigente && vigente !== token ? vigente : await renovar()
+      const nuevo = vigente && vigente !== token ? vigente : await renovar(opciones.signal)
       comprobar()
       if (!permiteReintento(opciones))
         throw new Error("Acceso renovado. Reintenta la acción para confirmarla.")
