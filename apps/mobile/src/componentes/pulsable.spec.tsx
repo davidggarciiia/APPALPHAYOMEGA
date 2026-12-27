@@ -139,3 +139,52 @@ it("en web respeta role cuando prevalece sobre accessibilityRole y omite la sele
   )
   expect(screen.getByTestId("fila")).not.toHaveProp("aria-pressed")
 })
+
+it("en web pulsa sin montar una vista animada por borde y al reducir movimiento solo conserva el contorno", async () => {
+  jest.replaceProperty(Platform, "OS", "web")
+  await render(
+    <Pulsable testID="fila" testOnly_pressed style={{ borderRadius: 8 }}>
+      <Text>Ver marca</Text>
+    </Pulsable>,
+  )
+  const fila = screen.getByTestId("fila")
+  expect(screen.queryByTestId("pulsable-borde", { includeHiddenElements: true })).toBeNull()
+  expect(fila).toHaveStyle({ transform: [{ scale: 0.985 }], borderRadius: 8 })
+  await act(() => reducir(true))
+  expect(fila).toHaveStyle({
+    transform: [{ scale: 1 }],
+    boxShadow: expect.stringContaining(tema.acento),
+  })
+})
+it("una tarjeta web deshabilitada sigue sin interacción incluso si se desactiva durante la pulsación", async () => {
+  jest.replaceProperty(Platform, "OS", "web")
+  const pulsar = jest.fn()
+  await render(
+    <Pulsable
+      testID="fila"
+      testOnly_pressed
+      accessibilityState={{ disabled: true }}
+      onPress={pulsar}
+    >
+      <Text>Ver marca</Text>
+    </Pulsable>,
+  )
+  const fila = screen.getByTestId("fila")
+  expect(fila).toBeDisabled()
+  await fireEvent.press(fila)
+  expect(pulsar).not.toHaveBeenCalled()
+  expect(fila).not.toHaveStyle({ transform: [{ scale: 0.985 }] })
+})
+
+it("en la primera fila nativa el borde redondea únicamente las esquinas superiores", async () => {
+  await render(
+    <Pulsable style={[{ borderRadius: 8 }, { borderTopLeftRadius: 18, borderTopRightRadius: 18 }]}>
+      <Text>Abrir fila</Text>
+    </Pulsable>,
+  )
+  expect(screen.getByTestId("pulsable-borde", { includeHiddenElements: true })).toHaveStyle({
+    borderRadius: 8,
+    borderTopLeftRadius: 18,
+    borderTopRightRadius: 18,
+  })
+})

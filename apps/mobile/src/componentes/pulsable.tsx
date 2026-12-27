@@ -15,36 +15,88 @@ import Animated, {
   withSpring,
 } from "react-native-reanimated"
 
-import { alto, crearEstilos } from "../tema"
+import { alto, crearEstilos, useTema } from "../tema"
 import { ENTRADA, SALIDA, useMovimientoReducido } from "./movimiento"
 
 const PressableAnimado = Animated.createAnimatedComponent(Pressable)
 
-/** Respuesta de marca para filas y tarjetas, conservando su distribución. */
+type Propiedades = Omit<PressableProps, "children" | "style"> & {
+  children: ReactNode
+  style?: StyleProp<ViewStyle>
+}
+
+/** Los gestos, nombres accesibles y superficies mínimas coinciden en ambas plataformas. */
 export function Pulsable({
-  children,
-  style,
-  disabled = false,
   accessibilityRole = "button",
   accessibilityState,
+  disabled,
+  ...props
+}: Propiedades): React.JSX.Element {
+  const desactivado = disabled === true || accessibilityState?.disabled === true
+  const base = {
+    ...props,
+    accessibilityRole,
+    accessibilityState: { ...accessibilityState, disabled: desactivado },
+    disabled: desactivado,
+  }
+  if (Platform.OS === "web") {
+    const alterna =
+      (props.role ?? accessibilityRole) === "button" &&
+      typeof accessibilityState?.selected === "boolean"
+    return (
+      <RespuestaWeb
+        {...base}
+        {...(alterna ? { "aria-pressed": accessibilityState?.selected } : {})}
+      />
+    )
+  }
+  return <RespuestaNativa {...base} />
+}
+
+// En web el navegador interpola la escala. Mantener el contorno dentro de la
+// tarjeta respeta las esquinas de cada fila y deja el foco del teclado visible.
+function RespuestaWeb({
+  style,
+  children,
+  accessibilityRole,
+  ...props
+}: Propiedades): React.JSX.Element {
+  const s = useEstilos()
+  const { tema } = useTema()
+  const reducido = useMovimientoReducido()
+  return (
+    <Pressable
+      {...props}
+      accessibilityRole={accessibilityRole}
+      style={({ pressed }) => {
+        const activa = pressed && !props.disabled
+        const respuesta = {
+          transform: [{ scale: activa && !reducido ? 0.985 : 1 }],
+          transitionProperty: "transform, box-shadow",
+          transitionDuration: reducido || props.disabled ? "0ms" : activa ? "86ms" : "168ms",
+          transitionTimingFunction: activa
+            ? "cubic-bezier(.15,0,.2,1)"
+            : "cubic-bezier(.2,.8,.2,1.15)",
+          ...(activa && { boxShadow: `inset 0 0 0 1.5px ${tema.acento}` }),
+        } as ViewStyle
+        return [s.area, style, respuesta]
+      }}
+    >
+      {children}
+    </Pressable>
+  )
+}
+
+function RespuestaNativa({
+  children,
+  style,
+  disabled: desactivado,
   onPressIn,
   onPressOut,
   ...props
-}: Omit<PressableProps, "children" | "style"> & {
-  children: ReactNode
-  style?: StyleProp<ViewStyle>
-}): React.JSX.Element {
+}: Propiedades): React.JSX.Element {
   const s = useEstilos()
   const reducido = useMovimientoReducido()
-  // En web, selected no es un estado ARIA válido de un botón de alternancia.
-  // role tiene prioridad sobre accessibilityRole, también cuando este se predetermina.
-  const seleccionWeb =
-    Platform.OS === "web" &&
-    (props.role ?? accessibilityRole) === "button" &&
-    typeof accessibilityState?.selected === "boolean"
-      ? { "aria-pressed": accessibilityState.selected }
-      : undefined
-  const desactivado = disabled === true || accessibilityState?.disabled === true
   const presionado = useRef(false)
   const pulso = useSharedValue(0)
   useEffect(() => {
@@ -57,13 +109,17 @@ export function Pulsable({
     transform: [{ scale: reducido ? 1 : 1 - 0.015 * pulso.value }],
   }))
   const borde = useAnimatedStyle(() => ({ opacity: pulso.value }))
+  const {
+    borderRadius = 0,
+    borderTopLeftRadius,
+    borderTopRightRadius,
+    borderBottomLeftRadius,
+    borderBottomRightRadius,
+  } = StyleSheet.flatten(style) ?? {}
   return (
     <PressableAnimado
-      {...seleccionWeb}
       {...props}
       disabled={desactivado}
-      accessibilityRole={accessibilityRole}
-      accessibilityState={{ ...accessibilityState, disabled: desactivado }}
       style={[s.area, style, movimiento]}
       onPressIn={(evento: GestureResponderEvent) => {
         if (desactivado) return
@@ -83,7 +139,17 @@ export function Pulsable({
         pointerEvents="none"
         accessible={false}
         importantForAccessibility="no-hide-descendants"
-        style={[s.borde, { borderRadius: StyleSheet.flatten(style)?.borderRadius ?? 0 }, borde]}
+        style={[
+          s.borde,
+          {
+            borderRadius,
+            borderTopLeftRadius,
+            borderTopRightRadius,
+            borderBottomLeftRadius,
+            borderBottomRightRadius,
+          },
+          borde,
+        ]}
       />
     </PressableAnimado>
   )
