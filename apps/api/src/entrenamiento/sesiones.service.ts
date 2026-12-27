@@ -8,6 +8,7 @@ import {
   SesionClienteSchema,
   EstadoSesionClienteSchema,
   type EstadoSesionCliente,
+  type GuardarBorrador,
   SesionEntrenadorSchema,
   type ListadoAnteriores,
   type ListadoResultados,
@@ -37,6 +38,16 @@ export { mejorSerie } from "./marcas-anteriores.js"
 
 export type FilaSesion = Prisma.SesionEntrenamientoGetPayload<{ include: { agenda: true } }>
 
+export type FilaRegistro = Pick<
+  FilaSesion,
+  | "clienteId"
+  | "version"
+  | "revisionPrescripcion"
+  | "revisionBorrador"
+  | "enviadoEn"
+  | "prescripcion"
+>
+type ParteSesion = "borrador" | "resultado" | "prescripcion" | "titular"
 const DbNull = Prisma.DbNull
 
 @Injectable()
@@ -65,6 +76,58 @@ export class SesionesService {
     })
     if (!fila) throw new NotFoundException("Entrenamiento no disponible")
     this.comprobarAcceso(identidad, fila.clienteId, soloCliente)
+    return fila
+  }
+
+  /** Lectura puntual sin incorporar la agenda ni los otros dos documentos JSON. */
+  async documento(
+    identidad: IdentidadVerificada,
+    id: string,
+    parte: ParteSesion,
+  ): Promise<{ clienteId: string; version: number; valor: Prisma.JsonValue }> {
+    const privada = parte === "borrador" || parte === "prescripcion"
+    const cliente = identidad.rol === "cliente"
+    if (!cliente && (privada || identidad.rol !== "entrenador"))
+      throw new ForbiddenException("No tienes acceso a este entrenamiento")
+    const fila = await this.prisma.sesionEntrenamiento.findUnique({
+      where: { id, ...(cliente ? { clienteId: identidad.sub } : {}) },
+      select: {
+        clienteId: true,
+        version: true,
+        borrador: parte === "borrador",
+        resultado: parte === "resultado",
+        prescripcion: parte === "prescripcion",
+      },
+    })
+    if (!fila) throw new NotFoundException("Entrenamiento no disponible")
+    this.comprobarAcceso(identidad, fila.clienteId, privada)
+    return {
+      clienteId: fila.clienteId,
+      version: fila.version,
+      valor: parte === "titular" ? null : fila[parte],
+    }
+  }
+
+  /** La condición de titularidad forma parte del bloqueo. La repetición de una
+   * operación se resuelve por su identificador sin traer otra vez la pauta. */
+  async bloquearRegistro(
+    tx: Prisma.TransactionClient,
+    identidad: IdentidadVerificada,
+    id: string,
+    revision: Pick<GuardarBorrador, "revisionPrescripcion" | "revisionBorrador">,
+  ): Promise<FilaRegistro> {
+    if (identidad.rol !== "cliente")
+      throw new ForbiddenException("Solo el titular puede guardar la sesión")
+    const [fila] = await tx.$queryRaw<FilaRegistro[]>`
+     SELECT "clienteId","version","revisionPrescripcion","revisionBorrador","enviadoEn",
+       CASE WHEN "enviadoEn" IS NULL AND "revisionPrescripcion"=${revision.revisionPrescripcion}
+              AND "revisionBorrador"=${revision.revisionBorrador}
+            THEN "prescripcion" ELSE NULL END AS "prescripcion"
+     FROM "sesiones_entrenamiento"
+     WHERE "id"=${id} AND "clienteId"=${identidad.sub}
+     FOR UPDATE
+    `
+    if (!fila) throw new NotFoundException("Entrenamiento no disponible")
     return fila
   }
 

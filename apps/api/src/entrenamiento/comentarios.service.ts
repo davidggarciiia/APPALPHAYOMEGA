@@ -1,6 +1,5 @@
 import { Injectable } from "@nestjs/common"
 import {
-  ResultadoEntrenamientoSchema,
   type ComentarSesion,
   type ComentarioSesion,
   type ListadoComentarios,
@@ -8,7 +7,8 @@ import {
 
 import type { IdentidadVerificada } from "../identity/peticion.js"
 import { PrismaService } from "../prisma/prisma.service.js"
-import { conflicto, esCodigoPrisma, invalida, leerDocumento } from "./documentos.js"
+import { resultadoDeSesion } from "./comparacion-sesion.js"
+import { conflicto, esCodigoPrisma, invalida } from "./documentos.js"
 import { SesionesService } from "./sesiones.service.js"
 import { registrarNovedad } from "./novedades.js"
 import { aComentario, CON_AUTOR, comentariosDeSesion } from "./datos-de-revision.js"
@@ -29,10 +29,10 @@ export class ComentariosService {
     sesionId: string,
     datos: ComentarSesion,
   ): Promise<ComentarioSesion> {
-    const fila = await this.sesiones.fila(this.prisma, identidad, sesionId)
-    if (fila.resultado === null)
+    const fila = await this.sesiones.documento(identidad, sesionId, "resultado")
+    if (fila.valor === null)
       throw conflicto("operacion_incompatible", "Solo se comentan sesiones enviadas")
-    const resultado = leerDocumento(fila.resultado, ResultadoEntrenamientoSchema, fila.version)
+    const resultado = resultadoDeSesion(sesionId, fila.valor, fila.version)
     const ejercicio =
       datos.ejercicioPrescritoId === null
         ? null
@@ -95,7 +95,7 @@ export class ComentariosService {
   }
 
   async listar(identidad: IdentidadVerificada, sesionId: string): Promise<ListadoComentarios> {
-    const { clienteId } = await this.sesiones.fila(this.prisma, identidad, sesionId)
+    const { clienteId } = await this.sesiones.documento(identidad, sesionId, "titular")
     return { comentarios: await comentariosDeSesion(this.prisma, sesionId, clienteId) }
   }
 }

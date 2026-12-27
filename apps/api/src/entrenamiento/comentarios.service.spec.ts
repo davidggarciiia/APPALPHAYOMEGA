@@ -37,7 +37,7 @@ describe("ComentariosService.listar", () => {
       )
       const servicio = new ComentariosService(
         { comentarioSesion: { findMany } } as unknown as PrismaService,
-        { fila: async () => ({}) } as unknown as SesionesService,
+        { documento: async () => ({ clienteId }) } as unknown as SesionesService,
       )
 
       const listado = await servicio.listar(

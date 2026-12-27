@@ -324,6 +324,21 @@ describe("Borrador privado y envío atómico", () => {
         .expect(403)
     }
     await request(app.getHttpServer()).get(`${base}/borrador`).set(como("otro")).expect(404)
+    await request(app.getHttpServer())
+      .put(`${base}/borrador`)
+      .set(como("otro"))
+      .send(borrador)
+      .expect(404)
+    await request(app.getHttpServer())
+      .post(`${base}/enviar`)
+      .set(como("otro"))
+      .send(borrador)
+      .expect(404)
+    const intacto = await request(app.getHttpServer())
+      .get(`${base}/borrador`)
+      .set(como("cliente"))
+      .expect(200)
+    expect(intacto.body).toEqual(privado.body)
     await request(app.getHttpServer()).get(`${base}/resultado`).set(como("entrenador")).expect(404)
   })
   it("identifica al titular de la agenda solo si lo pide el entrenador y mantiene privado el borrador", async () => {
@@ -771,7 +786,7 @@ describe("Borrador privado y envío atómico", () => {
       const { base, borrador, id } = await preparar()
       const { app, como, prisma, ids } = entorno
       const sesiones = app.get(SesionesService)
-      const original = sesiones.bloquear.bind(sesiones)
+      const original = sesiones.bloquearRegistro.bind(sesiones)
       let avisar: () => void = () => undefined
       let continuar: () => void = () => undefined
       const dentro = new Promise<void>((resolve) => {
@@ -780,12 +795,14 @@ describe("Borrador privado y envío atómico", () => {
       const pausa = new Promise<void>((resolve) => {
         continuar = resolve
       })
-      const espia = jest.spyOn(sesiones, "bloquear").mockImplementationOnce(async (...args) => {
-        const fila = await original(...args)
-        avisar()
-        await pausa
-        return fila
-      })
+      const espia = jest
+        .spyOn(sesiones, "bloquearRegistro")
+        .mockImplementationOnce(async (...args) => {
+          const fila = await original(...args)
+          avisar()
+          await pausa
+          return fila
+        })
       const peticion = request(app.getHttpServer())
       const pendiente = (
         accion === "borrador" ? peticion.put(`${base}/borrador`) : peticion.post(`${base}/enviar`)

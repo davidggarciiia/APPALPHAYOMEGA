@@ -8,6 +8,7 @@ import {
   type Borrador,
   type EnviarEntrenamiento,
   type GuardarBorrador,
+  type Prescripcion,
   type ResultadoEntrenamiento,
   type SerieRegistrada,
   type SerieRegistradaDistancia,
@@ -16,8 +17,9 @@ import { PrismaService } from "../prisma/prisma.service.js"
 import type { IdentidadVerificada } from "../identity/peticion.js"
 import { ConsentimientoService } from "../identity/consentimiento.service.js"
 import { AgendaService } from "../agenda/agenda.service.js"
-import { SesionesService, type FilaSesion } from "./sesiones.service.js"
+import { SesionesService, type FilaRegistro } from "./sesiones.service.js"
 import { conflicto, hashPeticion, invalida, leerDocumento } from "./documentos.js"
+import { resultadoDeSesion } from "./comparacion-sesion.js"
 import { registrarNovedad } from "./novedades.js"
 
 /**
@@ -59,7 +61,7 @@ export class RegistrosService {
       throw new UnauthorizedException("La cuenta ya no está activa")
   }
 
-  private validar(fila: FilaSesion, datos: GuardarBorrador): void {
+  private validar(fila: FilaRegistro, datos: GuardarBorrador): Prescripcion {
     if (fila.enviadoEn !== null)
       throw conflicto("operacion_incompatible", "El entrenamiento ya se ha enviado")
     if (
@@ -73,13 +75,12 @@ export class RegistrosService {
     const prescripcion = leerDocumento(fila.prescripcion, PrescripcionSchema, fila.version)
     if (!crearRegistroDeSesionSchema(prescripcion).safeParse(datos.registro).success)
       throw invalida("Revisa las series, sus unidades y los valores de las series hechas")
+    return prescripcion
   }
 
   async leerBorrador(identidad: IdentidadVerificada, id: string): Promise<Borrador | null> {
-    const fila = await this.sesiones.fila(this.prisma, identidad, id, true)
-    return fila.borrador === null
-      ? null
-      : leerDocumento(fila.borrador, BorradorSchema, fila.version)
+    const fila = await this.sesiones.documento(identidad, id, "borrador")
+    return fila.valor === null ? null : leerDocumento(fila.valor, BorradorSchema, fila.version)
   }
 
   async guardar(
@@ -88,7 +89,7 @@ export class RegistrosService {
     datos: GuardarBorrador,
   ): Promise<Borrador> {
     return this.prisma.$transaction(async (tx) => {
-      const fila = await this.sesiones.bloquear(tx, identidad, id, true)
+      const fila = await this.sesiones.bloquearRegistro(tx, identidad, id, datos)
       // Incluso un replay de borrador queda rechazado tras el envío definitivo.
       if (fila.enviadoEn !== null)
         throw conflicto("operacion_incompatible", "El entrenamiento ya se ha enviado")
@@ -112,9 +113,11 @@ export class RegistrosService {
       })
       await tx.sesionEntrenamiento.update({
         where: { id },
+        select: { id: true },
         data: { iniciada: true, revisionBorrador: respuesta.revision, borrador: respuesta },
       })
       await tx.operacionEntrenamiento.create({
+        select: { operacionId: true },
         data: {
           sesionId: id,
           operacionId: datos.operacionId,
@@ -128,10 +131,10 @@ export class RegistrosService {
   }
 
   async resultado(identidad: IdentidadVerificada, id: string): Promise<ResultadoEntrenamiento> {
-    const fila = await this.sesiones.fila(this.prisma, identidad, id)
-    if (fila.resultado === null)
+    const fila = await this.sesiones.documento(identidad, id, "resultado")
+    if (fila.valor === null)
       throw new NotFoundException("Todavía no se ha enviado este entrenamiento")
-    return leerDocumento(fila.resultado, ResultadoEntrenamientoSchema, fila.version)
+    return resultadoDeSesion(id, fila.valor, fila.version)
   }
 
   async enviar(
@@ -140,7 +143,7 @@ export class RegistrosService {
     datos: EnviarEntrenamiento,
   ): Promise<ResultadoEntrenamiento> {
     return this.prisma.$transaction(async (tx) => {
-      const fila = await this.sesiones.bloquear(tx, identidad, id, true)
+      const fila = await this.sesiones.bloquearRegistro(tx, identidad, id, datos)
       const hash = hashPeticion(datos)
       const anterior = await tx.operacionEntrenamiento.findUnique({
         where: { sesionId_operacionId: { sesionId: id, operacionId: datos.operacionId } },
@@ -151,9 +154,8 @@ export class RegistrosService {
         return leerDocumento(anterior.respuesta, ResultadoEntrenamientoSchema, anterior.version)
       }
       await this.consentimiento.exigirVigente(fila.clienteId, identidad.sub, tx)
-      this.validar(fila, datos)
+      const prescripcion = this.validar(fila, datos)
       await this.comprobarCuentaActiva(tx, fila.clienteId)
-      const prescripcion = leerDocumento(fila.prescripcion, PrescripcionSchema, fila.version)
       const registradas = new Map(datos.registro.series.map((s) => [s.serieId, s]))
       const respuesta = ResultadoEntrenamientoSchema.parse({
         sesionId: id,
@@ -176,6 +178,7 @@ export class RegistrosService {
       })
       await tx.sesionEntrenamiento.update({
         where: { id },
+        select: { id: true },
         data: {
           iniciada: true,
           resultado: respuesta,
@@ -193,6 +196,7 @@ export class RegistrosService {
       })
       await tx.operacionEntrenamiento.deleteMany({ where: { sesionId: id, tipo: "borrador" } })
       await tx.operacionEntrenamiento.create({
+        select: { operacionId: true },
         data: {
           sesionId: id,
           operacionId: datos.operacionId,

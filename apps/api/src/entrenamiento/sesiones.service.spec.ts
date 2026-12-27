@@ -431,3 +431,54 @@ it("no carga borradores de cliente ni resultados duplicados para semana, histór
   expect(sql).toContain("COALESCE(e.dato->>'seccion','principal')='principal'")
   expect(sql).not.toMatch(/borrador|notas|indicaciones/i)
 })
+
+it("consulta solo el documento solicitado y nunca entrega el borrador al entrenador", async () => {
+  const findUnique = jest.fn(async (_args: Prisma.SesionEntrenamientoFindUniqueArgs) => ({
+    ...actual,
+    resultado: { id: "resultado" },
+    borrador: { id: "privado" },
+  }))
+  const servicio = new SesionesService({
+    sesionEntrenamiento: { findUnique },
+  } as unknown as PrismaService)
+  const entrenador = { ...actor, rol: "entrenador" as const, sub: uuid(600) }
+  await expect(servicio.documento(entrenador, actual.id, "borrador")).rejects.toMatchObject({
+    status: 403,
+  })
+  expect(findUnique).not.toHaveBeenCalled()
+  for (const campo of ["titular", "borrador", "resultado", "prescripcion"] as const) {
+    const dato = await servicio.documento(actor, actual.id, campo)
+    const consulta = findUnique.mock.calls.at(-1)![0]
+    expect(consulta.where).toEqual({ id: actual.id, clienteId })
+    expect(
+      Object.keys(consulta.select!)
+        .filter((k) => consulta.select![k as keyof Prisma.SesionEntrenamientoSelect])
+        .sort(),
+    ).toEqual(["clienteId", "version", ...(campo === "titular" ? [] : [campo])].sort())
+    expect(dato.clienteId).toBe(clienteId)
+    if (campo !== "borrador") expect(JSON.stringify(dato)).not.toContain("privado")
+  }
+  const publica = await servicio.documento(entrenador, actual.id, "resultado")
+  expect(publica.valor).toEqual({ id: "resultado" })
+  expect(findUnique.mock.calls.at(-1)![0].where).toEqual({ id: actual.id })
+})
+it("limita el bloqueo del registro al cliente y pide la pauta solo para una edición vigente", async () => {
+  const consultar = jest.fn(async (_consulta: TemplateStringsArray, ..._valores: unknown[]) => [
+    actual,
+  ])
+  const tx = { $queryRaw: consultar } as unknown as Prisma.TransactionClient
+  const servicio = new SesionesService({} as PrismaService)
+  const versiones = { revisionPrescripcion: 8, revisionBorrador: 15 }
+  await expect(
+    servicio.bloquearRegistro(tx, { ...actor, rol: "entrenador" }, actual.id, versiones),
+  ).rejects.toMatchObject({ status: 403 })
+  expect(consultar).not.toHaveBeenCalled()
+  await servicio.bloquearRegistro(tx, actor, actual.id, versiones)
+  expect(consultar).toHaveBeenCalledTimes(1)
+  const [plantilla, ...args] = consultar.mock.calls[0]!
+  const sql = plantilla.join("?").replace(/\s+/g, " ")
+  expect(args).toEqual(expect.arrayContaining([actual.id, clienteId, 8, 15]))
+  expect(sql).toMatch(/WHERE .*"id"\s*=\s*\? AND .*"clienteId"\s*=\s*\? FOR UPDATE/)
+  expect(sql).not.toMatch(/"borrador"|"resultado"|sesiones_programadas/)
+  expect(sql).toMatch(/CASE WHEN .*"revisionBorrador".* THEN .*"prescripcion"/)
+})

@@ -149,7 +149,7 @@ describe("Retirada del consentimiento con operaciones pendientes", () => {
       }
       if (momento === "anterior") await retirar()
       const sesiones = entorno.app.get(SesionesService)
-      const bloquear = sesiones.bloquear.bind(sesiones)
+      const bloquear = sesiones.bloquearRegistro.bind(sesiones)
       let avisar = () => {}
       let liberar = () => {}
       const dentro = new Promise<void>((resolver) => {
@@ -160,12 +160,14 @@ describe("Retirada del consentimiento con operaciones pendientes", () => {
       })
       const espia =
         momento === "simultanea"
-          ? jest.spyOn(sesiones, "bloquear").mockImplementationOnce(async (...argumentos) => {
-              const fila = await bloquear(...argumentos)
-              avisar()
-              await pausa
-              return fila
-            })
+          ? jest
+              .spyOn(sesiones, "bloquearRegistro")
+              .mockImplementationOnce(async (...argumentos) => {
+                const fila = await bloquear(...argumentos)
+                avisar()
+                await pausa
+                return fila
+              })
           : null
 
       const ruta = `/entrenamiento/sesiones/${id}/${accion}`

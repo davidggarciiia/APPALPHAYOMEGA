@@ -34,7 +34,7 @@ export class MolestiasService {
     sesionId: string,
     datos: RegistrarMolestia,
   ): Promise<Molestia> {
-    const fila = await this.sesiones.fila(this.prisma, identidad, sesionId, true)
+    const fila = await this.sesiones.documento(identidad, sesionId, "prescripcion")
     const recuperar = async (): Promise<Molestia | null> => {
       const repetida = await this.prisma.molestia.findUnique({
         where: {
@@ -58,7 +58,7 @@ export class MolestiasService {
     }
     const repetida = await recuperar()
     if (repetida) return repetida
-    const prescripcion = leerDocumento(fila.prescripcion, PrescripcionSchema, fila.version)
+    const prescripcion = leerDocumento(fila.valor, PrescripcionSchema, fila.version)
     const ejercicio =
       datos.ejercicioPrescritoId === null
         ? null
