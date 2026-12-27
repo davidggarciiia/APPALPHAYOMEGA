@@ -1,7 +1,8 @@
 import { ForbiddenException, Injectable } from "@nestjs/common"
 import { Prisma } from "@prisma/client"
 import {
-  AVISOS_SEGUIMIENTO_POR_BUZON,
+  type MarcarBandeja,
+  type NovedadesLeidas,
   CLIENTES_POR_PAGINA_AVISOS,
   CLIENTES_POR_RESUMEN_AVISOS,
   NOVEDADES_POR_BUZON,
@@ -13,6 +14,8 @@ import {
   type ContadorNotificaciones,
   type PaginaNotificacionesEntrenador,
 } from "@alpha-omega/shared"
+import { EN_CARTERA, ENTRENAMIENTO, FOTOS, RECIBIDA } from "./alcance-avisos.js"
+import { leerBandeja } from "./lecturas-agrupadas.js"
 import { nombreDeAutor } from "../entrenamiento/nombre-autor.js"
 import {
   CAMPOS_AVISO,
@@ -37,17 +40,6 @@ type Foto = {
   sinLeer?: number
 }
 
-const EN_CARTERA = Prisma.sql`c.rol = 'cliente' AND c.estado IN ('activo','pendiente')`
-const ENTRENAMIENTO = Prisma.sql`
-  n."clienteId" = c.id AND n.audiencia = 'entrenador' AND n.tipo <> 'sesion_revisada'`
-const RECIBIDA = Prisma.sql`s."clienteId" = c.id AND s."recibidaEn" IS NOT NULL`
-
-// Se limita ANTES de comprobar vigencia y lectura, igual que en /seguimiento.
-const FOTOS = Prisma.sql`LATERAL (
-  SELECT s.id, s.estado, s."recibidaEn" FROM solicitudes_fotos s WHERE ${RECIBIDA}
-  ORDER BY s."recibidaEn" DESC, s.id DESC LIMIT ${AVISOS_SEGUIMIENTO_POR_BUZON}
-) f`
-
 // Los totales se calculan sobre las últimas 50 entregas antes de elegir una.
 // Solo cuentan como pendientes las recibidas que este entrenador no ha leído.
 const TOTALES_FOTOS = Prisma.sql`,
@@ -68,6 +60,10 @@ function porCliente<T extends { clienteId: string }>(filas: T[]) {
 @Injectable()
 export class NotificacionesService {
   constructor(private readonly prisma: PrismaService) {}
+
+  marcar(actor: IdentidadVerificada, datos: MarcarBandeja): Promise<NovedadesLeidas> {
+    return leerBandeja(this.prisma, actor, datos)
+  }
 
   /** Una consulta al entrar. No se cargan la cartera ni los documentos. */
   async contador(actor: IdentidadVerificada): Promise<ContadorNotificaciones> {

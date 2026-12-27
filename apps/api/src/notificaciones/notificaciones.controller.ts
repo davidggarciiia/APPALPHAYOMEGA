@@ -1,7 +1,20 @@
-import { Controller, Get, Headers, Query, Req, UnauthorizedException } from "@nestjs/common"
+import {
+  Body,
+  Controller,
+  Get,
+  Headers,
+  HttpCode,
+  Post,
+  Query,
+  Req,
+  UnauthorizedException,
+} from "@nestjs/common"
 import { z } from "zod"
 import {
   ConsultaNotificacionesEntrenadorSchema,
+  MarcarBandejaSchema,
+  type MarcarBandeja,
+  type NovedadesLeidas,
   type ConsultaNotificacionesEntrenador,
   type ContadorNotificaciones,
   type PaginaNotificacionesEntrenador,
@@ -17,6 +30,17 @@ import { NotificacionesService } from "./notificaciones.service.js"
 @Roles("entrenador")
 export class NotificacionesController {
   constructor(private readonly servicio: NotificacionesService) {}
+
+  @Post("lecturas")
+  @HttpCode(200)
+  marcar(
+    @Req() peticion: PeticionAutenticada,
+    @Body(new EntradaApiPipe(MarcarBandejaSchema)) datos: MarcarBandeja,
+    @Query(new EntradaApiPipe(z.strictObject({}))) _consulta: object,
+  ): Promise<NovedadesLeidas> {
+    if (!peticion.usuario) throw new UnauthorizedException()
+    return this.servicio.marcar(peticion.usuario, datos)
+  }
 
   @Get("sin-leer")
   contador(

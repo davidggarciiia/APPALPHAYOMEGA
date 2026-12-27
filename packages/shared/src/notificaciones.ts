@@ -115,3 +115,26 @@ export const PaginaResumenAvisosSchema = z
   })
   .refine(cursorCorrecto)
 export type PaginaResumenAvisos = z.infer<typeof PaginaResumenAvisosSchema>
+
+const CanalLeidoSchema = z.strictObject({ ultimaId: z.uuid(), total: z.int().positive() })
+
+/** Se envía la cabecera observada de cada canal pendiente. Un cambio de
+ * contenido invalida el lote para no leer avisos nuevos sin haberlos visto. */
+export const MarcarBandejaSchema = z.strictObject({
+  clientes: z
+    .array(
+      z
+        .strictObject({
+          id: z.uuid(),
+          entrenamiento: CanalLeidoSchema.nullable(),
+          fotos: CanalLeidoSchema.extend({
+            total: z.int().min(1).max(AVISOS_SEGUIMIENTO_POR_BUZON),
+          }).nullable(),
+        })
+        .refine((c) => !!(c.entrenamiento || c.fotos)),
+    )
+    .min(1)
+    .max(CLIENTES_POR_RESUMEN_AVISOS)
+    .refine((filas) => new Set(filas.map((f) => f.id)).size === filas.length),
+})
+export type MarcarBandeja = z.infer<typeof MarcarBandejaSchema>

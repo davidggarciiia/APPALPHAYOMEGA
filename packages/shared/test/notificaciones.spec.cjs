@@ -94,3 +94,21 @@ test("la vista previa conserva el total pendiente aunque sea anterior al aviso m
   assert.ok(!actividad([{ ...aviso, clienteId: randomUUID() }]))
   assert.ok(!actividad([aviso, aviso]))
 })
+
+test("marcar la bandeja exige un resumen explícito, acotado y sin clientes repetidos", () => {
+  const { MarcarBandejaSchema } = require("../dist")
+  const grupo = { id, entrenamiento: { ultimaId: randomUUID(), total: 25 }, fotos: null }
+  const acepta = (clientes) => MarcarBandejaSchema.safeParse({ clientes }).success
+  assert.ok(acepta([grupo]))
+  assert.ok(acepta([{ ...grupo, fotos: { ultimaId: avisoId, total: 50 } }]))
+  assert.ok(!acepta([{ ...grupo, fotos: { ultimaId: avisoId, total: 51 } }]))
+  assert.ok(!acepta([{ ...grupo, entrenamiento: null }]))
+  assert.ok(!acepta([{ ...grupo, usuarioId: id }]))
+  assert.ok(!acepta([{ ...grupo, entrenamiento: { total: 0, ultimaId: randomUUID() } }]))
+  assert.ok(!acepta([{ ...grupo, fotos: { ultimaId: "ajena", total: 5 } }]))
+  assert.ok(!acepta([grupo, grupo]))
+  assert.ok(!acepta([]))
+  const cien = Array.from({ length: 100 }, () => ({ ...grupo, id: randomUUID() }))
+  assert.ok(acepta(cien))
+  assert.ok(!acepta([...cien, grupo]))
+})
