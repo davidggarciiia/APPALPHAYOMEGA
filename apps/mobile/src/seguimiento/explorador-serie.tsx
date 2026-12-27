@@ -1,6 +1,9 @@
-import { useMemo, useState } from "react"
+import { useCallback, useMemo, useState } from "react"
 import { StyleSheet, Text, View } from "react-native"
 
+import Animated from "react-native-reanimated"
+import { useSubrayado } from "../componentes/subrayado"
+import { useCambioNumerico } from "../componentes/transiciones"
 import { Icono } from "../componentes/iconos"
 import { Pulsable } from "../componentes/pulsable"
 import { sumarDias } from "../entrenamiento/fechas"
@@ -14,46 +17,93 @@ const numero = (n: number) => String(Number(n.toPrecision(12))).replace(".", ","
 const variacion = (n: number, unidad: string) =>
   `${n > 0 ? "+" : n < 0 ? "−" : ""}${numero(Math.abs(n))} ${unidad}`
 
+type PropiedadesExplorador = { puntos: Punto[]; unidad: string; descripcion: string }
+type EstadoExplorador = {
+  ventanas: boolean
+  dias: number
+  desde: string | null
+  visibles: Punto[]
+  indice: number
+  original: number
+  cambiar: (n: (typeof PERIODOS)[number]) => void
+  elegir: (i: number) => void
+  irAlDato: (i: number) => void
+}
+
 /** Una serie ordenada, con una única procedencia. El periodo termina en la última toma real. */
-export function ExploradorSerie({
-  puntos,
-  unidad,
-  descripcion,
-}: {
-  puntos: Punto[]
-  unidad: string
-  descripcion: string
-}): React.JSX.Element | null {
-  const { tema } = useTema()
-  const s = useEstilos()
+export function useExplorador(puntos: Punto[]): EstadoExplorador {
   const [periodo, setPeriodo] = useState<(typeof PERIODOS)[number]>(0)
   const [elegido, setElegido] = useState<{ indice: number; fecha: string; valor: number } | null>(
     null,
   )
   const inicio = puntos[0]?.fecha
   const fin = puntos.at(-1)?.fecha
-  const ventanas = inicio && fin && inicio < sumarDias(fin, -29)
+  const ventanas = !!inicio && !!fin && inicio < sumarDias(fin, -29)
   const dias = ventanas ? periodo : 0
   const desde = dias && fin ? sumarDias(fin, 1 - dias) : null
   const visibles = useMemo(
     () => (desde ? puntos.filter((p) => p.fecha >= desde) : puntos),
     [desde, puntos],
   )
+  const base = puntos.length - visibles.length
+  const original =
+    elegido &&
+    elegido.indice >= base &&
+    puntos[elegido.indice]?.fecha === elegido.fecha &&
+    puntos[elegido.indice]?.valor === elegido.valor
+      ? elegido.indice
+      : puntos.length - 1
+  const irAlDato = useCallback(
+    (i: number) => {
+      const p = puntos[i]
+      if (!p) return
+      if (i < base) setPeriodo(0)
+      setElegido({ indice: i, fecha: p.fecha, valor: p.valor })
+    },
+    [base, puntos],
+  )
+  return {
+    ventanas,
+    dias,
+    desde,
+    visibles,
+    indice: original - base,
+    original,
+    irAlDato,
+    cambiar: (n) => {
+      setPeriodo(n)
+      setElegido(null)
+    },
+    elegir: (i) => {
+      if (visibles[i]) irAlDato(base + i)
+    },
+  }
+}
+
+export function ExploradorSerie({
+  puntos,
+  unidad,
+  descripcion,
+}: PropiedadesExplorador): React.JSX.Element | null {
+  const serie = useExplorador(puntos)
+  return <GraficaExplorador serie={serie} unidad={unidad} descripcion={descripcion} />
+}
+
+export function GraficaExplorador({
+  serie,
+  unidad,
+  descripcion,
+}: Omit<PropiedadesExplorador, "puntos"> & { serie: EstadoExplorador }): React.JSX.Element | null {
+  const { tema } = useTema()
+  const s = useEstilos()
+  const { ventanas, dias, desde, visibles, indice, elegir, cambiar } = serie
   const primero = visibles[0]
   const ultimo = visibles.at(-1)
-  if (!primero || !ultimo) return null
+  const punto = visibles[indice]
+  const subrayado = useSubrayado(ventanas ? String(dias) : null)
+  const movimiento = useCambioNumerico(punto?.valor ?? null)
+  if (!primero || !ultimo || !punto) return null
   const total = visibles.length
-  const indice =
-    elegido &&
-    visibles[elegido.indice]?.fecha === elegido.fecha &&
-    visibles[elegido.indice]?.valor === elegido.valor
-      ? elegido.indice
-      : total - 1
-  const punto = visibles[indice]!
-  const elegir = (i: number) => {
-    const dato = visibles[i]
-    if (dato) setElegido({ indice: i, fecha: dato.fecha, valor: dato.valor })
-  }
   const valor = (p: Punto) => `${numero(p.valor)} ${unidad}`
   const lectura = (p: Punto) => `${valor(p)} el ${fechaLarga(p.fecha)}`
   const cambio = variacion(ultimo.valor - primero.valor, unidad)
@@ -86,20 +136,19 @@ export function ExploradorSerie({
               accessibilityHint={
                 n ? "Hasta la última toma registrada" : "Muestra todos los registros disponibles"
               }
-              onPress={() => {
-                setPeriodo(n)
-                setElegido(null)
-              }}
-              style={[s.periodo, n === dias && s.activo]}
+              onPress={() => cambiar(n)}
+              onLayout={(e) => subrayado.medir(String(n), e)}
+              style={[s.periodo, n === dias && subrayado.estatico && s.activo]}
             >
               <Text style={[s.rotulo, n === dias && s.elegido]}>{n ? `${n} días` : "Todo"}</Text>
             </Pulsable>
           ))}
+          {subrayado.linea}
         </View>
       )}
-      {desde && (
+      {ventanas && (
         <Text style={s.intervalo}>
-          {fechaLarga(desde)} – {fechaLarga(ultimo.fecha)}
+          {fechaLarga(desde ?? primero.fecha)} – {fechaLarga(ultimo.fecha)}
         </Text>
       )}
       <View style={s.lectura}>
@@ -110,9 +159,9 @@ export function ExploradorSerie({
           accessibilityLabel={`Dato ${indice + 1} de ${total}, ${fechaLarga(punto.fecha)}, ${valor(punto)}`}
           style={s.dato}
         >
-          <Text style={s.cifra}>
+          <Animated.Text style={[s.cifra, movimiento]}>
             {numero(punto.valor)} <Text style={s.unidad}>{unidad}</Text>
-          </Text>
+          </Animated.Text>
           <Text style={s.fecha}>{fechaLarga(punto.fecha)}</Text>
           {total > 1 && (
             <Text style={s.contador}>
@@ -135,7 +184,9 @@ export function ExploradorSerie({
             animar
           />
           <View style={s.resumen}>
-            <Text style={s.inicio}>Del primer al último dato</Text>
+            <Text style={s.inicio}>
+              {dias ? `Cambio en ${dias} días` : "Del primer al último dato"}
+            </Text>
             <Text style={s.delta}>{cambio}</Text>
           </View>
         </>
@@ -152,30 +203,30 @@ export function ExploradorSerie({
 
 const useEstilos = crearEstilos(({ tema }) =>
   StyleSheet.create({
-    grupo: { gap: 16, paddingVertical: 8 },
+    grupo: { gap: 11, paddingBottom: 8 },
     periodos: {
       flexDirection: "row",
       flexWrap: "wrap",
-      padding: 3,
-      borderRadius: 26,
-      backgroundColor: tema.superficieAlta,
+      borderBottomWidth: StyleSheet.hairlineWidth,
+      borderBottomColor: tema.borde,
     },
     periodo: {
       flexGrow: 1,
       flexBasis: 72,
       alignItems: "center",
       justifyContent: "center",
-      borderRadius: 24,
       paddingHorizontal: 6,
+      borderBottomWidth: 2,
+      borderBottomColor: "transparent",
     },
-    activo: { backgroundColor: tema.texto },
+    activo: { borderBottomColor: tema.acento },
     rotulo: {
       fontSize: 14,
       fontFamily: tema.fuenteSemi,
       color: tema.textoSecundario,
       textAlign: "center",
     },
-    elegido: { color: tema.fondo },
+    elegido: { color: tema.acento },
     intervalo: {
       fontSize: 14,
       fontFamily: tema.fuenteTexto,

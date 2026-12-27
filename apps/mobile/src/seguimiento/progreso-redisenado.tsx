@@ -1,109 +1,40 @@
-import { useCallback, useEffect, useRef, useState } from "react"
+import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { randomUUID } from "expo-crypto"
 import { useFocusEffect } from "expo-router"
 import { Platform, Pressable, ScrollView, SectionList, StyleSheet, Text, View } from "react-native"
 import { Modal } from "../componentes/modal"
 import { SafeAreaView } from "react-native-safe-area-context"
-import type { ConfiguracionSeguimiento, Evolucion, Medida, PruebaFisica } from "@alpha-omega/shared"
 import salida from "../../assets/salida.webp"
 import { FotoPortada } from "../componentes/foto-portada"
 import { Dialogo } from "../componentes/dialogo"
 import { Esqueleto, GrupoEsqueletos } from "../componentes/esqueleto"
 import { AvisoDeError, BotonSecundario } from "../componentes/formulario"
-import { fechaCorta } from "../entrenamiento/plan/modelo"
 import { crearEstilos } from "../tema"
 import { faltaDe } from "../lib/errores"
 import { ErrorDelServidor } from "../lib/http"
 import { useDatosProgreso, type FuentesDeProgreso } from "./use-datos-progreso"
-import { crearResumenProgreso, type FilaResumenProgreso } from "./resumen-progreso"
-import { resumenDeSemana, miles, suenoLegible } from "./modelo"
-import { ExploradorSerie } from "./explorador-serie"
-import { FechasDeComposicion, type FechasComposicion } from "./fechas-composicion"
+import {
+  fechaLarga,
+  posicionEnTarjeta,
+  seccionesProgreso,
+  textoObjetivo,
+  type Detalle,
+  type RegistroBorrable,
+} from "./secciones-progreso"
+import { DetalleHistorial } from "./detalle-historial"
+import { FechasDeComposicion } from "./fechas-composicion"
 import { DetalleSeriePublicada } from "./evolucion-valoraciones"
 import { GaleriaFotos } from "./galeria-fotos"
 import { CabeceraFotos, usePrivacidadFotos } from "./privacidad-fotos"
 import { TomaDeProgreso } from "./toma-de-progreso"
 import { FotosProgreso } from "./fotos-progreso"
-import { FilaComparativa, TarjetaPeso, type Comparativa } from "./tarjetas-progreso"
+import { FilaComparativa, TarjetaPeso } from "./tarjetas-progreso"
 import { SolicitudesFotos } from "./solicitudes-fotos"
 import { AnadirMedida, AnadirPrueba } from "./formularios"
 import { ValoracionesCliente } from "./resumen-valoracion"
 
-/** Un registro que el propio cliente puede borrar desde el historial. */
-type RegistroBorrable = { tipo: "medida" | "prueba"; id: string; resumen: string }
-type LineaHistorial = { texto: string; borrar?: RegistroBorrable }
-type Detalle = {
-  titulo: string
-  descripcionGrafica?: string
-  puntos?: { fecha: string; valor: number }[]
-  /** Unidad de los puntos: rotula el eje y la descripción accesible de la gráfica. */
-  unidad?: string
-  historial?: LineaHistorial[]
-  serie?: Evolucion["series"][number]
-  fotos?: boolean
-  solicitudes?: boolean
-  valoraciones?: boolean
-}
-type Fila = {
-  clave: string
-  nombre: string
-  texto: string
-  detalle?: Detalle
-  sentido?: FilaResumenProgreso["sentido"]
-  comparador?: boolean
-  comparativa?: Comparativa
-  pesoDestacado?: boolean
-  fotosCompactas?: boolean
-  fechaActual?: string
-}
-type Seccion = { titulo: string; data: Fila[]; fechas?: FechasComposicion[] }
 /** Qué detalle está abierto: una fila (se relee de los datos vivos) o una pantalla propia. */
 type Abierto = { clave: string } | { especial: Detalle }
-
-function posicionEnTarjeta(
-  filas: Fila[],
-  indice: number,
-): "unica" | "primera" | "intermedia" | "ultima" {
-  const anterior = filas[indice - 1]?.comparativa
-  const siguiente = filas[indice + 1]?.comparativa
-  if (!anterior) return siguiente ? "primera" : "unica"
-  return siguiente ? "intermedia" : "ultima"
-}
-
-const numero = (n: number): string => String(Number(n.toPrecision(12))).replace(".", ",")
-const delta = (n: number | null, unidad: string): string =>
-  n === null ? "" : ` · ${n > 0 ? "+" : n < 0 ? "−" : ""}${numero(Math.abs(n))} ${unidad}`
-const fechaOrden = (
-  a: { fecha: string; creadoEn: string; id: string },
-  b: { fecha: string; creadoEn: string; id: string },
-): number =>
-  a.fecha.localeCompare(b.fecha) || a.creadoEn.localeCompare(b.creadoEn) || a.id.localeCompare(b.id)
-
-/** «30 oct 2026»: entre registros pasan meses, así que el año cuenta. */
-const fechaLarga = (fecha: string): string => `${fechaCorta(fecha)} ${fecha.slice(0, 4)}`
-
-/** Todo lo que lleva una medida: borrarla quita todos sus datos, no solo el que se ve. */
-function resumenMedida(m: Medida): string {
-  const partes = [
-    m.pesoKg !== null && `peso ${numero(m.pesoKg)} kg`,
-    m.cinturaCm !== null && `cintura ${numero(m.cinturaCm)} cm`,
-    m.grasaPct !== null && `grasa ${numero(m.grasaPct)} %`,
-    m.alturaCm !== null && `altura ${m.alturaCm} cm`,
-  ].filter((parte) => parte !== false)
-  return `Medida del ${fechaLarga(m.fecha)}: ${partes.join(", ")}`
-}
-
-const textoObjetivo = (objetivo: NonNullable<ConfiguracionSeguimiento["objetivoPeso"]>): string => {
-  const base =
-    objetivo.direccion === "bajar"
-      ? "Bajar de peso"
-      : objetivo.direccion === "subir"
-        ? "Subir de peso"
-        : "Mantener tu peso"
-  return objetivo.rangoKg
-    ? `${base} · entre ${numero(objetivo.rangoKg.minimo)} y ${numero(objetivo.rangoKg.maximo)} kg`
-    : base
-}
 
 type Propiedades = FuentesDeProgreso & {
   /** Abre directamente las solicitudes de fotos o las valoraciones (enlace de una notificación). */
@@ -192,378 +123,12 @@ function ProgresoPorCuenta({
     escribir,
   } = useDatosProgreso({ clienteId, seguimiento, medios, valoraciones }, cerrarPrivados)
 
-  const secciones: Seccion[] = []
-  if (datos) {
-    const activos = new Set(datos.configuracion.indicadores)
-    const resumen = crearResumenProgreso({
-      configuracion: datos.configuracion,
-      medidas: datos.medidas.medidas,
-      fuerza: datos.fuerza,
-      evolucion: evolucion?.series ?? [],
-    })
-    if (medios && fotos.some((f) => f.estado !== "pendiente"))
-      secciones.push({
-        titulo: "",
-        data: [{ clave: "fotos-compactas", nombre: "Fotos", texto: "", fotosCompactas: true }],
-      })
-    const ejercicios: Fila[] = activos.has("fuerza")
-      ? datos.fuerza.flatMap((e) => {
-          const puntos = [...e.puntos].sort((a, b) => a.fecha.localeCompare(b.fecha))
-          const primero = puntos[0]
-          if (!primero) return []
-          const mejor = puntos.reduce((a, b) =>
-            b.pesoKg > a.pesoKg || (b.pesoKg === a.pesoKg && b.repeticiones > a.repeticiones)
-              ? b
-              : a,
-          )
-          return [
-            {
-              clave: `fuerza-${e.ejercicioId}`,
-              nombre: e.nombre,
-              texto: `${numero(mejor.pesoKg)} kg × ${mejor.repeticiones}${puntos.length > 1 ? delta(mejor.pesoKg - primero.pesoKg, "kg") : ""} · primer registro disponible`,
-              comparativa: {
-                id: `fuerza-${e.ejercicioId}`,
-                nombre: e.nombre,
-                inicial: puntos.length > 1 ? primero.pesoKg : null,
-                actual: mejor.pesoKg,
-                unidad: "kg",
-                repeticionesInicial: puntos.length > 1 ? primero.repeticiones : null,
-                repeticionesActual: mejor.repeticiones,
-                representacion: "tramo",
-                descripcion: "primer registro disponible",
-              },
-              detalle: {
-                titulo: e.nombre,
-                puntos: puntos.map((p) => ({ fecha: p.fecha, valor: p.pesoKg })),
-                unidad: "kg",
-                descripcionGrafica: `Evolución de ${e.nombre}: carga en kg`,
-                historial: puntos.map((p) => ({
-                  texto: `${fechaLarga(p.fecha)}: ${numero(p.pesoKg)} kg × ${p.repeticiones}`,
-                })),
-              },
-            },
-          ]
-        })
-      : []
-    const medidas: Fila[] = []
-    const tomas = [...datos.medidas.medidas].sort(fechaOrden)
-    // Cada línea del historial lleva su medida: si la tomó el propio cliente, se puede borrar.
-    const lineaDeMedida = (m: Medida, texto: string): LineaHistorial => ({
-      texto,
-      borrar:
-        m.autorId === clienteId
-          ? { tipo: "medida", id: m.id, resumen: resumenMedida(m) }
-          : undefined,
-    })
-    // Grasa y altura las anota el cliente al añadir una medida: se enseñan aunque la
-    // configuración no las nombre, para no pedir un dato que luego no se ve.
-    for (const [clave, indicador, campo, nombre, unidad] of [
-      ["peso", "peso", "pesoKg", "Peso", "kg"],
-      ["cintura", "cintura", "cinturaCm", "Cintura", "cm"],
-      ["grasa", null, "grasaPct", "Grasa corporal anotada", "%"],
-    ] as const) {
-      if (indicador !== null && !activos.has(indicador)) continue
-      const conValor = tomas.flatMap((m) =>
-        m[campo] === null ? [] : [{ m, fecha: m.fecha, valor: m[campo]! }],
-      )
-      const puntos = conValor.map(({ fecha, valor }) => ({ fecha, valor }))
-      const primero = puntos[0],
-        ultimo = puntos.at(-1)
-      if (!primero || !ultimo) continue
-      medidas.push({
-        clave,
-        nombre,
-        fechaActual: ultimo.fecha,
-        texto: `${numero(ultimo.valor)} ${unidad}${puntos.length > 1 ? delta(ultimo.valor - primero.valor, unidad) : ""}`,
-        comparativa: {
-          id: clave,
-          nombre,
-          inicial: puntos.length > 1 ? primero.valor : null,
-          actual: ultimo.valor,
-          unidad,
-          descripcion: `medida del ${fechaLarga(ultimo.fecha)}`,
-        },
-        detalle: {
-          titulo: nombre,
-          puntos,
-          unidad,
-          historial: conValor.map(({ m, fecha, valor }) =>
-            lineaDeMedida(m, `${fechaLarga(fecha)}: ${numero(valor)} ${unidad}`),
-          ),
-        },
-      })
-    }
-    const conAltura = tomas.filter((m) => m.alturaCm !== null)
-    const ultimaAltura = conAltura.at(-1)
-    if (ultimaAltura)
-      medidas.push({
-        clave: "altura",
-        nombre: "Altura",
-        fechaActual: ultimaAltura.fecha,
-        texto: `${ultimaAltura.alturaCm} cm · ${fechaLarga(ultimaAltura.fecha)}`,
-        detalle: {
-          titulo: "Altura",
-          unidad: "cm",
-          puntos: conAltura.map((m) => ({ fecha: m.fecha, valor: m.alturaCm! })),
-          historial: conAltura.map((m) =>
-            lineaDeMedida(m, `${fechaLarga(m.fecha)}: ${m.alturaCm} cm`),
-          ),
-        },
-      })
-    // El contrato no distingue otros perímetros en la configuración: las medidas
-    // publicadas en cm siguen el mismo control conservador que cintura.
-    const publicadas = (evolucion?.series ?? []).filter(
-      (serie) =>
-        serie.bloque === "medidas" &&
-        serie.origen === "valoracion" &&
-        serie.clasificada &&
-        ((serie.unidad === "cm" && activos.has("cintura")) ||
-          (serie.unidad === "kg" && activos.has("peso"))) &&
-        serie.puntos.length > 0,
-    )
-    const esCintura = (nombre: string): boolean => nombre.trim().toLowerCase() === "cintura"
-    const cinturaLegacy = medidas.find((fila) => fila.clave === "cintura")
-    const ultimaCinturaPublicada = publicadas
-      .filter((serie) => esCintura(serie.nombre))
-      .flatMap((serie) => serie.puntos)
-      .reduce((fecha, punto) => (punto.fecha > fecha ? punto.fecha : fecha), "")
-    const usarCinturaPublicada =
-      ultimaCinturaPublicada !== "" &&
-      (!cinturaLegacy || ultimaCinturaPublicada >= cinturaLegacy.fechaActual!)
-    if (usarCinturaPublicada && cinturaLegacy) medidas.splice(medidas.indexOf(cinturaLegacy), 1)
-    const nombresPublicados = new Map<string, number>()
-    for (const serie of publicadas) {
-      const nombre = serie.nombre.trim().toLowerCase()
-      nombresPublicados.set(nombre, (nombresPublicados.get(nombre) ?? 0) + 1)
-    }
-    for (const serie of publicadas) {
-      if (esCintura(serie.nombre) && cinturaLegacy && !usarCinturaPublicada) continue
-      const puntos = [...serie.puntos].sort((a, b) => a.fecha.localeCompare(b.fecha))
-      const primero = puntos[0]!,
-        ultimo = puntos[puntos.length - 1]!
-      const comparable =
-        puntos.length > 1 &&
-        puntos.every((punto) => punto.valoracionId !== null) &&
-        new Set(puntos.map((punto) => punto.valoracionId)).size === puntos.length
-      const repetido = (nombresPublicados.get(serie.nombre.trim().toLowerCase()) ?? 0) > 1
-      const metodo = serie.metodo ?? "Método no especificado"
-      const titulo = serie.unidad === "kg" ? `${serie.nombre} · visita` : serie.nombre
-      const nombre = repetido ? `${titulo} · ${metodo}` : titulo
-      medidas.push({
-        clave: serie.clave,
-        nombre,
-        fechaActual: ultimo.fecha,
-        texto: `${numero(ultimo.valor)} ${serie.unidad}${comparable ? delta(ultimo.valor - primero.valor, serie.unidad) : ""}`,
-        comparativa: {
-          id: serie.clave,
-          nombre,
-          inicial: comparable ? primero.valor : null,
-          actual: ultimo.valor,
-          unidad: serie.unidad,
-          sentido: "neutral",
-          descripcion: `Valoración publicada del ${fechaLarga(ultimo.fecha)}${repetido ? "" : ` · ${metodo}`}`,
-        },
-        detalle: {
-          titulo: `${serie.nombre} · ${metodo}`,
-          puntos:
-            comparable || puntos.length === 1
-              ? puntos.map(({ fecha, valor }) => ({ fecha, valor }))
-              : undefined,
-          unidad: serie.unidad,
-          descripcionGrafica: `Evolución de ${serie.nombre}: ${serie.unidad}, ${metodo}`,
-          historial: puntos.map((punto) => ({
-            texto: `${fechaLarga(punto.fecha)}: ${numero(punto.valor)} ${serie.unidad}${punto.corregido ? " · Corregido" : ""}`,
-          })),
-        },
-      })
-    }
-    const diario = new Map<string, number>()
-    const serieDiaria = evolucion?.series.find(
-      (serie) =>
-        serie.clave === "h:dia:pesoKg" && serie.unidad === "kg" && serie.origen === "autorregistro",
-    )
-    for (const punto of serieDiaria?.puntos ?? []) diario.set(punto.fecha, punto.valor)
-    for (const dia of datos.dias) if (dia.pesoKg !== null) diario.set(dia.fecha, dia.pesoKg)
-    const puntosDiarios = [...diario]
-      .sort(([a], [b]) => a.localeCompare(b))
-      .map(([fecha, valor]) => ({ fecha, valor }))
-    const ultimoPesoDiario = puntosDiarios.at(-1)
-    if (activos.has("peso") && ultimoPesoDiario)
-      medidas.push({
-        clave: "peso-diario",
-        nombre: "Peso diario",
-        fechaActual: ultimoPesoDiario.fecha,
-        texto: `${numero(ultimoPesoDiario.valor)} kg · ${fechaLarga(ultimoPesoDiario.fecha)}`,
-        comparativa: {
-          id: "peso-diario",
-          nombre: "Peso diario",
-          inicial: serieDiaria && puntosDiarios.length > 1 ? puntosDiarios[0]!.valor : null,
-          actual: ultimoPesoDiario.valor,
-          unidad: "kg",
-          descripcion: `registro diario, ${fechaLarga(ultimoPesoDiario.fecha)}`,
-        },
-        detalle: {
-          titulo: "Peso diario",
-          puntos: puntosDiarios,
-          unidad: "kg",
-          historial: puntosDiarios.map((p) => ({
-            texto: `${fechaLarga(p.fecha)}: ${numero(p.valor)} kg`,
-          })),
-        },
-      })
-    const semana = resumenDeSemana(datos.dias, lunes)
-    if (activos.has("pasos") && semana.pasos !== null)
-      medidas.push({
-        clave: "pasos",
-        nombre: "Pasos",
-        texto: `${miles(semana.pasos)} de media semanal`,
-      })
-    if (activos.has("sueno") && semana.suenoMin !== null)
-      medidas.push({
-        clave: "sueno",
-        nombre: "Sueño",
-        texto: `${suenoLegible(semana.suenoMin)} de media semanal`,
-      })
-    const filaDiaria = medidas.find((fila) => fila.clave === "peso-diario")
-    const filaMedida = medidas.find((fila) => fila.clave === "peso")
-    const elegidaPeso =
-      filaDiaria && filaMedida
-        ? filaDiaria.fechaActual! >= filaMedida.fechaActual!
-          ? filaDiaria
-          : filaMedida
-        : (filaDiaria ?? filaMedida)
-    if (elegidaPeso?.comparativa) {
-      const esDiaria = elegidaPeso === filaDiaria
-      const origenDiarioCompleto = serieDiaria && puntosDiarios.length > 0
-      const resumenDiario = origenDiarioCompleto
-        ? crearResumenProgreso({
-            configuracion: datos.configuracion,
-            medidas: [],
-            fuerza: [],
-            evolucion: [
-              {
-                ...serieDiaria,
-                puntos: puntosDiarios.map((p) => ({
-                  ...p,
-                  publicacionId: null,
-                  valoracionId: null,
-                  corregido: false,
-                })),
-              },
-            ],
-          }).find((fila) => fila.tipo === "peso")
-        : undefined
-      const resumenPeso = esDiaria ? resumenDiario : resumen.find((fila) => fila.tipo === "peso")
-      elegidaPeso.comparativa = {
-        ...elegidaPeso.comparativa,
-        nombre: esDiaria ? "Peso en ayunas" : "Peso",
-        sentido: resumenPeso?.sentido ?? "neutral",
-      }
-      elegidaPeso.pesoDestacado = true
-      secciones.push({ titulo: "", data: [elegidaPeso] })
-    }
-    const otrasMedidas = medidas.filter((fila) => fila !== elegidaPeso)
-    if (otrasMedidas.length) secciones.push({ titulo: "Medidas", data: otrasMedidas })
-    const fechas: FechasComposicion[] = []
-    const corporal: Fila[] = (evolucion?.series ?? []).flatMap((serie) => {
-      if (
-        (serie.bloque !== "bioimpedancia" && serie.bloque !== "pliegues") ||
-        serie.origen !== "valoracion" ||
-        !serie.clasificada ||
-        !serie.puntos.length
-      )
-        return []
-      const puntos = [...serie.puntos].sort((a, b) => a.fecha.localeCompare(b.fecha))
-      const primero = puntos[0]!,
-        ultimo = puntos[puntos.length - 1]!
-      const comparable =
-        puntos.length > 1 &&
-        primero.valoracionId !== null &&
-        ultimo.valoracionId !== null &&
-        primero.valoracionId !== ultimo.valoracionId &&
-        new Set(puntos.map((p) => p.valoracionId)).size === puntos.length &&
-        puntos.every((p) => p.valoracionId !== null)
-      const referencia = anterior && puntos.length > 2 ? puntos[puntos.length - 2]! : primero
-      const desde = comparable ? fechaLarga(referencia.fecha) : undefined
-      const hasta = fechaLarga(ultimo.fecha)
-      fechas.push({
-        desde,
-        hasta,
-        aislada: puntos.length === 1,
-        varias: comparable && puntos.length > 2,
-      })
-      const periodo = desde
-        ? desde + " → " + hasta
-        : hasta + (puntos.length === 1 ? " · Una toma" : " · Última toma")
-      return [
-        {
-          clave: serie.clave,
-          nombre: serie.nombre,
-          texto: `${numero(ultimo.valor)} ${serie.unidad}${comparable ? delta(ultimo.valor - referencia.valor, serie.unidad) : ""}${serie.metodo ? ` · ${serie.metodo}` : ""}`,
-          comparativa: {
-            id: serie.clave,
-            nombre: serie.nombre,
-            inicial: comparable ? referencia.valor : null,
-            actual: ultimo.valor,
-            unidad: serie.unidad,
-            periodo,
-            descripcion: [serie.metodo, periodo].filter(Boolean).join(" · "),
-            representacion: serie.unidad === "%" ? "anillos" : "barras",
-          },
-          detalle: { titulo: "Evolución corporal", serie: { ...serie, puntos } },
-        },
-      ]
-    })
-    if (corporal.length) {
-      if (fechas.every((f) => f.desde === fechas[0]!.desde && f.hasta === fechas[0]!.hasta))
-        for (const fila of corporal) if (fila.comparativa) delete fila.comparativa.periodo
-      secciones.push({ titulo: "Composición", data: corporal, fechas })
-    }
-    if (ejercicios.length) secciones.push({ titulo: "Fuerza", data: ejercicios })
-    const pruebas: Fila[] = []
-    if (activos.has("pruebas")) {
-      const grupos = new Map<string, PruebaFisica[]>()
-      for (const p of [...datos.pruebas].sort(fechaOrden)) {
-        const clave = `${p.pruebaId ?? p.nombre}:${p.unidad}`
-        grupos.set(clave, [...(grupos.get(clave) ?? []), p])
-      }
-      for (const [clave, grupo] of grupos) {
-        const primero = grupo[0]!,
-          ultimo = grupo[grupo.length - 1]!
-        pruebas.push({
-          clave,
-          nombre: ultimo.nombre,
-          texto: `${numero(ultimo.valor)} ${ultimo.unidad}${grupo.length > 1 ? delta(ultimo.valor - primero.valor, ultimo.unidad) : ""} · ${fechaLarga(ultimo.fecha)}`,
-          comparativa: {
-            id: clave,
-            nombre: ultimo.nombre,
-            inicial: grupo.length > 1 ? primero.valor : null,
-            actual: ultimo.valor,
-            unidad: ultimo.unidad,
-            descripcion: fechaLarga(ultimo.fecha),
-            representacion: "tramo",
-          },
-          detalle: {
-            titulo: ultimo.nombre,
-            unidad: ultimo.unidad,
-            puntos: grupo.map(({ fecha, valor }) => ({ fecha, valor })),
-            historial: grupo.map((p) => ({
-              texto: `${fechaLarga(p.fecha)}: ${numero(p.valor)} ${p.unidad}`,
-              borrar:
-                p.autorId === clienteId
-                  ? {
-                      tipo: "prueba" as const,
-                      id: p.id,
-                      resumen: `Prueba ${p.nombre} del ${fechaLarga(p.fecha)}: ${numero(p.valor)} ${p.unidad}`,
-                    }
-                  : undefined,
-            })),
-          },
-        })
-      }
-    }
-    if (pruebas.length) secciones.push({ titulo: "Pruebas", data: pruebas })
-  }
+  const hayFotos = !!medios && fotos.some((f) => f.estado !== "pendiente")
+  const secciones = useMemo(
+    () => seccionesProgreso({ datos, clienteId, evolucion, lunes, anterior, hayFotos }),
+    [datos, clienteId, evolucion, lunes, anterior, hayFotos],
+  )
+
   const pendientes = solicitudes.filter(
     (solicitud) =>
       solicitud.estado !== "revisada" &&
@@ -589,13 +154,15 @@ function ProgresoPorCuenta({
       ? `${fotosQueFaltan} ${fotosQueFaltan === 1 ? "foto" : "fotos"}${fechaLimite ? ` · antes del ${fechaLarga(fechaLimite)}` : ""}`
       : ""
   // El detalle se relee de los datos vivos: si se renuevan o se borra su último registro, se actualiza.
-  const detalle: Detalle | null =
-    abierto === null
-      ? null
-      : "especial" in abierto
-        ? abierto.especial
-        : (secciones.flatMap((seccion) => seccion.data).find((fila) => fila.clave === abierto.clave)
-            ?.detalle ?? null)
+  const detalle = useMemo(() => {
+    if (!abierto) return null
+    if ("especial" in abierto) return abierto.especial
+    for (const seccion of secciones) {
+      const fila = seccion.data.find((f) => f.clave === abierto.clave)
+      if (fila) return fila.detalle?.() ?? null
+    }
+    return null
+  }, [abierto, secciones])
   const objetivo = datos?.configuracion.indicadores.includes("peso")
     ? datos.configuracion.objetivoPeso
     : null
@@ -632,6 +199,10 @@ function ProgresoPorCuenta({
             }
           : { ...actual, pruebas: actual.pruebas.filter((prueba) => prueba.id !== registro.id) },
     )
+  const iniciarBorrado = useCallback((registro: RegistroBorrable) => {
+    setErrorBorrado("")
+    setABorrar(registro)
+  }, [])
   const borrarRegistro = async (): Promise<void> => {
     const registro = aBorrar
     if (!registro || borrandoAhora.current) return
@@ -908,15 +479,7 @@ function ProgresoPorCuenta({
             ) : (
               <View style={s.fila}>
                 <Text style={s.nombre}>{item.nombre}</Text>
-                <Text
-                  style={[
-                    s.texto,
-                    item.sentido === "favorable" && s.favorable,
-                    item.sentido === "desfavorable" && s.desfavorable,
-                  ]}
-                >
-                  {item.texto}
-                </Text>
+                <Text style={s.texto}>{item.texto}</Text>
               </View>
             )
           }
@@ -943,6 +506,16 @@ function ProgresoPorCuenta({
                 }
                 {...privacidad}
               />
+            ) : detalle.historial ? (
+              <DetalleHistorial
+                key={abierto && "clave" in abierto ? abierto.clave : detalle.titulo}
+                detalle={detalle}
+                historial={detalle.historial}
+                registrarAtras={registrarAtras}
+                volver={() => setAbierto(null)}
+                borrar={iniciarBorrado}
+                confirmacion={confirmacion && <Confirmacion texto={confirmacion.texto} />}
+              />
             ) : (
               <ScrollView contentContainerStyle={s.lista}>
                 <Pressable
@@ -957,37 +530,6 @@ function ProgresoPorCuenta({
                 <Text accessibilityRole="header" style={s.titulo}>
                   {detalle.titulo}
                 </Text>
-                {detalle.puntos && detalle.unidad && (
-                  <ExploradorSerie
-                    key={abierto && "clave" in abierto ? abierto.clave : detalle.titulo}
-                    puntos={detalle.puntos}
-                    unidad={detalle.unidad}
-                    descripcion={detalle.descripcionGrafica ?? `Evolución de ${detalle.titulo}`}
-                  />
-                )}
-                {!!detalle.historial?.length && (
-                  <Text style={s.nombre} accessibilityRole="header">
-                    Historial completo
-                  </Text>
-                )}
-                {detalle.historial?.map((h, i) => (
-                  <View key={`${i}-${h.texto}`} style={s.lineaHistorial}>
-                    <Text style={[s.texto, s.textoHistorial]}>{h.texto}</Text>
-                    {h.borrar && (
-                      <Pressable
-                        accessibilityRole="button"
-                        accessibilityLabel={`Eliminar el registro del ${h.texto}`}
-                        onPress={() => {
-                          setErrorBorrado("")
-                          setABorrar(h.borrar!)
-                        }}
-                        style={s.eliminar}
-                      >
-                        <Text style={s.textoEliminar}>Eliminar</Text>
-                      </Pressable>
-                    )}
-                  </View>
-                ))}
                 {detalle.serie && evolucion && (
                   <DetalleSeriePublicada
                     key={detalle.serie.clave}
@@ -1159,10 +701,6 @@ const useEstilos = crearEstilos(({ tema, tipo }) =>
     },
     textoConfirmacion: { ...tipo.cuerpo, color: tema.exito },
     etiquetaDato: { ...tipo.micro, color: tema.textoTenue },
-    lineaHistorial: { flexDirection: "row", alignItems: "center", gap: 12 },
-    textoHistorial: { flex: 1 },
-    eliminar: { minHeight: 44, minWidth: 44, justifyContent: "center", alignItems: "flex-end" },
-    textoEliminar: { ...tipo.secundario, color: tema.error, fontFamily: tema.fuenteBoton },
     titulo: { ...tipo.titulo, color: tema.texto },
     fila: {
       minHeight: 52,
@@ -1172,7 +710,5 @@ const useEstilos = crearEstilos(({ tema, tipo }) =>
     },
     nombre: { ...tipo.fila, color: tema.texto },
     texto: { ...tipo.cuerpo, color: tema.textoSecundario },
-    favorable: { color: tema.exito },
-    desfavorable: { color: tema.aviso },
   }),
 )

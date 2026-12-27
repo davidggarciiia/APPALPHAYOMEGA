@@ -6,6 +6,8 @@ import Svg, { Circle, Path, Rect } from "react-native-svg"
  * Son decorativos: quien los usa pone el nombre accesible en el botón.
  */
 export type NombreIcono =
+  | "buscar"
+  | "eliminar"
   | "pesoKg"
   | "suenoMin"
   | "pasos"
@@ -47,6 +49,20 @@ export function Icono({
     // Se oculta con la View: react-native-svg pasa las props de accesibilidad al DOM en web.
     <View aria-hidden>
       <Svg width={tamano} height={tamano} viewBox="0 0 24 24">
+        {nombre === "buscar" && (
+          <>
+            <Circle cx={10} cy={10} r={6.8} {...trazo} />
+            <Path d="m15.4 15.4 5 5" {...trazo} />
+          </>
+        )}
+        {nombre === "eliminar" && (
+          <>
+            <Path
+              d="M4.5 6.5h15m-10.5 0v-2a1 1 0 011-1h4a1 1 0 011 1v2m-9 0 .8 12.2a2 2 0 002 1.8h6.4a2 2 0 002-1.8L18 6.5M10.3 10v7m3.4-7v7"
+              {...trazo}
+            />
+          </>
+        )}
         {nombre === "reloj" && (
           <>
             <Circle cx={12} cy={12} r={9} {...trazo} />

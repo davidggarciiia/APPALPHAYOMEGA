@@ -40,7 +40,7 @@ export type FilaResumenProgreso =
     })
 
 /** Califica el cambio solo si hay un objetivo explícito y comparable. */
-function sentidoPeso(
+export function sentidoPeso(
   objetivo: ConfiguracionSeguimiento["objetivoPeso"],
   inicial: number,
   actual: number,

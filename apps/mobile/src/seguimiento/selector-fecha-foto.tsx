@@ -1,62 +1,14 @@
 import { useMemo, useState } from "react"
 import { Platform, Pressable, ScrollView, StyleSheet, Text, View } from "react-native"
-import type { MedioFoto } from "@alpha-omega/shared"
 import { Buscador } from "../componentes/buscador"
 import { Hoja } from "../componentes/hoja"
 import { Icono } from "../componentes/iconos"
 import { Pulsable } from "../componentes/pulsable"
 import { crearEstilos, useTema } from "../tema"
+import { buscarPorFecha } from "./buscar-fecha"
 import type { Grupo } from "./poses"
 
 const LOTE = 12
-const MESES = [
-  "enero",
-  "febrero",
-  "marzo",
-  "abril",
-  "mayo",
-  "junio",
-  "julio",
-  "agosto",
-  "septiembre",
-  "octubre",
-  "noviembre",
-  "diciembre",
-]
-const normal = (texto: string) =>
-  texto
-    .normalize("NFD")
-    .replace(/[\u0300-\u036f]/g, "")
-    .toLowerCase()
-    .trim()
-
-function buscar(fotos: MedioFoto[], texto: string): MedioFoto[] {
-  const q = normal(texto)
-  if (!q) return fotos
-  const partes = /^(\d{1,2})[./-](\d{1,2})(?:[./-](\d{2,4}))?$/.exec(q)
-  if (partes) {
-    const [, d, m, a] = partes
-    return fotos.filter(
-      ({ fechaToma }) =>
-        Number(fechaToma.slice(8)) === Number(d) &&
-        Number(fechaToma.slice(5, 7)) === Number(m) &&
-        (!a || fechaToma.slice(0, 4).endsWith(a)),
-    )
-  }
-  if (/^\d{4}-/.test(q)) return fotos.filter((f) => f.fechaToma.startsWith(q))
-  const palabras = q.split(/\s+/)
-  return fotos.filter((foto) => {
-    const [ano, mes, dia] = foto.fechaToma.split("-")
-    const nombreMes = MESES[Number(mes) - 1]!
-    const autor = normal(foto.autor.nombre)
-    return palabras.every((p) =>
-      /^\d+$/.test(p)
-        ? Number(dia) === Number(p) || (p.length >= 3 && ano!.startsWith(p))
-        : nombreMes.startsWith(p) || autor.includes(p),
-    )
-  })
-}
-
 export function SelectorFechaFoto({
   grupo,
   hueco,
@@ -77,7 +29,16 @@ export function SelectorFechaFoto({
   const [texto, escribir] = useState("")
   const [pagina, ir] = useState(0)
   const fotos = useMemo(() => [...grupo.fotos].reverse(), [grupo])
-  const filtradas = useMemo(() => buscar(fotos, texto), [fotos, texto])
+  const filtradas = useMemo(
+    () =>
+      buscarPorFecha(
+        fotos,
+        texto,
+        (f) => f.fechaToma,
+        (f) => f.autor.nombre,
+      ),
+    [fotos, texto],
+  )
   const larga = fotos.length > LOTE
   const ultimo = Math.max(0, Math.ceil(filtradas.length / LOTE) - 1)
   const actual = Math.min(pagina, ultimo)

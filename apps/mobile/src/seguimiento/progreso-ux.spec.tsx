@@ -641,3 +641,60 @@ describe("actualizaciones interrumpidas en Progreso", () => {
     expect(screen.queryByRole("button", { name: "Reintentar" })).toBeNull()
   })
 })
+
+describe("historial junto a la gráfica", () => {
+  const verPeso = async (e: Entorno) => {
+    await pintar(e)
+    await fireEvent.press(await screen.findByRole("button", { name: /^Peso,/ }))
+  }
+  it("muestra primero la toma más reciente y deja solo las filas del periodo visible", async () => {
+    await verPeso(entorno())
+    const propias = () => screen.getAllByRole("button", { name: /^Eliminar el registro del/ })
+    expect(propias().map((b) => b.props.accessibilityLabel)).toEqual([
+      "Eliminar el registro del 15 sep 2026: 76 kg",
+      "Eliminar el registro del 10 ene 2026: 80 kg",
+    ])
+    await fireEvent.press(screen.getByRole("button", { name: "30 días" }))
+    expect(propias()).toHaveLength(1)
+    expect(screen.queryByText("10 feb 2026: 78 kg")).toBeNull()
+    await fireEvent.press(screen.getByRole("button", { name: "Todo" }))
+    expect(propias()).toHaveLength(2)
+  })
+  it("la fila sitúa el dato en la gráfica sin abrir el borrado", async () => {
+    const e = entorno()
+    await verPeso(e)
+    await fireEvent.press(screen.getByRole("button", { name: /10 feb 2026: 78 kg.*gráfica/i }))
+    expect(screen.getByLabelText("Dato 2 de 3, 10 feb 2026, 78 kg")).toBeOnTheScreen()
+    await fireEvent.press(screen.getByRole("button", { name: "Dato siguiente" }))
+    expect(screen.getByLabelText("Dato 3 de 3, 15 sep 2026, 76 kg")).toBeOnTheScreen()
+    expect(e.borrarMedida).not.toHaveBeenCalled()
+  })
+  it("permite ir a una fecha antigua fuera del periodo y distingue dos tomas el mismo día", async () => {
+    const e = entorno()
+    const medidas = Array.from({ length: 80 }, (_, i) =>
+      medida("id-" + i, CLIENTE, new Date(Date.UTC(2026, 0, i + 1)).toISOString().slice(0, 10), {
+        pesoKg: 70 + i / 10,
+      }),
+    )
+    medidas.push(medida("segunda", EQUIPO, "2026-01-03", { pesoKg: 70.3 }))
+    e.medidas.mockResolvedValue({ medidas, fechaNacimiento: null })
+    await verPeso(e)
+    expect(
+      screen.queryAllByRole("button", { name: /^Eliminar el registro del/ }).length,
+    ).toBeLessThan(80)
+    await fireEvent.press(screen.getByRole("button", { name: "30 días" }))
+    await fireEvent.press(screen.getByRole("button", { name: "Buscar fecha en todo el historial" }))
+    const campo = screen.getByLabelText("Buscar fecha en todo el historial")
+    await fireEvent.changeText(campo, "marzo 2024")
+    expect(screen.getByText("No hay registros con esa fecha.")).toBeOnTheScreen()
+    await fireEvent.changeText(campo, "3/01/26")
+    expect(screen.getAllByRole("button", { name: /3 ene 2026: .*gráfica/i })).toHaveLength(2)
+    expect(screen.getAllByRole("button", { name: /^Eliminar el registro del/ })).toHaveLength(1)
+    await fireEvent.press(screen.getByRole("button", { name: /3 ene 2026: 70,3 kg.*gráfica/i }))
+    expect(screen.getByRole("button", { name: "Todo" }).props.accessibilityState.selected).toBe(
+      true,
+    )
+    expect(screen.getByLabelText(/Dato [34] de 81, 3 ene 2026, 70,3 kg/)).toBeOnTheScreen()
+    expect(e.borrarMedida).not.toHaveBeenCalled()
+  })
+})

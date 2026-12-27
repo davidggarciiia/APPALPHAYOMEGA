@@ -24,6 +24,7 @@ export function Buscador({
   alEnfocar,
   maximo,
   actualizando = false,
+  enfocarAlAbrir = false,
 }: {
   texto: string
   cambiar: (texto: string) => void
@@ -34,8 +35,12 @@ export function Buscador({
   alEnfocar?: (foco: boolean) => void
   maximo?: number
   actualizando?: boolean
+  enfocarAlAbrir?: boolean
 }): React.JSX.Element {
   const campo = useRef<TextInputInstance>(null)
+  // Al soltar Escape se cierran los diálogos web. Si ya se usó para vaciar
+  // la consulta, que no cierre además la ventana.
+  const escapeConsumido = useRef(false)
   const [foco, enfocar] = useState(false)
   const { tema } = useTema()
   const s = useEstilos()
@@ -44,10 +49,22 @@ export function Buscador({
     campo.current?.focus()
   }
   return (
-    <View style={[s.buscador, enFila && s.enFila]}>
+    <View
+      style={[s.buscador, enFila && s.enFila]}
+      onKeyUp={
+        Platform.OS === "web"
+          ? (evento) => {
+              if (!("key" in evento.nativeEvent) || evento.nativeEvent.key !== "Escape") return
+              if (escapeConsumido.current) evento.stopPropagation()
+              escapeConsumido.current = false
+            }
+          : undefined
+      }
+    >
       <Indicador ocupado={actualizando} />
       <TextInput
         ref={campo}
+        autoFocus={enfocarAlAbrir}
         style={[s.campo, texto !== "" && s.conTexto]}
         value={texto}
         onChangeText={cambiar}
@@ -66,11 +83,13 @@ export function Buscador({
           alEnfocar?.(true)
         }}
         onBlur={() => {
+          escapeConsumido.current = false
           enfocar(false)
           alEnfocar?.(false)
         }}
         onKeyPress={(evento) => {
           if (evento.nativeEvent.key === "Escape" && texto) {
+            escapeConsumido.current = true
             evento.stopPropagation?.()
             limpiar()
           }
