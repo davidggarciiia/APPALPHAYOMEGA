@@ -1,6 +1,6 @@
 import { z } from "zod"
 import { FechaAgendaSchema, RevisionSchema } from "./agenda"
-import { RirSchema } from "./entrenamiento"
+import { EjercicioPrescritoSchema, ResultadoSerieSchema, RirSchema } from "./entrenamiento"
 
 /**
  * Seguimiento del cliente del diseño: el registro de cada día (peso en ayunas,
@@ -265,3 +265,61 @@ export const ProgresionFuerzaSchema = z.strictObject({
   ),
 })
 export type ProgresionFuerza = z.infer<typeof ProgresionFuerzaSchema>
+
+/** Detalle profesional de un ejercicio. Conserva los distintos bloques de
+ * la pauta sin copiar notas, indicaciones ni los demás ejercicios. */
+export const BloqueDeProgresionSchema = EjercicioPrescritoSchema.pick({
+  id: true,
+  ejercicioId: true,
+  nombre: true,
+  series: true,
+  rir: true,
+  calibrar: true,
+  tipoCarga: true,
+})
+const SesionDeEjercicioSchema = z
+  .strictObject({
+    sesionId: z.uuid(),
+    fecha: FechaAgendaSchema,
+    enviadoEn: z.iso.datetime(),
+    ejercicios: z.array(BloqueDeProgresionSchema).min(1).max(40),
+    series: z.array(ResultadoSerieSchema).min(1).max(1200),
+  })
+  .refine(({ ejercicios, series }) => {
+    const prescritas = ejercicios.flatMap((e) => e.series)
+    if (
+      new Set(ejercicios.map((e) => e.id)).size !== ejercicios.length ||
+      new Set(prescritas.map((s) => s.id)).size !== prescritas.length ||
+      prescritas.length !== series.length
+    )
+      return false
+    return series.every(
+      (s, i) =>
+        s.serieId === prescritas[i]!.id &&
+        (!s.hecha || s.valores.tipoMedicion === prescritas[i]!.tipoMedicion),
+    )
+  }, "Las series deben corresponder a sus bloques y respetar sus unidades")
+export const DetalleProgresionSchema = z
+  .strictObject({
+    cliente: z.strictObject({ id: z.uuid(), nombre: z.string(), apellidos: z.string().nullable() }),
+    ejercicioId: z.uuid(),
+    nombre: z.string().trim().min(1).max(120).nullable(),
+    puntos: z
+      .array(
+        PuntoDeFuerzaSchema.extend({
+          pesoKg: z.number().positive().max(1000),
+          repeticiones: z.int().min(1).max(10000),
+          rir: RirSchema.nullable(),
+        }),
+      )
+      .max(200),
+    sesiones: z.array(SesionDeEjercicioSchema).max(60),
+  })
+  .refine(
+    (d) =>
+      d.sesiones.every((s) => s.ejercicios.every((e) => e.ejercicioId === d.ejercicioId)) &&
+      new Set(d.sesiones.map((s) => s.sesionId)).size === d.sesiones.length &&
+      (d.nombre !== null || (!d.sesiones.length && !d.puntos.length)),
+    "Cada sesión debe pertenecer al mismo ejercicio",
+  )
+export type DetalleProgresion = z.infer<typeof DetalleProgresionSchema>

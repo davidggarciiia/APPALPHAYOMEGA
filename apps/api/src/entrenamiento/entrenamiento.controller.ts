@@ -20,6 +20,7 @@ import {
   type CambiarBloque,
   type PlanVigente,
   type ProgresionFuerza,
+  type DetalleProgresion,
   ConsultarResultadosSchema,
   type ConsultarResultados,
   type ListadoResultados,
@@ -254,6 +255,17 @@ export class EntrenamientoController {
       clienteId,
       preferencia === PREFERENCIA_FUERZA_RIR,
     )
+  }
+
+  @Roles("entrenador")
+  @Header("Cache-Control", "private, no-store")
+  @Get("clientes/:clienteId/progresion/:ejercicioId")
+  progresionEjercicio(
+    @Req() peticion: PeticionAutenticada,
+    @Param("clienteId", new EntradaApiPipe(z.uuid())) clienteId: string,
+    @Param("ejercicioId", new EntradaApiPipe(z.uuid())) ejercicioId: string,
+  ): Promise<DetalleProgresion> {
+    return this.sesiones.progresionEjercicio(this.actor(peticion), clienteId, ejercicioId)
   }
 
   @Roles("entrenador")

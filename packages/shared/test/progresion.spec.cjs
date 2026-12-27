@@ -540,3 +540,65 @@ test("Fuerza conserva el formato anterior y admite solo el RIR de la escala del 
     assert.equal(esquema.safeParse({ ...base, rir }).success, false)
   assert.equal(esquema.safeParse({ ...base, notas: "privadas" }).success, false)
 })
+
+test("la progresión admite varios bloques del mismo ejercicio y rechaza cruces de series o notas", () => {
+  const uid = (n) => "ab000001-0000-4000-8000-" + String(n).padStart(12, "0")
+  const ejercicioId = uid(2)
+  const cliente = { id: uid(1), nombre: "Alex", apellidos: null }
+  const pauta = { tipoMedicion: "repeticiones", pesoKg: 35, repeticiones: 8 }
+  const ejercicios = [3, 4].map((n) => ({
+    id: uid(n),
+    ejercicioId,
+    nombre: "Remo",
+    series: [{ id: uid(n + 4), ...pauta }],
+  }))
+  const series = [
+    { serieId: uid(7), hecha: false, omitida: true },
+    { serieId: uid(8), hecha: true, valores: { ...pauta, rir: 0 } },
+  ]
+  const sesion = {
+    sesionId: uid(9),
+    fecha: "2026-03-19",
+    enviadoEn: "2026-03-19T10:00:00Z",
+    ejercicios,
+    series,
+  }
+  const datos = {
+    cliente,
+    ejercicioId,
+    nombre: "Remo",
+    sesiones: [sesion],
+    puntos: [{ fecha: sesion.fecha, pesoKg: 35, repeticiones: 8, estimado: 44.3, rir: 0 }],
+  }
+  const schema = progresion.DetalleProgresionSchema
+  assert.deepEqual(schema.parse(datos), datos)
+  assert.ok(schema.safeParse({ ...datos, nombre: null, sesiones: [], puntos: [] }).success)
+  for (const cambio of [
+    { cliente: { ...cliente, email: "privado@invalido.example" } },
+    { ejercicioId: uid(10) },
+    { nombre: null },
+    { sesiones: [sesion, sesion] },
+    { sesiones: [{ ...sesion, series: [...series].reverse() }] },
+    {
+      sesiones: [
+        { ...sesion, ejercicios: [{ ...ejercicios[0], indicaciones: "Privadas" }, ejercicios[1]] },
+      ],
+    },
+    {
+      sesiones: [
+        {
+          ...sesion,
+          series: [
+            series[0],
+            { ...series[1], valores: { tipoMedicion: "tiempo", pesoKg: null, segundos: 35 } },
+          ],
+        },
+      ],
+    },
+    { sesiones: [{ ...sesion, series: series.slice(1) }] },
+    { sesiones: [{ ...sesion, ejercicios: [ejercicios[0], ejercicios[0]] }] },
+    { sesiones: [{ ...sesion, notas: "Privadas" }] },
+    { puntos: Array(201).fill(datos.puntos[0]) },
+  ])
+    assert.equal(schema.safeParse({ ...datos, ...cambio }).success, false)
+})

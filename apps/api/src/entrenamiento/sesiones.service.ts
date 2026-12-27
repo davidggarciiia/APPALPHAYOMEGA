@@ -13,6 +13,7 @@ import {
   type ListadoAnteriores,
   type ListadoResultados,
   type ProgresionFuerza,
+  type DetalleProgresion,
   type SemanaPersonal,
   type SemanaFicha,
   type ActividadResultados,
@@ -26,6 +27,7 @@ import type { IdentidadVerificada } from "../identity/peticion.js"
 import { PrismaService } from "../prisma/prisma.service.js"
 import { leerDocumento } from "./documentos.js"
 import { leerFuerza } from "./fuerza.js"
+import { leerProgresionEjercicio } from "./progresion-ejercicio.js"
 import { actividadFicha, actividadResultados } from "./actividad-ficha.js"
 import { marcaAnterior } from "./marcas-anteriores.js"
 import { semanaPersonal } from "./semana-personal.js"
@@ -316,6 +318,18 @@ export class SesionesService {
     const fuerza = await leerFuerza(this.prisma, clienteId, conRir)
     if (!fuerza) throw new NotFoundException("Cliente no disponible")
     return fuerza
+  }
+
+  async progresionEjercicio(
+    identidad: IdentidadVerificada,
+    clienteId: string,
+    ejercicioId: string,
+  ): Promise<DetalleProgresion> {
+    if (identidad.rol !== "entrenador")
+      throw new ForbiddenException("Esta progresión solo está disponible para el entrenador")
+    const detalle = await leerProgresionEjercicio(this.prisma, clienteId, ejercicioId)
+    if (!detalle) throw new NotFoundException("Cliente no disponible")
+    return detalle
   }
 
   async actividadResultados(
