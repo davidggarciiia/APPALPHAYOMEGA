@@ -68,6 +68,7 @@ function anteriorLegible(valores: ValoresEjecutados): string {
 export function TablaSeries({
   individual = false,
   ejercicio,
+  etiquetaEjercicio = ejercicio.nombre,
   series,
   indiceSeries,
   bloqueado,
@@ -90,6 +91,7 @@ export function TablaSeries({
 }: {
   individual?: boolean
   ejercicio: EjercicioConDistancia
+  etiquetaEjercicio?: string
   series: SerieReal[]
   indiceSeries?: ReadonlyMap<string, SerieReal>
   bloqueado: boolean
@@ -226,7 +228,7 @@ export function TablaSeries({
           {verTecnica && (
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel={`Ver técnica — ${ejercicio.nombre}`}
+              accessibilityLabel={`Ver técnica — ${etiquetaEjercicio}`}
               onPress={verTecnica}
               style={[s.icono, individual && s.enlaceFoco]}
             >
@@ -237,7 +239,7 @@ export function TablaSeries({
           {verMolestia && (
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel={`Tengo una molestia — ${ejercicio.nombre}`}
+              accessibilityLabel={`Tengo una molestia — ${etiquetaEjercicio}`}
               accessibilityState={{ disabled: bloqueado }}
               disabled={bloqueado}
               onPress={verMolestia}
@@ -282,7 +284,7 @@ export function TablaSeries({
           )?.valores
           const pesoSugerido = cargaDePartida(
             ejercicio,
-            series,
+            porId,
             prescrita.id,
             cargaSugeridaDeFase(ejercicio, factorCarga, anterior?.valores, prescrita.tipoMedicion),
             anterior,
@@ -297,7 +299,7 @@ export function TablaSeries({
             <View key={prescrita.id} testID={`serie-lista-${prescrita.id}`}>
               <FilaSerie
                 numero={n + 1}
-                etiqueta={ejercicio.nombre}
+                etiqueta={etiquetaEjercicio}
                 tipoMedicion={prescrita.tipoMedicion}
                 tipoCarga={mostrarPeso ? "conCargaExterna" : "sinCarga"}
                 modoRir={modoRir}
@@ -369,7 +371,7 @@ export function TablaSeries({
           <ChipsRir
             registro
             objetivoMaximo={ejercicio.rir?.max}
-            etiqueta={`Repeticiones que te quedaban al terminar ${ejercicio.nombre}`}
+            etiqueta={`Repeticiones que te quedaban al terminar ${etiquetaEjercicio}`}
             objetivo={ejercicio.rir?.min}
             valor={ultimaHecha.rir ?? null}
             cambiar={(rir) =>

@@ -39,7 +39,7 @@ export function cantidadObjetivo(serie: SerieConDistancia): number {
  */
 export function cargaDePartida(
   ejercicio: EjercicioConDistancia,
-  series: readonly SerieReal[],
+  series: readonly SerieReal[] | ReadonlyMap<string, SerieReal>,
   serieId: string,
   sugerenciaDeFase: number | null = null,
   anterior?: Pick<Anterior, "valores" | "series">,
@@ -51,7 +51,8 @@ export function cargaDePartida(
   for (let i = indice - 1; i >= 0; i--) {
     const origen = ejercicio.series[i]!
     if (origen.tipoMedicion !== ejercicio.series[indice]!.tipoMedicion) continue
-    const anteriorEnSesion = series.find((real) => real.serieId === origen.id)
+    const anteriorEnSesion =
+      "get" in series ? series.get(origen.id) : series.find((real) => real.serieId === origen.id)
     if (!anteriorEnSesion || anteriorEnSesion.omitida) continue
     const texto = anteriorEnSesion.peso.trim()
     if (texto === "") continue

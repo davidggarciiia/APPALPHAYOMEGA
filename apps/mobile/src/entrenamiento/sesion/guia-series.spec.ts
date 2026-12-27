@@ -180,3 +180,23 @@ it("distingue el cero de un RIR sin indicar y conserva el extremo abierto", () =
   expect(marcaDeSerie("repeticiones", datos, 5)).toBe("52,5 kg × 9 · RIR 5+")
   expect(marcaDeSerie("repeticiones", datos, null)).toBe("52,5 kg × 9")
 })
+
+it("consultar por ID conserva la prioridad de las cargas y excluye las omitidas de otra unidad", () => {
+  const ejercicio = { ...remo, series: [...remo.series, { ...remo.series[2]!, id: "otra" }] }
+  const datos = preparar([ejercicio])
+  datos[0]!.peso = "37,5"
+  datos[1]!.peso = "120"
+  datos[2]!.peso = "80"
+  datos[2]!.omitida = true
+  const indice = new Map(datos.map((d) => [d.serieId, d]))
+  for (const s of ejercicio.series) {
+    expect(cargaDePartida(ejercicio, indice, s.id, 45, previa)).toEqual(
+      cargaDePartida(ejercicio, datos, s.id, 45, previa),
+    )
+  }
+  expect(cargaDePartida(ejercicio, indice, "otra", 45, previa)).toBe(37.5)
+  datos[0]!.peso = "0"
+  expect(cargaDePartida(ejercicio, indice, "otra", 45, previa)).toBe(0)
+  datos[0]!.peso = ""
+  expect(cargaDePartida(ejercicio, indice, "otra", 45, previa)).toBe(45)
+})

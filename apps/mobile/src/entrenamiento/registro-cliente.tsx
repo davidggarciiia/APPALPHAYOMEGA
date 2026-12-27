@@ -69,7 +69,7 @@ import { RespuestasDelEntrenador } from "./sesion/respuestas"
 import { useAccesoAFiguras } from "../catalogo-ejercicios/figura-ejercicio"
 import { useCatalogo } from "../catalogo-ejercicios/use-catalogo"
 import { AvisoDeError, BotonPrincipal, BotonSecundario, Campo } from "../componentes/formulario"
-import { crearEstilos } from "../tema"
+import { crearEstilos, useTema } from "../tema"
 import { SafeAreaView } from "react-native-safe-area-context"
 import { Aviso } from "../componentes/aviso"
 import { AvisoDeshacer } from "../componentes/aviso-deshacer"
@@ -78,6 +78,9 @@ import { Esqueleto, GrupoEsqueletos } from "../componentes/esqueleto"
 import { useMovimientoReducido } from "../componentes/movimiento"
 import { cargaSugeridaDeFase, textoDeAjustes } from "./plan/ajustes-fase"
 import { RegistroGuiado } from "./sesion/registro-guiado"
+import { TablaDelBloque } from "./tabla-del-bloque"
+import { Pulsable } from "../componentes/pulsable"
+import { Icono } from "../componentes/iconos"
 import { leerApoyo, SIN_APOYO } from "./apoyo-registro"
 
 type Serie = EdicionRegistro["series"][number]
@@ -250,9 +253,14 @@ export function RegistroCliente({
   listo?: () => void
 }): React.JSX.Element {
   const e = useEstilos()
+  const { tema } = useTema()
   const conGuia = vistaInicial === "guiada"
   const { height } = useWindowDimensions()
   const [control, setControl] = useState<RegistroControl | null>(null)
+  const [vistaTabla, setVistaTabla] = useState<{
+    ejercicioId: string
+    serieId?: string
+  } | null>(null)
   const [aislado, setAislado] = useState<string | null>(null)
   const [bloque, setBloque] = useState<number | null>(null)
   const lista = useRef<FlatList<EjercicioPrescrito>>(null)
@@ -395,6 +403,7 @@ export function RegistroCliente({
       })
       setControl(c)
       setBloque(null)
+      setVistaTabla(null)
       setError("")
       void c
         .abrir()
@@ -463,6 +472,23 @@ export function RegistroCliente({
     }, [cuenta, id, api, intento, conGuia]),
   )
 
+  const guardarVista = useCallback(
+    (vista: Partial<VistaSesion>): void => {
+      void control
+        ?.guardarVista(vista)
+        .catch(() => setError("No se pudo guardar la vista de esta sesión. Reintenta el guardado."))
+    },
+    [control],
+  )
+  const activarEnTabla = useCallback(
+    (ejercicio: EjercicioPrescrito, serieId?: string): void => {
+      interaccionBloques.current = true
+      setVistaTabla({ ejercicioId: ejercicio.id, serieId })
+      if (ejercicio.id !== control?.documento?.ejercicioElegidoId)
+        guardarVista({ ejercicioElegidoId: ejercicio.id })
+    },
+    [control, guardarVista],
+  )
   const documento = control?.documento
   const envioEnCurso = Boolean(documento?.intencionEnvio || documento?.envioPendiente)
   useEffect(() => {
@@ -634,11 +660,6 @@ export function RegistroCliente({
     setFoco(null)
     setDeshacer(null)
     void accion(() => control.pausar(new Date().toISOString()))
-  }
-  const guardarVista = (vista: Partial<VistaSesion>): void => {
-    void control
-      .guardarVista(vista)
-      .catch(() => setError("No se pudo guardar la vista de esta sesión. Reintenta el guardado."))
   }
   const cambiar = (nueva: EdicionRegistro, vista: Partial<VistaSesion> = {}): void => {
     interaccionBloques.current = true
@@ -923,6 +944,14 @@ export function RegistroCliente({
   const indiceAislado = aislado === null ? -1 : ejercicios.findIndex((e) => e.id === aislado)
   const individual = ejercicios[indiceAislado]
   const guiada = conGuia && !!individual
+  const actualTabla =
+    conGuia && !guiada
+      ? (ejercicios.find((ej) => ej.id === vistaTabla?.ejercicioId) ?? ejercicios[0])
+      : undefined
+  const anterioresDelBloque = grupos
+    .slice(0, indiceBloque)
+    .reduce((n, g) => n + g.ejercicios.length, 0)
+  const numeroTabla = actualTabla ? anterioresDelBloque + ejercicios.indexOf(actualTabla) + 1 : 0
   // En la lista, la acción inferior lleva a la primera serie pendiente.
   // Se mantiene la navegación entre bloques y la salida de la cabecera.
   const enLista = !individual && ejercicios.length > 1 && grupos.length === 1
@@ -954,6 +983,7 @@ export function RegistroCliente({
     Keyboard.dismiss()
     setFoco(null)
     setErrorSerie(null)
+    setVistaTabla(null)
     setAislado(null)
     if (documento.ejercicioElegidoId) guardarVista({ ejercicioElegidoId: null })
     setBloque(indice)
@@ -1109,10 +1139,53 @@ export function RegistroCliente({
   )
   const avisarSerie = (aviso: DeshacerSerie): void =>
     setDeshacer({ ...aviso, id: ++avisoId.current, iniciadoEn: Date.now() })
+  const abrirTabla = (ejercicio: EjercicioPrescrito, serieId?: string): void => {
+    Keyboard.dismiss()
+    setFoco(null)
+    activarEnTabla(ejercicio, serieId)
+    setAislado(null)
+    AccessibilityInfo.announceForAccessibility("Tabla del bloque. " + ejercicio.nombre)
+  }
+  const tabla = (ejercicio: EjercicioPrescrito, etiqueta?: string): React.JSX.Element => (
+    <TablaSeries
+      individual={!!individual}
+      ejercicio={ejercicio}
+      etiquetaEjercicio={etiqueta}
+      enCurso={vistaTabla?.ejercicioId === ejercicio.id ? vistaTabla.serieId : null}
+      series={edicion.series}
+      indiceSeries={porId}
+      bloqueado={bloqueadoPorEnvio || !ajusteValido}
+      pausado={enPausaVisible}
+      reanudar={reanudar}
+      cambiar={(id, cambio) => {
+        if (actualTabla && (actualTabla.id !== ejercicio.id || vistaTabla?.serieId !== id))
+          activarEnTabla(ejercicio, id)
+        return serie(id, cambio)
+      }}
+      anterior={anteriores.get(ejercicio.id)}
+      incrementoSugerido={sugerencias.get(ejercicio.id)}
+      factorCarga={prescripcion.fase?.ajustes.factorCarga}
+      recordPersonal={recordPersonal}
+      recordsCelebrados={recordsCelebrados.current}
+      verTecnica={() => setTecnica(ejercicio)}
+      verMolestia={() => abrirMolestia(ejercicio)}
+      enfocada={foco?.ejercicioId === ejercicio.id ? foco : null}
+      enfocar={(serieId, celda) => {
+        interaccionBloques.current = true
+        if (actualTabla && (actualTabla.id !== ejercicio.id || vistaTabla?.serieId !== serieId))
+          activarEnTabla(ejercicio, serieId)
+        setFoco({ ejercicioId: ejercicio.id, serieId, celda })
+      }}
+      avisarDeshacer={avisarSerie}
+      error={errorSerie?.ejercicioId === ejercicio.id ? errorSerie.mensaje : undefined}
+      intentoError={errorSerie?.intento}
+    />
+  )
   const seleccionar = (ejercicio: EjercicioPrescrito): void => {
     const destino = grupos.findIndex((g) => g.ejercicios.some((e) => e.id === ejercicio.id))
     if (destino < 0) return
     setBloque(destino)
+    setVistaTabla(null)
     setErrorSerie(null)
     enfocarEjercicio(ejercicio)
   }
@@ -1209,7 +1282,8 @@ export function RegistroCliente({
           porCorregir={invalidos.filter((f) => f.ejercicioId === individual.id)}
           foco={foco?.ejercicioId === individual.id ? foco : null}
           seleccionar={seleccionar}
-          tabla={() => enfocarEjercicio()}
+          serieInicial={vistaTabla?.ejercicioId === individual.id ? vistaTabla.serieId : undefined}
+          tabla={(id) => abrirTabla(individual, id)}
           cambiar={serie}
           enfocar={(nuevo) => {
             interaccionBloques.current = true
@@ -1234,6 +1308,20 @@ export function RegistroCliente({
           cabecera={cabeceraLista}
           pie={pieLista}
         />
+      ) : actualTabla ? (
+        <TablaDelBloque
+          key={grupo?.seccion}
+          ejercicios={ejercicios}
+          actual={actualTabla}
+          anteriores={anterioresDelBloque}
+          total={prescripcion.ejercicios.length}
+          porId={porId}
+          elegir={activarEnTabla}
+          enfocar={enfocarEjercicio}
+          cabecera={cabeceraLista}
+          pie={pieLista}
+          tabla={tabla}
+        />
       ) : (
         <FlatList
           ref={lista}
@@ -1250,11 +1338,6 @@ export function RegistroCliente({
           automaticallyAdjustKeyboardInsets
           ListHeaderComponent={cabeceraLista}
           renderItem={({ item: ejercicio, index }) => {
-            const enCurso =
-              ejercicio.series.find((s) => {
-                const real = edicion.series.find((r) => r.serieId === s.id)
-                return !real?.hecha && !real?.omitida
-              })?.id ?? null
             return (
               <View key={ejercicio.id} testID="series-del-ejercicio" style={e.finBloque}>
                 {(conGuia || ejercicios.length > 1) && (
@@ -1276,32 +1359,7 @@ export function RegistroCliente({
                     </Pressable>
                   </View>
                 )}
-                <TablaSeries
-                  individual={!!individual}
-                  ejercicio={ejercicio}
-                  series={edicion.series}
-                  indiceSeries={porId}
-                  bloqueado={bloqueadoPorEnvio || !ajusteValido}
-                  pausado={enPausaVisible}
-                  reanudar={reanudar}
-                  cambiar={serie}
-                  enCurso={enCurso}
-                  anterior={anteriores.get(ejercicio.id)}
-                  incrementoSugerido={sugerencias.get(ejercicio.id)}
-                  factorCarga={prescripcion.fase?.ajustes.factorCarga}
-                  recordPersonal={recordPersonal}
-                  recordsCelebrados={recordsCelebrados.current}
-                  verTecnica={() => setTecnica(ejercicio)}
-                  verMolestia={() => abrirMolestia(ejercicio)}
-                  enfocada={foco?.ejercicioId === ejercicio.id ? foco : null}
-                  enfocar={(serieId, celda) => {
-                    interaccionBloques.current = true
-                    setFoco({ ejercicioId: ejercicio.id, serieId, celda })
-                  }}
-                  avisarDeshacer={avisarSerie}
-                  error={errorSerie?.ejercicioId === ejercicio.id ? errorSerie.mensaje : undefined}
-                  intentoError={errorSerie?.intento}
-                />
+                {tabla(ejercicio)}
               </View>
             )
           }}
@@ -1364,7 +1422,37 @@ export function RegistroCliente({
           }
         />
       )}
-      {!guiada && (!ajuste || height >= 550) && (
+      {actualTabla && (!ajuste || height >= 550) && (
+        <View style={[e.pie, e.pieTabla]}>
+          {indiceBloque > 0 && (
+            <Pulsable
+              style={e.alternar}
+              accessibilityLabel="Bloque anterior"
+              onPress={() => cambiarBloque(indiceBloque - 1)}
+            >
+              <Icono nombre="atras" tamano={20} color={tema.texto} />
+            </Pulsable>
+          )}
+          <View style={e.accionPie}>
+            <BotonPrincipal
+              texto={`Volver al ejercicio ${numeroTabla}`}
+              etiquetaAccesible={`Volver al ejercicio ${numeroTabla}, ${actualTabla.nombre}`}
+              sinMargen
+              onPress={() => enfocarEjercicio(actualTabla)}
+            />
+          </View>
+          {indiceBloque < grupos.length - 1 && (
+            <Pulsable
+              style={e.alternar}
+              accessibilityLabel="Bloque siguiente"
+              onPress={() => cambiarBloque(indiceBloque + 1)}
+            >
+              <Icono nombre="adelante" tamano={20} color={tema.texto} />
+            </Pulsable>
+          )}
+        </View>
+      )}
+      {!actualTabla && !guiada && (!ajuste || height >= 550) && (
         <View style={e.pie}>
           {individual && indiceAislado > 0 ? (
             <Enlace
@@ -1476,6 +1564,7 @@ const useEstilos = crearEstilos(({ tipo, tema }) =>
       paddingVertical: 12,
     },
     accionPie: { flex: 1 },
+    pieTabla: { gap: 6, paddingHorizontal: 12, alignItems: "center" },
     contenido: { paddingHorizontal: 20, paddingTop: 8, paddingBottom: 24, gap: 24 },
     lista: { gap: 0 },
     contextoAjuste: { ...tipo.secundario, color: tema.textoSecundario, textAlign: "center" },

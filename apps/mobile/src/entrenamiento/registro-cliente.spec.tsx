@@ -2252,6 +2252,71 @@ describe("RegistroCliente · sesión y envío en un toque", () => {
       expect(api.enviar).not.toHaveBeenCalled()
     })
 
+    it("vuelve a la segunda serie elegida aunque la primera siga pendiente", async () => {
+      const api = await abrir()
+      await pulsar(/^Serie 2, pendiente/)
+      await fireEvent.press(screen.getByRole("radio", { name: "RIR 0" }))
+      await pulsar("Más opciones")
+      await pulsar("Ver tabla del bloque")
+      expect(await boton(/^RIR — Press banca, serie 2: 0/)).toBeEnabled()
+      await pulsar(/^Volver al ejercicio 1,/)
+      expect(await boton(/^Registrar serie 2 .*37,5 kg × 10.*RIR 0/)).toBeEnabled()
+      expect(screen.getByRole("radio", { name: "RIR 0" })).toBeChecked()
+      expect(copiaGuardada().edicion.series[0].hecha).toBe(false)
+      expect(api.enviar).not.toHaveBeenCalled()
+    })
+
+    it("distingue dos apariciones de la misma ficha al leer los pesos y al volver", async () => {
+      const pauta = crearPauta()
+      const otra = pauta.prescripcion.ejercicios[1]!
+      otra.nombre = original.nombre
+      otra.ejercicioId = original.ejercicioId
+      const api = await abrir(pauta)
+      await pulsar(/^Ejercicio 1/)
+      await pulsar(/^2\. Press banca/)
+      await pulsar(/^Ejercicio 2/)
+      await pulsar("Ver tabla del bloque")
+      expect(await boton("Peso — Press banca, ejercicio 1, serie 1: 40")).toBeEnabled()
+      expect(await boton("Peso — Press banca, ejercicio 2, serie 1: 65")).toBeEnabled()
+      expect(await boton("Enfocar Press banca, ejercicio 1")).toBeEnabled()
+      await pulsar("Volver al ejercicio 2, Press banca")
+      expect(await boton(/^Ejercicio 2 \/ 2/)).toBeEnabled()
+      expect(await boton(/^Registrar serie 1 .*65 kg × 6/)).toBeEnabled()
+      await waitFor(() => expect(copiaGuardada().ejercicioElegidoId).toBe(otra.id))
+      expect(api.enviar).not.toHaveBeenCalled()
+    })
+
+    it("conserva la numeración global al recorrer bloques de un ejercicio", async () => {
+      const pauta = crearPauta()
+      pauta.prescripcion.ejercicios[0]!.seccion = "calentamiento"
+      const api = await abrir(pauta)
+      await pulsar(/^Calentamiento · Ejercicio 1/)
+      await pulsar(/^2\. Sentadilla/)
+      await pulsar("Más opciones")
+      await pulsar("Ver tabla del bloque")
+      expect(await screen.findByText("EJERCICIO 2 / 2")).toBeTruthy()
+      expect(screen.queryByText("EJERCICIO 1 / 2")).toBeNull()
+      await pulsar("Bloque anterior")
+      expect(await boton(/^Volver al ejercicio 1, Press banca/)).toBeEnabled()
+      await pulsar("Bloque siguiente")
+      await pulsar(/^Volver al ejercicio 2, Sentadilla/)
+      expect(await boton(/^Ejercicio 2 \/ 2/)).toBeEnabled()
+      expect(api.enviar).not.toHaveBeenCalled()
+    })
+
+    it("al tocar una celda de otra tabla vuelve al ejercicio y la serie editados", async () => {
+      const api = await abrir()
+      await pulsar(/^Ejercicio 1/)
+      await pulsar(/^2\. Sentadilla/)
+      await pulsar("Más opciones")
+      await pulsar("Ver tabla del bloque")
+      await pulsar(/^Peso — Press banca, serie 2:/)
+      await pulsar("Listo")
+      await pulsar(/^Volver al ejercicio 1, Press banca/)
+      expect(await boton(/^Registrar serie 2 .*37,5 kg × 10/)).toBeEnabled()
+      expect(api.enviar).not.toHaveBeenCalled()
+    })
+
     it("recorre tabla, guía y notas conservando las cifras y permite deshacer una omisión", async () => {
       const api = await abrir()
       await pulsar(/^Subir peso/)
