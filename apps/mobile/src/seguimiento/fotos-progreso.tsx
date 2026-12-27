@@ -1,6 +1,8 @@
-import { Pressable, StyleSheet, Text, View } from "react-native"
+import { useMemo } from "react"
+import { StyleSheet, Text, View } from "react-native"
 import type { MedioFoto } from "@alpha-omega/shared"
 
+import { Pulsable } from "../componentes/pulsable"
 import { fechaCorta } from "../entrenamiento/plan/modelo"
 import { espacio, crearEstilos } from "../tema"
 import { ImagenPrivada } from "./comparador-fotos"
@@ -17,14 +19,16 @@ export function FotosProgreso({
   acceso,
   abrirGaleria,
   anadir,
+  enPausa = false,
 }: {
+  enPausa?: boolean
   fotos: MedioFoto[]
   acceso: ApiMedios["acceso"]
   abrirGaleria: () => void
   anadir?: () => void
 }): React.JSX.Element | null {
   const s = useEstilos()
-  const pareja = parejaInicial(agrupar(fotos))
+  const pareja = useMemo(() => parejaInicial(agrupar(fotos)), [fotos])
   if (!pareja) return null
   const { primera, ultima } = pareja
   const pose = nombreDePose(primera)
@@ -32,12 +36,16 @@ export function FotosProgreso({
     <View style={s.contenido}>
       <View style={s.par}>
         <View style={s.panel}>
-          <ImagenPrivada
-            key={primera.id}
-            medioId={primera.id}
-            etiqueta={`Antes: ${pose}, ${fecha(primera)}`}
-            acceso={acceso}
-          />
+          {enPausa ? (
+            <View style={s.reserva} />
+          ) : (
+            <ImagenPrivada
+              key={primera.id}
+              medioId={primera.id}
+              etiqueta={`Antes: ${pose}, ${fecha(primera)}`}
+              acceso={acceso}
+            />
+          )}
           <View style={s.rotulo}>
             <Text style={s.etiqueta}>Antes</Text>
             <Text style={s.fecha}>{fecha(primera)}</Text>
@@ -45,12 +53,16 @@ export function FotosProgreso({
         </View>
         {ultima && (
           <View style={s.panel}>
-            <ImagenPrivada
-              key={ultima.id}
-              medioId={ultima.id}
-              etiqueta={`Ahora: ${pose}, ${fecha(ultima)}`}
-              acceso={acceso}
-            />
+            {enPausa ? (
+              <View style={s.reserva} />
+            ) : (
+              <ImagenPrivada
+                key={ultima.id}
+                medioId={ultima.id}
+                etiqueta={`Ahora: ${pose}, ${fecha(ultima)}`}
+                acceso={acceso}
+              />
+            )}
             <View style={s.rotulo}>
               <Text style={[s.etiqueta, s.ahora]}>Ahora</Text>
               <Text style={s.fecha}>{fecha(ultima)}</Text>
@@ -64,16 +76,16 @@ export function FotosProgreso({
       )}
       <View style={s.acciones}>
         {anadir && (
-          <Pressable
+          <Pulsable
             accessibilityRole="button"
             accessibilityLabel="Añadir fotos de progreso"
             onPress={anadir}
             style={[s.abrir, s.anadir]}
           >
             <Text style={s.textoAnadir}>Añadir fotos</Text>
-          </Pressable>
+          </Pulsable>
         )}
-        <Pressable
+        <Pulsable
           accessibilityRole="button"
           accessibilityLabel="Ver galería de fotos"
           accessibilityHint={
@@ -85,7 +97,7 @@ export function FotosProgreso({
           style={s.abrir}
         >
           <Text style={s.textoAbrir}>Ver galería</Text>
-        </Pressable>
+        </Pulsable>
       </View>
     </View>
   )
@@ -94,6 +106,7 @@ export function FotosProgreso({
 const useEstilos = crearEstilos(({ tipo, tema }) =>
   StyleSheet.create({
     contenido: { gap: espacio[8] },
+    reserva: { width: "100%", aspectRatio: 3 / 4, backgroundColor: tema.hundido, borderRadius: 12 },
     par: { flexDirection: "row", gap: espacio[8] },
     panel: { flex: 1, minWidth: 0, gap: espacio[8] },
     rotulo: {

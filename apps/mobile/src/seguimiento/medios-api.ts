@@ -29,7 +29,7 @@ import type { PeticionAutenticada } from "../lib/peticion-autenticada"
 export type ApiMedios = {
   solicitarSubida: (datos: SolicitarSubida) => Promise<IntencionSubida>
   confirmar: (medioId: string) => Promise<MedioFoto>
-  acceso: (medioId: string) => Promise<AccesoMedio>
+  acceso: (medioId: string, signal?: AbortSignal) => Promise<AccesoMedio>
   borrar: (medioId: string) => Promise<MedioFoto>
   fotosDeValoracion: (clienteId: string, valoracionId: string) => Promise<ListadoFotos>
   /** Todas las fotos del cliente que puede ver quien pregunta, sin las pendientes. */
@@ -56,7 +56,7 @@ export function crearApiMedios(pedir: PeticionAutenticada): ApiMedios {
       }),
     confirmar: (medioId) =>
       pedir(`${medio(medioId)}/confirmacion`, MedioFotoSchema, { method: "POST" }),
-    acceso: (medioId) => pedir(`${medio(medioId)}/acceso`, AccesoMedioSchema),
+    acceso: (medioId, signal) => pedir(`${medio(medioId)}/acceso`, AccesoMedioSchema, { signal }),
     borrar: (medioId) => pedir(medio(medioId), MedioFotoSchema, { method: "DELETE" }),
     fotosDeCliente: (clienteId) => pedir(`${cliente(clienteId)}/fotos`, ListadoFotosSchema),
     fotosDeValoracion: (clienteId, valoracionId) =>

@@ -28,6 +28,7 @@ export function Hoja({
   titulo,
   accionCabecera,
   anchoMaximo,
+  alNavegar,
   listaPropia = false,
   children,
 }: {
@@ -36,6 +37,8 @@ export function Hoja({
   titulo?: string
   accionCabecera?: ReactNode
   anchoMaximo?: number
+  /** Flechas laterales cuando la hoja contiene un visor. */
+  alNavegar?: (paso: -1 | 1) => void
   /** El hijo ya administra su desplazamiento vertical (p. ej., FlatList). */
   listaPropia?: boolean
   children: ReactNode
@@ -104,6 +107,24 @@ export function Hoja({
     >
       <KeyboardAvoidingView
         testID="hoja-esquiva-teclado"
+        onKeyDown={
+          Platform.OS === "web" && alNavegar
+            ? (evento) => {
+                const e = evento.nativeEvent
+                if (
+                  evento.defaultPrevented ||
+                  e.metaKey ||
+                  e.ctrlKey ||
+                  e.altKey ||
+                  e.shiftKey ||
+                  !["ArrowLeft", "ArrowRight"].includes(e.key)
+                )
+                  return
+                evento.preventDefault()
+                if (!e.repeat) alNavegar(e.key === "ArrowLeft" ? -1 : 1)
+              }
+            : undefined
+        }
         style={s.modal}
         accessibilityViewIsModal
         pointerEvents={visible ? "auto" : "none"}

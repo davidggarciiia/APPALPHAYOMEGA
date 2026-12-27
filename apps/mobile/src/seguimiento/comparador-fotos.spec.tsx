@@ -1187,3 +1187,44 @@ describe("elegir una toma entre muchas fechas", () => {
     expect(api.acceso).toHaveBeenCalledTimes(3)
   })
 })
+
+it("cancela el acceso pendiente si se cierra la foto y no renueva un enlace de otra toma", async () => {
+  const api = apiFalsa()
+  api.acceso.mockImplementationOnce(() => new Promise<AccesoMedio>(() => undefined))
+  const vista = await render(<ComparadorFotos fotos={[frenteMayo]} api={api} puedeBorrar={nadie} />)
+  const senal = api.acceso.mock.calls[0]?.[1]
+  expect(senal?.aborted).toBe(false)
+  await vista.unmount()
+  expect(senal?.aborted).toBe(true)
+
+  api.acceso.mockResolvedValueOnce({
+    medioId: frenteEnero.id,
+    lectura: { metodo: "GET", cabeceras: {}, caducaEn: FUTURO, url: "https://imagen.test/otra" },
+  })
+  await render(<ComparadorFotos fotos={[frenteMayo]} api={api} puedeBorrar={nadie} />)
+  expect(await screen.findByText("No se ha podido cargar la foto.")).toBeTruthy()
+  expect(screen.queryByRole("image")).toBeNull()
+  expect(api.acceso).toHaveBeenCalledTimes(2)
+})
+
+it("no atribuye al entrenador una foto subida por el cliente", async () => {
+  const toma = foto(9, { autor: CLIENTA, origen: "cliente" })
+  const api = apiFalsa()
+  const abrir = (clienteActualId?: string) => (
+    <ComparadorFotos
+      fotos={[toma]}
+      api={api}
+      puedeBorrar={nadie}
+      compacto
+      desdeResumen
+      clienteActualId={clienteActualId}
+    />
+  )
+  const visor = await render(abrir())
+  expect(screen.getByText("Cliente")).toBeTruthy()
+  expect(screen.queryByText("Tú")).toBeNull()
+  await visor.rerender(abrir(CLIENTA.id))
+  expect(screen.getByText("Tú")).toBeTruthy()
+  await visor.rerender(abrir(ENTRENADORA.id))
+  expect(screen.getByText("Cliente")).toBeTruthy()
+})

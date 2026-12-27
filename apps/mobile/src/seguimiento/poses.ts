@@ -9,7 +9,7 @@ export const VISTAS: Record<VistaEstandar, string> = {
   perfilDerecho: "Perfil derecho",
 }
 export const VISTAS_ESTANDAR = Object.keys(VISTAS) as VistaEstandar[]
-const ORDEN_VISTAS: VistaFoto[] = [...VISTAS_ESTANDAR, "otra"]
+export const ORDEN_VISTAS: readonly VistaFoto[] = [...VISTAS_ESTANDAR, "otra"]
 /** Un borrado no se deshace: entre la lista recibida y lo confirmado gana lo más avanzado. */
 export const AVANCE: Record<EstadoMedio, number> = {
   pendiente: 0,
@@ -48,14 +48,22 @@ export type Grupo = {
   rotulos: Map<string, Rotulo>
 }
 
-export function agrupar(fotos: MedioFoto[]): Grupo[] {
-  const grupos = new Map<string, Grupo>()
+export function unicasPorId(fotos: MedioFoto[]): MedioFoto[] {
   const unicas = new Map<string, MedioFoto>()
   for (const foto of fotos) {
     const anterior = unicas.get(foto.id)
     if (!anterior || AVANCE[foto.estado] > AVANCE[anterior.estado]) unicas.set(foto.id, foto)
   }
-  for (const foto of unicas.values()) {
+  return [...unicas.values()]
+}
+
+export function delMismoDia(a: MedioFoto, b: MedioFoto): number {
+  return a.creadoEn.localeCompare(b.creadoEn) || a.id.localeCompare(b.id)
+}
+
+export function agrupar(fotos: MedioFoto[]): Grupo[] {
+  const grupos = new Map<string, Grupo>()
+  for (const foto of unicasPorId(fotos)) {
     // Una foto pendiente aún no existe para nadie: ni se compara ni se anuncia.
     if (foto.estado === "pendiente") continue
     const otra = foto.vista === "otra"
@@ -75,12 +83,7 @@ export function agrupar(fotos: MedioFoto[]): Grupo[] {
   }
   const lista = [...grupos.values()]
   for (const grupo of lista) {
-    grupo.fotos.sort(
-      (a, b) =>
-        a.fechaToma.localeCompare(b.fechaToma) ||
-        a.creadoEn.localeCompare(b.creadoEn) ||
-        a.id.localeCompare(b.id),
-    )
+    grupo.fotos.sort((a, b) => a.fechaToma.localeCompare(b.fechaToma) || delMismoDia(a, b))
     grupo.rotulos = rotulosDeFecha(grupo.fotos)
   }
   const posicion = (g: Grupo): number => ORDEN_VISTAS.indexOf(g.fotos[0]!.vista)

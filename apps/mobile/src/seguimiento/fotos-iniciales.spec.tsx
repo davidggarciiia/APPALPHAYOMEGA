@@ -144,7 +144,10 @@ it("recupera poses únicas y disponibles de la visita, abre solo la foto indicad
   expect(props.api.fotosDeValoracion).toHaveBeenCalledWith(clienteId, valoracionId)
   expect(props.api.acceso).not.toHaveBeenCalled()
   await pulsar("Frontal relajado, guardada")
-  expect(props.api.acceso).toHaveBeenCalledWith(frontal.id)
+  expect(props.api.acceso).toHaveBeenCalledWith(
+    frontal.id,
+    expect.objectContaining({ aborted: false }),
+  )
   await pulsar("Cerrar foto")
   await pulsar("Perfil · extensión de tríceps")
   expect(screen.getByText("Perfil derecho")).toBeTruthy()

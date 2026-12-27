@@ -188,14 +188,21 @@ it("no precarga imágenes y las oculta al perder el primer plano o el permiso", 
     const ver = await screen.findByRole("button", { name: /Ver foto de Frente del/ })
     expect(acceso).not.toHaveBeenCalled()
     await fireEvent.press(ver)
-    await waitFor(() => expect(acceso).toHaveBeenCalledWith(medio.id))
+    await waitFor(() =>
+      expect(acceso).toHaveBeenCalledWith(medio.id, expect.objectContaining({ aborted: false })),
+    )
     expect(await screen.findByRole("button", { name: "Ocultar foto" })).toBeOnTheScreen()
     expect(acceso).toHaveBeenCalledTimes(1)
     await fireEvent.press(screen.getByRole("button", { name: "Siguiente, Espalda" }))
-    await waitFor(() => expect(acceso).toHaveBeenLastCalledWith(espalda.id))
+    await waitFor(() =>
+      expect(acceso).toHaveBeenLastCalledWith(
+        espalda.id,
+        expect.objectContaining({ aborted: false }),
+      ),
+    )
     expect(screen.getByRole("button", { name: "Siguiente" })).toBeDisabled()
     await fireEvent.press(screen.getByRole("button", { name: "Anterior, Frente" }))
-    expect(acceso).not.toHaveBeenCalledWith(retirada.id)
+    expect(acceso.mock.calls.map(([id]) => id)).not.toContain(retirada.id)
     await act(() => actividad("background"))
     expect(screen.queryByRole("button", { name: "Ocultar foto" })).toBeNull()
     falsa.solicitudes.mockRejectedValueOnce(new ErrorDePermiso())

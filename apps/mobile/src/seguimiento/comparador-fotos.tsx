@@ -18,6 +18,9 @@ import type { ApiMedios } from "./medios-api"
 import { agrupar, AVANCE, parejaInicial, VISTAS, VISTAS_ESTANDAR, type Grupo } from "./poses"
 import { ParDeFotos } from "./superposicion-fotos"
 import { Pulsable } from "../componentes/pulsable"
+import { Aparicion } from "../componentes/aparicion"
+import { FlechaDesplegable } from "../componentes/flecha-desplegable"
+import { useMovimientoReducido } from "../componentes/movimiento"
 import { SelectorFechaFoto } from "./selector-fecha-foto"
 import { Icono } from "../componentes/iconos"
 
@@ -75,9 +78,11 @@ export function ComparadorFotos({
   api,
   puedeBorrar,
   alConfirmarBorrado,
+  clienteActualId,
   desdeResumen = false,
   compacto = false,
 }: {
+  clienteActualId?: string
   desdeResumen?: boolean
   compacto?: boolean
   fotos: MedioFoto[]
@@ -222,6 +227,7 @@ export function ComparadorFotos({
       otra={desdeResumen && g.fotos.length === 2 ? undefined : otra}
       superponer={superponer}
       compacto={compacto}
+      propia={clienteActualId === foto.autor.id}
       alCambiarError={(fallo) => {
         if (fallo) setComparar(false)
         setErrores((antes) => {
@@ -299,6 +305,7 @@ export function ComparadorFotos({
       )}
       {grupo && primera && (
         <ParDeFotos
+          pareja={primera.id + "-" + (segunda?.id ?? "")}
           superponer={superponer}
           fechas={[
             grupo.rotulos.get(primera.id)!.texto,
@@ -334,7 +341,7 @@ export function ComparadorFotos({
           })}
         </View>
       )}
-      {sinFotos.length > 0 && (
+      {sinFotos.length > 0 && (!compacto || detalles) && (
         <Text style={s.explicacion}>{`Sin fotos de ${enumerar(sinFotos)}.`}</Text>
       )}
 
@@ -348,33 +355,34 @@ export function ComparadorFotos({
             <Text style={s.textoDetalle}>
               {detalles ? "Ocultar detalles" : "Detalles de las fotos"}
             </Text>
-            <View style={detalles ? s.plegar : s.desplegar}>
-              <Icono nombre="adelante" color={s.textoDetalle.color} tamano={16} />
-            </View>
+            <FlechaDesplegable abierta={detalles} />
           </Pulsable>
-          {detalles &&
-            [primera, segunda].map((foto) => {
-              if (!foto) return null
-              const etiqueta = etiquetaDe(grupo, foto)
-              const retiro = retiros[foto.id]
-              return (
-                <View style={s.infoFoto} key={foto.id}>
-                  <View style={s.dato}>
-                    <Text style={s.rotulo}>
-                      {grupo.nombre} · {grupo.rotulos.get(foto.id)!.texto}
-                    </Text>
-                    <Text style={s.autor}>Subida por {foto.autor.nombre}</Text>
+          {detalles && (
+            <Aparicion style={s.desglose}>
+              {[primera, segunda].map((foto) => {
+                if (!foto) return null
+                const etiqueta = etiquetaDe(grupo, foto)
+                const retiro = retiros[foto.id]
+                return (
+                  <View style={s.infoFoto} key={foto.id}>
+                    <View style={s.dato}>
+                      <Text style={s.rotulo}>
+                        {grupo.nombre} · {grupo.rotulos.get(foto.id)!.texto}
+                      </Text>
+                      <Text style={s.autor}>Subida por {foto.autor.nombre}</Text>
+                    </View>
+                    {puedeBorrar(foto) && foto.estado === "disponible" && !retiro?.fallo && (
+                      <RetirarFoto
+                        enCurso={!!retiro?.enCurso}
+                        etiqueta={etiqueta}
+                        pedirBorrado={() => setABorrar({ foto, etiqueta })}
+                      />
+                    )}
                   </View>
-                  {puedeBorrar(foto) && foto.estado === "disponible" && !retiro?.fallo && (
-                    <RetirarFoto
-                      enCurso={!!retiro?.enCurso}
-                      etiqueta={etiqueta}
-                      pedirBorrado={() => setABorrar({ foto, etiqueta })}
-                    />
-                  )}
-                </View>
-              )
-            })}
+                )
+              })}
+            </Aparicion>
+          )}
         </View>
       )}
       <Dialogo
@@ -401,6 +409,7 @@ function PanelFoto({
   foto,
   otra,
   compacto,
+  propia,
   superponer,
   alCambiarError,
   elegir,
@@ -415,6 +424,7 @@ function PanelFoto({
   foto: MedioFoto
   otra: MedioFoto | undefined
   compacto: boolean
+  propia: boolean
   superponer: boolean
   alCambiarError: (fallo: boolean) => void
   elegir: (medioId: string) => void
@@ -478,7 +488,9 @@ function PanelFoto({
           {compacto
             ? foto.origen === "profesional"
               ? "Entrenador"
-              : "Cliente"
+              : propia
+                ? "Tú"
+                : "Cliente"
             : "Subida por " + foto.autor.nombre}
         </Text>
       )}
@@ -617,6 +629,7 @@ export function ImagenPrivada({
 }): React.JSX.Element {
   const { tema } = useTema()
   const s = useEstilos()
+  const reducido = useMovimientoReducido()
   // Cada objeto nuevo es una petición; `renovacion` indica si ya es la renovación.
   const [peticion, setPeticion] = useState({ renovacion: false })
   const [carga, setCarga] = useState<Carga>({ fase: "pidiendo" })
@@ -630,7 +643,9 @@ export function ImagenPrivada({
     const cargar = async (renovacion: boolean): Promise<void> => {
       let lectura: EnlaceTemporal
       try {
-        lectura = (await acceso(medioId)).lectura
+        const permiso = await acceso(medioId, senal)
+        if (permiso.medioId !== medioId) throw new Error("La foto no coincide")
+        lectura = permiso.lectura
       } catch {
         if (!senal.aborted) setCarga({ fase: "fallo" })
         return
@@ -648,6 +663,7 @@ export function ImagenPrivada({
       else if (!renovacion) return cargar(true)
       else setCarga({ fase: "fallo" })
     }
+    setCarga((anterior) => (anterior.fase === "pidiendo" ? anterior : { fase: "pidiendo" }))
     void cargar(peticion.renovacion)
     return () => controlador.abort()
   }, [acceso, medioId, peticion])
@@ -658,28 +674,46 @@ export function ImagenPrivada({
   }
 
   if (carga.fase === "lista") {
+    const alCargar = () => {
+      alVer?.(true)
+      // Si una lectura sirvió, un fallo posterior puede volver a renovarla.
+      setCarga((antes) =>
+        antes.fase === "lista" && antes.renovada ? { ...antes, renovada: false } : antes,
+      )
+    }
+    const alFallar = () => {
+      alVer?.(false)
+      if (!carga.renovada) volverAPedir(true)
+      else setCarga({ fase: "fallo" })
+    }
+    // Con no-store, la precarga y la capa de fondo de Image en web pueden
+    // descargar la misma foto varias veces. Aquí solo la solicita el elemento visible.
+    if (Platform.OS === "web")
+      return (
+        <View style={s.marco}>
+          <img
+            src={carga.fuente.uri}
+            alt={etiqueta}
+            draggable={false}
+            referrerPolicy="no-referrer"
+            decoding="async"
+            onLoad={alCargar}
+            onError={alFallar}
+            style={{ width: "100%", height: "100%", objectFit: "contain", display: "block" }}
+          />
+        </View>
+      )
     return (
       <Image
         source={carga.fuente}
         style={s.marco}
         resizeMode="contain"
         accessible
-        // En web, Image ya crea un <img> con texto alternativo dentro del contenedor.
-        accessibilityRole={Platform.OS === "web" ? undefined : "image"}
+        accessibilityRole="image"
         accessibilityLabel={etiqueta}
-        onLoad={() => {
-          alVer?.(true)
-          // Si carga, el enlace servía: si más tarde caduca y la imagen vuelve a
-          // pedirse (al girar o cambiar de tamaño), se puede renovar otra vez.
-          setCarga((antes) =>
-            antes.fase === "lista" && antes.renovada ? { ...antes, renovada: false } : antes,
-          )
-        }}
-        onError={() => {
-          alVer?.(false)
-          if (!carga.renovada) volverAPedir(true)
-          else setCarga({ fase: "fallo" })
-        }}
+        fadeDuration={reducido ? 0 : 145}
+        onLoad={alCargar}
+        onError={alFallar}
       />
     )
   }
@@ -788,7 +822,7 @@ const useEstilos = crearEstilos(({ tema }) =>
     },
     infoFoto: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 10 },
     dato: { flexBasis: 164, flexGrow: 1, gap: 3 },
-    plegar: { transform: [{ rotate: "-90deg" }] },
+    desglose: { gap: 10 },
     explicacion: {
       color: tema.textoTenue,
       fontFamily: tema.fuenteTexto,

@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState, type ReactNode } from "react"
+import { useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react"
 import { PanResponder, Platform, StyleSheet, Text, View, useWindowDimensions } from "react-native"
 import Animated, {
   cancelAnimation,
@@ -26,7 +26,9 @@ export function ParDeFotos({
   segunda,
   superponer,
   fechas,
+  pareja,
 }: {
+  pareja?: string
   primera: ReactNode
   segunda: ReactNode
   superponer: boolean
@@ -40,7 +42,30 @@ export function ParDeFotos({
   const [porcentaje, setPorcentaje] = useState(50)
   const posicion = useSharedValue(50)
   const inicio = useRef(50)
-  const ventana = useAnimatedStyle(() => ({ width: (ancho * posicion.value) / 100 }))
+  // El recorte y la imagen se desplazan exactamente en sentidos opuestos.
+  // El tamaño de las imágenes queda fijo durante todo el gesto.
+  const ventana = useAnimatedStyle(() => ({
+    transform: [{ translateX: superponer ? (ancho * (posicion.value - 100)) / 100 : 0 }],
+  }))
+  const compensacion = useAnimatedStyle(() => ({
+    transform: [{ translateX: superponer ? (ancho * (100 - posicion.value)) / 100 : 0 }],
+  }))
+  const pomo = useAnimatedStyle(() => {
+    const x = 1 + ((ancho - 2) * posicion.value) / 100
+    return { transform: [{ translateX: Math.max(0, 23 - x) - Math.max(0, x - (ancho - 23)) }] }
+  })
+  const anterior = useRef(pareja)
+  useLayoutEffect(() => {
+    if (anterior.current !== pareja) {
+      anterior.current = pareja
+      cancelAnimation(posicion)
+      posicion.value = 50
+      setPorcentaje(50)
+    } else if (!superponer || reducido) {
+      cancelAnimation(posicion)
+      posicion.value = porcentaje
+    }
+  }, [pareja, superponer, reducido, porcentaje, posicion])
   const cursor = useAnimatedStyle(() => ({
     transform: [{ translateX: ((ancho - 2) * posicion.value) / 100 }],
   }))
@@ -85,8 +110,10 @@ export function ParDeFotos({
         onLayout={(e) => setAncho(e.nativeEvent.layout.width)}
         style={superponer ? s.superpuestas : [s.par, lado ? s.lado : s.columna]}
       >
-        <Animated.View style={superponer ? [s.recorte, ventana] : lado ? s.mitad : s.sola}>
-          <View style={superponer ? { width: ancho } : undefined}>{primera}</View>
+        <Animated.View style={[superponer ? s.recorte : lado ? s.mitad : s.sola, ventana]}>
+          <Animated.View style={[superponer ? s.fondo : undefined, compensacion]}>
+            {primera}
+          </Animated.View>
         </Animated.View>
         {segunda && <View style={superponer ? s.fondo : lado ? s.mitad : s.sola}>{segunda}</View>}
         {superponer && (
@@ -130,10 +157,10 @@ export function ParDeFotos({
               : {})}
           >
             <Animated.View style={[s.linea, cursor]} pointerEvents="none">
-              <View style={s.pomo}>
+              <Animated.View style={[s.pomo, pomo]}>
                 <Icono nombre="atras" color={tema.sobreAcento} tamano={16} />
                 <Icono nombre="adelante" color={tema.sobreAcento} tamano={16} />
-              </View>
+              </Animated.View>
             </Animated.View>
           </View>
         )}
@@ -182,7 +209,7 @@ const useEstilos = crearEstilos(({ tema }) =>
       backgroundColor: tema.hundido,
     },
     fondo: { ...StyleSheet.absoluteFill },
-    recorte: { position: "absolute", left: 0, top: 0, bottom: 0, overflow: "hidden", zIndex: 1 },
+    recorte: { ...StyleSheet.absoluteFill, overflow: "hidden", zIndex: 1 },
     control: {
       ...StyleSheet.absoluteFill,
       zIndex: 2,

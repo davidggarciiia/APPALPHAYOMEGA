@@ -1,5 +1,5 @@
 import { useState } from "react"
-import { Platform, Pressable, StyleSheet, Text, View } from "react-native"
+import { Platform, Pressable, StyleSheet, Text, View, useWindowDimensions } from "react-native"
 import {
   vistasPendientes,
   type MedioFoto,
@@ -10,6 +10,7 @@ import { BotonEnlace, BotonPrincipal, BotonSecundario } from "../componentes/bot
 import { Dialogo } from "../componentes/dialogo"
 import { Hoja } from "../componentes/hoja"
 import { crearEstilos, espacio } from "../tema"
+import { FotoDeslizable } from "./foto-deslizable"
 import { ImagenPrivada } from "./comparador-fotos"
 import { fechaDeFoto } from "./estado-fotos"
 import type { ApiMedios } from "./medios-api"
@@ -167,8 +168,9 @@ export function FotoRecibida({
 }): React.JSX.Element | null {
   const s = useEstilos()
   const [lista, cargada] = useState<string | null>(null)
+  const { height, fontScale = 1 } = useWindowDimensions()
   const cambiar = (destino: FotoParaRevision | undefined): void => {
-    if (!destino) return
+    if (!destino || ocupado) return
     cargada(null)
     ver(destino.id)
   }
@@ -178,22 +180,37 @@ export function FotoRecibida({
   const titulo = `${nombreDePose(foto)} · ${fechaDeFoto(foto.fechaToma)}`
   const anterior = fotos[indice - 1]
   const siguiente = fotos[indice + 1]
+  const pasar = (paso: -1 | 1) => cambiar(paso === -1 ? anterior : siguiente)
+  const controles = (revisar ? 306 : 232) * Math.max(1, fontScale)
+  const anchoFoto = Math.max(200, Math.min(430, Math.floor((height - controles) * 0.75)))
   return (
-    <Hoja visible titulo={titulo} alCerrar={cerrar}>
-      <View style={s.imagen}>
-        <ImagenPrivada
+    <Hoja
+      visible
+      titulo={titulo}
+      alCerrar={cerrar}
+      anchoMaximo={500}
+      alNavegar={fotos.length > 1 && !ocupado ? pasar : undefined}
+    >
+      <View style={[s.imagen, { maxWidth: anchoFoto }]}>
+        <FotoDeslizable
           key={foto.id}
-          medioId={foto.id}
-          etiqueta={titulo}
-          acceso={acceso}
-          alVer={(si) => cargada(si ? foto.id : null)}
-        />
+          anterior={!!anterior && !ocupado}
+          siguiente={!!siguiente && !ocupado}
+          pasar={pasar}
+        >
+          <ImagenPrivada
+            medioId={foto.id}
+            etiqueta={titulo}
+            acceso={acceso}
+            alVer={(si) => cargada(si ? foto.id : null)}
+          />
+        </FotoDeslizable>
         {fotos.length > 1 && (
           <View style={s.navegacion}>
             <BotonEnlace
               texto="Anterior"
               etiquetaAccesible={anterior ? `Anterior, ${nombreDePose(anterior)}` : "Anterior"}
-              deshabilitado={!anterior}
+              deshabilitado={!anterior || ocupado}
               onPress={() => cambiar(anterior)}
             />
             <Text
@@ -206,7 +223,7 @@ export function FotoRecibida({
             <BotonEnlace
               texto="Siguiente"
               etiquetaAccesible={siguiente ? `Siguiente, ${nombreDePose(siguiente)}` : "Siguiente"}
-              deshabilitado={!siguiente}
+              deshabilitado={!siguiente || ocupado}
               onPress={() => cambiar(siguiente)}
             />
           </View>
@@ -260,6 +277,6 @@ const useEstilos = crearEstilos(({ tipo, tema }) =>
       borderWidth: 1,
       borderColor: tema.borde,
     },
-    imagen: { alignSelf: "center", width: "100%", maxWidth: 430 },
+    imagen: { alignSelf: "center", width: "100%" },
   }),
 )

@@ -1,16 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react"
 import { randomUUID } from "expo-crypto"
 import { useFocusEffect } from "expo-router"
-import {
-  FlatList,
-  Platform,
-  Pressable,
-  ScrollView,
-  SectionList,
-  StyleSheet,
-  Text,
-  View,
-} from "react-native"
+import { Platform, Pressable, ScrollView, SectionList, StyleSheet, Text, View } from "react-native"
 import { Modal } from "../componentes/modal"
 import { SafeAreaView } from "react-native-safe-area-context"
 import type {
@@ -43,8 +34,7 @@ import { resumenDeSemana, miles, suenoLegible } from "./modelo"
 import { ExploradorSerie } from "./explorador-serie"
 import { FechasDeComposicion, type FechasComposicion } from "./fechas-composicion"
 import { DetalleSeriePublicada } from "./evolucion-valoraciones"
-import { ComparadorFotos, ImagenPrivada } from "./comparador-fotos"
-import { nombreDePose } from "./poses"
+import { GaleriaFotos } from "./galeria-fotos"
 import { CabeceraFotos, usePrivacidadFotos } from "./privacidad-fotos"
 import { TomaDeProgreso } from "./toma-de-progreso"
 import { FotosProgreso } from "./fotos-progreso"
@@ -176,7 +166,10 @@ function ProgresoPorCuenta({
   const [evolucion, setEvolucion] = useState<Evolucion | null>(null)
   const [capturando, capturar] = useState(false)
   const [fotos, setFotos] = useState<MedioFoto[]>([])
-  const privacidad = usePrivacidadFotos(fotos.some((f) => f.estado === "disponible"))
+  const privacidad = usePrivacidadFotos(!!medios)
+  const { ocultar } = privacidad
+  // Una visita a otra pantalla también debe cubrir las fotos al volver a esta ruta.
+  useFocusEffect(useCallback(() => ocultar, [ocultar]))
   const [solicitudes, setSolicitudes] = useState<SolicitudFotos[]>([])
   const [error, setError] = useState("")
   const [reintentable, setReintentable] = useState(true)
@@ -1013,6 +1006,7 @@ function ProgresoPorCuenta({
                   <FotosProgreso
                     fotos={fotos}
                     acceso={medios.acceso}
+                    enPausa={!!detalle || capturando || solicitudesMontadas}
                     anadir={() => capturar(true)}
                     abrirGaleria={() => setAbierto({ especial: { titulo: "Fotos", fotos: true } })}
                   />
@@ -1083,66 +1077,17 @@ function ProgresoPorCuenta({
         >
           <SafeAreaView style={s.pantalla}>
             {detalle.fotos && medios ? (
-              <FlatList
-                testID="galeria-fotos"
-                data={
-                  privacidad.ocultas
-                    ? []
-                    : [...fotos]
-                        .filter((foto) => foto.estado === "disponible")
-                        .sort(
-                          (a, b) =>
-                            a.fechaToma.localeCompare(b.fechaToma) ||
-                            a.creadoEn.localeCompare(b.creadoEn) ||
-                            a.id.localeCompare(b.id),
-                        )
+              <GaleriaFotos
+                fotos={fotos}
+                clienteId={clienteId}
+                api={medios}
+                volver={() => setAbierto(null)}
+                retirada={(foto) =>
+                  setFotos((anteriores) =>
+                    anteriores.map((anterior) => (anterior.id === foto.id ? foto : anterior)),
+                  )
                 }
-                keyExtractor={(foto) => foto.id}
-                initialNumToRender={3}
-                windowSize={5}
-                contentContainerStyle={s.lista}
-                ListHeaderComponent={
-                  <View>
-                    <Pressable
-                      accessibilityRole="button"
-                      accessibilityLabel="Volver a progreso"
-                      onPress={() => setAbierto(null)}
-                      style={s.fila}
-                    >
-                      <Text style={s.nombre}>Volver</Text>
-                    </Pressable>
-                    <CabeceraFotos titulo="Galería por fecha" {...privacidad} />
-                    {!privacidad.ocultas && (
-                      <ComparadorFotos
-                        desdeResumen
-                        fotos={fotos}
-                        api={medios}
-                        puedeBorrar={(foto) =>
-                          foto.origen === "cliente" && foto.autor.id === clienteId
-                        }
-                        alConfirmarBorrado={(foto) =>
-                          setFotos((anteriores) =>
-                            anteriores.map((anterior) =>
-                              anterior.id === foto.id ? foto : anterior,
-                            ),
-                          )
-                        }
-                      />
-                    )}
-                  </View>
-                }
-                renderItem={({ item: foto }) => (
-                  <View>
-                    <Text accessibilityRole="header" style={s.nombre}>
-                      {fechaLarga(foto.fechaToma)}
-                    </Text>
-                    <ImagenPrivada
-                      medioId={foto.id}
-                      etiqueta={`${nombreDePose(foto)}, ${fechaLarga(foto.fechaToma)}`}
-                      acceso={medios.acceso}
-                    />
-                  </View>
-                )}
+                {...privacidad}
               />
             ) : (
               <ScrollView contentContainerStyle={s.lista}>

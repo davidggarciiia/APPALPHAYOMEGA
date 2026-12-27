@@ -10,6 +10,11 @@ import type { ApiSeguimiento } from "./api"
 import type { ApiMedios } from "./medios-api"
 import { ProgresoRedisenado } from "./progreso-redisenado"
 
+jest.mock("react-native-safe-area-context", () => ({
+  ...jest.requireActual("react-native-safe-area-context"),
+  useSafeAreaInsets: () => ({ top: 0, right: 0, bottom: 18, left: 0 }),
+}))
+
 jest.mock("expo-router", () => {
   const React = jest.requireActual<typeof import("react")>("react")
   return { useFocusEffect: (efecto: () => void) => React.useEffect(efecto, [efecto]) }
@@ -163,6 +168,8 @@ it("actualiza la galería cuando el comparador confirma el borrado de una foto",
     <ProgresoRedisenado clienteId={clienteA} seguimiento={seguimiento} medios={medios} />,
   )
   await fireEvent.press(await screen.findByRole("button", { name: "Ver galería de fotos" }))
+  expect(screen.queryByRole("button", { name: /Eliminar la foto/ })).toBeNull()
+  await fireEvent.press(await screen.findByRole("button", { name: "Detalles de las fotos" }))
   await fireEvent.press(
     await screen.findByRole("button", { name: "Eliminar la foto de Frente, 1 oct 2026" }),
   )
@@ -218,6 +225,7 @@ it("mantiene la galería al volver después de retirar la última foto", async (
     <ProgresoRedisenado clienteId={clienteA} seguimiento={seguimiento} medios={medios} />,
   )
   await fireEvent.press(await screen.findByRole("button", { name: "Ver galería de fotos" }))
+  await fireEvent.press(await screen.findByRole("button", { name: "Detalles de las fotos" }))
   await fireEvent.press(
     await screen.findByRole("button", { name: "Eliminar la foto de Frente, 20 oct 2026" }),
   )
@@ -228,7 +236,7 @@ it("mantiene la galería al volver después de retirar la última foto", async (
   expect(await screen.findByLabelText("Frente, 20 oct 2026: foto retirada")).toBeOnTheScreen()
 })
 
-it("abre la galería en orden cronológico y solo carga inicialmente unas pocas fotos", async () => {
+it("la cronología no descarga tomas hasta abrirlas y conserva la navegación de una en una", async () => {
   const fotos = Array.from({ length: 25 }, (_, i): MedioFoto => {
     const dia = String(25 - i).padStart(2, "0")
     return {
@@ -267,7 +275,21 @@ it("abre la galería en orden cronológico y solo carga inicialmente unas pocas 
   const fechas = dias
   expect(dias).toEqual([...dias].sort((a, b) => a - b))
   expect(fechas.length).toBeLessThan(25)
-  expect(acceso.mock.calls.length).toBeLessThanOrEqual(8)
+  expect(acceso.mock.calls.length).toBe(4)
+  expect(screen.queryByLabelText(/^Antes: Frente/, { includeHiddenElements: true })).toBeNull()
+  await fireEvent.press(
+    screen.getByRole("button", { name: /^Frente, Tú. Ver foto del 1 oct 2026/ }),
+  )
+  await screen.findByLabelText("Frente · 1 oct 2026")
+  expect(acceso).toHaveBeenCalledTimes(5)
+  await fireEvent.press(screen.getByRole("button", { name: /Siguiente, Frente/ }))
+  await screen.findByLabelText("Frente · 2 oct 2026")
+  expect(acceso).toHaveBeenCalledTimes(6)
+  expect(screen.queryByLabelText("Frente · 1 oct 2026")).toBeNull()
+  await fireEvent.press(screen.getByRole("button", { name: "Ocultar foto" }))
+  expect(screen.queryByLabelText("Frente · 2 oct 2026")).toBeNull()
+  expect(screen.getByRole("header", { name: "Galería por fecha" })).toBeOnTheScreen()
+  expect(acceso).toHaveBeenCalledTimes(6)
 })
 
 it("oculta todas las tomas hasta que el cliente decida volver a verlas", async () => {
@@ -382,4 +404,76 @@ it("una petición fallida no oculta una denegación tardía de otra consulta con
   await act(async () => denegar())
   expect(await screen.findByText("No tienes permiso para acceder a estos datos.")).toBeTruthy()
   expect(screen.queryByRole("header", { name: "Galería por fecha" })).toBeNull()
+})
+
+it("una misma fecha agrupa poses, respeta la autoría e ignora duplicados y retiradas", async () => {
+  const segunda: MedioFoto = {
+    ...foto,
+    id: "30000000-0000-4000-8000-000000000002",
+    autor: { id: clienteB, nombre: "Ana" },
+    vista: "espalda",
+    origen: "profesional",
+  }
+  const tercera: MedioFoto = {
+    ...foto,
+    id: "30000000-0000-4000-8000-000000000003",
+    vista: "perfilDerecho",
+  }
+  const medios = {
+    ...conFotos(),
+    fotosDeCliente: async () => ({
+      fotos: [foto, segunda, foto, tercera, { ...tercera, estado: "eliminado" as const }],
+    }),
+  }
+  await render(
+    <ProgresoRedisenado clienteId={clienteA} seguimiento={seguimiento} medios={medios} />,
+  )
+  await fireEvent.press(await screen.findByRole("button", { name: "Ver galería de fotos" }))
+  expect(screen.getAllByRole("header", { name: "20 oct 2026" })).toHaveLength(1)
+  expect(
+    screen.getAllByRole("button", { name: /^Frente, Tú. Ver foto del 20 oct 2026/ }),
+  ).toHaveLength(1)
+  expect(
+    screen.getByRole("button", { name: /^Espalda, Entrenador. Ver foto del 20 oct 2026.*Ana/ }),
+  ).toBeOnTheScreen()
+  expect(screen.queryByRole("button", { name: /^Perfil derecho, Tú. Ver foto/ })).toBeNull()
+})
+
+it("el segundo plano cierra la foto ampliada y no la recupera sin un gesto", async () => {
+  const eventos = jest.mocked(AppState.addEventListener)
+  const anterior = eventos.getMockImplementation()!
+  const estados = new Set<(estado: "active" | "background") => void>()
+  eventos.mockImplementation((tipo, listener) => {
+    if (tipo === "change") estados.add(listener as (estado: "active" | "background") => void)
+    return { remove: jest.fn() }
+  })
+  try {
+    const medios = conFotos()
+    const acceso = jest.spyOn(medios, "acceso")
+    await render(
+      <ProgresoRedisenado clienteId={clienteA} seguimiento={seguimiento} medios={medios} />,
+    )
+    await fireEvent.press(await screen.findByRole("button", { name: "Ver galería de fotos" }))
+    await fireEvent.press(
+      await screen.findByRole("button", { name: /^Frente, Tú. Ver foto del 20 oct 2026/ }),
+    )
+    await screen.findByLabelText("Frente · 20 oct 2026")
+    const previas = acceso.mock.calls.length
+    await act(() => {
+      for (const escuchar of estados) {
+        escuchar("background")
+        escuchar("active")
+      }
+    })
+    expect(
+      screen.queryByLabelText("Frente · 20 oct 2026", { includeHiddenElements: true }),
+    ).toBeNull()
+    expect(screen.queryByRole("image", { includeHiddenElements: true })).toBeNull()
+    expect(acceso.mock.calls.length).toBe(previas)
+    await fireEvent.press(screen.getAllByRole("button", { name: "Mostrar fotos" }).at(-1)!)
+    expect(screen.queryByLabelText("Frente · 20 oct 2026")).toBeNull()
+    expect(acceso).toHaveBeenCalledTimes(previas + 1)
+  } finally {
+    eventos.mockImplementation(anterior)
+  }
 })
