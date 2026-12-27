@@ -8,6 +8,8 @@ import {
   ListadoAnterioresSchema,
   ListadoSesionesSchema,
   PREFERENCIA_INICIOS,
+  PREFERENCIA_REVISION,
+  RevisionEntrenadorSchema,
   SemanaPersonalSchema,
   PlanAsignadoSchema,
   ResultadoEntrenamientoSchema,
@@ -347,6 +349,131 @@ describe("Borrador privado y envío atómico", () => {
     for (const rol of ["cliente", "otro", "nutricionista", "empleado"]) {
       await request(servidor).get(ruta).set(como(rol)).expect(403)
     }
+  })
+
+  it("limita la revisión al entrenador y reutiliza la pauta pendiente sin mostrar el borrador", async () => {
+    const { app, como } = entorno
+    const servidor = app.getHttpServer()
+    const { base, borrador } = await preparar()
+    const ruta = base + "?identificar=1"
+    const pedir = (consulta = "", rol = "entrenador") =>
+      request(servidor)
+        .get(ruta + consulta)
+        .set(como(rol))
+        .set("Prefer", PREFERENCIA_REVISION)
+    await request(servidor).get(ruta).set("Prefer", PREFERENCIA_REVISION).expect(401)
+    for (const rol of ["cliente", "otro", "nutricionista", "empleado"])
+      await pedir("", rol).expect(403)
+    await request(servidor)
+      .get(base)
+      .set(como("entrenador"))
+      .set("Prefer", PREFERENCIA_REVISION)
+      .expect(400)
+    for (const valor of ["-1", "1.2", "dos", "", "2147483648"])
+      await pedir("&revisionVista=" + valor).expect(400)
+    await request(servidor)
+      .get("/entrenamiento/sesiones/" + randomUUID() + "?identificar=1")
+      .set(como("entrenador"))
+      .set("Prefer", PREFERENCIA_REVISION)
+      .expect(404)
+    const anterior = await request(servidor).get(ruta).set(como("entrenador")).expect(200)
+    const completa = await pedir().expect(200)
+    expect(completa.headers["cache-control"]).toContain("no-store")
+    expect(RevisionEntrenadorSchema.parse(completa.body)).toEqual({
+      vista: "pendiente",
+      sesion: anterior.body,
+    })
+    expect((await pedir("&revisionVista=1").expect(200)).body).toEqual(completa.body)
+    await request(servidor)
+      .put(base + "/borrador")
+      .set(como("cliente"))
+      .send(borrador)
+      .expect(200)
+    const vigente = RevisionEntrenadorSchema.parse(
+      (await pedir("&revisionVista=0").expect(200)).body,
+    )
+    expect(vigente).toMatchObject({
+      vista: "vigente",
+      sesion: {
+        revisionPrescripcion: 0,
+        permiteAjuste: false,
+        enviadoEn: null,
+        nombreCliente: "cliente",
+      },
+    })
+    for (const campo of ["prescripcion", "revisionBorrador", "borrador", "resultado", "notas"])
+      expect(vigente.sesion).not.toHaveProperty(campo)
+    expect(JSON.stringify((await pedir().expect(200)).body)).not.toContain("Nota privada")
+  })
+
+  it("al entregar devuelve una sola pauta y solo los comentarios y molestias de esa sesión, sin revisarla", async () => {
+    const { app, como, prisma } = entorno
+    const servidor = app.getHttpServer()
+    const actual = await preparar(),
+      otra = await preparar()
+    let comentario, molestia
+    for (const { base, borrador } of [otra, actual]) {
+      const mensaje = base === actual.base ? "Revisión local" : "Texto de la otra sesión"
+      molestia = (
+        await request(servidor)
+          .post(base + "/molestias")
+          .set(como("cliente"))
+          .send({
+            operacionId: randomUUID(),
+            ejercicioPrescritoId: null,
+            serie: null,
+            zona: "codo",
+            intensidad: 1,
+            sintomas: [],
+            nota: mensaje,
+          })
+          .expect(201)
+      ).body
+      await request(servidor)
+        .post(base + "/enviar")
+        .set(como("cliente"))
+        .send(borrador)
+        .expect(200)
+      comentario = (
+        await request(servidor)
+          .post(base + "/comentarios")
+          .set(como("entrenador"))
+          .send({ operacionId: randomUUID(), ejercicioPrescritoId: null, texto: mensaje })
+          .expect(201)
+      ).body
+    }
+    const { id, base } = actual
+    const leer = (extra: string) =>
+      request(servidor)
+        .get(base + extra)
+        .set(como("entrenador"))
+        .expect(200)
+    const [normal, detalle, comparacion] = await Promise.all([
+      leer("?identificar=1"),
+      leer("/resultado"),
+      leer("/comparacion"),
+    ])
+    const respuesta = await request(servidor)
+      .get(base + "?identificar=1&revisionVista=0")
+      .set(como("entrenador"))
+      .set("Prefer", PREFERENCIA_REVISION)
+      .expect(200)
+    const lectura = RevisionEntrenadorSchema.parse(respuesta.body)
+    expect(lectura).toMatchObject({
+      vista: "enviada",
+      sesion: { permiteAjuste: false, revisadaEn: null, nombreCliente: "cliente" },
+      resultado: detalle.body,
+      comentarios: [comentario],
+      molestias: [molestia],
+      comparacion: comparacion.body,
+    })
+    if (lectura.vista !== "enviada") throw Error("Falta la entrega")
+    expect(lectura.sesion).not.toHaveProperty("prescripcion")
+    expect({ ...lectura.sesion, prescripcion: lectura.resultado.prescripcion }).toEqual(normal.body)
+    expect(JSON.stringify(lectura)).not.toContain("Texto de la otra sesión")
+    expect(
+      (await prisma.sesionEntrenamiento.findUniqueOrThrow({ where: { id } })).revisadaEn,
+    ).toBeNull()
   })
 
   it("al recuperar dos ediciones de la misma serie conserva la última sin darla por hecha ni enviarla", async () => {

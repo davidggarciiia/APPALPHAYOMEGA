@@ -5,36 +5,13 @@ import {
   type ComentarioSesion,
   type ListadoComentarios,
 } from "@alpha-omega/shared"
-import type { ComentarioSesion as FilaComentario, Usuario } from "@prisma/client"
 
 import type { IdentidadVerificada } from "../identity/peticion.js"
 import { PrismaService } from "../prisma/prisma.service.js"
 import { conflicto, esCodigoPrisma, invalida, leerDocumento } from "./documentos.js"
 import { SesionesService } from "./sesiones.service.js"
 import { registrarNovedad } from "./novedades.js"
-import { nombreDeAutor } from "./nombre-autor.js"
-
-type ConAutor = FilaComentario & { autor: Pick<Usuario, "id" | "nombre" | "apellidos" | "rol"> }
-
-function aComentario(fila: ConAutor): ComentarioSesion {
-  return {
-    id: fila.id,
-    sesionId: fila.sesionId,
-    ejercicioPrescritoId: fila.ejercicioPrescritoId,
-    ejercicio: fila.ejercicio,
-    texto: fila.texto,
-    autor: {
-      id: fila.autor.id,
-      nombre: nombreDeAutor(fila.autor),
-      rol: fila.autor.rol === "entrenador" ? "entrenador" : "cliente",
-    },
-    creadoEn: fila.creadoEn.toISOString(),
-  }
-}
-
-const CON_AUTOR = {
-  autor: { select: { id: true, nombre: true, apellidos: true, rol: true } },
-} as const
+import { aComentario, CON_AUTOR, comentariosDeSesion } from "./datos-de-revision.js"
 
 /**
  * «Comentario sobre la sesión»: el entrenador comenta una sesión enviada o uno
@@ -118,13 +95,7 @@ export class ComentariosService {
   }
 
   async listar(identidad: IdentidadVerificada, sesionId: string): Promise<ListadoComentarios> {
-    await this.sesiones.fila(this.prisma, identidad, sesionId)
-    const filas = await this.prisma.comentarioSesion.findMany({
-      where: { sesionId },
-      include: CON_AUTOR,
-      orderBy: [{ creadoEn: "asc" }, { id: "asc" }],
-      take: 200,
-    })
-    return { comentarios: filas.map(aComentario) }
+    const { clienteId } = await this.sesiones.fila(this.prisma, identidad, sesionId)
+    return { comentarios: await comentariosDeSesion(this.prisma, sesionId, clienteId) }
   }
 }

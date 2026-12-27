@@ -46,6 +46,8 @@ import {
   type ActividadResultados,
   PREFERENCIA_INICIOS,
   PREFERENCIA_FUERZA_RIR,
+  PREFERENCIA_REVISION,
+  type RevisionEntrenador,
   type PlanAsignado,
   type SesionCliente,
   type EstadoSesionCliente,
@@ -306,9 +308,28 @@ export class EntrenamientoController {
     @Param("id", new EntradaApiPipe(z.uuid())) id: string,
     @Query("identificar", new EntradaApiPipe(z.literal("1").optional())) identificar?: "1",
     @Query("soloEstado", new EntradaApiPipe(z.literal("1").optional())) soloEstado?: "1",
-  ): Promise<SesionCliente | SesionEntrenador | EstadoSesionCliente> {
+    @Headers("prefer") preferencia?: string,
+    @Query(
+      "revisionVista",
+      new EntradaApiPipe(
+        z
+          .string()
+          .regex(/^(0|[1-9]\d{0,9})$/)
+          .transform(Number)
+          .pipe(z.int().nonnegative().max(2147483647))
+          .optional(),
+      ),
+    )
+    revisionVista?: number,
+  ): Promise<SesionCliente | SesionEntrenador | EstadoSesionCliente | RevisionEntrenador> {
     const actor = this.actor(peticion)
     if (soloEstado && identificar) throw invalida("Elige una sola vista de la sesión")
+    if (preferencia === PREFERENCIA_REVISION) {
+      if (!identificar) throw invalida("Para revisar es necesario identificar la sesión")
+      return this.sesiones.revision(actor, id, revisionVista)
+    }
+    if (revisionVista !== undefined)
+      throw invalida("La versión de la pauta solo corresponde a la revisión")
     if (soloEstado) return this.sesiones.estadoCliente(actor, id)
     return this.sesiones.leer(actor, id, identificar === "1")
   }

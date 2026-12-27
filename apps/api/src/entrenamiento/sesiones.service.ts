@@ -2,6 +2,7 @@ import { ForbiddenException, Injectable, NotFoundException } from "@nestjs/commo
 import {
   BorradorSchema,
   type ComparacionRevision,
+  type RevisionEntrenador,
   PrescripcionSchema,
   ResultadoEntrenamientoSchema,
   SesionClienteSchema,
@@ -24,6 +25,7 @@ import { agendaPublica, fechaSql, sumarDias } from "../agenda/fechas.js"
 import type { IdentidadVerificada } from "../identity/peticion.js"
 import { PrismaService } from "../prisma/prisma.service.js"
 import { leerDocumento } from "./documentos.js"
+import { leerRevision } from "./revision-entrenador.js"
 import { leerFuerza } from "./fuerza.js"
 import { compararSesion, resultadoDeSesion } from "./comparacion-sesion.js"
 import { leerProgresionEjercicio } from "./progresion-ejercicio.js"
@@ -136,6 +138,16 @@ export class SesionesService {
       EstadoSesionClienteSchema,
       fila.version,
     )
+  }
+
+  async revision(
+    identidad: IdentidadVerificada,
+    id: string,
+    revisionVista?: number,
+  ): Promise<RevisionEntrenador> {
+    if (identidad.rol !== "entrenador")
+      throw new ForbiddenException("Esta revisión solo está disponible para el entrenador")
+    return leerRevision(this.prisma, id, revisionVista)
   }
 
   async leer(

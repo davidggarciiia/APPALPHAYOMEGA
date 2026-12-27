@@ -1,47 +1,20 @@
 import { Injectable, NotFoundException } from "@nestjs/common"
 import {
-  MolestiaSchema,
   PrescripcionSchema,
-  SintomaDeMolestiaSchema,
-  nivelDeMolestia,
   type AtenderMolestia,
   type ConsultarMolestias,
   type ListadoMolestias,
   type Molestia,
   type RegistrarMolestia,
 } from "@alpha-omega/shared"
-import type { Molestia as FilaMolestia } from "@prisma/client"
-import { z } from "zod"
 
 import type { IdentidadVerificada } from "../identity/peticion.js"
 import { PrismaService } from "../prisma/prisma.service.js"
 import { conflicto, esCodigoPrisma, invalida, leerDocumento } from "./documentos.js"
 import { ConsentimientoService } from "../identity/consentimiento.service.js"
 import { SesionesService } from "./sesiones.service.js"
+import { aMolestia, Sintomas } from "./datos-de-revision.js"
 import { registrarNovedad } from "./novedades.js"
-
-const Sintomas = z.array(SintomaDeMolestiaSchema).catch([])
-
-function aMolestia(fila: FilaMolestia): Molestia {
-  const sintomas = Sintomas.parse(fila.sintomas)
-  return MolestiaSchema.parse({
-    id: fila.id,
-    sesionId: fila.sesionId,
-    clienteId: fila.clienteId,
-    ejercicioPrescritoId: fila.ejercicioPrescritoId,
-    ejercicio: fila.ejercicio,
-    serie: fila.serie,
-    zona: fila.zona,
-    intensidad: fila.intensidad,
-    sintomas,
-    nivel: nivelDeMolestia(fila.intensidad, sintomas),
-    nota: fila.nota,
-    creadaEn: fila.creadaEn.toISOString(),
-    estado: fila.estado,
-    respuesta: fila.respuesta,
-    atendidaEn: fila.atendidaEn?.toISOString() ?? null,
-  })
-}
 
 /**
  * Molestias avisadas durante el entrenamiento. El cliente avisa en su sesión;
