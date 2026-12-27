@@ -9,6 +9,7 @@ import { Avance } from "../componentes/avance"
 import { BotonEnlace } from "../componentes/botones"
 import { Icono } from "../componentes/iconos"
 import { Pulsable } from "../componentes/pulsable"
+import { rirLegible } from "../entrenamiento/rir"
 import { fechaLegible } from "../entrenamiento/fechas"
 import type { ActividadCliente } from "./actividad-semanal"
 import { espacio, radio, crearEstilos, useTema } from "../tema"
@@ -22,7 +23,7 @@ const diferencia = (valor: number): string => `${valor < 0 ? "−" : "+"}${decim
 function serieLegible(ejercicio: Ejercicio): string {
   const serie = ejercicio.mejorSerie
   return serie
-    ? `${decimal(serie.pesoKg)} kg × ${serie.repeticiones} @ RIR ${serie.rir ?? "—"}`
+    ? `${decimal(serie.pesoKg)} kg × ${serie.repeticiones} @ RIR ${rirLegible(serie.rir)}`
     : "Sin marca esta semana"
 }
 

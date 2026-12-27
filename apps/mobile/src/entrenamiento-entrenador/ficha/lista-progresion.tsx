@@ -1,5 +1,14 @@
-import { useMemo, useState } from "react"
-import { Platform, StyleSheet, Text, View, useWindowDimensions } from "react-native"
+import { memo, useCallback, useMemo, useRef, useState, useLayoutEffect } from "react"
+import {
+  FlatList,
+  Keyboard,
+  type ListRenderItem,
+  Platform,
+  StyleSheet,
+  Text,
+  View,
+  useWindowDimensions,
+} from "react-native"
 import {
   compararSemanas,
   estadoDeProgresion,
@@ -10,15 +19,19 @@ import {
   type ProgresionFuerza,
 } from "@alpha-omega/shared"
 import { Icono } from "../../componentes/iconos"
-import { Campo, BotonEnlace } from "../../componentes/formulario"
-import { normalizar } from "../../lib/busqueda"
+import { useBusqueda } from "../../catalogo-ejercicios/use-busqueda"
+import { Buscador } from "../../componentes/buscador"
+import { rirLegible } from "../../entrenamiento/rir"
+import { miles } from "../../seguimiento/modelo"
+import { BotonEnlace } from "../../componentes/formulario"
+import { buscarEjercicios, normalizar } from "../../lib/busqueda"
 import { MiniaturaProgresion, fotoDeProgresion } from "../../entrenamiento/miniatura-progresion"
 import { Pulsable } from "../../componentes/pulsable"
 import { radio, crearEstilos, useTema } from "../../tema"
 import {
   conRirDelHistorial,
   decimal,
-  historialDelEjercicio,
+  indexarHistorial,
   serieLegible,
   semanasDeFuerza,
 } from "./progresion-modelo"
@@ -74,131 +87,255 @@ export function DeltaProgresion({
 }
 
 const TRAMO = 12
+const orden = new Intl.Collator("es", { numeric: true })
 
-/** El catálogo histórico puede tener cientos de variantes. Indexa las sesiones en una pasada. */
+/** Las listas de ejercicios y la última sesión pueden tener coberturas distintas.
+ * Se unen por ID, sin mezclar variantes que comparten nombre. */
 function indiceDeEjercicios(
   ejercicios: ProgresionFuerza["ejercicios"],
   resultados: ListadoResultados["resultados"],
 ) {
-  const puntos = new Map(ejercicios.map((e) => [e.ejercicioId, e.puntos]))
-  const nombres = new Map(ejercicios.map((e) => [e.ejercicioId, e.nombre]))
-  const sesiones = new Map<string, ListadoResultados["resultados"]>()
+  const candidatos = new Map(ejercicios.map((e) => [e.ejercicioId, e]))
   const prescritos = new Set<string>()
-  for (const entrada of resultados) {
-    const hechas = new Set(entrada.resultado.series.filter((s) => s.hecha).map((s) => s.serieId))
-    for (const e of entrada.resultado.prescripcion.ejercicios) {
+  const principales = new Set<string>()
+  for (const { resultado } of resultados) {
+    const hechas = new Set(resultado.series.filter((s) => s.hecha).map((s) => s.serieId))
+    for (const e of resultado.prescripcion.ejercicios) {
       const id = e.ejercicioId
       prescritos.add(id)
       if ((e.seccion ?? "principal") !== "principal") continue
-      const lista = sesiones.get(id) ?? []
-      if (lista.at(-1) !== entrada) lista.push(entrada)
-      sesiones.set(id, lista)
-      if (!nombres.has(id) && e.series.some((s) => hechas.has(s.id))) nombres.set(id, e.nombre)
+      principales.add(id)
+      if (!candidatos.has(id) && e.series.some((s) => hechas.has(s.id)))
+        candidatos.set(id, { ejercicioId: id, nombre: e.nombre, puntos: [] })
     }
   }
-  return [...nombres]
-    .filter(([id]) => !prescritos.has(id) || sesiones.has(id))
-    .sort((a, b) => a[1].localeCompare(b[1], "es"))
-    .map(([id, nombre]) => ({
+  const historial = indexarHistorial(resultados, principales)
+  return [...candidatos.values()]
+    .filter(({ ejercicioId: id }) => !prescritos.has(id) || principales.has(id))
+    .sort((a, b) => orden.compare(a.nombre, b.nombre))
+    .map(({ ejercicioId: id, nombre, puntos }) => ({
       id,
       nombre,
+      puntos,
       clave: normalizar(nombre),
-      foto: fotoDeProgresion(nombre),
-      puntos: puntos.get(id) ?? [],
-      sesiones: sesiones.get(id) ?? [],
+      historial: historial.get(id) ?? [],
     }))
 }
+
+type Entrada = ReturnType<typeof indiceDeEjercicios>[number]
+type Abrir = (id: string) => void
+const identificar = (item: Entrada): string => item.id
+function resumenDe({ puntos, historial }: Entrada) {
+  const semanas = semanasDeFuerza(puntos, historial)
+  const estado = estadoDeProgresion(historial)
+  const mejor =
+    conRirDelHistorial(semanas.at(-1), historial) ?? mejorSerieDeSesion(historial[0]?.series ?? [])
+  const comparacion = compararSemanas(semanas.at(-1)?.serie ?? null, semanas.at(-2)?.serie ?? null)
+  return { estado, mejor, comparacion, tendencia: semanas.slice(-6).map((p) => p.serie.pesoKg!) }
+}
+
+const FilaProgresion = memo(function FilaProgresion({
+  entrada,
+  abrir,
+  primera,
+  ultima,
+  compacta,
+  conFotos,
+}: {
+  entrada: Entrada
+  abrir: Abrir
+  primera: boolean
+  ultima: boolean
+  compacta: boolean
+  conFotos: boolean
+}) {
+  const { tema } = useTema()
+  const s = useEstilos()
+  const { id, nombre } = entrada
+  const { estado, mejor, comparacion, tendencia } = useMemo(() => resumenDe(entrada), [entrada])
+  const resumen = mejor ? `${serieLegible(mejor)} · RIR ${rirLegible(mejor.rir)}` : "Ver sesiones"
+  const cambios =
+    comparacion || estado ? (
+      <View style={compacta ? s.enLinea : s.derecha}>
+        <DeltaProgresion comparacion={comparacion} />
+        <EstadoProgresion estado={estado} />
+      </View>
+    ) : null
+  return (
+    <Pulsable
+      accessibilityHint="Abre el historial de este ejercicio"
+      accessibilityLabel={
+        Platform.OS === "web"
+          ? undefined
+          : [
+              nombre,
+              mejor ? `${serieLegible(mejor, true)}, RIR ${rirLegible(mejor.rir, "voz")}` : resumen,
+              comparacion ? textoDelta(comparacion) : null,
+              estado,
+            ]
+              .filter(Boolean)
+              .join(", ")
+      }
+      onPress={() => abrir(id)}
+      style={[s.fila, primera ? s.primera : s.separador, ultima && s.ultima]}
+    >
+      {conFotos && (
+        <MiniaturaProgresion
+          nombre={nombre}
+          foto={fotoDeProgresion(nombre)}
+          tendencia={tendencia}
+        />
+      )}
+      <View style={s.flex}>
+        <Text style={s.nombre}>{nombre}</Text>
+        <Text style={s.marca}>{resumen}</Text>
+        {compacta && cambios}
+      </View>
+      {!compacta && cambios}
+      <Icono nombre="adelante" color={tema.textoTenue} tamano={17} />
+    </Pulsable>
+  )
+})
 
 export function ListaProgresion({
   ejercicios,
   resultados,
   abrir,
+  pantalla = false,
 }: {
   ejercicios: ProgresionFuerza["ejercicios"]
   resultados: ListadoResultados["resultados"]
-  abrir: (ejercicioId: string) => void
+  abrir: Abrir
+  pantalla?: boolean
 }): React.JSX.Element {
-  const { tema } = useTema()
   const s = useEstilos()
   const { width, fontScale = 1 } = useWindowDimensions()
-  const [texto, buscar] = useState("")
-  const [limite, ampliar] = useState(TRAMO)
+  const compacta = width < 370 || fontScale > 1.18
+  const conFotos = width >= 305 && fontScale <= 1.35
+  const { texto, consulta, esperando, cambiar, confirmar } = useBusqueda(!pantalla, 120)
+  const [pagina, elegir] = useState(0)
+  const lista = useRef<FlatList<Entrada>>(null)
   const indice = useMemo(() => indiceDeEjercicios(ejercicios, resultados), [ejercicios, resultados])
-  if (!indice.length) return <Text style={s.tenue}>Aún sin ejercicios con historial.</Text>
-  const terminos = normalizar(texto).trim().split(/\s+/).filter(Boolean)
-  const visibles = terminos.length
-    ? indice.filter((e) => terminos.every((t) => e.clave.includes(t)))
-    : indice
-  const conFotos = width >= 360 && fontScale <= 1.2 && indice.some((e) => !!e.foto)
+  useLayoutEffect(() => {
+    lista.current?.scrollToOffset({ offset: 0, animated: false })
+  }, [consulta])
+  const visibles = useMemo(() => buscarEjercicios(indice, consulta), [indice, consulta])
+  const total = visibles.length
+  const fila = useCallback<ListRenderItem<Entrada>>(
+    ({ item, index }) => (
+      <FilaProgresion
+        entrada={item}
+        abrir={abrir}
+        primera={index === 0}
+        ultima={index === total - 1}
+        compacta={compacta}
+        conFotos={conFotos}
+      />
+    ),
+    [abrir, compacta, conFotos, total],
+  )
+  if (!indice.length && !texto)
+    return <Text style={s.tenue}>Aún sin ejercicios con historial.</Text>
+
+  const cabecera = (
+    <View style={s.buscador}>
+      {(indice.length > 6 || texto !== "") && (
+        <Buscador
+          etiqueta="Buscar ejercicio"
+          placeholder="Buscar ejercicio"
+          maximo={120}
+          texto={texto}
+          cambiar={(valor) => {
+            cambiar(valor)
+            elegir(0)
+          }}
+          actualizando={esperando}
+          confirmar={() => {
+            confirmar()
+            Keyboard.dismiss()
+          }}
+        />
+      )}
+      <View style={s.info}>
+        <Text style={s.contador} accessibilityLiveRegion="polite">
+          {miles(total)} {total === 1 ? "ejercicio" : "ejercicios"}
+        </Text>
+        <Text style={s.leyenda}>Mejor serie · kg × reps</Text>
+      </View>
+    </View>
+  )
+  const vacio = total ? null : (
+    <Text style={s.tenue} accessibilityLiveRegion="polite">
+      No hay ejercicios con ese nombre.
+    </Text>
+  )
+
+  if (pantalla)
+    return (
+      <View style={s.pantalla}>
+        {cabecera}
+        <View
+          style={s.flexible}
+          pointerEvents={esperando ? "none" : "auto"}
+          aria-hidden={esperando}
+          importantForAccessibility={esperando ? "no-hide-descendants" : "auto"}
+          {...(Platform.OS === "web" && esperando ? { inert: true } : {})}
+        >
+          <FlatList
+            ref={lista}
+            data={visibles}
+            renderItem={fila}
+            keyExtractor={identificar}
+            keyboardShouldPersistTaps="handled"
+            keyboardDismissMode={Platform.OS === "web" ? "none" : "on-drag"}
+            initialNumToRender={7}
+            windowSize={2}
+            maxToRenderPerBatch={5}
+            ListEmptyComponent={vacio ?? undefined}
+            contentContainerStyle={s.lista}
+          />
+        </View>
+      </View>
+    )
+
+  // Algunas fichas anteriores incluyen la lista dentro del formulario de medidas.
+  // Evitar listas virtuales dentro de un ScrollView y mantener acotadas sus filas.
+  const actual = Math.min(pagina, Math.max(0, Math.ceil(total / TRAMO) - 1))
+  const tramo = visibles.slice(actual * TRAMO, (actual + 1) * TRAMO)
   return (
     <View style={s.grupo}>
-      <Text style={s.micro}>Ejercicios con historial</Text>
-      {indice.length > 6 && (
-        <Campo
-          etiqueta="Buscar ejercicio"
-          soloPlaceholder
-          value={texto}
-          onChangeText={(valor) => {
-            buscar(valor)
-            ampliar(TRAMO)
-          }}
-          autoCorrect={false}
-          autoCapitalize="none"
-          returnKeyType="search"
-        />
+      {cabecera}
+      {total > TRAMO && (
+        <View style={s.info}>
+          <BotonEnlace
+            texto="Anterior"
+            deshabilitado={actual === 0}
+            onPress={() => elegir(actual - 1)}
+          />
+          <Text style={s.contador}>
+            {actual + 1} de {Math.ceil(total / TRAMO)}
+          </Text>
+          <BotonEnlace
+            texto="Siguiente"
+            deshabilitado={(actual + 1) * TRAMO >= total}
+            onPress={() => elegir(actual + 1)}
+          />
+        </View>
       )}
-      {!visibles.length && (
-        <Text style={s.tenue} accessibilityLiveRegion="polite">
-          No hay ejercicios con ese nombre.
-        </Text>
-      )}
-      <View style={s.lista}>
-        {visibles.slice(0, limite).map(({ id, nombre, foto, puntos, sesiones }, i) => {
-          const historial = historialDelEjercicio(sesiones, id)
-          const semanas = semanasDeFuerza(puntos, historial)
-          const estado = estadoDeProgresion(historial)
-          const mejor =
-            conRirDelHistorial(semanas.at(-1), historial) ??
-            mejorSerieDeSesion(historial[0]?.series ?? [])
-          const comparacion = compararSemanas(
-            semanas.at(-1)?.serie ?? null,
-            semanas.at(-2)?.serie ?? null,
-          )
-          const resumen = mejor
-            ? `${serieLegible(mejor)} · ${mejor.rir == null ? "RIR —" : `RIR ${mejor.rir}`}`
-            : "Ver sesiones"
-          return (
-            <Pulsable
-              key={id}
-              style={[s.fila, i > 0 && s.separador]}
-              accessibilityHint="Abre el historial de este ejercicio"
-              accessibilityLabel={
-                Platform.OS === "web"
-                  ? undefined
-                  : `${nombre}, ${resumen}${comparacion ? `, ${textoDelta(comparacion)}` : ""}${estado ? `, ${estado}` : ""}`
-              }
-              onPress={() => abrir(id)}
-            >
-              {conFotos && <MiniaturaProgresion nombre={nombre} foto={foto} />}
-              <View style={s.flex}>
-                <Text style={s.nombre}>{nombre}</Text>
-                <Text style={s.tenue}>{resumen}</Text>
-              </View>
-              <View style={s.derecha}>
-                <DeltaProgresion comparacion={comparacion} />
-                <EstadoProgresion estado={estado} />
-              </View>
-              <Icono nombre="adelante" color={tema.textoTenue} tamano={18} />
-            </Pulsable>
-          )
-        })}
+      {!total && vacio}
+      <View>
+        {tramo.map((entrada, i) => (
+          <FilaProgresion
+            key={entrada.id}
+            entrada={entrada}
+            abrir={abrir}
+            primera={i === 0}
+            ultima={i === tramo.length - 1}
+            compacta={compacta}
+            conFotos={conFotos}
+          />
+        ))}
       </View>
-      {visibles.length > limite && (
-        <BotonEnlace
-          texto={`Ver más ejercicios · ${visibles.length - limite} restantes`}
-          onPress={() => ampliar((n) => n + TRAMO)}
-        />
-      )}
     </View>
   )
 }
@@ -206,13 +343,36 @@ export function ListaProgresion({
 const useEstilos = crearEstilos(({ tema, tipo }) =>
   StyleSheet.create({
     grupo: { gap: 12 },
-    lista: { backgroundColor: tema.superficie, borderRadius: radio.tarjeta, overflow: "hidden" },
-    fila: { minHeight: 68, padding: 12, flexDirection: "row", alignItems: "center", gap: 8 },
+    flexible: { flex: 1, minHeight: 0 },
+    pantalla: { flex: 1, minHeight: 0, gap: 12 },
+    lista: { paddingBottom: 30 },
+    info: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 6,
+      justifyContent: "space-between",
+      flexWrap: "wrap",
+    },
+    buscador: { gap: 10 },
+    contador: { ...tipo.secundario, fontFamily: tema.fuenteSemi, color: tema.texto },
+    leyenda: { ...tipo.secundario, color: tema.textoTenue },
+    marca: { ...tipo.secundario, ...tipo.cifras, color: tema.textoSecundario },
+    enLinea: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 6 },
+    primera: { borderTopLeftRadius: radio.tarjeta, borderTopRightRadius: radio.tarjeta },
+    ultima: { borderBottomLeftRadius: radio.tarjeta, borderBottomRightRadius: radio.tarjeta },
+    fila: {
+      minHeight: 70,
+      paddingHorizontal: 12,
+      paddingVertical: 10,
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 8,
+      backgroundColor: tema.superficie,
+    },
     separador: { borderTopWidth: 1, borderTopColor: tema.borde },
     flex: { flex: 1, gap: 4 },
     nombre: { ...tipo.cuerpo, fontFamily: tema.fuenteBoton, color: tema.texto },
     tenue: tipo.secundario,
-    micro: { ...tipo.micro, color: tema.textoTenue },
     derecha: { alignItems: "flex-end", gap: 4 },
     delta: { flexDirection: "row", alignItems: "center", gap: 4 },
     cifra: { ...tipo.secundario, ...tipo.cifras },

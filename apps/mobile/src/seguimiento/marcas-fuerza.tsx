@@ -7,14 +7,14 @@ import { Buscador } from "../componentes/buscador"
 import { Icono } from "../componentes/iconos"
 import { Modal } from "../componentes/modal"
 import { Pulsable } from "../componentes/pulsable"
-import { normalizar } from "../lib/busqueda"
+import { buscarEjercicios, normalizar } from "../lib/busqueda"
 import { crearEstilos, useTema } from "../tema"
 import { miles } from "./modelo"
 import { filaDeMarca, type Marca } from "./secciones-progreso"
 import { FilaComparativa } from "./tarjetas-progreso"
 
 const ENCABEZADO = "Marcas de fuerza"
-type Entrada = { marca: Marca; nombre: string }
+type Entrada = { marca: Marca; clave: string }
 type Elegir = (id: string) => void
 const identificar = ({ marca }: Entrada) => marca.ejercicioId
 
@@ -56,15 +56,10 @@ export function MarcasFuerza({
   const [texto, cambiar] = useState("")
   const lista = useRef<FlatList<Entrada>>(null)
   const indice = useMemo(
-    () => marcas.map((marca) => ({ marca, nombre: normalizar(marca.nombre) })),
+    () => marcas.map((marca) => ({ marca, clave: normalizar(marca.nombre) })),
     [marcas],
   )
-  const resultados = useMemo(() => {
-    const palabras = normalizar(texto).trim().split(/\s+/).filter(Boolean)
-    return palabras.length
-      ? indice.filter((e) => palabras.every((p) => e.nombre.includes(p)))
-      : indice
-  }, [indice, texto])
+  const resultados = useMemo(() => buscarEjercicios(indice, texto), [indice, texto])
   const total = resultados.length
   const renderizar = useCallback<ListRenderItem<Entrada>>(
     ({ item, index }) => (

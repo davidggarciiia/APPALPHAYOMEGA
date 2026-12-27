@@ -8,6 +8,7 @@ import {
   type EjercicioPrescrito,
   type ListadoResultados,
 } from "@alpha-omega/shared"
+import { rirLegible } from "../../entrenamiento/rir"
 import { MiniaturaProgresion, fotoDeProgresion } from "../../entrenamiento/miniatura-progresion"
 import { Icono } from "../../componentes/iconos"
 import { Pulsable } from "../../componentes/pulsable"
@@ -109,9 +110,9 @@ export function CargasFicha({
             accessibilityLabel={
               Platform.OS === "web"
                 ? undefined
-                : `${ejercicio.nombre}. ${estado ? `${estado}. ` : ""}${comparacion ? `${String(comparacion.diferenciaKg || comparacion.diferenciaRepeticiones).replace(".", ",")} ${comparacion.diferenciaKg ? "kg" : "reps"}. ` : ""}${actual ? `${serieLegible(actual)}. RIR ${actual.rir ?? "sin registrar"}` : `Sin hacer${anterior ? `, antes ${serieLegible(anterior)}` : ""}`}`
+                : `${ejercicio.nombre}. ${estado ? `${estado}. ` : ""}${comparacion ? `${String(comparacion.diferenciaKg || comparacion.diferenciaRepeticiones).replace(".", ",")} ${comparacion.diferenciaKg ? "kg" : "reps"}. ` : ""}${actual ? `${serieLegible(actual)}. RIR ${rirLegible(actual.rir, "voz")}` : `Sin hacer${anterior ? `, antes ${serieLegible(anterior)}` : ""}`}`
             }
-            style={[s.fila, i > 0 && s.separador]}
+            style={[s.fila, i === 0 ? s.primera : s.separador, i === cargas.length - 1 && s.ultima]}
             onPress={() => abrir(ejercicio.ejercicioId)}
           >
             {conFotos && <MiniaturaProgresion nombre={ejercicio.nombre} foto={foto} />}
@@ -119,7 +120,7 @@ export function CargasFicha({
               <Text style={s.nombre}>{ejercicio.nombre}</Text>
               <Text style={[s.tenue, tipo.cifras]}>
                 {actual
-                  ? `${serieLegible(actual)} · RIR ${actual.rir ?? "—"}`
+                  ? `${serieLegible(actual)} · RIR ${rirLegible(actual.rir)}`
                   : `Sin hacer${anterior ? ` · antes ${serieLegible(anterior)}` : ""}`}
               </Text>
               {compacta && actual && (comparacion || estado) && (
@@ -151,6 +152,8 @@ const useEstilos = crearEstilos(({ tipo, tema }) =>
     lista: { backgroundColor: tema.superficie, borderRadius: radio.tarjeta, overflow: "hidden" },
     fila: { minHeight: 72, flexDirection: "row", alignItems: "center", padding: 12, gap: 8 },
     enLinea: { flexDirection: "row", alignItems: "center", flexWrap: "wrap", gap: 6 },
+    primera: { borderTopLeftRadius: radio.tarjeta, borderTopRightRadius: radio.tarjeta },
+    ultima: { borderBottomLeftRadius: radio.tarjeta, borderBottomRightRadius: radio.tarjeta },
     separador: { borderTopWidth: 1, borderTopColor: tema.borde },
     flex: { flex: 1, minWidth: 0, gap: 4 },
     nombre: { ...tipo.cuerpo, fontFamily: tema.fuenteBoton, color: tema.texto },

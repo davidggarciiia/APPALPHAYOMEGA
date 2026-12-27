@@ -153,3 +153,12 @@ it("prioriza cuatro ejercicios vigentes distintos y conserva todas sus series al
   expect(filas[0]).toMatchObject({ actual: { pesoKg: 42 }, anterior: { pesoKg: 35 } })
   expect(filas[1]?.actual).toMatchObject({ pesoKg: 92, repeticiones: 3 })
 })
+
+it("distingue cinco o más de un RIR exacto en la ficha y en su lectura accesible", async () => {
+  const resultado = sesion("2026-10-28", 60)
+  const serie = resultado.resultado.series[0]!
+  if (serie.hecha) serie.valores.rir = 5
+  await render(<CargasFicha resultados={[resultado]} lunes="2026-10-26" abrir={jest.fn()} />)
+  expect(screen.getByText("60 × 8 · RIR 5+")).toBeOnTheScreen()
+  expect(screen.getByRole("button", { name: /RIR 5 o más/ })).toBeOnTheScreen()
+})

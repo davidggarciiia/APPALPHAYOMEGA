@@ -170,13 +170,17 @@ it("consulta solo fuerza al abrir Ejercicios, busca sin tildes y conserva la ide
   expect(fuerza).toHaveBeenCalledTimes(1)
   for (const consulta of [configuracion, dias, medidas, pruebas])
     expect(consulta).not.toHaveBeenCalled()
-  expect(screen.queryByText("Jalón al pecho en polea")).toBeNull()
-  await fireEvent.press(screen.getByText(/Ver más ejercicios/))
-  expect(screen.getByText("Jalón al pecho en polea")).toBeOnTheScreen()
+  expect(screen.queryByText(/Ver más ejercicios/)).toBeNull()
+  expect(screen.getByText("18 ejercicios")).toBeOnTheScreen()
   const busqueda = screen.getByLabelText("Buscar ejercicio")
   await fireEvent.changeText(busqueda, "inexistente")
-  expect(screen.getByText("No hay ejercicios con ese nombre.")).toBeOnTheScreen()
+  expect(await screen.findByText("No hay ejercicios con ese nombre.")).toBeOnTheScreen()
+  await fireEvent.press(screen.getByRole("button", { name: "Borrar búsqueda" }))
+  expect(screen.getByText("Ejercicio 01")).toBeOnTheScreen()
   await fireEvent.changeText(busqueda, "PECHO JALON")
+  expect(screen.queryByRole("button", { name: /Ejercicio 01/ })).toBeNull()
+  await fireEvent(busqueda, "submitEditing")
+  expect(screen.getByText("1 ejercicio")).toBeOnTheScreen()
   expect(screen.queryByText("Ejercicio 01")).toBeNull()
   await fireEvent.press(screen.getByText("Jalón al pecho en polea"))
   expect(abrir).toHaveBeenCalledWith("e17")
@@ -201,4 +205,66 @@ it("el seguimiento permite ver indicadores sin abrir el editor ni cargar de nuev
   expect(fuerza).not.toHaveBeenCalled()
   await fireEvent.press(ajustes)
   expect(screen.getByText("Guardar seguimiento")).toBeOnTheScreen()
+})
+
+it("consulta 1.388 variantes sin montar todas, presenta RIR 0 y 5+ y entra en la última", async () => {
+  const seguimiento = api()
+  const abrir = jest.fn()
+  const fuerza = jest.spyOn(seguimiento, "fuerza").mockResolvedValue({
+    ejercicios: Array.from({ length: 1388 }, (_, i) => ({
+      ejercicioId: "v" + i,
+      nombre: i === 1387 ? "Zancada única posterior" : "Ejercicio " + String(i).padStart(4, "0"),
+      puntos: [
+        { fecha: "2026-10-25", pesoKg: 45, repeticiones: 8, estimado: 57, rir: i === 0 ? 0 : 5 },
+      ],
+    })),
+  })
+  await render(
+    <ProgresoCliente
+      modo="entrenador"
+      apartado="ejercicios"
+      clienteId="cliente"
+      abrirEjercicio={abrir}
+      seguimiento={seguimiento}
+      entrenamiento={entrenamiento}
+    />,
+  )
+  await screen.findByText("Ejercicio 0000")
+  expect(screen.getByText(/RIR 0/)).toBeOnTheScreen()
+  expect(screen.getAllByRole("button", { name: /Ejercicio \d/ }).length).toBeLessThan(42)
+  expect(screen.queryByText("Zancada única posterior")).toBeNull()
+  const buscar = screen.getByLabelText("Buscar ejercicio")
+  await fireEvent.changeText(buscar, "unica zancada")
+  await screen.findByText("Zancada única posterior")
+  expect(screen.getByText("45 × 8 · RIR 5+")).toBeOnTheScreen()
+  const unica = screen.getByRole("button", { name: /Zancada única posterior.*RIR 5 o más/ })
+  await fireEvent.press(unica)
+  expect(abrir).toHaveBeenCalledWith("v1387")
+  await fireEvent(buscar, "keyPress", { nativeEvent: { key: "Escape" } })
+  expect(screen.getByText("Ejercicio 0000")).toBeOnTheScreen()
+  expect(fuerza).toHaveBeenCalledTimes(1)
+})
+it("al salir o cambiar de deportista cancela incluso una petición que sigue en espera", async () => {
+  const seguimiento = api(),
+    abrir = jest.fn()
+  const fuerza = jest.spyOn(seguimiento, "fuerza").mockImplementation(() => new Promise(() => {}))
+  const vista = (id: string) => (
+    <ProgresoCliente
+      modo="entrenador"
+      apartado="ejercicios"
+      clienteId={id}
+      abrirEjercicio={abrir}
+      seguimiento={seguimiento}
+      entrenamiento={entrenamiento}
+    />
+  )
+  await render(vista("cliente"))
+  const anterior = fuerza.mock.calls[0]?.[1]
+  expect(anterior?.aborted).toBe(false)
+  await screen.rerender(vista("otro"))
+  expect(anterior?.aborted).toBe(true)
+  const actual = fuerza.mock.calls[1]?.[1]
+  expect(actual?.aborted).toBe(false)
+  await screen.unmount()
+  expect(actual?.aborted).toBe(true)
 })

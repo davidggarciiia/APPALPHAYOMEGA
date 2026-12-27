@@ -107,32 +107,31 @@ function EjerciciosDelCliente({
   const [intento, reintentar] = useState(0)
   useFocusEffect(
     useCallback(() => {
-      let vigente = true
+      const controlador = new AbortController()
+      const { signal } = controlador
       setError(null)
-      seguimiento.fuerza(clienteId).then(
+      seguimiento.fuerza(clienteId, signal).then(
         (datos) => {
-          if (vigente) setLista(datos.ejercicios)
+          if (!signal.aborted) setLista(datos.ejercicios)
         },
         (e: unknown) => {
-          if (!vigente) return
+          if (signal.aborted) return
           const fallo = faltaDe(e, "No se pudo cargar el progreso por ejercicio.")
           if (!fallo.reintentable) setLista(null)
           setError(fallo)
         },
       )
-      return () => {
-        vigente = false
-      }
+      return () => controlador.abort()
     }, [seguimiento, clienteId, intento]),
   )
   return (
-    <View style={s.grupo}>
+    <View style={[s.grupo, { flex: 1, minHeight: 0 }]}>
       {error && <AvisoDeError mensaje={error.texto} />}
       {error?.reintentable && (
         <BotonSecundario texto="Reintentar" onPress={() => reintentar((n) => n + 1)} />
       )}
       {lista ? (
-        <ListaProgresion ejercicios={lista} resultados={resultados} abrir={abrir} />
+        <ListaProgresion pantalla ejercicios={lista} resultados={resultados} abrir={abrir} />
       ) : (
         !error && <CargaProgreso />
       )}

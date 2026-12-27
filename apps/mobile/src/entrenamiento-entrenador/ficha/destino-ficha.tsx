@@ -2,7 +2,7 @@ import { useAbrirDetalle } from "../../componentes/abrir-detalle"
 import { useCallback, useState } from "react"
 import { randomUUID } from "expo-crypto"
 import { useLocalSearchParams, useRouter } from "expo-router"
-import { StyleSheet, Text, View } from "react-native"
+import { StyleSheet, Text, View, Platform, KeyboardAvoidingView } from "react-native"
 import { SafeAreaView } from "react-native-safe-area-context"
 import { FichaDeUsuarioSchema, type Molestia } from "@alpha-omega/shared"
 
@@ -83,6 +83,13 @@ export function DestinoFicha({ destino }: { destino: Destino }): React.JSX.Eleme
     ) : (
       <Text style={s.texto}>Esta pantalla requiere una cuenta de entrenador.</Text>
     )
+  if (
+    destino === "progreso" &&
+    estado.fase === "dentro" &&
+    estado.usuario.rol === "entrenador" &&
+    typeof id === "string"
+  )
+    return contenido
   return destino === "sesiones" ? (
     <SafeAreaView edges={["left", "right"]} style={s.flexible}>
       <View style={s.pantallaLista}>{contenido}</View>
@@ -132,21 +139,43 @@ function ContenidoDestino(
       }),
     [abrirDetalle, nombre],
   )
+  const abrirEjercicio = useCallback(
+    (ejercicioId: string) =>
+      abrirDetalle({
+        pathname: "/entrenador/cliente/[id]/ejercicio/[ejercicioId]",
+        params: { id: clienteId, ejercicioId },
+      }),
+    [abrirDetalle, clienteId],
+  )
   const cabecera = (
-    <View style={destino === "fotos" ? s.grupo : s.contenido}>
+    <View style={destino === "fotos" || destino === "progreso" ? s.grupo : s.contenido}>
       {proteccion}
       <View style={s.barra}>
         <BotonAtras
           etiqueta={destino === "fotos" ? "Volver" : "Volver a la ficha"}
           onPress={() => proteger(volver)}
         />
-        <Text style={[s.tenue, s.nombre, destino === "fotos" && s.persona]}>{nombre}</Text>
+        {destino === "progreso" ? (
+          <View style={s.nombre}>
+            <Text accessibilityRole="header" style={s.tituloProgreso}>
+              {TITULOS.progreso}
+            </Text>
+            {nombre !== "" && (
+              <Text style={s.tenue} numberOfLines={1}>
+                {nombre}
+              </Text>
+            )}
+          </View>
+        ) : (
+          <Text style={[s.tenue, s.nombre, destino === "fotos" && s.persona]}>{nombre}</Text>
+        )}
       </View>
-      {((destino !== "valoraciones" && destino !== "fotos") || !datos) && (
-        <Text style={s.titulo} accessibilityRole="header">
-          {TITULOS[destino]}
-        </Text>
-      )}
+      {destino !== "progreso" &&
+        ((destino !== "valoraciones" && destino !== "fotos") || !datos) && (
+          <Text style={s.titulo} accessibilityRole="header">
+            {TITULOS[destino]}
+          </Text>
+        )}
       {error !== "" &&
         (datos ? (
           <Aviso
@@ -161,6 +190,76 @@ function ContenidoDestino(
         ))}
     </View>
   )
+  if (destino === "progreso") {
+    const cuerpo = !datos ? null : vista === "visitas" ? (
+      <EvolucionValoraciones
+        clienteId={clienteId}
+        api={valoraciones}
+        modo="entrenador"
+        fotos={{ api: medios, puedeBorrar: () => true }}
+      />
+    ) : (
+      <ProgresoCliente
+        apartado={vista}
+        alEditar={setEditando}
+        clienteId={clienteId}
+        seguimiento={seguimiento}
+        entrenamiento={api}
+        modo="entrenador"
+        resultados={datos.resultados}
+        abrirEjercicio={abrirEjercicio}
+      />
+    )
+    return (
+      <View style={s.flexible}>
+        <SafeAreaView edges={["left", "right"]}>
+          <View style={s.cabeceraProgreso}>
+            {cabecera}
+            {datos && (
+              <Pestanas<VistaProgreso>
+                compactas
+                variante="pil"
+                activa={vista}
+                cambiar={(elegida) => {
+                  if (elegida !== vista)
+                    proteger(() => {
+                      setEditando(false)
+                      cambiarVista(elegida)
+                    })
+                }}
+                opciones={[
+                  { valor: "ejercicios", texto: "Ejercicios" },
+                  { valor: "registro", texto: "Seguimiento" },
+                  { valor: "visitas", texto: "Visitas y fotos", textoCorto: "Visitas" },
+                ]}
+              />
+            )}
+          </View>
+        </SafeAreaView>
+        {vista === "ejercicios" && datos ? (
+          <SafeAreaView edges={["left", "right"]} style={s.flexible}>
+            <KeyboardAvoidingView
+              style={s.listaProgreso}
+              behavior={Platform.OS === "ios" ? "padding" : "height"}
+            >
+              {cuerpo}
+            </KeyboardAvoidingView>
+          </SafeAreaView>
+        ) : (
+          <PantallaDeFormulario sinTarjeta>
+            {datos
+              ? cuerpo
+              : error === "" && (
+                  <GrupoEsqueletos>
+                    <Esqueleto alto={180} />
+                    <Esqueleto alto={100} />
+                  </GrupoEsqueletos>
+                )}
+          </PantallaDeFormulario>
+        )}
+      </View>
+    )
+  }
   if (destino === "sesiones" && datos)
     return (
       <SesionesDelCliente
@@ -218,50 +317,6 @@ function ContenidoDestino(
                 }
               />
             </FotosEvolucion>
-          )}
-          {destino === "progreso" && (
-            <Pestanas<VistaProgreso>
-              compactas
-              variante="pil"
-              activa={vista}
-              cambiar={(elegida) => {
-                if (elegida !== vista)
-                  proteger(() => {
-                    setEditando(false)
-                    cambiarVista(elegida)
-                  })
-              }}
-              opciones={[
-                { valor: "ejercicios", texto: "Ejercicios" },
-                { valor: "registro", texto: "Seguimiento" },
-                { valor: "visitas", texto: "Visitas y fotos", textoCorto: "Visitas" },
-              ]}
-            />
-          )}
-          {destino === "progreso" && vista === "visitas" && (
-            <EvolucionValoraciones
-              clienteId={clienteId}
-              api={valoraciones}
-              modo="entrenador"
-              fotos={{ api: medios, puedeBorrar: () => true }}
-            />
-          )}
-          {destino === "progreso" && vista !== "visitas" && (
-            <ProgresoCliente
-              apartado={vista}
-              alEditar={setEditando}
-              clienteId={clienteId}
-              seguimiento={seguimiento}
-              entrenamiento={api}
-              modo="entrenador"
-              resultados={datos.resultados}
-              abrirEjercicio={(ejercicioId) =>
-                abrirDetalle({
-                  pathname: "/entrenador/cliente/[id]/ejercicio/[ejercicioId]",
-                  params: { id: clienteId, ejercicioId },
-                })
-              }
-            />
           )}
           {destino === "valoraciones" && (
             <ValoracionesProfesional
@@ -347,7 +402,10 @@ function ContenidoDestino(
 
 const useEstilos = crearEstilos(({ tipo, tema }) =>
   StyleSheet.create({
-    flexible: { flex: 1 },
+    flexible: { flex: 1, minHeight: 0 },
+    tituloProgreso: { ...tipo.tituloPantalla, fontSize: 26, lineHeight: 31, color: tema.texto },
+    cabeceraProgreso: { paddingHorizontal: 18, paddingTop: 10, paddingBottom: 8, gap: 12 },
+    listaProgreso: { flex: 1, minHeight: 0, paddingHorizontal: 18, paddingTop: 6 },
     pantallaLista: {
       flex: 1,
       paddingHorizontal: 20,
