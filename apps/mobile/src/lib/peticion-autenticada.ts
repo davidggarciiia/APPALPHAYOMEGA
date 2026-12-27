@@ -62,9 +62,11 @@ export function crearPeticionAutenticada(
   }
   return async <T>(ruta: string, esquema: z.ZodType<T>, opciones: RequestInit = {}): Promise<T> => {
     const epoca = renovacion?.epoca()
-    const comprobar = (): void => {
+    const comprobar = (causa?: unknown): void => {
       if (epoca !== renovacion?.epoca()) throw new ErrorDeSesion("La sesión ha cambiado")
-      if (opciones.signal?.aborted) throw new ErrorDeRed("Petición cancelada")
+      // Conserva el motivo si el transporte sí entregó la cancelación.
+      if (opciones.signal?.aborted)
+        throw causa instanceof ErrorDeRed ? causa : new ErrorDeRed("Petición cancelada")
     }
     comprobar()
     let token = leerToken()
@@ -80,7 +82,7 @@ export function crearPeticionAutenticada(
     try {
       return await intentar(token)
     } catch (error) {
-      comprobar()
+      comprobar(error)
       if (!(error instanceof ErrorDeSesion) || !renovacion) throw error
       const vigente = leerToken()
       const nuevo = vigente && vigente !== token ? vigente : await renovar(opciones.signal)
@@ -90,7 +92,7 @@ export function crearPeticionAutenticada(
       try {
         return await intentar(nuevo)
       } catch (reintento) {
-        comprobar()
+        comprobar(reintento)
         if (reintento instanceof ErrorDeSesion) await renovacion.revocada?.(nuevo)
         throw reintento
       }
