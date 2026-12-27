@@ -179,4 +179,84 @@ describe("Compatibilidad de revisión y novedades por usuario", () => {
       .expect(404)
     await prisma.usuario.delete({ where: { id: segundo.id } })
   })
+
+  it("conserva los totales al paginar, ordena empates y no cruza lectores ni destinatarios", async () => {
+    const { app, como, ids, prisma } = entorno
+    const http = () => request(app.getHttpServer())
+    const clienteId = ids.otro!
+    const respuesta = await http()
+      .post(`/entrenamiento/clientes/${clienteId}/planes`)
+      .set(como("entrenador"))
+      .send(entorno.plan())
+      .expect(201)
+    const sesionId = PlanAsignadoSchema.parse(respuesta.body).sesiones[0]!.agenda.id
+    const clave = Array.from({ length: 5 }, () => randomUUID()).sort()
+    await prisma.usuario.update({
+      where: { id: ids.entrenador! },
+      data: { nombre: "N".repeat(80), apellidos: "A".repeat(110) },
+    })
+    await prisma.novedadEntrenamiento.createMany({
+      data: clave.map((id, i) => ({
+        id,
+        clienteId,
+        sesionId,
+        autorId: i === 3 ? clienteId : ids.entrenador!,
+        creadaEn: new Date("2026-10-25T13:00:00Z"),
+        audiencia: i === 3 ? "entrenador" : "cliente",
+        tipo: i === 4 ? "sesion_revisada" : "comentario",
+      })),
+    })
+    await prisma.lecturaNovedad.createMany({
+      data: [
+        { novedadId: clave[2]!, usuarioId: clienteId },
+        { novedadId: clave[0]!, usuarioId: ids.cliente! },
+      ],
+    })
+    const feed = `/entrenamiento/clientes/${clienteId}/novedades`
+    const leer = (desplazamiento: number) =>
+      http().get(feed).query({ limite: 1, desplazamiento }).set(como("otro")).expect(200)
+    const primero = await leer(0)
+    expect(primero.body).toEqual({
+      total: 3,
+      sinLeer: 2,
+      novedades: [
+        {
+          id: clave[0],
+          clienteId,
+          sesionId,
+          sesionNombre: "Fuerza",
+          tipo: "comentario",
+          creadaEn: "2026-10-25T13:00:00.000Z",
+          leidaEn: null,
+          autor: {
+            id: ids.entrenador,
+            nombre: `${"N".repeat(59)}…${"A".repeat(60)}`,
+            rol: "entrenador",
+          },
+        },
+      ],
+    })
+    expect((await leer(1)).body.novedades[0].id).toBe(clave[1])
+    expect((await leer(2)).body.novedades[0]).toMatchObject({
+      id: clave[2],
+      leidaEn: expect.any(String),
+    })
+    expect((await leer(3)).body).toEqual({ total: 3, sinLeer: 2, novedades: [] })
+    await http().get(feed).set(como("cliente")).expect(404)
+    await http()
+      .get(`/entrenamiento/clientes/${ids.entrenador}/novedades`)
+      .set(como("entrenador"))
+      .expect(404)
+    const marcar = (novedadIds: string[], lector = "otro") =>
+      http()
+        .post(`/entrenamiento/sesiones/${sesionId}/novedades/leidas`)
+        .set(como(lector))
+        .send({ novedadIds })
+    await marcar([clave[0]!, clave[3]!]).expect(404)
+    await marcar([clave[0]!], "cliente").expect(404)
+    expect((await leer(0)).body.sinLeer).toBe(2)
+    for (let i = 0; i < 2; i++) await marcar(clave.slice(0, 2)).expect(200, { leidas: 2 })
+    expect((await leer(3)).body).toEqual({ total: 3, sinLeer: 0, novedades: [] })
+    expect(primero.headers["cache-control"]).toContain("no-store")
+  })
 })

@@ -11,13 +11,19 @@ import {
   type PaginaNotificacionesEntrenador,
 } from "@alpha-omega/shared"
 import { nombreDeAutor } from "../entrenamiento/nombre-autor.js"
-import { novedadPublica, relacionesNovedad } from "../entrenamiento/novedades.service.js"
+import {
+  CAMPOS_AVISO,
+  DETALLE_AVISO,
+  TITULO_Y_AUTOR,
+  novedadPublica,
+  type FilaNovedad,
+} from "../entrenamiento/lectura-novedades.js"
 import { avisoFotosRecibidas } from "../seguimiento/valoraciones-novedades.service.js"
 import type { IdentidadVerificada } from "../identity/peticion.js"
 import { PrismaService } from "../prisma/prisma.service.js"
 
 type Cliente = { id: string; nombre: string; apellidos: string | null }
-type Novedad = { clienteId: string; id: string; total: number; sinLeer: number }
+type Novedad = FilaNovedad & { total: number; sinLeer: number }
 type Foto = {
   clienteId: string
   id: string
@@ -36,6 +42,16 @@ const FOTOS = Prisma.sql`LATERAL (
   SELECT s.id, s.estado, s."recibidaEn" FROM solicitudes_fotos s WHERE ${RECIBIDA}
   ORDER BY s."recibidaEn" DESC, s.id DESC LIMIT ${AVISOS_SEGUIMIENTO_POR_BUZON}
 ) f`
+
+function porCliente<T extends { clienteId: string }>(filas: T[]) {
+  const indice = new Map<string, T[]>()
+  for (const fila of filas) {
+    const lista = indice.get(fila.clienteId)
+    if (lista) lista.push(fila)
+    else indice.set(fila.clienteId, [fila])
+  }
+  return indice
+}
 
 @Injectable()
 export class NotificacionesService {
@@ -80,15 +96,17 @@ export class NotificacionesService {
         // Los contadores se calculan sobre el historial completo antes del límite
         // por cliente. Solo se hidratan las novedades que viajan a la pantalla.
         const novedades = await tx.$queryRaw<Novedad[]>(Prisma.sql`
-        SELECT c.id AS "clienteId", v.id, v.total, v."sinLeer"
+        SELECT ${DETALLE_AVISO}
         FROM usuarios c CROSS JOIN LATERAL (
-          SELECT n.id, n."creadaEn", (COUNT(*) OVER ())::int AS total,
+          SELECT ${CAMPOS_AVISO}, (COUNT(*) OVER ())::int AS total,
             (COUNT(*) FILTER (WHERE l."leidaEn" IS NULL) OVER ())::int AS "sinLeer"
           FROM novedades_entrenamiento n
           LEFT JOIN lecturas_novedades l ON l."novedadId" = n.id AND l."usuarioId" = ${actor.sub}
           WHERE ${ENTRENAMIENTO}
           ORDER BY n."creadaEn" DESC, n.id ASC LIMIT ${NOVEDADES_POR_BUZON}
-        ) v WHERE c.id IN (${Prisma.join(ids)})
+        ) v
+        ${TITULO_Y_AUTOR}
+        WHERE c.id IN (${Prisma.join(ids)})
         ORDER BY c.id, v."creadaEn" DESC, v.id ASC
       `)
         const fotos = await tx.$queryRaw<Foto[]>(Prisma.sql`
@@ -98,30 +116,21 @@ export class NotificacionesService {
         WHERE c.id IN (${Prisma.join(ids)})
         ORDER BY c.id, f."recibidaEn" DESC, f.id DESC
       `)
-        const detalles = await tx.novedadEntrenamiento.findMany({
-          where: {
-            id: { in: novedades.map((n) => n.id) },
-            clienteId: { in: ids },
-            audiencia: "entrenador",
-          },
-          include: relacionesNovedad(actor.sub),
-        })
-        const porId = new Map(detalles.map((n) => [n.id, novedadPublica(n)]))
+        const porEntrenamiento = porCliente(novedades)
+        const porFotos = porCliente(fotos)
         return PaginaNotificacionesEntrenadorSchema.parse({
           siguiente: filas.length > clientes.length ? ids[ids.length - 1] : null,
           clientes: clientes.map((cliente) => {
-            const lista = novedades.filter((n) => n.clienteId === cliente.id)
-            const avisos = fotos
-              .filter((f) => f.clienteId === cliente.id)
-              .map((f) => ({
-                ...avisoFotosRecibidas(cliente, f.id, f.estado, f.recibidaEn),
-                leidoEn: f.leidoEn?.toISOString() ?? null,
-              }))
+            const lista = porEntrenamiento.get(cliente.id) ?? []
+            const avisos = (porFotos.get(cliente.id) ?? []).map((f) => ({
+              ...avisoFotosRecibidas(cliente, f.id, f.estado, f.recibidaEn),
+              leidoEn: f.leidoEn?.toISOString() ?? null,
+            }))
             return {
               id: cliente.id,
               nombre: nombreDeAutor(cliente),
               entrenamiento: {
-                novedades: lista.map((n) => porId.get(n.id)),
+                novedades: lista.map(novedadPublica),
                 total: lista[0]?.total ?? 0,
                 sinLeer: lista[0]?.sinLeer ?? 0,
               },

@@ -122,6 +122,8 @@ describe("Notificaciones agrupadas del entrenador", () => {
     expect(buzon.seguimiento).toEqual(seguimiento.body)
     expect(buzon.seguimiento.sinLeer).toBe(48)
     const contador = await consultar(`${base}/sin-leer`).expect(200)
+    expect(contador.headers["cache-control"]).toContain("no-store")
+    expect((await consultar(base).expect(200)).headers["cache-control"]).toContain("no-store")
     expect(contador.body).toEqual({
       sinLeer: clientes.reduce((n, c) => n + c.entrenamiento.sinLeer + c.seguimiento.sinLeer, 0),
     })

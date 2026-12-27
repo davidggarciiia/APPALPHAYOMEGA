@@ -1,61 +1,28 @@
-import type { Prisma } from "@prisma/client"
+import { Prisma } from "@prisma/client"
 import { ForbiddenException, Injectable, NotFoundException } from "@nestjs/common"
 import {
   ListadoNovedadesSchema,
-  PrescripcionSchema,
   type ConsultarNovedades,
   type ListadoNovedades,
   type MarcarNovedadesLeidas,
   type NovedadesLeidas,
-  type NovedadEntrenamiento,
   type SesionEntrenador,
 } from "@alpha-omega/shared"
 
 import type { IdentidadVerificada } from "../identity/peticion.js"
 import { PrismaService } from "../prisma/prisma.service.js"
-import { conflicto, leerDocumento } from "./documentos.js"
+import { conflicto } from "./documentos.js"
 import { registrarNovedad } from "./novedades.js"
-import { nombreDeAutor } from "./nombre-autor.js"
+import {
+  CAMPOS_AVISO,
+  DETALLE_AVISO,
+  TITULO_Y_AUTOR,
+  novedadPublica,
+  type FilaNovedad,
+} from "./lectura-novedades.js"
 import { SesionesService } from "./sesiones.service.js"
 
-const PROYECCION = {
-  autor: { select: { id: true, nombre: true, apellidos: true, rol: true } },
-  sesion: { select: { prescripcion: true, version: true } },
-} as const
-
-export function relacionesNovedad(usuarioId: string): typeof PROYECCION & {
-  lecturas: { where: { usuarioId: string }; select: { leidaEn: true } }
-} {
-  return { ...PROYECCION, lecturas: { where: { usuarioId }, select: { leidaEn: true } } }
-}
-
-type FilaNovedad = Prisma.NovedadEntrenamientoGetPayload<{
-  include: ReturnType<typeof relacionesNovedad>
-}>
-
-/** Tipo y rol se validan en el esquema de respuesta de cada listado. */
-export function novedadPublica(fila: FilaNovedad): Omit<NovedadEntrenamiento, "tipo" | "autor"> & {
-  tipo: string
-  autor: { id: string; nombre: string; rol: string }
-} {
-  const nombre = nombreDeAutor(fila.autor)
-  return {
-    id: fila.id,
-    sesionId: fila.sesionId,
-    clienteId: fila.clienteId,
-    tipo: fila.tipo,
-    sesionNombre: leerDocumento(fila.sesion.prescripcion, PrescripcionSchema, fila.sesion.version)
-      .nombre,
-    autor: {
-      id: fila.autor.id,
-      // shortcut: las novedades admiten 120 caracteres; conservar extremos hasta ampliar contrato.
-      nombre: nombre.length > 120 ? `${nombre.slice(0, 59)}…${nombre.slice(-60)}` : nombre,
-      rol: fila.autor.rol,
-    },
-    creadaEn: fila.creadaEn.toISOString(),
-    leidaEn: fila.lecturas[0]?.leidaEn.toISOString() ?? null,
-  }
-}
+type Pagina = { total: number; sinLeer: number } & (FilaNovedad | { id: null })
 
 @Injectable()
 export class NovedadesService {
@@ -94,29 +61,36 @@ export class NovedadesService {
     consulta: ConsultarNovedades,
   ): Promise<ListadoNovedades> {
     this.sesiones.comprobarAcceso(identidad, clienteId)
-    const cliente = await this.prisma.usuario.findFirst({
-      where: { id: clienteId, rol: "cliente" },
-      select: { id: true },
-    })
-    if (!cliente) throw new NotFoundException("Cliente no disponible")
-    const donde = { clienteId, audiencia: identidad.rol, tipo: { not: "sesion_revisada" } }
-    const [filas, total, sinLeer] = await Promise.all([
-      this.prisma.novedadEntrenamiento.findMany({
-        where: donde,
-        include: relacionesNovedad(identidad.sub),
-        orderBy: [{ creadaEn: "desc" }, { id: "asc" }],
-        skip: consulta.desplazamiento,
-        take: consulta.limite,
-      }),
-      this.prisma.novedadEntrenamiento.count({ where: donde }),
-      this.prisma.novedadEntrenamiento.count({
-        where: { ...donde, lecturas: { none: { usuarioId: identidad.sub } } },
-      }),
-    ])
+    // El contador y la página proceden de una sola instantánea, también si se
+    // pide un desplazamiento posterior al último aviso o el cliente no tiene avisos.
+    const filas = await this.prisma.$queryRaw<Pagina[]>(Prisma.sql`
+      WITH visibles AS MATERIALIZED (
+        SELECT ${CAMPOS_AVISO}
+        FROM novedades_entrenamiento n
+        LEFT JOIN lecturas_novedades l ON l."novedadId" = n.id AND l."usuarioId" = ${identidad.sub}
+        WHERE n."clienteId" = ${clienteId} AND n.audiencia = ${identidad.rol}
+          AND n.tipo <> 'sesion_revisada'
+      )
+      SELECT t.total, t."sinLeer", ${DETALLE_AVISO}
+      FROM usuarios c
+      CROSS JOIN (
+        SELECT COUNT(*)::int AS total,
+          (COUNT(*) FILTER (WHERE "leidaEn" IS NULL))::int AS "sinLeer" FROM visibles
+      ) t
+      LEFT JOIN (
+        SELECT * FROM visibles ORDER BY "creadaEn" DESC, id ASC
+        LIMIT ${consulta.limite} OFFSET ${consulta.desplazamiento}
+      ) v ON TRUE
+      ${TITULO_Y_AUTOR}
+      WHERE c.id = ${clienteId} AND c.rol = 'cliente'
+      ORDER BY v."creadaEn" DESC, v.id ASC
+    `)
+    const primera = filas[0]
+    if (!primera) throw new NotFoundException("Cliente no disponible")
     return ListadoNovedadesSchema.parse({
-      total,
-      sinLeer,
-      novedades: filas.map(novedadPublica),
+      total: primera.total,
+      sinLeer: primera.sinLeer,
+      novedades: filas.flatMap((fila) => (fila.id === null ? [] : [novedadPublica(fila)])),
     })
   }
 
@@ -125,12 +99,19 @@ export class NovedadesService {
     sesionId: string,
     datos: MarcarNovedadesLeidas,
   ): Promise<NovedadesLeidas> {
-    await this.sesiones.fila(this.prisma, identidad, sesionId)
-    const disponibles = await this.prisma.novedadEntrenamiento.findMany({
-      where: { id: { in: datos.novedadIds }, sesionId, audiencia: identidad.rol },
-      select: { id: true },
+    const sesion = await this.prisma.sesionEntrenamiento.findUnique({
+      where: { id: sesionId, ...(identidad.rol === "cliente" ? { clienteId: identidad.sub } : {}) },
+      select: {
+        clienteId: true,
+        novedades: {
+          where: { id: { in: datos.novedadIds }, audiencia: identidad.rol },
+          select: { id: true },
+        },
+      },
     })
-    if (disponibles.length !== datos.novedadIds.length)
+    if (!sesion) throw new NotFoundException("Entrenamiento no disponible")
+    this.sesiones.comprobarAcceso(identidad, sesion.clienteId)
+    if (sesion.novedades.length !== datos.novedadIds.length)
       throw new NotFoundException("Novedad no disponible")
     await this.prisma.lecturaNovedad.createMany({
       data: datos.novedadIds.map((novedadId) => ({ novedadId, usuarioId: identidad.sub })),
