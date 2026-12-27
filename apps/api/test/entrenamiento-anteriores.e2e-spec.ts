@@ -388,6 +388,64 @@ describe("Anterior por número de serie de la última sesión enviada", () => {
     })
   })
 
+  it("compara dos sesiones por movimiento sin duplicar bloques, saltar omisiones ni contar calentamientos", async () => {
+    const id = await catalogo("racha-a")
+    const otro = await catalogo("racha-b")
+    const tercera = await catalogo("racha-c")
+    for (const peso of [35, 40]) {
+      const a = pauta(id, 1),
+        b = pauta(otro, 1),
+        c = pauta(tercera, 1)
+      await enviar(await asignar([a, b, c]), [
+        hecha(a.series[0]!, repeticiones(peso, 8, 2)),
+        hecha(b.series[0]!, repeticiones(peso + 10, 10, 1)),
+        hecha(c.series[0]!, repeticiones(peso + 5, 9, 0)),
+      ])
+    }
+    const caliente = { ...pauta(id, 1), seccion: "calentamiento" as const }
+    const otraPauta = pauta(otro, 1)
+    await enviar(await asignar([caliente, otraPauta]), [
+      hecha(caliente.series[0]!, repeticiones(85, 10, 5)),
+      hecha(otraPauta.series[0]!, repeticiones(55, 10, 2)),
+    ])
+    const primerBloque = pauta(id, 1),
+      repetido = pauta(id, 1),
+      interrumpido = pauta(otro, 1)
+    await enviar(await asignar([primerBloque, interrumpido, repetido]), [
+      hecha(primerBloque.series[0]!, repeticiones(45, 8, 2)),
+      {
+        serieId: interrumpido.series[0]!.id,
+        tipoMedicion: "repeticiones",
+        pesoKg: null,
+        repeticiones: null,
+        hecha: false,
+        omitida: true,
+      },
+      hecha(repetido.series[0]!, repeticiones(45, 9, 5)),
+    ])
+    const a = pauta(id, 1),
+      b = pauta(otro, 1),
+      c = pauta(tercera, 1)
+    const base = await asignar([a, b, c])
+    await enviar(base, [
+      hecha(a.series[0]!, repeticiones(50, 9, 0)),
+      hecha(b.series[0]!, repeticiones(60, 8, 2)),
+      hecha(c.series[0]!, repeticiones(52, 9, 1)),
+    ])
+    const res = await request(entorno.app.getHttpServer())
+      .get(base + "/comparacion")
+      .set(entorno.como("entrenador"))
+      .expect(200)
+    const { ejercicios } = ComparacionRevisionSchema.parse(res.body)
+    expect(ejercicios.map((e) => e.ejercicioId)).toEqual([id, tercera])
+    expect(ejercicios[0]!.marcas.map((m) => [m.pesoKg, m.repeticiones, m.rir])).toEqual([
+      [50, 9, 0],
+      [45, 9, 5],
+      [40, 8, 2],
+    ])
+    expect(ejercicios[1]!.marcas.map((m) => m.pesoKg)).toEqual([52, 45, 40])
+  })
+
   async function apoyo(base: string) {
     const res = await request(entorno.app.getHttpServer())
       .get(base + "/apoyo")

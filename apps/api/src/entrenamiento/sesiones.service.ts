@@ -1,8 +1,6 @@
 import { ForbiddenException, Injectable, NotFoundException } from "@nestjs/common"
 import {
   BorradorSchema,
-  comparacionDeRevision,
-  ComparacionRevisionSchema,
   type ComparacionRevision,
   PrescripcionSchema,
   ResultadoEntrenamientoSchema,
@@ -27,6 +25,7 @@ import type { IdentidadVerificada } from "../identity/peticion.js"
 import { PrismaService } from "../prisma/prisma.service.js"
 import { leerDocumento } from "./documentos.js"
 import { leerFuerza } from "./fuerza.js"
+import { compararSesion, resultadoDeSesion } from "./comparacion-sesion.js"
 import { leerProgresionEjercicio } from "./progresion-ejercicio.js"
 import { actividadFicha, actividadResultados } from "./actividad-ficha.js"
 import { marcaAnterior } from "./marcas-anteriores.js"
@@ -236,51 +235,26 @@ export class SesionesService {
   async comparacion(identidad: IdentidadVerificada, id: string): Promise<ComparacionRevision> {
     if (identidad.rol !== "entrenador")
       throw new ForbiddenException("Solo el entrenador puede consultar esta comparación")
-    const seleccion = {
-      agenda: { select: { fechaActual: true } },
-      resultado: true,
-      version: true,
-    } as const
-    const actual = await this.prisma.sesionEntrenamiento.findFirst({
-      where: { id, enviadoEn: { not: null }, resultado: { not: DbNull } },
-      select: { ...seleccion, clienteId: true, enviadoEn: true },
+    const [actual] = await this.prisma.$queryRaw<
+      {
+        clienteId: string
+        enviadoEn: Date
+        fechaActual: Date
+        resultado: Prisma.JsonValue
+        version: number
+      }[]
+    >`
+     SELECT s."clienteId",s."enviadoEn",a."fechaActual",s.resultado,s.version
+     FROM sesiones_entrenamiento s JOIN sesiones_programadas a ON a.id=s.id AND a."clienteId"=s."clienteId"
+     WHERE s.id=${id} AND s."enviadoEn" IS NOT NULL AND s.resultado IS NOT NULL
+    `
+    if (!actual) throw new NotFoundException("Sesión enviada no disponible")
+    return compararSesion(this.prisma, {
+      clienteId: actual.clienteId,
+      fechaActual: actual.fechaActual,
+      enviadoEn: actual.enviadoEn,
+      resultado: resultadoDeSesion(id, actual.resultado, actual.version),
     })
-    if (!actual?.enviadoEn) throw new NotFoundException("Sesión enviada no disponible")
-    const entrada = (fila: Pick<typeof actual, "agenda" | "resultado" | "version">) => ({
-      agenda: { fechaActual: fila.agenda.fechaActual.toISOString().slice(0, 10) },
-      resultado: leerDocumento(fila.resultado, ResultadoEntrenamientoSchema, fila.version),
-    })
-    const origen = entrada(actual)
-    const ids = [
-      ...new Set(
-        origen.resultado.prescripcion.ejercicios
-          .filter((e) => (e.seccion ?? "principal") === "principal")
-          .map((e) => e.ejercicioId),
-      ),
-    ]
-    const fechaActual = actual.agenda.fechaActual
-    const enviadoEn = actual.enviadoEn
-    const anteriores = ids.length
-      ? await this.prisma.sesionEntrenamiento.findMany({
-          where: {
-            clienteId: actual.clienteId,
-            enviadoEn: { not: null },
-            resultado: { not: DbNull },
-            referencias: { some: { ejercicioId: { in: ids } } },
-            OR: [
-              { agenda: { fechaActual: { lt: fechaActual } } },
-              { agenda: { fechaActual }, enviadoEn: { lt: enviadoEn } },
-              { agenda: { fechaActual }, enviadoEn, id: { lt: id } },
-            ],
-          },
-          select: seleccion,
-          orderBy: [{ agenda: { fechaActual: "desc" } }, { enviadoEn: "desc" }, { id: "desc" }],
-          take: 59,
-        })
-      : []
-    return ComparacionRevisionSchema.parse(
-      comparacionDeRevision(id, [origen, ...anteriores.map(entrada)]),
-    )
   }
 
   /** Las últimas sesiones enviadas, con su resultado, para la ficha del cliente. */
