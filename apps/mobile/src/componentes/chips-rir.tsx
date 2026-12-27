@@ -85,7 +85,7 @@ const useEstilos = crearEstilos(({ tema }) =>
     lectura: { flexBasis: 0, borderColor: tema.borde },
     estrecho: { minWidth: 44, minHeight: 44 },
     grande: { flexBasis: "30%" },
-    marcado: { backgroundColor: tema.acento, borderColor: tema.acento, borderStyle: "solid" },
+    marcado: { backgroundColor: tema.boton, borderColor: tema.acento, borderStyle: "solid" },
     textoMarcado: { color: tema.sobreAcento, fontFamily: tema.fuenteBoton },
     chip: {
       minWidth: 46,

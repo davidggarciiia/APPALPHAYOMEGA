@@ -175,6 +175,6 @@ const useEstilos = crearEstilos(({ tema, tipo }) =>
       alignItems: "center",
       justifyContent: "center",
     },
-    marcado: { borderColor: tema.acento, backgroundColor: tema.acento },
+    marcado: { borderColor: tema.acento, backgroundColor: tema.boton },
   }),
 )
