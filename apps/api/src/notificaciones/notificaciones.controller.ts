@@ -1,10 +1,12 @@
-import { Controller, Get, Query, Req, UnauthorizedException } from "@nestjs/common"
+import { Controller, Get, Headers, Query, Req, UnauthorizedException } from "@nestjs/common"
 import { z } from "zod"
 import {
   ConsultaNotificacionesEntrenadorSchema,
   type ConsultaNotificacionesEntrenador,
   type ContadorNotificaciones,
   type PaginaNotificacionesEntrenador,
+  PREFERENCIA_RESUMEN_AVISOS,
+  type PaginaResumenAvisos,
 } from "@alpha-omega/shared"
 import { EntradaApiPipe } from "../comun/entrada-api.pipe.js"
 import type { PeticionAutenticada } from "../identity/peticion.js"
@@ -30,8 +32,13 @@ export class NotificacionesController {
     @Req() peticion: PeticionAutenticada,
     @Query(new EntradaApiPipe(ConsultaNotificacionesEntrenadorSchema))
     consulta: ConsultaNotificacionesEntrenador,
-  ): Promise<PaginaNotificacionesEntrenador> {
+    @Headers("prefer") preferencia?: string,
+  ): Promise<PaginaNotificacionesEntrenador | PaginaResumenAvisos> {
     if (!peticion.usuario) throw new UnauthorizedException()
-    return this.servicio.pagina(peticion.usuario, consulta)
+    return this.servicio.pagina(
+      peticion.usuario,
+      consulta,
+      preferencia === PREFERENCIA_RESUMEN_AVISOS,
+    )
   }
 }

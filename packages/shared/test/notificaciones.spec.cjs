@@ -51,3 +51,46 @@ test("cada buzón contiene solo sus propios avisos y el cursor identifica la úl
   assert.ok(!admite([{ ...buzon, email: "ana@example.test" }]))
   assert.ok(!admite([{ ...buzon, seguimiento: { ...buzon.seguimiento, sinLeer: 0 } }]))
 })
+
+test("la vista previa conserva el total pendiente aunque sea anterior al aviso más reciente", () => {
+  const { PaginaResumenAvisosSchema } = require("../dist")
+  const admite = (datos, siguiente = null) =>
+    PaginaResumenAvisosSchema.safeParse({ resumen: true, clientes: datos, siguiente }).success
+  const primera = { ...buzon, seguimiento: { ...buzon.seguimiento, total: 4, sinLeer: 2 } }
+  assert.ok(admite([primera], id))
+  assert.ok(admite([]))
+  assert.ok(!admite([primera], randomUUID()))
+  assert.ok(!admite([primera, primera]))
+  assert.ok(!admite([{ ...primera, id: randomUUID() }]))
+  assert.ok(!admite([buzon]))
+  const cambia = (s) => admite([{ ...primera, seguimiento: { ...primera.seguimiento, ...s } }])
+  assert.ok(!cambia({ total: 51 }))
+  assert.ok(!cambia({ sinLeer: 5 }))
+  assert.ok(!cambia({ sinLeer: 0 }))
+  assert.ok(!cambia({ avisos: [] }))
+  assert.ok(!cambia({ avisos: [...buzon.seguimiento.avisos, ...buzon.seguimiento.avisos] }))
+  assert.ok(
+    !cambia({
+      avisos: [{ ...buzon.seguimiento.avisos[0], autor: { id: randomUUID(), nombre: "Otro" } }],
+    }),
+  )
+  assert.ok(!cambia({ avisos: [{ ...buzon.seguimiento.avisos[0], vigente: false }], sinLeer: 4 }))
+  const aviso = {
+    id: randomUUID(),
+    clienteId: id,
+    sesionId: randomUUID(),
+    autor: { id, nombre: "Ana López", rol: "cliente" },
+    sesionNombre: "Fuerza",
+    tipo: "comentario",
+    creadaEn: new Date().toISOString(),
+    leidaEn: null,
+  }
+  const actividad = (v, total = 2, sinLeer = 1) =>
+    admite([{ ...primera, entrenamiento: { total, sinLeer, novedades: v } }])
+  assert.ok(actividad([aviso]))
+  assert.ok(!actividad([]))
+  assert.ok(!actividad([aviso], 2, 0))
+  assert.ok(!actividad([{ ...aviso, tipo: "sesion_revisada" }]))
+  assert.ok(!actividad([{ ...aviso, clienteId: randomUUID() }]))
+  assert.ok(!actividad([aviso, aviso]))
+})

@@ -2,6 +2,8 @@ import { randomUUID } from "node:crypto"
 import request from "supertest"
 import {
   PaginaNotificacionesEntrenadorSchema,
+  PaginaResumenAvisosSchema,
+  PREFERENCIA_RESUMEN_AVISOS,
   PlanAsignadoSchema,
   type PaginaNotificacionesEntrenador,
 } from "@alpha-omega/shared"
@@ -124,6 +126,35 @@ describe("Notificaciones agrupadas del entrenador", () => {
     const contador = await consultar(`${base}/sin-leer`).expect(200)
     expect(contador.headers["cache-control"]).toContain("no-store")
     expect((await consultar(base).expect(200)).headers["cache-control"]).toContain("no-store")
+    const compacto = PaginaResumenAvisosSchema.parse(
+      (await consultar(base).set("Prefer", PREFERENCIA_RESUMEN_AVISOS).expect(200)).body,
+    )
+    expect(compacto.siguiente).toBeNull()
+    expect(compacto.clientes).toEqual(
+      clientes.map((c) => ({
+        ...c,
+        entrenamiento: { ...c.entrenamiento, novedades: c.entrenamiento.novedades.slice(0, 1) },
+        seguimiento: {
+          ...c.seguimiento,
+          total: c.seguimiento.avisos.length,
+          avisos: c.seguimiento.avisos.slice(0, 1),
+        },
+      })),
+    )
+    const mitad = compacto.clientes[10]!
+    const restantes = await consultar(base)
+      .set("Prefer", PREFERENCIA_RESUMEN_AVISOS)
+      .query({ despues: mitad.id })
+      .expect(200)
+    expect(restantes.body).toEqual({ ...compacto, clientes: compacto.clientes.slice(11) })
+    const fin = await consultar(base)
+      .set("Prefer", PREFERENCIA_RESUMEN_AVISOS)
+      .query({ despues: compacto.clientes.at(-1)!.id })
+      .expect(200)
+    expect(fin.body).toEqual({ resumen: true, clientes: [], siguiente: null })
+    expect((await consultar(base).set("Prefer", "otro-formato").expect(200)).body).toEqual(
+      await pagina(),
+    )
     expect(contador.body).toEqual({
       sinLeer: clientes.reduce((n, c) => n + c.entrenamiento.sinLeer + c.seguimiento.sinLeer, 0),
     })
