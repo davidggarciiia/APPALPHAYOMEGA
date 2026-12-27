@@ -643,7 +643,12 @@ describe("cintura desde Inicio", () => {
       fechaNacimiento: null,
     })
     await pintar(apisDePrueba)
-    expect(await screen.findByRole("button", { name: "Cintura: 90 cm. Cambiar" })).toBeTruthy()
+    await fireEvent.press(await screen.findByRole("button", { name: "Cintura: 90 cm. Cambiar" }))
+    await fireEvent.press(screen.getByRole("button", { name: "Sumar 0,1 cm" }))
+    await fireEvent.press(screen.getByRole("button", { name: "Restar 0,1 cm" }))
+    await fireEvent.press(screen.getByRole("button", { name: "Guardar" }))
+    expect(apisDePrueba.seguimiento.registrarMedida).not.toHaveBeenCalled()
+    expect(screen.queryByLabelText("Cintura (cm)")).toBeNull()
   })
 
   it.each([true, false])(
@@ -971,5 +976,109 @@ describe("recuperación del registro diario", () => {
     expect(screen.queryByText("76,3 kg")).toBeNull()
     expect(screen.queryByText("Hierro")).toBeNull()
     expect(screen.queryByDisplayValue("81")).toBeNull()
+  })
+})
+
+describe("edición rápida desde Inicio", () => {
+  async function abrir(nombre: RegExp, datos: Partial<DiaDeSeguimiento> = {}) {
+    const fuentes = apis(null, {
+      fecha: hoyAgenda(),
+      pesoKg: null,
+      pasos: null,
+      suenoMin: null,
+      creatina: null,
+      suplementos: [],
+      ...datos,
+    })
+    await render(<HoyInicio {...fuentes} clienteId={CLIENTE} objetivoPasos={null} />)
+    await fireEvent.press(await screen.findByRole("button", { name: nombre }))
+    return fuentes.seguimiento
+  }
+  const pulsar = (name: string) => fireEvent.press(screen.getByRole("button", { name }))
+
+  it.each(["12.500", "12 500", "12\u202f500", "12500"])(
+    "acepta %s pasos y termina con Intro",
+    async (valor) => {
+      const api = await abrir(/^Pasos:/)
+      const campo = screen.getByLabelText("Pasos")
+      await fireEvent.changeText(campo, valor)
+      await fireEvent(campo, "submitEditing")
+      expect(api.cambiarDia).toHaveBeenCalledWith(CLIENTE, hoyAgenda(), { pasos: 12500 })
+      expect(await screen.findByText("12.500")).toBeTruthy()
+    },
+  )
+  it.each(["8.5", "8..500", ".", "12.34.5", "1,5", "10 00", "100.001"])(
+    "evita convertir %s en una cantidad distinta",
+    async (valor) => {
+      const api = await abrir(/^Pasos:/, { pasos: 1234 })
+      await fireEvent.changeText(screen.getByLabelText("Pasos"), valor)
+      await pulsar("Guardar")
+      expect(screen.getByText(/Escribe los pasos/)).toBeTruthy()
+      expect(api.cambiarDia).not.toHaveBeenCalled()
+      await fireEvent.changeText(screen.getByLabelText("Pasos"), "1500")
+      expect(screen.queryByText(/Escribe los pasos/)).toBeNull()
+      await pulsar("Cancelar")
+      expect(screen.queryByText(/Escribe los pasos/)).toBeNull()
+    },
+  )
+  it("dejar en blanco un peso nuevo no crea un día", async () => {
+    const api = await abrir(/^Peso:/)
+    await pulsar("Guardar")
+    expect(api.cambiarDia).not.toHaveBeenCalled()
+    expect(screen.getByLabelText("Peso (kg)")).toBeTruthy()
+    await pulsar("Cancelar")
+    expect(screen.queryByRole("alert")).toBeNull()
+  })
+  it("al vaciar un valor guardado se puede cancelar o confirmar el borrado solo de ese dato", async () => {
+    const api = await abrir(/^Peso:/, { pesoKg: 76.3, pasos: 2400 })
+    await fireEvent.changeText(screen.getByLabelText("Peso (kg)"), "")
+    await pulsar("Guardar")
+    expect(api.cambiarDia).not.toHaveBeenCalled()
+    expect(screen.getByText(/Vas a borrar 76,3 kg/)).toBeTruthy()
+    await pulsar("Seguir editando")
+    expect(screen.getByDisplayValue("76,3")).toBeTruthy()
+    await fireEvent.changeText(screen.getByLabelText("Peso (kg)"), "")
+    await pulsar("Guardar")
+    await pulsar("Borrar")
+    expect(api.cambiarDia).toHaveBeenCalledTimes(1)
+    expect(api.cambiarDia).toHaveBeenCalledWith(CLIENTE, hoyAgenda(), { pesoKg: null })
+    expect(await screen.findByText("2.400")).toBeTruthy()
+  })
+  it("permite ajustar una décima y conserva el progreso confirmado", async () => {
+    const api = await abrir(/^Peso:/, { pesoKg: 76.3 })
+    await pulsar("Sumar 0,1 kg")
+    expect(screen.getByDisplayValue("76,4")).toBeTruthy()
+    await pulsar("Restar 0,1 kg")
+    await pulsar("Guardar")
+    expect(api.cambiarDia).not.toHaveBeenCalled()
+    await fireEvent.press(screen.getByRole("button", { name: /^Peso:/ }))
+    await fireEvent.changeText(screen.getByLabelText("Peso (kg)"), "76.8")
+    await pulsar("Sumar 0,1 kg")
+    await pulsar("Guardar")
+    expect(api.cambiarDia).toHaveBeenCalledWith(CLIENTE, hoyAgenda(), { pesoKg: 76.9 })
+    expect(await screen.findByText("76,9 kg")).toBeTruthy()
+  })
+  it("pasa de horas a minutos, ajusta en cuartos de hora y termina con Intro", async () => {
+    const api = await abrir(/^Sueño:/)
+    const horas = screen.getByLabelText("Horas")
+    expect(horas).toHaveProp("returnKeyType", "next")
+    await fireEvent.changeText(horas, "7")
+    await fireEvent(horas, "submitEditing")
+    expect(api.cambiarDia).not.toHaveBeenCalled()
+    const minutos = screen.getByLabelText("Minutos")
+    await fireEvent.changeText(minutos, "50")
+    await pulsar("Sumar 15 min")
+    expect(horas).toHaveProp("value", "8")
+    expect(minutos).toHaveProp("value", "5")
+    await fireEvent(minutos, "submitEditing")
+    expect(api.cambiarDia).toHaveBeenCalledWith(CLIENTE, hoyAgenda(), { suenoMin: 485 })
+    expect(await screen.findByText("8 h 05")).toBeTruthy()
+  })
+  it("no rebasa el límite al intentar ajustar", async () => {
+    const api = await abrir(/^Pasos:/, { pasos: 99950 })
+    expect(screen.getByRole("button", { name: "Sumar 100 pasos" })).toBeDisabled()
+    await pulsar("Restar 100 pasos")
+    await pulsar("Guardar")
+    expect(api.cambiarDia).toHaveBeenCalledWith(CLIENTE, hoyAgenda(), { pasos: 99850 })
   })
 })

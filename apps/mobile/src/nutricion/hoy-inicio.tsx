@@ -3,6 +3,7 @@ import { randomUUID } from "expo-crypto"
 import { useFocusEffect } from "expo-router"
 import { Platform, StyleSheet, Text, useWindowDimensions, View } from "react-native"
 import { Avance } from "../componentes/avance"
+import { ConfirmarSeleccion } from "../componentes/confirmar-seleccion"
 import { Pulsable } from "../componentes/pulsable"
 import type {
   CambiarDia,
@@ -11,54 +12,27 @@ import type {
   Suplemento,
 } from "@alpha-omega/shared"
 
-import { AvisoDeError, Campo } from "../componentes/formulario"
+import { AvisoDeError } from "../componentes/formulario"
 import { Aviso } from "../componentes/aviso"
 import { Esqueleto, GrupoEsqueletos } from "../componentes/esqueleto"
 import { Icono } from "../componentes/iconos"
 import { almacenDispositivo } from "../entrenamiento/almacen-dispositivo"
-import { Dialogo } from "../entrenamiento/sesion/controles"
 import { faltaDe, type Falta } from "../lib/errores"
 import { espacio, radio, crearEstilos, useTema } from "../tema"
 import { leerCinturaDia } from "../seguimiento/resumen-medidas"
 import type { ApiSeguimiento } from "../seguimiento/api"
-import { leerDecimal, miles, pesoLegible, suenoLegible } from "../seguimiento/modelo"
+import { miles, pesoLegible, suenoLegible } from "../seguimiento/modelo"
 import type { ApiNutricion } from "./api"
 import { copiaTrasFallo, verificarTitular } from "./acceso-dieta"
 import { useRelojDieta } from "./use-reloj-dieta"
 import { cambioDeSuplemento, suplementoTomado } from "./hoy-modelo"
 
-type Dato = "pesoKg" | "pasos" | "suenoMin" | "cinturaCm"
-type Pedido = "peso" | "pasos" | "sueno" | "cintura"
+import { EditarIndicador } from "./editar-indicador"
+import { cmLegible, type Dato } from "./indicador-diario"
+export { leerHorasYMinutos } from "./indicador-diario"
 
-const EDICION: Record<
-  Dato,
-  { titulo: string; texto: string; etiqueta: string; teclado: "decimal-pad" | "number-pad" }
-> = {
-  pesoKg: {
-    titulo: "Peso en ayunas",
-    texto: "Pésate al levantarte, antes de desayunar.",
-    etiqueta: "Peso (kg)",
-    teclado: "decimal-pad",
-  },
-  pasos: {
-    titulo: "Pasos de hoy",
-    texto: "Los que marque tu móvil o tu reloj.",
-    etiqueta: "Pasos",
-    teclado: "number-pad",
-  },
-  suenoMin: {
-    titulo: "Sueño",
-    texto: "¿Cuánto dormiste anoche? Por ejemplo, 7 horas y 40 minutos.",
-    etiqueta: "Horas dormidas",
-    teclado: "number-pad",
-  },
-  cinturaCm: {
-    titulo: "Cintura",
-    texto: "Mídete como te indicó tu entrenador.",
-    etiqueta: "Cintura (cm)",
-    teclado: "decimal-pad",
-  },
-}
+const DATOS = { peso: "pesoKg", pasos: "pasos", sueno: "suenoMin", cintura: "cinturaCm" } as const
+type Pedido = keyof typeof DATOS
 
 /** Lo que el entrenador pide apuntar hoy, en el orden visible que eligió. */
 function pedidosDeHoy(configuracion: ConfiguracionSeguimiento, diaSemana: number): Pedido[] {
@@ -67,65 +41,6 @@ function pedidosDeHoy(configuracion: ConfiguracionSeguimiento, diaSemana: number
     const pauta = configuracion.registrosSolicitados.find((r) => r.indicador === indicador)
     return pauta !== undefined && (pauta.frecuencia === "diaria" || pauta.diaSemana === diaSemana)
   })
-}
-
-function cmLegible(cm: number): string {
-  return `${String(cm).replace(".", ",")} cm`
-}
-
-function textoInicial(dato: Dato, valor: number | null): string {
-  if (valor === null) return ""
-  if (dato === "pesoKg" || dato === "cinturaCm") return String(valor).replace(".", ",")
-  // El sueño tiene dos campos: aquí van las horas; los minutos, en `minutosIniciales`.
-  if (dato === "suenoMin") return String(Math.floor(valor / 60))
-  return String(valor)
-}
-
-/** Los minutos del sueño guardado, para su segundo campo. */
-function minutosIniciales(valor: number | null): string {
-  return valor === null ? "" : String(valor % 60)
-}
-
-function leer(
-  dato: Dato,
-  texto: string,
-  minutosTexto: string,
-): CambiarDia | { cinturaCm: number } | string {
-  if (dato === "cinturaCm") {
-    const cm = leerDecimal(texto)
-    return cm !== null && !Number.isNaN(cm) && cm >= 30 && cm <= 300
-      ? { cinturaCm: Math.round(cm * 10) / 10 }
-      : "Escribe una cintura entre 30 y 300 cm."
-  }
-  if (dato === "pasos") {
-    const limpio = texto.trim().replace(/\./g, "")
-    if (limpio === "") return { pasos: null }
-    return /^\d{1,6}$/.test(limpio) && Number(limpio) <= 100_000
-      ? { pasos: Number(limpio) }
-      : "Escribe los pasos con cifras, hasta 100.000."
-  }
-  if (dato === "pesoKg") {
-    const peso = leerDecimal(texto)
-    if (peso === null) return { pesoKg: null }
-    return !Number.isNaN(peso) && peso >= 30 && peso <= 400
-      ? { pesoKg: Math.round(peso * 10) / 10 }
-      : "Escribe un peso entre 30 y 400 kg."
-  }
-  return leerHorasYMinutos(texto, minutosTexto)
-}
-
-/** Horas y minutos en dos campos de cifras: sin signos que el teclado no tenga. */
-export function leerHorasYMinutos(
-  horas: string,
-  minutos: string,
-): { suenoMin: number | null } | string {
-  const h = horas.trim()
-  const m = minutos.trim()
-  if (h === "" && m === "") return { suenoMin: null }
-  const error = "Escribe las horas (0 a 24) y los minutos (0 a 59) con cifras. Por ejemplo, 7 y 40."
-  if (!/^\d{0,2}$/.test(h) || !/^\d{0,2}$/.test(m)) return error
-  const total = Number(h || "0") * 60 + Number(m || "0")
-  return Number(m || "0") < 60 && total <= 1440 ? { suenoMin: total } : error
 }
 
 type PropsHoyInicio = {
@@ -164,8 +79,6 @@ function HoyDeCuenta({
   const [suplementos, setSuplementos] = useState<Suplemento[]>([])
   const [suplementosDeCopia, setSuplementosDeCopia] = useState(false)
   const [editando, setEditando] = useState<Dato | null>(null)
-  const [texto, setTexto] = useState("")
-  const [minutosTexto, setMinutosTexto] = useState("")
   const [error, setError] = useState("")
   const [ocupado, setOcupado] = useState(false)
   const guardando = useRef(false)
@@ -181,8 +94,6 @@ function HoyDeCuenta({
     acceso.current += 1
     operacionCintura.current = null
     setEditando(null)
-    setTexto("")
-    setMinutosTexto("")
     setError("")
     setDia(null)
     setDiaCargado(false)
@@ -325,60 +236,111 @@ function HoyDeCuenta({
         versionCintura.current += 1
       }
     })
-  const abrir = (dato: Dato): void => {
-    setTexto(textoInicial(dato, dato === "cinturaCm" ? (cintura ?? null) : (dia?.[dato] ?? null)))
-    setMinutosTexto(dato === "suenoMin" ? minutosIniciales(dia?.suenoMin ?? null) : "")
-    setError("")
-    setEditando(dato)
-  }
-
+  const verValor = (dato: Dato) =>
+    dato === "cinturaCm" ? (cintura ?? null) : (dia?.[dato] ?? null)
   const indicadoresHoy = configuracion ? pedidosDeHoy(configuracion, diaSemana) : []
-  const compacto =
-    indicadoresHoy.length > 1 &&
-    indicadoresHoy.length <= 3 &&
-    (width - 40) / fontScale >= indicadoresHoy.length * 106
+  const total = indicadoresHoy.length + suplementos.length
+  const completados =
+    indicadoresHoy.filter((pedido) => verValor(DATOS[pedido]) !== null).length +
+    suplementos.filter((s) => suplementoTomado(s, dia)).length
+  const completos = total > 0 && completados === total
+  const cargandoInicial = (!configuracion || !diaCargado) && !falloCarga
+  const datosListos =
+    configuracion && diaCargado && (!indicadoresHoy.includes("cintura") || cintura !== undefined)
+  // En móviles estrechos caben tres accesos. Con letra ampliada recuperan la fila completa.
+  const ancho = (Math.min(width, 820) - 40) / fontScale
+  const cantidad = indicadoresHoy.length
+  const enPares = cantidad === 4 && ancho < 4 * 106
+  const columnas = enPares ? 2 : cantidad
+  const compacto = columnas > 1 && ancho >= columnas * (enPares ? 118 : 92)
+  const estrecho = compacto && ancho < columnas * 106
   const fila = (
     dato: Dato,
     nombre: string,
     valor: string | null,
-    primera: boolean,
+    posicion: number,
     cargado = diaCargado,
   ): React.JSX.Element => (
     <Pulsable
       key={dato}
-      style={[s.fila, compacto && s.columna, !primera && (compacto ? s.divisor : s.separada)]}
+      style={[
+        s.fila,
+        compacto && s.columna,
+        estrecho && s.estrecha,
+        compacto && enPares && s.mitad,
+        compacto && posicion % columnas !== 0 && s.divisor,
+        (compacto ? posicion >= columnas : posicion > 0) && s.separada,
+      ]}
       accessibilityRole="button"
       accessibilityLabel={
         Platform.OS === "web" ? undefined : `${nombre}: ${valor ?? "sin apuntar"}. Cambiar`
       }
       accessibilityState={{ disabled: ocupado || !cargado }}
       disabled={ocupado || !cargado}
-      onPress={() => abrir(dato)}
+      onPress={() => {
+        setError("")
+        setEditando(dato)
+      }}
     >
       <View style={compacto ? s.datosColumna : s.datosFila}>
         <View style={s.rotulo}>
           <Icono nombre={dato} tamano={17} color={tema.acento} />
           <Text style={compacto ? s.nombreCorto : s.nombre}>{nombre}</Text>
         </View>
-        <Text style={valor === null ? s.apuntar : s.valor}>{valor ?? "Apuntar"}</Text>
+        <Text style={[valor === null ? s.apuntar : s.valor, estrecho && s.valorEstrecho]}>
+          {compacto && dato === "pasos" && dia?.pasos != null
+            ? miles(dia.pasos)
+            : (valor ?? "Apuntar")}
+        </Text>
         {!compacto && <Icono nombre="adelante" tamano={16} color={tema.textoTenue} />}
       </View>
       {dato === "pasos" && objetivoPasos !== null && objetivoPasos > 0 && (
-        <View style={s.pista} accessible={false}>
-          <Avance actual={dia?.pasos ?? 0} total={objetivoPasos} />
+        <View style={s.objetivo}>
+          <View style={s.pista} accessible={false}>
+            <Avance actual={dia?.pasos ?? 0} total={objetivoPasos} />
+          </View>
+          {compacto && <Text style={s.meta}>Meta {miles(objetivoPasos)}</Text>}
         </View>
       )}
     </Pulsable>
   )
-  const edicion = editando ? EDICION[editando] : null
-  const cargandoInicial = (!configuracion || !diaCargado) && !falloCarga
 
   return (
     <View style={s.contenido}>
       {(cargandoInicial || indicadoresHoy.length > 0 || suplementos.length > 0) && (
-        <Text style={s.titulo} accessibilityRole="header">
-          Registro diario
-        </Text>
+        <View style={s.cabecera}>
+          <Text style={s.titulo} accessibilityRole="header">
+            Registro diario
+          </Text>
+          {datosListos && total > 0 && (
+            <View
+              style={s.estado}
+              accessible
+              accessibilityRole="progressbar"
+              accessibilityLiveRegion="polite"
+              accessibilityLabel="Registro diario"
+              accessibilityValue={{
+                min: 0,
+                max: total,
+                now: completados,
+                text: completados + " de " + total + " registros completados",
+              }}
+            >
+              {completos ? (
+                <ConfirmarSeleccion>
+                  <Icono nombre="hecho" color={tema.exito} tamano={16} />
+                </ConfirmarSeleccion>
+              ) : (
+                <View style={[s.pista, s.pistaResumen]} aria-hidden>
+                  <Avance actual={completados} total={total} />
+                </View>
+              )}
+              <Text style={[s.cuenta, completos && s.listo]}>
+                {completados} de {total}
+              </Text>
+            </View>
+          )}
+        </View>
       )}
       {cargandoInicial ? (
         <View
@@ -398,14 +360,14 @@ function HoyDeCuenta({
         (indicadoresHoy.length > 0 || suplementos.length > 0) && (
           <View style={s.tarjeta}>
             {indicadoresHoy.length > 0 && (
-              <View style={compacto && s.columnas}>
+              <View style={[compacto && s.columnas, compacto && enPares && s.pares]}>
                 {indicadoresHoy.map((indicador, n) => {
                   if (indicador === "peso")
                     return fila(
                       "pesoKg",
                       "Peso",
                       dia?.pesoKg != null ? pesoLegible(dia.pesoKg) : null,
-                      n === 0,
+                      n,
                     )
                   if (indicador === "pasos")
                     return fila(
@@ -414,20 +376,20 @@ function HoyDeCuenta({
                       dia?.pasos != null
                         ? `${miles(dia.pasos)}${objetivoPasos ? ` / ${miles(objetivoPasos)}` : ""}`
                         : null,
-                      n === 0,
+                      n,
                     )
                   if (indicador === "sueno")
                     return fila(
                       "suenoMin",
                       "Sueño",
                       dia?.suenoMin != null ? suenoLegible(dia.suenoMin) : null,
-                      n === 0,
+                      n,
                     )
                   return fila(
                     "cinturaCm",
                     "Cintura",
                     cintura != null ? cmLegible(cintura) : null,
-                    n === 0,
+                    n,
                     cintura !== undefined,
                   )
                 })}
@@ -458,7 +420,11 @@ function HoyDeCuenta({
                     {suplemento.dosis && <Text style={s.dosis}>{suplemento.dosis}</Text>}
                   </View>
                   <View style={[s.casilla, tomado && s.casillaHecha]}>
-                    {tomado && <Icono nombre="hecho" color={tema.sobreExito} tamano={16} />}
+                    {tomado && (
+                      <ConfirmarSeleccion>
+                        <Icono nombre="hecho" color={tema.sobreExito} tamano={16} />
+                      </ConfirmarSeleccion>
+                    )}
                   </View>
                 </Pulsable>
               )
@@ -490,79 +456,27 @@ function HoyDeCuenta({
         </Text>
       )}
       {error !== "" && editando === null && <AvisoDeError mensaje={error} />}
-      <Dialogo
-        hoja
-        visible={edicion !== null}
-        titulo={edicion?.titulo ?? ""}
-        texto={edicion?.texto ?? ""}
-        confirmar="Guardar"
-        ocupado={ocupado}
-        cancelar="Cancelar"
-        alCancelar={() => {
-          setError("")
-          setEditando(null)
-        }}
-        alConfirmar={() => {
-          if (!editando) return
-          const cambio = leer(editando, texto, minutosTexto)
-          if (typeof cambio === "string") {
-            setError(cambio)
-            return
+      {editando && (
+        <EditarIndicador
+          key={editando}
+          dato={editando}
+          actual={verValor(editando)}
+          ocupado={ocupado}
+          fallo={error}
+          limpiarFallo={() => setError("")}
+          cerrar={() => {
+            setError("")
+            setEditando(null)
+          }}
+          guardar={(valor) =>
+            editando === "cinturaCm"
+              ? valor === null
+                ? Promise.resolve(false)
+                : guardarCintura(valor)
+              : guardar({ [editando]: valor })
           }
-          void ("cinturaCm" in cambio ? guardarCintura(cambio.cinturaCm) : guardar(cambio)).then(
-            (bien) => {
-              if (bien) setEditando(null)
-            },
-          )
-        }}
-      >
-        {edicion && editando === "suenoMin" && (
-          <View style={s.dosCampos}>
-            <View style={s.campoCorto}>
-              <Campo
-                selectTextOnFocus
-                etiqueta="Horas"
-                value={texto}
-                editable={!ocupado}
-                onChangeText={(nuevo) => {
-                  if (!guardando.current) setTexto(nuevo)
-                }}
-                keyboardType="number-pad"
-                autoFocus
-                maxLength={2}
-              />
-            </View>
-            <View style={s.campoCorto}>
-              <Campo
-                selectTextOnFocus
-                etiqueta="Minutos"
-                value={minutosTexto}
-                editable={!ocupado}
-                onChangeText={(nuevo) => {
-                  if (!guardando.current) setMinutosTexto(nuevo)
-                }}
-                keyboardType="number-pad"
-                maxLength={2}
-              />
-            </View>
-          </View>
-        )}
-        {edicion && editando !== "suenoMin" && (
-          <Campo
-            selectTextOnFocus
-            etiqueta={edicion.etiqueta}
-            value={texto}
-            editable={!ocupado}
-            onChangeText={(nuevo) => {
-              if (!guardando.current) setTexto(nuevo)
-            }}
-            keyboardType={edicion.teclado}
-            autoFocus
-            maxLength={10}
-          />
-        )}
-        {error !== "" && editando !== null && <AvisoDeError mensaje={error} />}
-      </Dialogo>
+        />
+      )}
     </View>
   )
 }
@@ -590,11 +504,18 @@ const useEstilos = crearEstilos(({ tema, tipo }) =>
     },
     columnas: { flexDirection: "row", marginHorizontal: -12, paddingVertical: 12 },
     columna: { flex: 1, paddingVertical: 4, paddingHorizontal: 10, justifyContent: "flex-start" },
+    estrecha: { paddingHorizontal: 6 },
+    valorEstrecho: { fontSize: 15 },
+    pares: { flexWrap: "wrap", paddingVertical: 4 },
+    mitad: { flexGrow: 0, flexShrink: 0, flexBasis: "50%", paddingVertical: 10 },
+    objetivo: { gap: 4 },
+    meta: { fontFamily: tema.fuenteTexto, fontSize: 12, color: tema.textoTenue },
     divisor: { borderLeftWidth: 1, borderLeftColor: tema.borde },
     datosColumna: { gap: 6 },
     rotulo: { flexDirection: "row", alignItems: "center", gap: 6, flexShrink: 1 },
     nombreCorto: { ...tipo.secundario, fontFamily: tema.fuenteSemi, flexShrink: 1 },
     datosFila: {
+      flexWrap: "wrap",
       flexDirection: "row",
       alignItems: "center",
       justifyContent: "space-between",
@@ -613,8 +534,22 @@ const useEstilos = crearEstilos(({ tema, tipo }) =>
       fontVariant: ["tabular-nums"],
     },
     apuntar: { color: tema.acento, fontFamily: tema.fuenteBoton, fontSize: 15 },
-    dosCampos: { flexDirection: "row", gap: espacio[12] },
-    campoCorto: { flex: 1, gap: espacio[8] },
+    cabecera: {
+      flexDirection: "row",
+      flexWrap: "wrap",
+      alignItems: "center",
+      justifyContent: "space-between",
+      gap: 6,
+    },
+    estado: { flexDirection: "row", alignItems: "center", gap: 8 },
+    cuenta: {
+      fontSize: 14,
+      fontFamily: tema.fuenteSemi,
+      fontVariant: ["tabular-nums"],
+      color: tema.textoTenue,
+    },
+    listo: { color: tema.exito },
+    pistaResumen: { width: 52 },
     casilla: {
       width: 28,
       height: 28,
