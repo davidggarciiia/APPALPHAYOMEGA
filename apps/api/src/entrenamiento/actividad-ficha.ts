@@ -1,10 +1,12 @@
 import {
   ActividadFichaSchema,
+  ActividadResultadosSchema,
+  type ActividadResultados,
   LIMITE_FICHA,
   ResumenSesionSchema,
   type SemanaFicha,
 } from "@alpha-omega/shared"
-import type { SesionProgramada } from "@prisma/client"
+import { Prisma, type SesionProgramada } from "@prisma/client"
 import { agendaPublica, fechaSql, sumarDias } from "../agenda/fechas.js"
 import type { PrismaService } from "../prisma/prisma.service.js"
 import { leerDocumento } from "./documentos.js"
@@ -22,11 +24,20 @@ type Fila = SesionProgramada & { nombre: unknown; version: number; enviadoEn: Da
  * El orden y el límite son los mismos que aplica resultados(). Las entregas son inmutables.
  * Los avisos solo admiten altas y respuestas, por eso basta con sus totales y fechas.
  */
-export async function actividadFicha(
+export async function actividadResultados(
   prisma: PrismaService,
   clienteId: string,
-  lunes: string,
-): Promise<SemanaFicha | null> {
+  limite: number,
+  conAvisos: boolean,
+): Promise<ActividadResultados | null> {
+  const avisos = conAvisos
+    ? Prisma.sql`CROSS JOIN LATERAL (
+      SELECT count(*)::integer AS total,
+             (count(*) FILTER (WHERE estado='abierta'))::integer AS abiertos,
+             max("creadaEn") AS ultimo, max("atendidaEn") AS atendido
+      FROM molestias WHERE "clienteId"=u.id
+    ) m`
+    : Prisma.empty
   const [datos] = await prisma.$queryRaw<Actividad[]>`
     SELECT coalesce((
       SELECT jsonb_agg(jsonb_build_array(e.id,e.revision) ORDER BY e."enviadoEn" DESC, e.id)
@@ -36,18 +47,32 @@ export async function actividadFicha(
         JOIN sesiones_programadas a ON a.id=s.id AND a."clienteId"=s."clienteId"
         WHERE s."clienteId"=u.id AND s.resultado IS NOT NULL
         ORDER BY s."enviadoEn" DESC, s.id ASC
-        LIMIT ${LIMITE_FICHA}
+        LIMIT ${limite}
       ) e
-    ),'[]'::jsonb) AS entregas, m.*
+    ),'[]'::jsonb) AS entregas ${conAvisos ? Prisma.sql`, m.*` : Prisma.empty}
     FROM usuarios u
-    CROSS JOIN LATERAL (
-      SELECT count(*)::integer AS total,
-             (count(*) FILTER (WHERE estado='abierta'))::integer AS abiertos,
-             max("creadaEn") AS ultimo, max("atendidaEn") AS atendido
-      FROM molestias WHERE "clienteId"=u.id
-    ) m
+    ${avisos}
     WHERE u.id=${clienteId} AND u.rol='cliente'`
   if (!datos) return null
+  if (!conAvisos) return ActividadResultadosSchema.parse({ entregas: datos.entregas })
+  return ActividadFichaSchema.parse({
+    entregas: datos.entregas,
+    avisos: {
+      total: datos.total,
+      abiertos: datos.abiertos,
+      ultimo: datos.ultimo?.toISOString() ?? null,
+      atendido: datos.atendido?.toISOString() ?? null,
+    },
+  })
+}
+
+export async function actividadFicha(
+  prisma: PrismaService,
+  clienteId: string,
+  lunes: string,
+): Promise<SemanaFicha | null> {
+  const actividad = await actividadResultados(prisma, clienteId, LIMITE_FICHA, true)
+  if (!actividad?.avisos) return null
   const filas = await prisma.$queryRaw<Fila[]>`
     SELECT a.id, a."clienteId", a."fechaOriginal", a."fechaActual", a.estado::text,
            a.revision, s.version, s.prescripcion -> 'nombre' AS nombre, s."enviadoEn"
@@ -64,14 +89,6 @@ export async function actividadFicha(
   return {
     sesiones,
     total: sesiones.length,
-    actividad: ActividadFichaSchema.parse({
-      entregas: datos.entregas,
-      avisos: {
-        total: datos.total,
-        abiertos: datos.abiertos,
-        ultimo: datos.ultimo?.toISOString() ?? null,
-        atendido: datos.atendido?.toISOString() ?? null,
-      },
-    }),
+    actividad: { entregas: actividad.entregas, avisos: actividad.avisos },
   }
 }

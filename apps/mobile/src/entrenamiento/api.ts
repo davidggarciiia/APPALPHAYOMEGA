@@ -3,6 +3,9 @@ import {
   ListadoSesionesSchema,
   PREFERENCIA_INICIOS,
   PREFERENCIA_ACTIVIDAD,
+  PREFERENCIA_ENTREGAS,
+  ActividadResultadosSchema,
+  type ActividadResultados,
   SemanaFichaSchema,
   type SemanaFicha,
   SemanaPersonalSchema,
@@ -100,6 +103,12 @@ export type ApiEntrenamiento = {
   /** El plan que cubre la semana (su bloque, fases y notas), o null. */
   plan: (clienteId: string, semana: string) => Promise<PlanVigenteRespuesta>
   cambiarBloque: (planId: string, datos: CambiarBloque) => Promise<PlanVigente>
+  actividadResultados?: (
+    clienteId: string,
+    limite: number,
+    conAvisos: boolean,
+    signal?: AbortSignal,
+  ) => Promise<ActividadResultados | ListadoResultados>
   /** Las últimas sesiones enviadas, con su resultado. */
   resultados: (
     clienteId: string,
@@ -118,6 +127,11 @@ function rutaSemana(clienteId: string, semana: string) {
   return `/entrenamiento/clientes/${encodeURIComponent(clienteId)}/sesiones?semana=${encodeURIComponent(semana)}`
 }
 
+function rutaResultados(clienteId: string, limite: number) {
+  return `/entrenamiento/clientes/${encodeURIComponent(clienteId)}/resultados?limite=${limite}`
+}
+
+const respuestaActividad = ActividadResultadosSchema.or(ListadoResultadosSchema)
 export function crearApiEntrenamiento(pedir: PeticionAutenticada): ApiEntrenamiento {
   return {
     asignar: (clienteId: string, datos: AsignarPlan) =>
@@ -235,12 +249,13 @@ export function crearApiEntrenamiento(pedir: PeticionAutenticada): ApiEntrenamie
         method: "PATCH",
         body: JSON.stringify(CambiarBloqueSchema.parse(datos)),
       }),
+    actividadResultados: (clienteId, limite, conAvisos, signal) =>
+      pedir(rutaResultados(clienteId, limite), respuestaActividad, {
+        signal,
+        headers: { Prefer: conAvisos ? PREFERENCIA_ACTIVIDAD : PREFERENCIA_ENTREGAS },
+      }),
     resultados: (clienteId, limite = 20, signal) =>
-      pedir(
-        `/entrenamiento/clientes/${encodeURIComponent(clienteId)}/resultados?limite=${limite}`,
-        ListadoResultadosSchema,
-        { signal },
-      ),
+      pedir(rutaResultados(clienteId, limite), ListadoResultadosSchema, { signal }),
     comentar: (sesionId, datos) =>
       pedir(
         `/entrenamiento/sesiones/${encodeURIComponent(sesionId)}/comentarios`,

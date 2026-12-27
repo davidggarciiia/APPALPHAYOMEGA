@@ -13,7 +13,7 @@ import type {
 } from "@alpha-omega/shared"
 
 import { LIMITE_FICHA } from "@alpha-omega/shared"
-import { cambiosDeFicha } from "./actividad-ficha"
+import { cambiosDeFicha, cambiosDeResultados } from "./actividad-ficha"
 import type { ApiEntrenamiento } from "../../entrenamiento/api"
 import { lunesDeSemana, sumarDias } from "../../entrenamiento/fechas"
 import { semanaDelBloque } from "../../entrenamiento/plan/modelo"
@@ -115,14 +115,41 @@ export function useDatosFicha(
         const versionDelPerfil = versionFicha.current
         const versionDeMolestias = versionMolestias.current
         try {
-          let lectura: ReturnType<typeof cambiosDeFicha> | undefined
+          let semanaBreve: ListadoSesiones | undefined
+          let resultadosPrevios: ListadoResultados | undefined
+          let leerResultados = completa || destino === "sesiones" || destino === "progreso"
+          let leerMolestias = completa || destino === "sesiones" || destino === "molestias"
           const anterior = visibles.current
-          if (completa && api.semanaFicha && anterior && admiteResumen && !revisarTodo) {
-            const breve = await api.semanaFicha(clienteId, lunes, signal)
-            if (!vigente || signal.aborted || permisoRevocado.current) return
-            admiteResumen = breve.actividad !== undefined
-            lectura = cambiosDeFicha(anterior, breve)
-            if (lectura.igual && !lenta) {
+          if (anterior && admiteResumen && !revisarTodo) {
+            let igual = false
+            if (completa && api.semanaFicha) {
+              const breve = await api.semanaFicha(clienteId, lunes, signal)
+              if (!vigente || signal.aborted || permisoRevocado.current) return
+              admiteResumen = breve.actividad !== undefined
+              const cambios = cambiosDeFicha(anterior, breve)
+              semanaBreve = cambios.semana
+              leerResultados = cambios.resultados
+              leerMolestias = cambios.molestias
+              igual = cambios.igual
+            } else if (!completa && leerResultados && api.actividadResultados) {
+              const breve = await api.actividadResultados(
+                clienteId,
+                LIMITE_FICHA,
+                leerMolestias,
+                signal,
+              )
+              if (!vigente || signal.aborted || permisoRevocado.current) return
+              if ("resultados" in breve) {
+                resultadosPrevios = breve
+                admiteResumen = false
+              } else {
+                const cambios = cambiosDeResultados(anterior, breve, leerMolestias)
+                leerResultados = cambios.resultados
+                leerMolestias = cambios.molestias
+                igual = cambios.igual
+              }
+            }
+            if (igual && !lenta) {
               if (!falloLento) sincronizada()
               return
             }
@@ -138,17 +165,11 @@ export function useDatosFicha(
             consentimiento,
             visitas,
           ] = await Promise.allSettled([
-            completa ? (lectura?.semana ?? api.semana(clienteId, lunes, signal)) : undefined,
-            (completa && (lectura?.resultados ?? true)) ||
-            destino === "sesiones" ||
-            destino === "progreso"
-              ? api.resultados(clienteId, LIMITE_FICHA, signal)
+            completa ? (semanaBreve ?? api.semana(clienteId, lunes, signal)) : undefined,
+            leerResultados
+              ? (resultadosPrevios ?? api.resultados(clienteId, LIMITE_FICHA, signal))
               : undefined,
-            (completa && (lectura?.molestias ?? true)) ||
-            destino === "sesiones" ||
-            destino === "molestias"
-              ? api.molestias(clienteId, "todas", signal)
-              : undefined,
+            leerMolestias ? api.molestias(clienteId, "todas", signal) : undefined,
             lenta ? leerFicha() : undefined,
             completa && lenta ? api.plan(clienteId, lunes) : undefined,
             completa && lenta ? nutricion.vigente(clienteId) : undefined,
@@ -185,7 +206,7 @@ export function useDatosFicha(
               siguiente = (await api.plan(clienteId, sumarDias(lunes, 7))).plan
             } catch (causa) {
               if (causa instanceof ErrorDePermiso || causa instanceof ErrorDeSesion) {
-                if (vigente) sinAcceso(causa)
+                if (vigente && !signal.aborted) sinAcceso(causa)
                 return
               }
               falloSiguiente = causa

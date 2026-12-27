@@ -41,6 +41,8 @@ import {
   type SemanaPersonal,
   type SemanaFicha,
   PREFERENCIA_ACTIVIDAD,
+  PREFERENCIA_ENTREGAS,
+  type ActividadResultados,
   PREFERENCIA_INICIOS,
   type PlanAsignado,
   type SesionCliente,
@@ -220,12 +222,22 @@ export class EntrenamientoController {
 
   @Roles("cliente", "entrenador")
   @Get("clientes/:clienteId/resultados")
+  @Header("Cache-Control", "private, no-store")
   resultados(
     @Req() peticion: PeticionAutenticada,
     @Param("clienteId", new EntradaApiPipe(z.uuid())) clienteId: string,
     @Query(new EntradaApiPipe(ConsultarResultadosSchema)) consulta: ConsultarResultados,
-  ): Promise<ListadoResultados> {
-    return this.sesiones.resultados(this.actor(peticion), clienteId, consulta.limite)
+    @Headers("prefer") preferencia?: string,
+  ): Promise<ListadoResultados | ActividadResultados> {
+    const identidad = this.actor(peticion)
+    if (preferencia === PREFERENCIA_ENTREGAS || preferencia === PREFERENCIA_ACTIVIDAD)
+      return this.sesiones.actividadResultados(
+        identidad,
+        clienteId,
+        consulta.limite,
+        preferencia === PREFERENCIA_ACTIVIDAD,
+      )
+    return this.sesiones.resultados(identidad, clienteId, consulta.limite)
   }
 
   @Roles("cliente", "entrenador")

@@ -6,6 +6,7 @@ import {
   ListadoResultadosSchema,
   SemanaFichaSchema,
   PREFERENCIA_ACTIVIDAD,
+  PREFERENCIA_ENTREGAS,
   PlanAsignadoSchema,
 } from "@alpha-omega/shared"
 import { entornoEntrenamiento } from "./entrenamiento-ayuda.js"
@@ -83,6 +84,11 @@ describe("Ficha del cliente para el entrenador", () => {
       `/entrenamiento/clientes/${clienteId}/sesiones?semana=2026-09-14`
     const consultar = (rol = "entrenador", clienteId = ids.cliente) =>
       request(servidor).get(ruta(clienteId)).set(como(rol)).set("Prefer", PREFERENCIA_ACTIVIDAD)
+    const resultados = (preferencia: string, rol = "entrenador", clienteId = ids.cliente) =>
+      request(servidor)
+        .get(`/entrenamiento/clientes/${clienteId}/resultados?limite=1`)
+        .set(como(rol))
+        .set("Prefer", preferencia)
     const estado = async () => {
       const r = await consultar().expect(200)
       expect(r.headers["cache-control"]).toContain("no-store")
@@ -101,6 +107,11 @@ describe("Ficha del cliente para el entrenador", () => {
       }
       const datos = SemanaFichaSchema.parse(r.body)
       expect(datos.actividad?.entregas).toEqual([[sesionId, datos.sesiones[0]!.agenda.revision]])
+      const soloEntregas = await resultados(PREFERENCIA_ENTREGAS).expect(200)
+      expect(soloEntregas.headers["cache-control"]).toContain("no-store")
+      expect(soloEntregas.body).toEqual({ entregas: datos.actividad!.entregas })
+      const completa = await resultados(PREFERENCIA_ACTIVIDAD).expect(200)
+      expect(completa.body).toEqual(datos.actividad)
       return datos.actividad!.avisos
     }
     const antigua = await request(servidor).get(ruta()).set(como("entrenador")).expect(200)
@@ -108,6 +119,11 @@ describe("Ficha del cliente para el entrenador", () => {
     for (const rol of ["cliente", "otro", "nutricionista", "empleado"])
       await consultar(rol).expect(403)
     await consultar("entrenador", randomUUID()).expect(404)
+    for (const preferencia of [PREFERENCIA_ACTIVIDAD, PREFERENCIA_ENTREGAS]) {
+      await resultados(preferencia, "cliente").expect(403)
+      await resultados(preferencia, "nutricionista").expect(403)
+      await resultados(preferencia, "entrenador", randomUUID()).expect(404)
+    }
     const vacia = await consultar("entrenador", ids.otro).expect(200)
     expect(vacia.body.actividad.entregas).toEqual([])
     expect(await estado()).toEqual({ total: 0, abiertos: 0, ultimo: null, atendido: null })

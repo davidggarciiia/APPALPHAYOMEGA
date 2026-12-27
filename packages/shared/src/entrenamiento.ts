@@ -608,6 +608,7 @@ export type SemanaPersonal = z.infer<typeof SemanaPersonalSchema>
 
 /** Revisión de la actividad de una ficha ya abierta. Sin series, textos de avisos ni borradores. */
 export const PREFERENCIA_ACTIVIDAD = "actividad-ficha"
+export const PREFERENCIA_ENTREGAS = "solo-entregas"
 export const LIMITE_FICHA = 60
 export const ActividadFichaSchema = z.strictObject({
   entregas: z.array(z.tuple([z.uuid(), RevisionSchema])).max(LIMITE_FICHA),
@@ -621,6 +622,8 @@ export const ActividadFichaSchema = z.strictObject({
     .refine((d) => d.abiertos <= d.total),
 })
 export type ActividadFicha = z.infer<typeof ActividadFichaSchema>
+export const ActividadResultadosSchema = ActividadFichaSchema.partial({ avisos: true })
+export type ActividadResultados = z.infer<typeof ActividadResultadosSchema>
 export const SemanaFichaSchema = ListadoSesionesSchema.extend({
   actividad: ActividadFichaSchema.optional(),
 })
@@ -767,7 +770,7 @@ export type ApoyoRegistro = z.infer<typeof ApoyoRegistroSchema>
 
 /** Las últimas sesiones enviadas de un cliente, con su resultado, para su ficha. */
 export const ConsultarResultadosSchema = z.strictObject({
-  limite: z.coerce.number().int().min(1).max(60).default(20),
+  limite: z.coerce.number().int().min(1).max(LIMITE_FICHA).default(20),
 })
 export type ConsultarResultados = z.infer<typeof ConsultarResultadosSchema>
 export const ListadoResultadosSchema = z.strictObject({

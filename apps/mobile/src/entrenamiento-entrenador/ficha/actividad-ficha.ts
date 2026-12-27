@@ -1,4 +1,9 @@
-import type { ActividadFicha, ListadoSesiones, SemanaFicha } from "@alpha-omega/shared"
+import type {
+  ActividadFicha,
+  ActividadResultados,
+  ListadoSesiones,
+  SemanaFicha,
+} from "@alpha-omega/shared"
 import type { DatosFicha } from "./use-datos-ficha"
 
 type Lectura = {
@@ -31,10 +36,21 @@ function mismosAvisos(datos: DatosFicha, avisos: ActividadFicha["avisos"]): bool
   return abiertos === avisos.abiertos && ultimo === avisos.ultimo && atendido === avisos.atendido
 }
 
+export function cambiosDeResultados(
+  datos: DatosFicha,
+  actividad: ActividadResultados,
+  conAvisos: boolean,
+): Omit<Lectura, "semana"> {
+  const resultados = !mismosResultados(datos, actividad.entregas)
+  const molestias = conAvisos && (!actividad.avisos || !mismosAvisos(datos, actividad.avisos))
+  return { resultados, molestias, igual: !resultados && !molestias }
+}
+
 /** Comparar con lo que se mostró evita perder una entrega entre lecturas concurrentes. */
 export function cambiosDeFicha(datos: DatosFicha, { actividad, ...semana }: SemanaFicha): Lectura {
-  const resultados = !actividad || !mismosResultados(datos, actividad.entregas)
-  const molestias = !actividad || !mismosAvisos(datos, actividad.avisos)
+  const { resultados, molestias } = actividad
+    ? cambiosDeResultados(datos, actividad, true)
+    : { resultados: true, molestias: true }
   const igual = !resultados && !molestias && JSON.stringify(semana) === JSON.stringify(datos.semana)
   return { semana, igual, resultados, molestias }
 }

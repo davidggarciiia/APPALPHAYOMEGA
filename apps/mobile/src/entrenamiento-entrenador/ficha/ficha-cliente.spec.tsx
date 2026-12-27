@@ -562,6 +562,64 @@ describe("actividad de una ficha abierta", () => {
     total: 0,
     actividad: { entregas: ids.map((id) => [id, 0]), avisos: sinAvisos },
   })
+
+  it.each(["progreso", "sesiones"] as const)(
+    "en %s solo recarga la sección que cambió",
+    async (destino) => {
+      const datos = fuentes()
+      const conAvisos = destino === "sesiones"
+      const respuesta = (id: string) => ({
+        entregas: [[id, 0]],
+        ...(conAvisos && { avisos: sinAvisos }),
+      })
+      datos.api.resultados.mockResolvedValue({ resultados: [resultado("A")] })
+      const actividadResultados = jest.fn().mockResolvedValue(respuesta("A"))
+      Object.assign(datos.api, { actividadResultados })
+      const props = datos as unknown as FuentesFicha
+      const { result } = await renderHook(() => useDatosFicha(props, destino))
+      const anteriores = result.current.datos?.resultados
+      await pasar(20_000)
+      expect(actividadResultados).toHaveBeenCalledTimes(2)
+      expect(actividadResultados).toHaveBeenCalledWith(clienteId, 60, conAvisos, expect.anything())
+      expect(datos.api.resultados).toHaveBeenCalledTimes(1)
+      expect(datos.api.molestias).toHaveBeenCalledTimes(conAvisos ? 1 : 0)
+      expect(result.current.datos?.resultados).toBe(anteriores)
+      expect(datos.api.semana).not.toHaveBeenCalled()
+      datos.api.resultados.mockResolvedValue({ resultados: [resultado("B")] })
+      actividadResultados.mockResolvedValue(respuesta("B"))
+      await pasar(10_000)
+      expect(datos.api.resultados).toHaveBeenCalledTimes(2)
+      expect(result.current.datos?.resultados[0]?.agenda.id).toBe("B")
+      expect(datos.api.molestias).toHaveBeenCalledTimes(conAvisos ? 1 : 0)
+      if (conAvisos) {
+        actividadResultados.mockResolvedValue({
+          ...respuesta("B"),
+          avisos: { total: 1, abiertos: 1, ultimo: molestia.creadaEn, atendido: null },
+        })
+        datos.api.molestias.mockResolvedValue({ molestias: [molestia], total: 1 })
+        await pasar(20_000)
+        expect(result.current.datos?.molestias).toEqual([molestia])
+        expect(datos.api.molestias).toHaveBeenCalledTimes(2)
+        expect(datos.api.resultados).toHaveBeenCalledTimes(2)
+      }
+    },
+  )
+
+  it("aprovecha los resultados enviados por el servidor anterior en la misma petición", async () => {
+    const datos = fuentes()
+    const actividadResultados = jest.fn().mockResolvedValue({ resultados: [resultado("B")] })
+    Object.assign(datos.api, { actividadResultados })
+    const props = datos as unknown as FuentesFicha
+    const { result } = await renderHook(() => useDatosFicha(props, "sesiones"))
+    await pasar(10_000)
+    expect(result.current.datos?.resultados[0]?.agenda.id).toBe("B")
+    expect(datos.api.resultados).toHaveBeenCalledTimes(1)
+    expect(datos.api.molestias).toHaveBeenCalledTimes(2)
+    await pasar(10_000)
+    expect(actividadResultados).toHaveBeenCalledTimes(1)
+    expect(datos.api.resultados).toHaveBeenCalledTimes(2)
+  })
+
   it("omite el historial idéntico y solicita solo la sección que cambió", async () => {
     const datos = fuentes()
     const semanaFicha = jest.fn().mockResolvedValue(reciente(["A"]))

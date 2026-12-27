@@ -166,3 +166,19 @@ it("consulta la actividad de la ficha con autenticación y permite interrumpir u
   await expect(api.molestias("persona", "todas", c.signal)).rejects.toThrow("cancelada")
   expect(fetchMock).toHaveBeenCalledTimes(2)
 })
+
+it("en Progreso omite los avisos y en Sesiones admite la respuesta completa de una API anterior", async () => {
+  const breves = { entregas: [] }
+  const anterior = { resultados: [] }
+  fetchMock
+    .mockResolvedValueOnce(new Response(JSON.stringify(breves)))
+    .mockResolvedValueOnce(new Response(JSON.stringify(anterior)))
+  await expect(api.actividadResultados!("cliente/uno", 60, false)).resolves.toEqual(breves)
+  await expect(api.actividadResultados!("cliente/uno", 60, true)).resolves.toEqual(anterior)
+  for (const [i, [url, opciones]] of fetchMock.mock.calls.entries()) {
+    expect(String(url)).toContain("/cliente%2Funo/resultados?limite=60")
+    expect(new Headers(opciones?.headers).get("Prefer")).toBe(
+      i === 0 ? "solo-entregas" : "actividad-ficha",
+    )
+  }
+})
