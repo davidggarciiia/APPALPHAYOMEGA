@@ -86,7 +86,7 @@ export type ApiEvolucionAvisos = {
     periodo?: ConsultarEvolucion,
     signal?: AbortSignal,
   ) => Promise<Evolucion>
-  avisos: (clienteId: string) => Promise<ListadoAvisosSeguimiento>
+  avisos: (clienteId: string, signal?: AbortSignal) => Promise<ListadoAvisosSeguimiento>
   leerAvisos: (clienteId: string, avisoIds: string[]) => Promise<ListadoAvisosSeguimiento>
 }
 
@@ -154,7 +154,8 @@ export function crearApiValoraciones(
         { signal },
       )
     },
-    avisos: (clienteId) => pedir(`${base(clienteId)}/avisos`, ListadoAvisosSeguimientoSchema),
+    avisos: (clienteId, signal) =>
+      pedir(`${base(clienteId)}/avisos`, ListadoAvisosSeguimientoSchema, { signal }),
     leerAvisos: (clienteId, avisoIds) =>
       pedir(`${base(clienteId)}/avisos/leidos`, ListadoAvisosSeguimientoSchema, {
         method: "POST",

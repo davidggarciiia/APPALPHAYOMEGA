@@ -2,7 +2,7 @@ import type { AvisoReserva, NovedadEntrenamiento } from "@alpha-omega/shared"
 import type { ApiEntrenamiento } from "../entrenamiento/api"
 import type { PeticionAutenticada } from "../lib/peticion-autenticada"
 import type { ApiEvolucionAvisos } from "../seguimiento/valoraciones-api"
-import type { BuzonCliente } from "./cargar"
+import { comprobarDestinatario, type BuzonCliente } from "./cargar"
 import { consultarAvisosReserva, leerAvisoReserva } from "./reservas"
 
 /** El contador incluye páginas anteriores. Solo se piden si quedan lecturas
@@ -34,12 +34,21 @@ export async function marcarLeidas(
   clientes: BuzonCliente[],
   pedir: PeticionAutenticada,
   api: Pick<ApiEntrenamiento, "novedades" | "leerNovedades">,
-  seguimiento: Pick<ApiEvolucionAvisos, "leerAvisos">,
+  seguimiento: Pick<ApiEvolucionAvisos, "avisos" | "leerAvisos">,
   signal: AbortSignal,
 ): Promise<void> {
   for (const cliente of clientes) {
     if (signal.aborted) return
-    const avisoIds = cliente.seguimiento.avisos
+    // Un resumen puede empezar por una foto ya leída y ocultar otras pendientes.
+    // Ampliar solo ese canal cuando la muestra no contenga todos los avisos activos.
+    const muestra = cliente.seguimiento
+    const incluirAnteriores =
+      (muestra.total ?? 0) > muestra.avisos.length &&
+      muestra.sinLeer > muestra.avisos.filter((a) => a.vigente && !a.leidoEn).length
+    const fotos = incluirAnteriores ? await seguimiento.avisos(cliente.id, signal) : muestra
+    comprobarDestinatario(cliente.id, fotos.avisos)
+    if (signal.aborted) return
+    const avisoIds = fotos.avisos
       .filter((aviso) => aviso.vigente && aviso.leidoEn === null)
       .map((aviso) => aviso.id)
     for (let i = 0; i < avisoIds.length; i += 50) {
@@ -51,7 +60,7 @@ export async function marcarLeidas(
       cliente.id,
       cliente.entrenamiento.novedades,
       cliente.entrenamiento,
-      async (desde) => (await api.novedades(cliente.id, desde)).novedades,
+      async (desde) => (await api.novedades(cliente.id, desde, signal)).novedades,
       signal,
     )
     const porSesion = new Map<string, string[]>()

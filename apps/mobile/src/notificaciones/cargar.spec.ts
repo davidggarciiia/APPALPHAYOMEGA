@@ -52,8 +52,8 @@ it("el cliente consulta solo sus avisos sin enumerar otras cuentas", async () =>
     seguimiento,
   )
   expect(listarUsuarios).not.toHaveBeenCalled()
-  expect(entrenamiento.novedades).toHaveBeenCalledWith("cliente", 0)
-  expect(seguimiento.avisos).toHaveBeenCalledWith("cliente")
+  expect(entrenamiento.novedades).toHaveBeenCalledWith("cliente", 0, undefined)
+  expect(seguimiento.avisos).toHaveBeenCalledWith("cliente", undefined)
   expect(buzones[0]).toMatchObject({ id: "cliente", nombre: "Lucía Pérez" })
 })
 
@@ -76,14 +76,18 @@ it("el entrenador incluye clientes posteriores a la primera página y sus nombre
     entrenamiento,
     seguimiento,
   )
-  expect(listarUsuarios).toHaveBeenLastCalledWith(pedir, {
-    rol: "cliente",
-    limite: 100,
-    desde: 100,
-  })
+  expect(listarUsuarios).toHaveBeenLastCalledWith(
+    pedir,
+    {
+      rol: "cliente",
+      limite: 100,
+      desde: 100,
+    },
+    undefined,
+  )
   expect(buzones).toHaveLength(101)
   expect(buzones[100]).toMatchObject({ id: "100", nombre: "Lucía Pérez 100" })
-  expect(entrenamiento.novedades).toHaveBeenCalledWith("100", 0)
+  expect(entrenamiento.novedades).toHaveBeenCalledWith("100", 0, undefined)
   expect(
     buzones.reduce((total, b) => total + b.entrenamiento.sinLeer + b.seguimiento.sinLeer, 0),
   ).toBe(303)
@@ -151,11 +155,15 @@ it("el entrenador no consulta a los clientes dados de baja pero sigue paginando 
     api,
     avisos,
   )
-  expect(listarUsuarios).toHaveBeenLastCalledWith(pedir, {
-    rol: "cliente",
-    limite: 100,
-    desde: 100,
-  })
+  expect(listarUsuarios).toHaveBeenLastCalledWith(
+    pedir,
+    {
+      rol: "cliente",
+      limite: 100,
+      desde: 100,
+    },
+    undefined,
+  )
   expect(buzones).toHaveLength(51)
   expect(buzones.every((buzon) => Number(buzon.id) % 2 === 1)).toBe(true)
   expect(api.novedades).toHaveBeenCalledTimes(51)
@@ -230,3 +238,49 @@ it.each(["nutricionista", "empleado"] as const)("no pide notificaciones del %s",
   ).toEqual([])
   expect(peticion).not.toHaveBeenCalled()
 })
+
+it("prefiere el resumen por cursor y rechaza mezclarlo con otro formato en mitad de la carga", async () => {
+  const signal = new AbortController().signal
+  const peticion = jest
+    .fn()
+    .mockResolvedValueOnce({ resumen: true, clientes: [{ id: "1" }], siguiente: "1" })
+    .mockResolvedValueOnce({ clientes: [{ id: "2" }], siguiente: null })
+  await expect(
+    cargarNotificaciones(entrenador, peticion, entrenamiento, seguimiento, signal),
+  ).rejects.toThrow()
+  expect(peticion).toHaveBeenCalledTimes(2)
+  expect(peticion.mock.calls.map((c) => c[2])).toEqual(
+    Array(2).fill({ signal, headers: { Prefer: "resumen-avisos" } }),
+  )
+  expect(listarUsuarios).not.toHaveBeenCalled()
+})
+
+it("propaga la cancelación al entrenamiento y al seguimiento del propio cliente", async () => {
+  const signal = new AbortController().signal
+  const propia = { id: "cliente", rol: "cliente" } as UsuarioPublico
+  await cargarNotificaciones(propia, pedir, entrenamiento, seguimiento, signal)
+  expect(entrenamiento.novedades).toHaveBeenCalledWith(propia.id, 0, signal)
+  expect(seguimiento.avisos).toHaveBeenCalledWith(propia.id, signal)
+})
+
+it.each(["entrenamiento", "seguimiento"])(
+  "no presenta avisos de %s de una cuenta distinta",
+  async (canal) => {
+    const api = {
+      novedades: jest.fn().mockResolvedValue({
+        novedades: canal === "entrenamiento" ? [{ clienteId: "otro" }] : [],
+        total: 1,
+        sinLeer: 1,
+      }),
+    }
+    const avisos = {
+      avisos: jest.fn().mockResolvedValue({
+        avisos: canal === "seguimiento" ? [{ clienteId: "otro" }] : [],
+        sinLeer: 1,
+      }),
+    }
+    await expect(
+      cargarNotificaciones({ rol: "cliente", id: "cliente" } as UsuarioPublico, pedir, api, avisos),
+    ).rejects.toThrow()
+  },
+)

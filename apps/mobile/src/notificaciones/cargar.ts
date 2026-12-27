@@ -1,6 +1,8 @@
 import {
   ContadorNotificacionesSchema,
   PaginaNotificacionesEntrenadorSchema,
+  PaginaResumenAvisosSchema,
+  PREFERENCIA_RESUMEN_AVISOS,
   type ListadoAvisosReserva,
   type ListadoAvisosSeguimiento,
   type ListadoNovedades,
@@ -8,7 +10,7 @@ import {
 } from "@alpha-omega/shared"
 import type { ApiEntrenamiento } from "../entrenamiento/api"
 import { listarUsuarios } from "../lib/api"
-import { ErrorDeRed, ErrorDelServidor } from "../lib/http"
+import { ErrorDePermiso, ErrorDeRed, ErrorDelServidor } from "../lib/http"
 import { consultarAvisosReserva } from "./reservas"
 import type { PeticionAutenticada } from "../lib/peticion-autenticada"
 import type { ApiEvolucionAvisos } from "../seguimiento/valoraciones-api"
@@ -17,7 +19,7 @@ export type BuzonCliente = {
   id: string
   nombre: string
   entrenamiento: ListadoNovedades
-  seguimiento: ListadoAvisosSeguimiento
+  seguimiento: ListadoAvisosSeguimiento & { total?: number }
   /** Ausente si la API es anterior a las reservas. null si la consulta falló. */
   reservas?: ListadoAvisosReserva | null
 }
@@ -34,6 +36,29 @@ export function contadoresEntrenamiento(listado: ListadoNovedades): {
 }
 
 const RUTA = "/notificaciones/entrenador"
+const Pagina = PaginaResumenAvisosSchema.or(PaginaNotificacionesEntrenadorSchema)
+
+export function comprobarDestinatario(
+  clienteId: string,
+  avisos: readonly { clienteId: string }[],
+): void {
+  if (avisos.some((a) => a.clienteId !== clienteId)) throw new ErrorDePermiso()
+}
+
+async function canalesDelCliente(
+  clienteId: string,
+  api: Pick<ApiEntrenamiento, "novedades">,
+  seguimiento: Pick<ApiEvolucionAvisos, "avisos">,
+  signal?: AbortSignal,
+) {
+  const [entrenamiento, fotos] = await Promise.all([
+    api.novedades(clienteId, 0, signal),
+    seguimiento.avisos(clienteId, signal),
+  ])
+  comprobarDestinatario(clienteId, entrenamiento.novedades)
+  comprobarDestinatario(clienteId, fotos.avisos)
+  return { entrenamiento, seguimiento: fotos }
+}
 
 /** Un 404 de la primera petición permite convivir con una API anterior.
  * No se eluden errores de permiso ni se mezclan páginas de dos versiones. */
@@ -55,11 +80,20 @@ async function porLotes(
 ): Promise<BuzonCliente[] | null> {
   const buzones: BuzonCliente[] = []
   const recibidos = new Set<string>()
+  let resumida: boolean | undefined
   let ruta = RUTA
   for (;;) {
     if (signal?.aborted) throw new Error("Consulta cancelada")
     try {
-      const pagina = await pedir(ruta, PaginaNotificacionesEntrenadorSchema, { signal })
+      const pagina = await pedir(ruta, Pagina, {
+        signal,
+        headers: { Prefer: PREFERENCIA_RESUMEN_AVISOS },
+      })
+      if (signal?.aborted) throw new Error("Consulta cancelada")
+      const formato = "resumen" in pagina
+      if (resumida !== undefined && resumida !== formato)
+        throw new Error("Formato de notificaciones distinto")
+      resumida = formato
       for (const cliente of pagina.clientes) {
         if (recibidos.has(cliente.id)) throw new Error("Página de notificaciones repetida")
         recibidos.add(cliente.id)
@@ -83,9 +117,8 @@ export async function cargarNotificaciones(
 ): Promise<BuzonCliente[]> {
   if (signal?.aborted) throw new Error("Consulta cancelada")
   if (usuario.rol === "cliente") {
-    const [entrenamiento, avisos, reservas] = await Promise.all([
-      api.novedades(usuario.id, 0),
-      seguimiento.avisos(usuario.id),
+    const [canales, reservas] = await Promise.all([
+      canalesDelCliente(usuario.id, api, seguimiento, signal),
       consultarAvisosReserva(pedir, usuario.id, 0, signal).catch((error: unknown) => {
         if (error instanceof ErrorDelServidor && error.codigo === 404) return undefined
         if (
@@ -100,8 +133,7 @@ export async function cargarNotificaciones(
       {
         id: usuario.id,
         nombre: [usuario.nombre, usuario.apellidos].filter(Boolean).join(" "),
-        entrenamiento,
-        seguimiento: avisos,
+        ...canales,
         reservas,
       },
     ]
@@ -115,11 +147,15 @@ export async function cargarNotificaciones(
   let recibidos = 0
   for (;;) {
     if (signal?.aborted) throw new Error("Consulta cancelada")
-    const pagina = await listarUsuarios(pedir, {
-      rol: "cliente",
-      limite: 100,
-      desde: recibidos,
-    })
+    const pagina = await listarUsuarios(
+      pedir,
+      {
+        rol: "cliente",
+        limite: 100,
+        desde: recibidos,
+      },
+      signal,
+    )
     // El avance se mide con lo recibido de la API, no con lo que queda tras filtrar.
     recibidos += pagina.usuarios.length
     clientes.push(
@@ -136,15 +172,11 @@ export async function cargarNotificaciones(
     buzones.push(
       ...(await Promise.all(
         clientes.slice(inicio, inicio + 4).map(async (cliente) => {
-          const [entrenamiento, avisos] = await Promise.all([
-            api.novedades(cliente.id, 0),
-            seguimiento.avisos(cliente.id),
-          ])
+          const canales = await canalesDelCliente(cliente.id, api, seguimiento, signal)
           return {
             id: cliente.id,
             nombre: [cliente.nombre, cliente.apellidos].filter(Boolean).join(" "),
-            entrenamiento,
-            seguimiento: avisos,
+            ...canales,
           }
         }),
       )),

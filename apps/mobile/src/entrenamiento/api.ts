@@ -126,7 +126,11 @@ export type ApiEntrenamiento = {
   comentarios: (sesionId: string) => Promise<ListadoComentarios>
   /** Compatibilidad histórica; el móvil ya no ofrece la revisión de sesiones. */
   revisar: (sesionId: string) => Promise<SesionEntrenador>
-  novedades: (clienteId: string, desplazamiento?: number) => Promise<ListadoNovedades>
+  novedades: (
+    clienteId: string,
+    desplazamiento?: number,
+    signal?: AbortSignal,
+  ) => Promise<ListadoNovedades>
   leerNovedades: (sesionId: string, datos: MarcarNovedadesLeidas) => Promise<NovedadesLeidas>
 }
 
@@ -289,10 +293,11 @@ export function crearApiEntrenamiento(pedir: PeticionAutenticada): ApiEntrenamie
           method: "PUT",
         },
       ),
-    novedades: (clienteId, desplazamiento = 0) =>
+    novedades: (clienteId, desplazamiento = 0, signal) =>
       pedir(
         `/entrenamiento/clientes/${encodeURIComponent(clienteId)}/novedades?limite=8&desplazamiento=${desplazamiento}`,
         ListadoNovedadesSchema,
+        { signal },
       ),
     leerNovedades: (sesionId, datos) =>
       pedir(

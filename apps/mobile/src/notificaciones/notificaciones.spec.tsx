@@ -565,7 +565,7 @@ it("marcar todo recupera páginas antiguas sin duplicar ids ni marcar revisiones
       novedadIds: ["aviso-0", "aviso-1", "aviso-2", "antigua"],
     }),
   )
-  expect(mockEntrenamiento.novedades).toHaveBeenCalledWith("cliente", 3)
+  expect(mockEntrenamiento.novedades).toHaveBeenCalledWith("cliente", 3, expect.any(AbortSignal))
   await screen.findByText("Todo al día")
   expect(pedir.mock.calls.map(([ruta]) => ruta)).toEqual(
     expect.arrayContaining(["/reservas/avisos/antigua/lectura"]),
@@ -766,3 +766,37 @@ it.each([
     expect(screen.getByRole("button", { name: "Notificaciones" })).toBeOnTheScreen()
   },
 )
+
+it("al marcar un resumen incluye fotos anteriores sin marcar como leídas las ya revisadas", async () => {
+  const muestra = { ...avisos.avisos[0]!, leidoEn: "2026-10-28T15:00:00Z" }
+  const anterior = { ...muestra, id: "pendiente", leidoEn: null }
+  const revisada = { ...anterior, id: "revisada", vigente: false }
+  const pagina = {
+    resumen: true,
+    clientes: [
+      {
+        id: "cliente",
+        nombre: "Lara García",
+        entrenamiento: { total: 0, sinLeer: 0, novedades: [] },
+        seguimiento: { total: 3, sinLeer: 1, avisos: [muestra] },
+      },
+    ],
+    siguiente: null,
+  }
+  const pedir = jest
+    .fn()
+    .mockResolvedValueOnce(pagina)
+    .mockResolvedValue({ resumen: true, clientes: [], siguiente: null })
+  mockRuta = "/notificaciones"
+  iniciarCon(pedir, "entrenador")
+  mockSeguimiento.avisos.mockResolvedValue({ avisos: [muestra, anterior, revisada], sinLeer: 1 })
+  await render(<Pantalla />)
+  const marcar = await screen.findByRole("button", { name: "Marcar todo como leído, 1 sin leer" })
+  expect(mockSeguimiento.avisos).not.toHaveBeenCalled()
+  await fireEvent.press(marcar)
+  await waitFor(() =>
+    expect(mockSeguimiento.leerAvisos).toHaveBeenCalledWith("cliente", ["pendiente"]),
+  )
+  expect(mockSeguimiento.avisos).toHaveBeenCalledTimes(1)
+  await screen.findByText("Todo al día")
+})
