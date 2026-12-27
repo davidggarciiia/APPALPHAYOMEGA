@@ -339,9 +339,17 @@ it("ofrece crear el plan de quien no tiene sesiones esta semana y conserva activ
   }
   expect(screen.getByText("Pendientes de activar · 1–1 de 9")).toBeOnTheScreen()
   await fireEvent.press(screen.getByRole("button", { name: "Siguientes pendientes de activar" }))
-  expect(cargarTrabajo).toHaveBeenLastCalledWith(pedir, 8)
+  expect(cargarTrabajo).toHaveBeenLastCalledWith(
+    pedir,
+    8,
+    expect.objectContaining({ aborted: false }),
+  )
   await fireEvent.press(screen.getByRole("button", { name: "Pendientes de activar anteriores" }))
-  expect(cargarTrabajo).toHaveBeenLastCalledWith(pedir, 0)
+  expect(cargarTrabajo).toHaveBeenLastCalledWith(
+    pedir,
+    0,
+    expect.objectContaining({ aborted: false }),
+  )
   expect(pedir).toHaveBeenCalledTimes(1)
 })
 
@@ -398,6 +406,21 @@ describe("cartera numerosa", () => {
     expect(screen.getAllByRole("button", { name: /^Ver ficha de/ })).toHaveLength(12)
   })
 
+  it("permite encontrar a alguien fuera del filtro sin borrar el nombre ni repetir consultas", async () => {
+    pedir.mockResolvedValue(resumen([...cartera.slice(0, 7), conMolestia, ...cartera.slice(8)]))
+    await render(vista())
+    await fireEvent.press(await screen.findByRole("button", { name: "Requieren atención · 1" }))
+    const campo = screen.getByLabelText("Buscar cliente por nombre")
+    await fireEvent.changeText(campo, "NUNEZ")
+    expect(screen.getByText("Hay un cliente fuera de este filtro")).toBeOnTheScreen()
+    await fireEvent.press(screen.getByRole("button", { name: "Ver en Todos" }))
+    expect(campo).toHaveDisplayValue("NUNEZ")
+    expect(screen.getByText("Ángela Núñez")).toBeOnTheScreen()
+    expect(screen.getByRole("button", { name: "Todos · 30" })).toBeSelected()
+    expect(pedir).toHaveBeenCalledTimes(1)
+    expect(cargarTrabajo).toHaveBeenCalledTimes(1)
+  })
+
   it("separa la falta de plan de los planes sin envíos", async () => {
     pedir.mockResolvedValue(
       resumen([
@@ -435,7 +458,7 @@ describe("cartera numerosa", () => {
     expect(atencion).toBeSelected()
     expect(screen.getAllByRole("button", { name: /^Ver ficha de/ })).toHaveLength(1)
     await fireEvent.changeText(screen.getByLabelText("Buscar cliente por nombre"), "Cliente 01")
-    expect(screen.getByText("Nadie coincide con la búsqueda")).toBeOnTheScreen()
+    expect(screen.getByText("Hay un cliente fuera de este filtro")).toBeOnTheScreen()
     await fireEvent.press(screen.getByRole("button", { name: "Todos · 30" }))
     expect(screen.getAllByRole("button", { name: /^Ver ficha de/ })).toHaveLength(1)
   })
@@ -732,6 +755,51 @@ it("si falla solo el agregado no inventa cifras semanales y conserva los pendien
   expect(screen.queryByRole("button", { name: /Crear plan/ })).toBeNull()
 })
 
+it("no vacía las altas mientras se actualizan ni permite dos recargas simultáneas", async () => {
+  const pendiente = { id: "p", nombre: "Paz", apellidos: null } as never
+  jest
+    .mocked(cargarTrabajo)
+    .mockResolvedValueOnce({ pendientes: { usuarios: [pendiente], total: 1 } })
+  await render(vista())
+  expect(await screen.findByRole("button", { name: "Activar a Paz" })).toBeOnTheScreen()
+  let resolver!: (datos: TrabajoEntrenador) => void
+  jest.mocked(cargarTrabajo).mockReturnValueOnce(
+    new Promise((fin) => {
+      resolver = fin
+    }),
+  )
+  const actualizar = screen.getByRole("button", { name: "Actualizar el resumen semanal" })
+  await fireEvent.press(actualizar)
+  expect(screen.getByRole("button", { name: "Activar a Paz" })).toBeOnTheScreen()
+  expect(actualizar).toBeDisabled()
+  await fireEvent.press(actualizar)
+  expect(cargarTrabajo).toHaveBeenCalledTimes(2)
+  await act(() => resolver(vacio))
+  expect(actualizar).toBeEnabled()
+  expect(screen.queryByRole("button", { name: "Activar a Paz" })).toBeNull()
+})
+
+it("el cambio de cuenta no muestra los clientes ni las altas de la anterior", async () => {
+  pedir.mockResolvedValue(resumen([cliente]))
+  const pendiente = { id: "p", nombre: "Paz", apellidos: null } as never
+  jest
+    .mocked(cargarTrabajo)
+    .mockResolvedValueOnce({ pendientes: { usuarios: [pendiente], total: 1 } })
+  await render(vista())
+  const señal = jest.mocked(cargarTrabajo).mock.calls[0]![2]!
+  expect(await screen.findByText("Ana López")).toBeOnTheScreen()
+  expect(screen.getByRole("button", { name: "Activar a Paz" })).toBeOnTheScreen()
+  const otra = jest.fn(() => new Promise<never>(() => undefined))
+  jest.mocked(cargarTrabajo).mockReturnValueOnce(new Promise(() => undefined))
+  await screen.rerender(<InicioEntrenador nombre="Luis" pedir={otra} abrir={abrir} />)
+  expect(señal.aborted).toBe(true)
+  expect(screen.queryByText("Ana López")).toBeNull()
+  expect(screen.queryByRole("button", { name: "Activar a Paz" })).toBeNull()
+  const ultima = jest.mocked(cargarTrabajo).mock.calls.at(-1)![2]!
+  await screen.unmount()
+  expect(ultima.aborted).toBe(true)
+})
+
 it("actualiza a mano sin vaciar lo que se ve y muestra que está ocupado", async () => {
   pedir.mockResolvedValue(resumen([cliente]))
   await render(vista())
@@ -883,7 +951,11 @@ describe("seguimiento desde la semana", () => {
     await fireEvent.press(
       await screen.findByRole("button", { name: "Siguientes pendientes de activar" }),
     )
-    expect(cargarTrabajo).toHaveBeenLastCalledWith(pedir, 0)
+    expect(cargarTrabajo).toHaveBeenLastCalledWith(
+      pedir,
+      0,
+      expect.objectContaining({ aborted: false }),
+    )
     expect(await screen.findByText("Pendientes de activar · 1–1 de 8")).toBeOnTheScreen()
   })
 })

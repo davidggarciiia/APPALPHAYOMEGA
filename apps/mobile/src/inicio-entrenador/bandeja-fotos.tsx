@@ -7,7 +7,7 @@ import { Aviso } from "../componentes/aviso"
 import { BotonSecundario } from "../componentes/botones"
 import { Esqueleto, GrupoEsqueletos } from "../componentes/esqueleto"
 import { FotoPortada } from "../componentes/foto-portada"
-import { Campo } from "../componentes/formulario"
+import { BuscadorClientes } from "./buscador-clientes"
 import { Icono } from "../componentes/iconos"
 import { Pulsable } from "../componentes/pulsable"
 import { hoyAgenda } from "../entrenamiento/fechas"
@@ -15,6 +15,7 @@ import type { PeticionAutenticada } from "../lib/peticion-autenticada"
 import { plazoDeFotos, fechaDeFoto } from "../seguimiento/estado-fotos"
 import { crearEstilos, espacio, marca, oscuro, radio, useTema } from "../tema"
 import { nombreCliente, normalizar } from "./actividad-semanal"
+import { useSubrayado } from "../componentes/subrayado"
 import { Actualizar } from "./actualizar"
 import { useBandejaFotos } from "./use-bandeja-fotos"
 
@@ -74,14 +75,20 @@ export function BandejaFotosEntrenador({
     )
     return {
       todos,
+      nombres: new Map(todos.map((c) => [c.clienteId, normalizar(nombreCliente(c))])),
       recibidas: todos.filter(tieneRecibidas),
       pendientes: todos.filter((c) => c.pendientes > 0),
     }
   }, [clientes, hoy])
   const terminos = normalizar(texto).split(/\s+/).filter(Boolean)
-  const visibles = grupos[filtro].filter((c) =>
-    terminos.every((t) => normalizar(nombreCliente(c)).includes(t)),
-  )
+  const coincide = (c: Cliente) => {
+    const nombre = grupos.nombres.get(c.clienteId) ?? ""
+    return terminos.every((t) => nombre.includes(t))
+  }
+  const visibles = terminos.length ? grupos[filtro].filter(coincide) : grupos[filtro]
+  const fueraDeFiltro =
+    filtro !== "todos" && !!terminos.length && !visibles.length && grupos.todos.some(coincide)
+  const subrayado = useSubrayado(clientes?.length ? filtro : null)
   const elegir = (valor: Filtro) => {
     filtrar(valor)
     ampliar(TRAMO)
@@ -143,7 +150,8 @@ export function BandejaFotosEntrenador({
             {(Object.keys(FILTROS) as Filtro[]).map((valor) => (
               <Pulsable
                 key={valor}
-                style={[s.filtro, valor === filtro && s.elegido]}
+                onLayout={(evento) => subrayado.medir(valor, evento)}
+                style={[s.filtro, valor === filtro && subrayado.estatico && s.elegido]}
                 accessibilityState={{ selected: valor === filtro }}
                 onPress={() => elegir(valor)}
               >
@@ -153,34 +161,31 @@ export function BandejaFotosEntrenador({
                 <Text style={[s.rotulo, valor === filtro && s.marcado]}>{FILTROS[valor]}</Text>
               </Pulsable>
             ))}
+            {subrayado.linea}
           </View>
-          <Campo
-            etiqueta="Buscar cliente"
-            soloPlaceholder
-            value={texto}
-            onChangeText={(t) => {
+          <BuscadorClientes
+            texto={texto}
+            cambiar={(t) => {
               buscar(t)
               ampliar(TRAMO)
             }}
-            autoCorrect={false}
-            autoCapitalize="none"
-            returnKeyType="search"
-            style={s.campo}
           />
           {!visibles.length ? (
             <View style={s.contenido}>
               <Text style={s.texto} accessibilityLiveRegion="polite">
-                {terminos.length
-                  ? "No hay coincidencias en esta vista."
-                  : filtro === "recibidas"
-                    ? "No quedan fotos por revisar."
-                    : "Nadie tiene fotos pendientes de enviar."}
+                {fueraDeFiltro
+                  ? "Hay coincidencias fuera de este filtro."
+                  : terminos.length
+                    ? "No hay coincidencias en esta vista."
+                    : filtro === "recibidas"
+                      ? "No quedan fotos por revisar."
+                      : "Nadie tiene fotos pendientes de enviar."}
               </Text>
               <BotonSecundario
-                texto="Mostrar todos"
+                texto={fueraDeFiltro ? "Ver en Todos" : "Mostrar todos"}
                 sinMargen
                 onPress={() => {
-                  buscar("")
+                  if (!fueraDeFiltro) buscar("")
                   elegir("todos")
                 }}
               />
@@ -296,7 +301,6 @@ const useEstilos = crearEstilos(({ tipo, tema }) =>
     numero: { ...tipo.reloj, color: tema.texto, textAlign: "center" },
     rotulo: { ...tipo.secundario, textAlign: "center", fontFamily: tema.fuenteSemi },
     marcado: { color: tema.acento },
-    campo: { marginTop: 4, minHeight: 46 },
     fila: {
       flexDirection: "row",
       alignItems: "center",

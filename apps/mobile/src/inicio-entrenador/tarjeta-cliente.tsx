@@ -1,7 +1,16 @@
+import { memo, useLayoutEffect, useRef } from "react"
+import Animated, {
+  useAnimatedStyle,
+  useSharedValue,
+  cancelAnimation,
+  withTiming,
+} from "react-native-reanimated"
 import type { Href } from "expo-router"
 import { Platform, StyleSheet, Text, View } from "react-native"
 import { ETIQUETA_DE_ZONA, type ResumenSemanal } from "@alpha-omega/shared"
 
+import { Aparicion } from "../componentes/aparicion"
+import { CURVA, useMovimientoReducido } from "../componentes/movimiento"
 import { Avance } from "../componentes/avance"
 import { BotonEnlace } from "../componentes/botones"
 import { Icono } from "../componentes/iconos"
@@ -51,7 +60,29 @@ export function adherencia(cliente: Cliente): string {
   return `${base} · ${porcentaje} %`
 }
 
-export function TarjetaCliente({
+function FlechaMarcas({ abierta }: { abierta: boolean }): React.JSX.Element {
+  const { tema } = useTema()
+  const reducido = useMovimientoReducido()
+  const previa = useRef(abierta)
+  const giro = useSharedValue(abierta ? -90 : 90)
+  useLayoutEffect(() => {
+    const destino = abierta ? -90 : 90
+    giro.value =
+      !reducido && previa.current !== abierta
+        ? withTiming(destino, { duration: 180, easing: CURVA.entrada })
+        : destino
+    previa.current = abierta
+    return () => cancelAnimation(giro)
+  }, [abierta, reducido, giro])
+  const estilo = useAnimatedStyle(() => ({ transform: [{ rotate: giro.value + "deg" }] }))
+  return (
+    <Animated.View style={estilo} aria-hidden>
+      <Icono nombre="adelante" color={tema.acento} tamano={16} />
+    </Animated.View>
+  )
+}
+
+export const TarjetaCliente = memo(function TarjetaCliente({
   fila,
   compacta,
   alternar,
@@ -60,7 +91,7 @@ export function TarjetaCliente({
 }: {
   fila: ActividadCliente
   compacta: boolean
-  alternar?: () => void
+  alternar?: (id: string) => void
   actual: boolean
   abrir: (ruta: Href) => void
 }): React.JSX.Element {
@@ -162,12 +193,10 @@ export function TarjetaCliente({
               style={[s.desplegar, !compacta && s.desplegada]}
               accessibilityLabel={`Marcas de ${nombre}`}
               accessibilityState={{ expanded: !compacta }}
-              onPress={alternar}
+              onPress={() => alternar(id)}
             >
               <Text style={s.planTexto}>Marcas</Text>
-              <View style={{ transform: [{ rotate: compacta ? "90deg" : "-90deg" }] }}>
-                <Icono nombre="adelante" color={tema.acento} tamano={16} />
-              </View>
+              <FlechaMarcas abierta={!compacta} />
             </Pulsable>
           )}
         </View>
@@ -210,69 +239,73 @@ export function TarjetaCliente({
           ))
         )}
         {compacta && descenso && <Text style={s.avisoTexto}>Descenso en {descenso.nombre}</Text>}
-        {ejercicios.map((ejercicio) => {
-          const serie = ejercicio.mejorSerie
-          const comparacion = comparacionLegible(ejercicio)
-          const textoSerie = serieLegible(ejercicio)
-          const texto = (
-            <View style={s.textos}>
-              <Text style={s.ejercicioNombre}>{ejercicio.nombre}</Text>
-              <Text style={s.serie}>{textoSerie}</Text>
-              {comparacion && <Text style={s.tenue}>{comparacion}</Text>}
-              {(ejercicio.estado || ejercicio.record) && (
-                <View style={s.estados}>
-                  {ejercicio.estado && (
-                    <Text style={[s.estado, ejercicio.estado === "Baja" && s.aviso]}>
-                      {ejercicio.estado}
-                    </Text>
+        {ejercicios.length > 0 && (
+          <Aparicion style={s.marcas}>
+            {ejercicios.map((ejercicio) => {
+              const serie = ejercicio.mejorSerie
+              const comparacion = comparacionLegible(ejercicio)
+              const textoSerie = serieLegible(ejercicio)
+              const texto = (
+                <View style={s.textos}>
+                  <Text style={s.ejercicioNombre}>{ejercicio.nombre}</Text>
+                  <Text style={s.serie}>{textoSerie}</Text>
+                  {comparacion && <Text style={s.tenue}>{comparacion}</Text>}
+                  {(ejercicio.estado || ejercicio.record) && (
+                    <View style={s.estados}>
+                      {ejercicio.estado && (
+                        <Text style={[s.estado, ejercicio.estado === "Baja" && s.aviso]}>
+                          {ejercicio.estado}
+                        </Text>
+                      )}
+                      {ejercicio.record && <Text style={s.estado}>Récord</Text>}
+                    </View>
                   )}
-                  {ejercicio.record && <Text style={s.estado}>Récord</Text>}
                 </View>
-              )}
-            </View>
-          )
-          if (!serie)
-            return (
-              <View key={ejercicio.ejercicioId} style={s.ejercicio}>
-                {texto}
-              </View>
-            )
-          const fecha = fechaLegible(serie.fecha)
-          return (
-            <Pulsable
-              key={ejercicio.ejercicioId}
-              style={s.ejercicio}
-              accessibilityHint={`Abre la sesión de ${nombre}`}
-              accessibilityLabel={
-                Platform.OS === "web"
-                  ? undefined
-                  : [
-                      `Abrir sesión de ${nombre}`,
-                      ejercicio.nombre,
-                      textoSerie,
-                      comparacion,
-                      ejercicio.estado,
-                      ejercicio.record ? "Récord" : null,
-                      fecha,
-                    ]
-                      .filter(Boolean)
-                      .join(". ")
-              }
-              onPress={() =>
-                abrir({
-                  pathname: "/entrenamiento/[id]",
-                  params: { id: serie.sesionId, nombre, marca: ejercicio.ejercicioId },
-                })
-              }
-            >
-              {texto}
-              <View style={s.enlaceSerie}>
-                <Text style={s.fecha}>{fecha}</Text>
-                <Icono nombre="adelante" tamano={18} color={tema.textoTenue} />
-              </View>
-            </Pulsable>
-          )
-        })}
+              )
+              if (!serie)
+                return (
+                  <View key={ejercicio.ejercicioId} style={s.ejercicio}>
+                    {texto}
+                  </View>
+                )
+              const fecha = fechaLegible(serie.fecha)
+              return (
+                <Pulsable
+                  key={ejercicio.ejercicioId}
+                  style={s.ejercicio}
+                  accessibilityHint={`Abre la sesión de ${nombre}`}
+                  accessibilityLabel={
+                    Platform.OS === "web"
+                      ? undefined
+                      : [
+                          `Abrir sesión de ${nombre}`,
+                          ejercicio.nombre,
+                          textoSerie,
+                          comparacion,
+                          ejercicio.estado,
+                          ejercicio.record ? "Récord" : null,
+                          fecha,
+                        ]
+                          .filter(Boolean)
+                          .join(". ")
+                  }
+                  onPress={() =>
+                    abrir({
+                      pathname: "/entrenamiento/[id]",
+                      params: { id: serie.sesionId, nombre, marca: ejercicio.ejercicioId },
+                    })
+                  }
+                >
+                  {texto}
+                  <View style={s.enlaceSerie}>
+                    <Text style={s.fecha}>{fecha}</Text>
+                    <Icono nombre="adelante" tamano={18} color={tema.textoTenue} />
+                  </View>
+                </Pulsable>
+              )
+            })}
+          </Aparicion>
+        )}
       </View>
       {soloPlan ? (
         <Pulsable
@@ -341,7 +374,7 @@ export function TarjetaCliente({
       )}
     </View>
   )
-}
+})
 
 const useEstilos = crearEstilos(({ tema, tipo }) =>
   StyleSheet.create({
@@ -396,6 +429,7 @@ const useEstilos = crearEstilos(({ tema, tipo }) =>
       backgroundColor: tema.acentoSuave,
     },
     planTexto: { ...tipo.secundario, fontFamily: tema.fuenteBoton, color: tema.acento },
+    marcas: { gap: espacio[12] },
     contenido: { borderRadius: radio.campo, paddingVertical: 10, gap: espacio[12] },
     fila: { flexDirection: "row", alignItems: "center", gap: espacio[8], flexWrap: "wrap" },
     accesoFicha: {

@@ -1,5 +1,6 @@
 import { ActivityIndicator, StyleSheet, View } from "react-native"
 import Svg, { Path } from "react-native-svg"
+import { useMovimientoReducido } from "../componentes/movimiento"
 import { Pulsable } from "../componentes/pulsable"
 import { alto, crearEstilos, marca, useTema } from "../tema"
 
@@ -15,6 +16,7 @@ export function Actualizar({
   sobreFoto?: boolean
 }): React.JSX.Element {
   const s = useEstilos()
+  const reducido = useMovimientoReducido()
   const { tema } = useTema()
   return (
     <Pulsable
@@ -24,7 +26,7 @@ export function Actualizar({
       disabled={ocupado}
       onPress={actualizar}
     >
-      {ocupado ? (
+      {ocupado && !reducido ? (
         <ActivityIndicator size="small" color={sobreFoto ? marca.luz : tema.acento} />
       ) : (
         <View aria-hidden>
@@ -32,7 +34,15 @@ export function Actualizar({
             <Path
               d="M20 5v6h-6M20 11a8 8 0 1 0-1.6 6"
               fill="none"
-              stroke={sobreFoto ? marca.marfil : tema.texto}
+              stroke={
+                ocupado
+                  ? sobreFoto
+                    ? marca.luz
+                    : tema.acento
+                  : sobreFoto
+                    ? marca.marfil
+                    : tema.texto
+              }
               strokeWidth={2}
               strokeLinecap="round"
               strokeLinejoin="round"

@@ -78,6 +78,7 @@ export async function guardarPerfil(
 export async function listarUsuarios(
   peticion: PeticionAutenticada,
   filtros: FiltrosDeListado,
+  signal?: AbortSignal,
 ): Promise<ListadoUsuarios> {
   const consulta = new URLSearchParams()
 
@@ -87,7 +88,11 @@ export async function listarUsuarios(
   consulta.set("limite", String(filtros.limite))
   consulta.set("desde", String(filtros.desde))
 
-  return peticion(`/usuarios?${consulta.toString()}`, ListadoUsuariosSchema, {})
+  return peticion(
+    `/usuarios?${consulta.toString()}`,
+    ListadoUsuariosSchema,
+    signal ? { signal } : {},
+  )
 }
 
 /** Da de alta a alguien. Es la unica via por la que nace una cuenta. */

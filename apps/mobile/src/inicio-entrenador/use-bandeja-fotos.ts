@@ -12,7 +12,11 @@ export function useBandejaFotos(pedir: PeticionAutenticada): {
   cargando: boolean
   actualizar: () => void
 } {
-  const [clientes, guardar] = useState<BandejaFotos["clientes"] | null>(null)
+  const [lectura, guardar] = useState<{
+    pedir: PeticionAutenticada
+    clientes: BandejaFotos["clientes"]
+  } | null>(null)
+  const clientes = lectura?.pedir === pedir ? lectura.clientes : null
   const [falta, informar] = useState<Falta | null>(null)
   const [cargando, ocupar] = useState(true)
   const [intento, cambiar] = useState(0)
@@ -34,7 +38,7 @@ export function useBandejaFotos(pedir: PeticionAutenticada): {
           const datos = await pedir("/seguimiento/bandeja-fotos", BandejaFotosSchema, {
             signal: actual.signal,
           })
-          if (!actual.signal.aborted) guardar(datos.clientes)
+          if (!actual.signal.aborted) guardar({ pedir, clientes: datos.clientes })
         } catch (causa) {
           if (actual.signal.aborted) return
           guardar(null)

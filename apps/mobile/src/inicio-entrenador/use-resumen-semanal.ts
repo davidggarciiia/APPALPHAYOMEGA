@@ -26,7 +26,11 @@ export function useResumenSemanal(
   /** Vuelve a pedir el resumen ya, sin vaciar lo que se ve. */
   refrescar: () => void
 } {
-  const [datos, setDatos] = useState<ResumenSemanal | null>(null)
+  const [lectura, setLectura] = useState<{
+    pedir: PeticionAutenticada
+    datos: ResumenSemanal
+  } | null>(null)
+  const datos = lectura?.pedir === pedir ? lectura.datos : null
   const [error, setError] = useState<Falta | null>(null)
   const [intento, setIntento] = useState(0)
   const [actualizando, setActualizando] = useState(false)
@@ -56,7 +60,7 @@ export function useResumenSemanal(
             { signal: actual.signal },
           )
           if (vigente && !actual.signal.aborted) {
-            setDatos(resumen)
+            setLectura({ pedir, datos: resumen })
             setError(null)
           }
         } catch (causa: unknown) {
@@ -64,7 +68,7 @@ export function useResumenSemanal(
             const falta = faltaDe(causa, "No se pudo cargar el resumen semanal.")
             setError(falta)
             continuar = falta.reintentable
-            if (!continuar) setDatos(null)
+            if (!continuar) setLectura(null)
           }
         } finally {
           if (consulta === actual) {

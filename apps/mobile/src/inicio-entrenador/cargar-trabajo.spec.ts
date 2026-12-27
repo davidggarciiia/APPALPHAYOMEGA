@@ -20,14 +20,19 @@ beforeEach(() => {
 })
 
 it("pide una sola página de pendientes y acota incluso una respuesta sobredimensionada", async () => {
-  const datos = await cargarTrabajo(pedir as never, 8)
+  const { signal } = new AbortController()
+  const datos = await cargarTrabajo(pedir as never, 8, signal)
   expect(listarUsuarios).toHaveBeenCalledTimes(1)
-  expect(listarUsuarios).toHaveBeenCalledWith(pedir, {
-    rol: "cliente",
-    estado: "pendiente",
-    limite: 8,
-    desde: 8,
-  })
+  expect(listarUsuarios).toHaveBeenCalledWith(
+    pedir,
+    {
+      rol: "cliente",
+      estado: "pendiente",
+      limite: 8,
+      desde: 8,
+    },
+    signal,
+  )
   expect(datos.pendientes.usuarios).toHaveLength(8)
   expect(datos.pendientes.total).toBe(50)
   expect(pedir).not.toHaveBeenCalled()

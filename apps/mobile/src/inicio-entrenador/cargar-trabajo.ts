@@ -19,13 +19,18 @@ export type TrabajoEntrenador = {
 export async function cargarTrabajo(
   pedir: PeticionAutenticada,
   desdePendientes: number,
+  signal?: AbortSignal,
 ): Promise<TrabajoEntrenador> {
-  const pendientes = await listarUsuarios(pedir, {
-    rol: "cliente",
-    estado: "pendiente",
-    limite: ACTIVACIONES_POR_PAGINA,
-    desde: desdePendientes,
-  })
+  const pendientes = await listarUsuarios(
+    pedir,
+    {
+      rol: "cliente",
+      estado: "pendiente",
+      limite: ACTIVACIONES_POR_PAGINA,
+      desde: desdePendientes,
+    },
+    signal,
+  )
   return {
     pendientes: { ...pendientes, usuarios: pendientes.usuarios.slice(0, ACTIVACIONES_POR_PAGINA) },
   }

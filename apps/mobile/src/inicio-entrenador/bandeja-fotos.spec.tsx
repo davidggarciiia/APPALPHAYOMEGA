@@ -80,6 +80,19 @@ it("da prioridad a lo recibido, busca por apellidos y abre al cliente correcto s
   )
 })
 
+it("recupera un nombre fuera del filtro sin perder la búsqueda ni solicitar más datos", async () => {
+  await render(vista())
+  await fireEvent.press(await screen.findByRole("button", { name: /Por revisar/ }))
+  const campo = screen.getByLabelText("Buscar cliente")
+  await fireEvent.changeText(campo, "martin julian")
+  expect(screen.queryByText("Julián Martín")).toBeNull()
+  await fireEvent.press(screen.getByRole("button", { name: "Ver en Todos" }))
+  expect(campo).toHaveDisplayValue("martin julian")
+  expect(screen.getByText("Julián Martín")).toBeOnTheScreen()
+  expect(screen.queryByText("Zoe Ruiz")).toBeNull()
+  expect(pedir).toHaveBeenCalledTimes(1)
+})
+
 it("limpia filtros sin pedir otra página y permite empezar con una cartera vacía", async () => {
   const inicio = await render(vista())
   await screen.findByText("Ana Ruiz")
