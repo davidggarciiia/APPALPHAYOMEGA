@@ -359,7 +359,7 @@ const useEstilos = crearEstilos(({ tipo, tema }) =>
     filaBaja: { backgroundColor: tema.acentoSuave },
     seleccionada: { borderWidth: 1, borderColor: tema.acento, padding: espacio[8] - 1 },
     delta: { ...tipo.secundario, ...tipo.cifras, color: tema.acento, fontSize: 12 },
-    omitida: { opacity: 0.5 },
+    omitida: { backgroundColor: tema.superficie },
     aviso: { color: tema.aviso },
     notas: { gap: espacio[8] },
     texto: { ...tipo.cuerpo, color: tema.texto },

@@ -1,8 +1,7 @@
-import { useEffect, useRef, useState } from "react"
+import { useLayoutEffect, useRef, useState } from "react"
 import { StyleSheet, Text, TextInput, View } from "react-native"
 import {
   ETIQUETA_DE_SINTOMA,
-  ETIQUETA_DE_ZONA,
   type Molestia,
   type ResultadoEntrenamiento,
 } from "@alpha-omega/shared"
@@ -18,16 +17,28 @@ import { espacio, radio, crearEstilos, useTema } from "../../tema"
 import { senalesDeVolumen } from "../ficha-modelo"
 
 const NIVEL = { verde: "verde", ambar: "ámbar", rojo: "roja" } as const
+const ZONA: Record<Molestia["zona"], string> = {
+  hombro: "el hombro",
+  codo: "el codo",
+  muneca: "la muñeca",
+  lumbar: "la zona lumbar",
+  otra: "otra zona",
+}
 const COLOR = { verde: "exito", ambar: "aviso", rojo: "error" } as const
 
 /** «Molestia ámbar en el hombro» y su detalle, como en el diseño. */
-export function textoDeMolestia(m: Molestia): { titulo: string; detalle: string } {
+export function textoDeMolestia(
+  m: Molestia,
+  incluirEjercicio = true,
+): { titulo: string; detalle: string } {
   const sintomas = m.sintomas.map((s) => ETIQUETA_DE_SINTOMA[s].toLowerCase())
   return {
-    titulo: `Molestia ${NIVEL[m.nivel]} en ${m.zona === "otra" ? "otra zona" : `el ${ETIQUETA_DE_ZONA[m.zona].toLowerCase()}`}`,
+    titulo: `Molestia ${NIVEL[m.nivel]} en ${ZONA[m.zona]}`,
     detalle: [
       `${m.intensidad} de 10${sintomas.length > 0 ? ` y ${sintomas.join(", ")}` : ""}`,
-      m.ejercicio ? `${m.ejercicio.toLowerCase()}${m.serie ? `, serie ${m.serie}` : ""}` : null,
+      incluirEjercicio && m.ejercicio
+        ? `${m.ejercicio.toLowerCase()}${m.serie ? `, serie ${m.serie}` : ""}`
+        : null,
       m.nota,
     ]
       .filter(Boolean)
@@ -51,9 +62,15 @@ export function DialogoResponder({
   const [error, setError] = useState("")
   const [enviando, setEnviando] = useState(false)
   const enCurso = useRef(false)
-  useEffect(() => {
+  const turno = useRef(0)
+  useLayoutEffect(() => {
+    enCurso.current = false
+    setEnviando(false)
     setTexto("")
     setError("")
+    return () => {
+      turno.current += 1
+    }
   }, [molestia?.id])
   // Lo escrito es una indicación de salud para ESTA molestia: no debe quedar
   // puesto cuando se abra la respuesta de otra.
@@ -66,16 +83,27 @@ export function DialogoResponder({
     <Hoja
       visible={molestia !== null}
       titulo="Responder a la molestia"
+      anchoMaximo={560}
       alCerrar={() => !enCurso.current && cancelar()}
     >
       <View style={s.grupo}>
-        <Text style={s.tenue}>{molestia ? textoDeMolestia(molestia).detalle : ""}</Text>
+        {molestia && (
+          <View style={s.contexto}>
+            <Text style={s.zona}>{textoDeMolestia(molestia).titulo}</Text>
+            <Text style={s.tenue}>{textoDeMolestia(molestia).detalle}</Text>
+          </View>
+        )}
         <TextInput
           accessibilityLabel="Respuesta para el cliente"
           value={texto}
-          onChangeText={setTexto}
+          autoFocus
+          onChangeText={(valor) => {
+            if (enCurso.current) return
+            setTexto(valor)
+            setError("")
+          }}
           editable={!enviando}
-          placeholder="Por ejemplo: cambia a press con agarre neutro y baja a 22 kg."
+          placeholder="Escribe tu respuesta para esta persona"
           placeholderTextColor={tema.marcador}
           multiline
           maxLength={1000}
@@ -88,17 +116,23 @@ export function DialogoResponder({
           sinMargen
           onPress={() => {
             if (!molestia || enCurso.current) return
-            if (texto.trim() === "") return setError("Escribe qué debe hacer.")
+            if (texto.trim() === "") return setError("Escribe una respuesta.")
             enCurso.current = true
             setEnviando(true)
             setError("")
+            const actual = turno.current
             responder(molestia, texto.trim())
               .then(() => {
+                if (actual !== turno.current) return
                 setTexto("")
                 cerrar()
               })
-              .catch((e: unknown) => setError(faltaDe(e, "No se pudo enviar la respuesta.").texto))
+              .catch((e: unknown) => {
+                if (actual === turno.current)
+                  setError(faltaDe(e, "No se pudo enviar la respuesta.").texto)
+              })
               .finally(() => {
+                if (actual !== turno.current) return
                 enCurso.current = false
                 setEnviando(false)
               })
@@ -199,6 +233,8 @@ export function RequiereAtencion({
 const useEstilos = crearEstilos(({ tema }) =>
   StyleSheet.create({
     grupo: { gap: espacio[12] },
+    contexto: { gap: 4 },
+    zona: { color: tema.texto, fontSize: 16, lineHeight: 21, fontFamily: tema.fuenteSemi },
     tarjeta: {
       backgroundColor: tema.superficie,
       borderRadius: radio.tarjeta,

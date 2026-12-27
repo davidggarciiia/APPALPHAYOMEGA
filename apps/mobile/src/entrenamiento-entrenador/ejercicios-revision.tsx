@@ -210,16 +210,24 @@ export function EjerciciosRevision({
         Molestia · {ETIQUETA_DE_ZONA[m.zona].toLocaleLowerCase("es")}
         {m.serie != null ? `, serie ${m.serie}` : ""}
       </Text>
-      <Text style={s.proxima}>{textoDeMolestia(m).detalle}</Text>
+      <Text style={s.proxima}>
+        {
+          textoDeMolestia(m, !m.ejercicioPrescritoId || !mapa.porId.has(m.ejercicioPrescritoId))
+            .detalle
+        }
+      </Text>
       {m.estado === "abierta" ? (
-        <>
+        <View style={s.accionMolestia}>
           <Text style={s.aviso}>Pendiente de ti</Text>
-          <BotonEnlace
-            texto="Responder"
-            etiquetaAccesible={`Responder: ${textoDeMolestia(m).titulo}`}
+          <Pulsable
+            style={s.responder}
+            accessibilityLabel={`Responder: ${textoDeMolestia(m).titulo}`}
             onPress={() => setRespondiendo(m)}
-          />
-        </>
+          >
+            <Text style={s.orden}>Responder</Text>
+            <Icono nombre="adelante" color={tema.acento} tamano={15} />
+          </Pulsable>
+        </View>
       ) : (
         <Text style={s.proxima}>Tu respuesta: {m.respuesta}</Text>
       )}
@@ -390,6 +398,23 @@ const useEstilos = crearEstilos(({ tipo, tema }) =>
     comentar: { minWidth: 68, minHeight: 44, justifyContent: "center", alignItems: "flex-end" },
     proxima: { ...tipo.secundario },
     aviso: { ...tipo.secundario, color: tema.aviso },
-    molestia: { gap: espacio[4] },
+    molestia: { gap: espacio[4], padding: 12, borderRadius: 14, backgroundColor: tema.superficie },
+    accionMolestia: {
+      flexDirection: "row",
+      alignItems: "center",
+      justifyContent: "space-between",
+      gap: 6,
+      flexWrap: "wrap",
+    },
+    responder: {
+      minHeight: 44,
+      borderRadius: 12,
+      paddingHorizontal: 12,
+      paddingVertical: 6,
+      backgroundColor: tema.acentoSuave,
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 6,
+    },
   }),
 )

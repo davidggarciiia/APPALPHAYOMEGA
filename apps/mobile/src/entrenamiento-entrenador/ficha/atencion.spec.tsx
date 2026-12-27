@@ -1,8 +1,8 @@
-import { fireEvent, render, screen } from "@testing-library/react-native"
+import { act, fireEvent, render, screen } from "@testing-library/react-native"
 import { StyleSheet } from "react-native"
 import type { Molestia } from "@alpha-omega/shared"
 
-import { DialogoResponder, RequiereAtencion } from "./atencion"
+import { DialogoResponder, RequiereAtencion, textoDeMolestia } from "./atencion"
 
 jest.mock("../../componentes/iconos", () => ({ Icono: () => null }))
 jest.mock("react-native-safe-area-context", () => ({
@@ -113,4 +113,38 @@ it("un error de envío se conserva para reintentar, pero se limpia al cancelar",
   expect(screen.getByLabelText(CAMPO).props.value).toBe("descansa 3 días")
   await fireEvent.press(screen.getByRole("button", { name: "Cancelar" }))
   expect(screen.queryByRole("alert")).toBeNull()
+})
+
+it("si se cambia de molestia, una respuesta tardía no cierra ni borra lo que se escribe en la siguiente", async () => {
+  let resolver!: () => void
+  const cerrar = jest.fn()
+  const responder = jest.fn(
+    () =>
+      new Promise<void>((fin) => {
+        resolver = fin
+      }),
+  )
+  const editar = (id: string) => (
+    <DialogoResponder molestia={molestia(id)} cerrar={cerrar} responder={responder} />
+  )
+  await render(editar("a"))
+  await fireEvent.changeText(screen.getByLabelText(CAMPO), "Primer texto")
+  await fireEvent.press(screen.getByRole("button", { name: "Enviar respuesta" }))
+  await screen.rerender(editar("b"))
+  expect(screen.getByLabelText(CAMPO)).toHaveProp("editable", true)
+  expect(screen.getByLabelText(CAMPO)).toHaveDisplayValue("")
+  await fireEvent.changeText(screen.getByLabelText(CAMPO), "Texto del segundo aviso")
+  await act(async () => resolver())
+  expect(cerrar).not.toHaveBeenCalled()
+  expect(screen.getByLabelText(CAMPO)).toHaveDisplayValue("Texto del segundo aviso")
+})
+it("al responder se ve la zona correcta y el campo no propone una carga", async () => {
+  const dato = { ...molestia("m"), zona: "muneca" as const, ejercicio: "Remo", serie: 2 }
+  await render(<DialogoResponder molestia={dato} cerrar={jest.fn()} responder={jest.fn()} />)
+  expect(screen.getByText("Molestia ámbar en la muñeca")).toBeOnTheScreen()
+  expect(screen.getByLabelText(CAMPO)).toHaveProp("autoFocus", true)
+  expect(screen.getByLabelText(CAMPO).props.placeholder).not.toContain("kg")
+  expect(textoDeMolestia({ ...dato, zona: "lumbar" }).titulo).toBe(
+    "Molestia ámbar en la zona lumbar",
+  )
 })

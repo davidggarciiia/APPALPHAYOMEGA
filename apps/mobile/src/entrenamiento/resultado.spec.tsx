@@ -1,3 +1,4 @@
+import { StyleSheet } from "react-native"
 import { render, screen } from "@testing-library/react-native"
 import { tema } from "../tema"
 import { PrescripcionVisible, valoresLegibles, type ResultadoConDistancia } from "./resultado"
@@ -152,7 +153,9 @@ it("compara el registro con su prescripción congelada y distingue el RIR bajo y
     backgroundColor: tema.exitoFila,
   })
   expect(screen.getByLabelText("RIR 1, objetivo 3–4")).toHaveStyle({ color: tema.aviso })
-  expect(screen.getByRole("text", { name: /Serie 2.*Omitida/ })).toHaveStyle({ opacity: 0.5 })
+  const omitida = screen.getByRole("text", { name: /Serie 2.*Omitida/ })
+  expect(omitida).toHaveStyle({ backgroundColor: tema.superficie })
+  expect(StyleSheet.flatten(omitida.props.style).opacity ?? 1).toBe(1)
   expect(screen.getByText("Buena técnica")).toBeTruthy()
 })
 
@@ -282,7 +285,9 @@ it("comparte las series en revisión, compara mínimos en su unidad y muestra el
   expect(screen.getByRole("text", { name: /Serie 3.*RIR 1/ })).toHaveStyle({
     backgroundColor: tema.acentoSuave,
   })
-  expect(screen.getByRole("text", { name: /Serie 4.*Omitida/ })).toHaveStyle({ opacity: 0.5 })
+  const omitida = screen.getByRole("text", { name: /Serie 4.*Omitida/ })
+  expect(omitida).toHaveStyle({ backgroundColor: tema.superficie })
+  expect(StyleSheet.flatten(omitida.props.style).opacity ?? 1).toBe(1)
   expect(screen.getByRole("text", { name: /Serie 5.*RIR sin registrar/ })).not.toHaveStyle({
     backgroundColor: tema.exitoFila,
   })
