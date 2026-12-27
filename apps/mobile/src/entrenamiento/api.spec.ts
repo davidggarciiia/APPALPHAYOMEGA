@@ -236,3 +236,56 @@ it("cancela la consulta de plan cuando se abandona la ficha", async () => {
   await expect(pendiente).rejects.toThrow("Cancelada al salir")
   expect(activa?.aborted).toBe(true)
 })
+
+it("consulta la revisión por sesión con cancelación y distingue una pauta vigente de un servidor anterior", async () => {
+  const id = molestia(0).sesionId
+  const sesion = {
+    agenda: {
+      id,
+      clienteId: molestia(0).clienteId,
+      fechaOriginal: "2026-10-19",
+      fechaActual: "2026-10-19",
+      estado: "abierta",
+      revision: 0,
+    },
+    revisionPrescripcion: 0,
+    nombreCliente: "Rita",
+    permiteAjuste: false,
+    enviadoEn: null,
+    revisadaEn: null,
+  }
+  const dato = { vista: "vigente", sesion }
+  const antiguo = {
+    ...sesion,
+    prescripcion: {
+      nombre: "Fuerza",
+      ejercicios: [
+        {
+          id: molestia(1).id,
+          ejercicioId: molestia(2).id,
+          nombre: "Banca",
+          indicaciones: null,
+          series: [
+            { id: molestia(3).id, tipoMedicion: "repeticiones", pesoKg: 50, repeticiones: 8 },
+          ],
+        },
+      ],
+    },
+  }
+  fetchMock
+    .mockResolvedValueOnce(new Response(JSON.stringify(antiguo)))
+    .mockResolvedValueOnce(new Response(JSON.stringify(dato)))
+  const controlador = new AbortController()
+  await expect(api.revision!(id, undefined, controlador.signal)).resolves.toEqual(antiguo)
+  await expect(api.revision!(id, 0, controlador.signal)).resolves.toEqual(dato)
+  expect(fetchMock).toHaveBeenCalledTimes(2)
+  const [[primera], [segunda, opciones]] = fetchMock.mock.calls as [
+    Parameters<typeof fetch>,
+    Parameters<typeof fetch>,
+  ]
+  expect(new URL(String(primera)).search).toBe("?identificar=1")
+  expect(new URL(String(segunda)).search).toBe("?identificar=1&revisionVista=0")
+  expect(new URL(String(segunda)).pathname).toBe("/entrenamiento/sesiones/" + id)
+  expect(new Headers(opciones?.headers).get("Prefer")).toBe("revision-entrenador")
+  expect(opciones?.signal).toBeDefined()
+})

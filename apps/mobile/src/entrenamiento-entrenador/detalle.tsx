@@ -1,7 +1,5 @@
-import { useCallback, useRef, useState } from "react"
-import { useFocusEffect, useRouter } from "expo-router"
+import { useRouter } from "expo-router"
 import {
-  AppState,
   KeyboardAvoidingView,
   Platform,
   Pressable,
@@ -11,15 +9,13 @@ import {
   View,
 } from "react-native"
 import { SafeAreaView } from "react-native-safe-area-context"
-import type { SesionEntrenador, ResultadoEntrenamiento } from "@alpha-omega/shared"
 
 import type { ApiEntrenamiento } from "../entrenamiento/api"
 import { AvisoDeError, BotonEnlace } from "../componentes/formulario"
 import { Esqueleto, GrupoEsqueletos } from "../componentes/esqueleto"
 import { Icono } from "../componentes/iconos"
 import { espacio, crearEstilos, useTema } from "../tema"
-import { faltaDe } from "../lib/errores"
-import { ErrorDePermiso, ErrorDeSesion } from "../lib/http"
+import { useRevisionSesion } from "./use-revision-sesion"
 import { cierreAlDesplazar } from "../componentes/cierre-teclado"
 import { resumenDeResultado } from "./ficha-modelo"
 import { PautaPendiente } from "./pauta-pendiente"
@@ -50,86 +46,9 @@ function RevisionSesion({
 }: Propiedades): React.JSX.Element {
   const { tema } = useTema()
   const s = useEstilos()
-  const [sesion, setSesion] = useState<SesionEntrenador | null>(null)
-  const [resultado, setResultado] = useState<ResultadoEntrenamiento | undefined>()
-  const [error, setError] = useState("")
-  const [intento, setIntento] = useState(0)
-  const accesoRevocado = useRef(false)
-  const retirarAcceso = useCallback((causa: unknown): void => {
-    accesoRevocado.current = true
-    setSesion(null)
-    setResultado(undefined)
-    setError(faltaDe(causa, "No se pudo actualizar el entrenamiento.").texto)
-  }, [])
   const router = useRouter()
-  const completada = Boolean(sesion?.enviadoEn && resultado && !error)
-  useFocusEffect(
-    useCallback(() => {
-      if (completada || accesoRevocado.current) return
-      let vigente = true,
-        cargando = false,
-        enviada = false
-      const cargar = async (): Promise<void> => {
-        if (
-          !vigente ||
-          cargando ||
-          (AppState.currentState !== null && AppState.currentState !== "active")
-        )
-          return
-        cargando = true
-        try {
-          const lectura = api.leerEntrenador(id)
-          const [s, r] = await Promise.allSettled([
-            lectura,
-            enviada
-              ? api.resultado(id)
-              : lectura.then((s) => (vigente && s.enviadoEn ? api.resultado(id) : undefined)),
-          ])
-          if (vigente) {
-            const sinAcceso = [s, r].find(
-              (consulta) =>
-                consulta.status === "rejected" &&
-                (consulta.reason instanceof ErrorDePermiso ||
-                  consulta.reason instanceof ErrorDeSesion),
-            )
-            if (sinAcceso?.status === "rejected") {
-              retirarAcceso(sinAcceso.reason)
-              return
-            }
-            if (s.status === "fulfilled" && r.status === "fulfilled") accesoRevocado.current = false
-            if (accesoRevocado.current) return
-            if (s.status === "fulfilled") {
-              setSesion(s.value)
-              enviada = Boolean(s.value.enviadoEn)
-            }
-            if (r.status === "fulfilled") setResultado(r.value)
-            setError(
-              s.status === "rejected" || r.status === "rejected"
-                ? "No se pudo actualizar el entrenamiento."
-                : "",
-            )
-          }
-        } catch (causa) {
-          if (!vigente) return
-          if (causa instanceof ErrorDePermiso || causa instanceof ErrorDeSesion)
-            retirarAcceso(causa)
-          else setError("No se pudo actualizar el entrenamiento.")
-        } finally {
-          cargando = false
-        }
-      }
-      void cargar()
-      const reloj = setInterval(() => void cargar(), 5000)
-      const actividad = AppState.addEventListener("change", (s) => {
-        if (s === "active") void cargar()
-      })
-      return () => {
-        vigente = false
-        clearInterval(reloj)
-        actividad.remove()
-      }
-    }, [id, api, intento, completada, retirarAcceso]),
-  )
+  const { sesion, resultado, apoyo, error, retirarAcceso, reintentar, reintentando } =
+    useRevisionSesion(id, api)
   const volver = (): void => {
     if (salir) return salir()
     if (router.canGoBack()) router.back()
@@ -174,13 +93,7 @@ function RevisionSesion({
           {error !== "" && (
             <View>
               <AvisoDeError mensaje={error} />
-              <BotonEnlace
-                texto="Reintentar"
-                onPress={() => {
-                  accesoRevocado.current = false
-                  setIntento((n) => n + 1)
-                }}
-              />
+              <BotonEnlace texto="Reintentar" ocupado={reintentando} onPress={reintentar} />
             </View>
           )}
           {sesion ? (
@@ -199,6 +112,7 @@ function RevisionSesion({
               {resultado ? (
                 <EjerciciosRevision
                   resultado={resultado}
+                  apoyo={apoyo}
                   marca={marca}
                   prescrito={prescrito}
                   clienteId={sesion.agenda.clienteId}

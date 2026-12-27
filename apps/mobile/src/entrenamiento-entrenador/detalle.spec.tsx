@@ -136,6 +136,7 @@ it.each([new ErrorDePermiso(), new ErrorDeSesion()])(
     const molestia = {
       id: "molestia-a",
       sesionId: sesion.agenda.id,
+      clienteId: sesion.agenda.clienteId,
       ejercicioPrescritoId: null,
       zona: "hombro",
       intensidad: 5,
@@ -393,7 +394,7 @@ it("una lectura tardía de otra ruta no sustituye la sesión visible", async () 
       id === "otra"
         ? Promise.resolve(otra)
         : new Promise<typeof sesion>((resolve) => (resolver = resolve)),
-    resultado: async () => resultadoBase,
+    resultado: async (id: string) => ({ ...resultadoBase, sesionId: id }),
   })
   await render(<DetalleEntrenador id={sesion.agenda.id} api={api} />)
   await screen.rerender(<DetalleEntrenador id="otra" api={api} />)
@@ -700,6 +701,161 @@ describe("sondeo del detalle (T-18)", () => {
       expect(resultado).toHaveBeenCalledTimes(1)
     },
   )
+
+  const cabecera = {
+    agenda: sesion.agenda,
+    revisionPrescripcion: sesion.revisionPrescripcion,
+    nombreCliente: "Carmen",
+    enviadoEn: sesion.enviadoEn,
+    revisadaEn: null,
+    permiteAjuste: false,
+  }
+  const compacta = {
+    vista: "enviada",
+    sesion: cabecera,
+    resultado: resultadoBase,
+    comparacion: { sesionId: sesion.agenda.id, revisionPrescripcion: 1, ejercicios: [] },
+    comentarios: [comentario("Ya disponible")],
+    molestias: [],
+  }
+
+  it("una revisión ya enviada llega con anotaciones y conserva el borrador sin más lecturas", async () => {
+    const revision = jest.fn().mockResolvedValue(compacta)
+    const api = crearApi({
+      revision,
+      leerEntrenador: jest.fn(),
+      resultado: jest.fn(),
+      comparacion: jest.fn(),
+    })
+    await render(<DetalleEntrenador id={sesion.agenda.id} api={api} nombreCliente="Otro nombre" />)
+    expect(screen.getByText("Ya disponible")).toBeOnTheScreen()
+    expect(screen.getByText("Carmen")).toBeOnTheScreen()
+    expect(screen.getByRole("text", { name: /Serie 1.*30 s/ })).toBeOnTheScreen()
+    await fireEvent.changeText(
+      screen.getByLabelText("Comentario para Carmen"),
+      "Pendiente de enviar",
+    )
+    await act(async () => jest.advanceTimersByTime(20000))
+    expect(screen.getByDisplayValue("Pendiente de enviar")).toBeOnTheScreen()
+    expect(revision).toHaveBeenCalledTimes(1)
+    for (const consulta of [
+      api.leerEntrenador,
+      api.resultado,
+      api.comentarios,
+      api.molestias,
+      api.comparacion,
+    ])
+      expect(consulta).not.toHaveBeenCalled()
+  })
+
+  it("una cabecera vigente conserva la pauta abierta y al llegar el resultado detiene la consulta", async () => {
+    const pendiente = { ...cabecera, enviadoEn: null }
+    const revision = jest
+      .fn()
+      .mockResolvedValueOnce({
+        vista: "pendiente",
+        sesion: { ...pendiente, permiteAjuste: true, prescripcion: sesion.prescripcion },
+      })
+      .mockResolvedValueOnce({ vista: "vigente", sesion: pendiente })
+      .mockResolvedValue(compacta)
+    const api = crearApi({ revision, resultado: jest.fn() })
+    await render(<DetalleEntrenador id={sesion.agenda.id} api={api} />)
+    await fireEvent.press(
+      screen.getByRole("button", { name: /Plancha, 30 s.*Ver series previstas/ }),
+    )
+    expect(screen.getByText("Ajustar esta sesión")).toBeOnTheScreen()
+    await act(async () => jest.advanceTimersByTime(5000))
+    expect(screen.queryByText("Ajustar esta sesión")).toBeNull()
+    expect(screen.getByRole("text", { name: /Serie 1 prevista, 30 s/ })).toBeOnTheScreen()
+    await act(async () => jest.advanceTimersByTime(5000))
+    expect(screen.getByText("Ya disponible")).toBeOnTheScreen()
+    expect(screen.queryByText("Sesión prevista")).toBeNull()
+    await act(async () => jest.advanceTimersByTime(15000))
+    expect(revision.mock.calls.map((p) => p[1])).toEqual([undefined, 1, 1])
+    expect(api.resultado).not.toHaveBeenCalled()
+  })
+
+  it("acepta que el servidor responda solo con la pauta anterior sin volver a pedir la sesión", async () => {
+    const revision = jest.fn().mockResolvedValue(sesion)
+    const api = crearApi({
+      revision,
+      leerEntrenador: jest.fn(),
+      resultado: jest.fn().mockResolvedValue(resultadoBase),
+    })
+    await render(<DetalleEntrenador id={sesion.agenda.id} api={api} />)
+    expect(screen.getByRole("text", { name: /Serie 1.*30 s/ })).toBeOnTheScreen()
+    expect(revision).toHaveBeenCalledTimes(1)
+    expect(api.leerEntrenador).not.toHaveBeenCalled()
+    expect(api.resultado).toHaveBeenCalledTimes(1)
+    expect(api.comentarios).toHaveBeenCalledTimes(1)
+  })
+
+  it("cancela al salir y no solicita otra revisión si está en segundo plano", async () => {
+    const actividad = jest.spyOn(AppState, "addEventListener")
+    const revision = jest.fn().mockImplementation(() => new Promise(() => {}))
+    const vista = await render(
+      <DetalleEntrenador id={sesion.agenda.id} api={crearApi({ revision })} />,
+    )
+    expect(revision).toHaveBeenCalledTimes(1)
+    await act(async () => {
+      actividad.mock.calls[0]![1]("background")
+      jest.advanceTimersByTime(15000)
+    })
+    expect(revision.mock.calls[0]![2].aborted).toBe(true)
+    expect(revision).toHaveBeenCalledTimes(1)
+    await act(async () => actividad.mock.calls[0]![1]("active"))
+    expect(revision).toHaveBeenCalledTimes(2)
+    await vista.unmount()
+    expect(revision.mock.calls[1]![2].aborted).toBe(true)
+  })
+
+  it("no reutiliza una pauta de otra revisión y borra la sesión si cambia el cliente", async () => {
+    const pendiente = { ...cabecera, enviadoEn: null }
+    const revision = jest
+      .fn()
+      .mockResolvedValueOnce({
+        vista: "pendiente",
+        sesion: { ...pendiente, prescripcion: sesion.prescripcion },
+      })
+      .mockResolvedValueOnce({
+        vista: "vigente",
+        sesion: { ...pendiente, revisionPrescripcion: 2 },
+      })
+      .mockResolvedValueOnce({
+        vista: "pendiente",
+        sesion: {
+          ...pendiente,
+          prescripcion: sesion.prescripcion,
+          agenda: { ...sesion.agenda, clienteId: "otra" },
+        },
+      })
+    await render(<DetalleEntrenador id={sesion.agenda.id} api={crearApi({ revision })} />)
+    expect(screen.getByText("Fuerza")).toBeOnTheScreen()
+    await act(async () => jest.advanceTimersByTime(5000))
+    expect(screen.getByRole("alert")).toBeOnTheScreen()
+    await act(async () => jest.advanceTimersByTime(5000))
+    expect(revision.mock.calls.map((p) => p[1])).toEqual([undefined, 1, undefined])
+    expect(screen.queryByText("Fuerza")).toBeNull()
+    expect(screen.getByRole("alert")).toHaveTextContent(/No tienes permiso/)
+  })
+
+  it("si una lectura previa pierde el permiso, no espera a una segunda lectura bloqueada", async () => {
+    const leerEntrenador = jest
+      .fn()
+      .mockResolvedValueOnce(sesion)
+      .mockRejectedValue(new ErrorDePermiso())
+    const resultado = jest
+      .fn()
+      .mockRejectedValueOnce(new Error("Sin respuesta"))
+      .mockImplementationOnce(() => new Promise(() => {}))
+    await render(
+      <DetalleEntrenador id={sesion.agenda.id} api={crearApi({ leerEntrenador, resultado })} />,
+    )
+    await act(async () => jest.advanceTimersByTime(5000))
+    expect(screen.queryByText("Fuerza")).toBeNull()
+    expect(screen.getByRole("alert")).toHaveTextContent(/No tienes permiso/)
+    expect(resultado.mock.calls[1]![1].aborted).toBe(true)
+  })
 
   it("deja de sondear al completar la carga de un resultado pendiente", async () => {
     let completar!: (valor: ResultadoEntrenamiento) => void

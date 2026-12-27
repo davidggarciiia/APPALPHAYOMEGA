@@ -15,6 +15,7 @@ import type { ApiEntrenamiento } from "../entrenamiento/api"
 import { PrescripcionVisible } from "../entrenamiento/resultado"
 import { espacio, crearEstilos } from "../tema"
 import { ErrorDePermiso, ErrorDeSesion } from "../lib/http"
+import type { ApoyoRevision } from "./use-revision-sesion"
 import { ComentariosRevision } from "./comentarios-revision"
 import { DialogoResponder, textoDeMolestia } from "./ficha/atencion"
 import { localizarMarca, localizarPrescrito } from "./marca-revision"
@@ -22,6 +23,7 @@ import { CompararSeries, leerComparacion } from "./comparacion-revision"
 
 export function EjerciciosRevision({
   resultado,
+  apoyo,
   marca,
   prescrito,
   clienteId,
@@ -31,6 +33,7 @@ export function EjerciciosRevision({
   sinAcceso,
 }: {
   resultado: ResultadoEntrenamiento
+  apoyo?: ApoyoRevision
   marca?: string
   prescrito?: string
   clienteId: string
@@ -40,9 +43,11 @@ export function EjerciciosRevision({
   sinAcceso: (causa: unknown) => void
 }): React.JSX.Element {
   const s = useEstilos()
-  const [comentarios, setComentarios] = useState<ComentarioSesion[]>([])
-  const [molestias, setMolestias] = useState<Molestia[]>([])
-  const [comparaciones, setComparaciones] = useState<ComparacionEjercicio[]>([])
+  const [comentarios, setComentarios] = useState<ComentarioSesion[]>(() => apoyo?.comentarios ?? [])
+  const [molestias, setMolestias] = useState<Molestia[]>(() => apoyo?.molestias ?? [])
+  const [comparaciones, setComparaciones] = useState<ComparacionEjercicio[]>(
+    () => apoyo?.comparacion.ejercicios ?? [],
+  )
   const [abiertos, setAbiertos] = useState<ReadonlySet<string>>(new Set())
   const [error, setError] = useState("")
   const [intento, setIntento] = useState(0)
@@ -56,34 +61,51 @@ export function EjerciciosRevision({
     }
   }, [])
   useEffect(() => {
+    if (apoyo) return
     let vigente = true
     const lectura = new AbortController()
     const version = versionMolestias.current
+    const vigilar = async <T,>(promesa: Promise<T>): Promise<T> => {
+      try {
+        return await promesa
+      } catch (causa) {
+        if (vigente && (causa instanceof ErrorDePermiso || causa instanceof ErrorDeSesion)) {
+          vigente = false
+          lectura.abort()
+          setComentarios([])
+          setMolestias([])
+          setComparaciones([])
+          setRespondiendo(null)
+          sinAcceso(causa)
+        }
+        throw causa
+      }
+    }
     void Promise.allSettled([
-      api.comentarios(resultado.sesionId),
-      api.molestias(clienteId),
-      leerComparacion(
-        api,
-        clienteId,
-        resultado.sesionId,
-        resultado.revisionPrescripcion,
-        lectura.signal,
+      vigilar(
+        api.comentarios(resultado.sesionId, lectura.signal).then((lista) => {
+          if (lista.comentarios.some((c) => c.sesionId !== resultado.sesionId))
+            throw new ErrorDePermiso()
+          return lista
+        }),
+      ),
+      vigilar(
+        api.molestias(clienteId, "todas", lectura.signal).then((lista) => {
+          if (lista.molestias.some((m) => m.clienteId !== clienteId)) throw new ErrorDePermiso()
+          return lista
+        }),
+      ),
+      vigilar(
+        leerComparacion(
+          api,
+          clienteId,
+          resultado.sesionId,
+          resultado.revisionPrescripcion,
+          lectura.signal,
+        ),
       ),
     ]).then(([c, m, h]) => {
       if (!vigente) return
-      const revocado = [c, m, h].find(
-        (lectura) =>
-          lectura.status === "rejected" &&
-          (lectura.reason instanceof ErrorDePermiso || lectura.reason instanceof ErrorDeSesion),
-      )
-      if (revocado?.status === "rejected") {
-        setComentarios([])
-        setMolestias([])
-        setComparaciones([])
-        setRespondiendo(null)
-        sinAcceso(revocado.reason)
-        return
-      }
       if (c.status === "fulfilled")
         setComentarios((anteriores) => {
           const lista = new Map(
@@ -107,11 +129,25 @@ export function EjerciciosRevision({
       vigente = false
       lectura.abort()
     }
-  }, [api, resultado.sesionId, resultado.revisionPrescripcion, clienteId, intento, sinAcceso])
+  }, [
+    api,
+    apoyo,
+    resultado.sesionId,
+    resultado.revisionPrescripcion,
+    clienteId,
+    intento,
+    sinAcceso,
+  ])
   const responder = async (molestia: Molestia, texto: string): Promise<void> => {
     try {
       const atendida = await api.atenderMolestia(molestia.id, texto)
       if (!montado.current) return
+      if (
+        atendida.id !== molestia.id ||
+        atendida.clienteId !== clienteId ||
+        atendida.sesionId !== resultado.sesionId
+      )
+        throw new ErrorDePermiso()
       versionMolestias.current += 1
       setMolestias((lista) => lista.map((m) => (m.id === atendida.id ? atendida : m)))
     } catch (causa) {

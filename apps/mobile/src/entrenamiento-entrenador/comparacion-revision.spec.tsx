@@ -69,5 +69,9 @@ it("solo usa la lectura anterior ante un 404 de compatibilidad", async () => {
   await expect(leer(new ErrorDelServidor(500))).rejects.toBeInstanceOf(ErrorDelServidor)
   expect(resultados).not.toHaveBeenCalled()
   await expect(leer(new ErrorDelServidor(404))).resolves.toEqual([])
-  expect(resultados).toHaveBeenCalledWith("persona", 60)
+  expect(resultados).toHaveBeenCalledWith(
+    "persona",
+    60,
+    expect.objectContaining({ aborted: false }),
+  )
 })

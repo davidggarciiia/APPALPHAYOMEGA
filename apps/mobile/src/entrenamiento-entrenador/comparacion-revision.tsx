@@ -29,7 +29,7 @@ export async function leerComparacion(
         throw error
     }
   }
-  const { resultados } = await api.resultados(clienteId, 60)
+  const { resultados } = await api.resultados(clienteId, 60, signal)
   if (signal.aborted) return []
   const datos = comparacionDeRevision(sesionId, resultados)
   return datos && datos.revisionPrescripcion === revision ? datos.ejercicios : []

@@ -94,7 +94,11 @@ it.each([
       expect(screen.queryByText(/^(Progresa|Estancado|Baja)$/)).toBeNull()
     }
     expect(screen.queryByText(/Próxima vez|Sube/)).toBeNull()
-    expect(api.resultados).toHaveBeenCalledWith("cliente", 60)
+    expect(api.resultados).toHaveBeenCalledWith(
+      "cliente",
+      60,
+      expect.objectContaining({ aborted: false }),
+    )
   },
 )
 

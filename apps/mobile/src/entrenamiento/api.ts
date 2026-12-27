@@ -2,6 +2,9 @@ import {
   AsignarPlanSchema,
   ListadoSesionesSchema,
   PREFERENCIA_INICIOS,
+  PREFERENCIA_REVISION,
+  LecturaRevisionSchema,
+  type LecturaRevision,
   PREFERENCIA_ACTIVIDAD,
   PREFERENCIA_ENTREGAS,
   ActividadResultadosSchema,
@@ -84,10 +87,11 @@ export type ApiEntrenamiento = {
   ) => Promise<SemanaPersonal>
   leerCliente: (id: string, signal?: AbortSignal) => Promise<SesionCliente>
   estadoCliente?: (id: string, signal?: AbortSignal) => Promise<LecturaEstadoCliente>
-  leerEntrenador: (id: string) => Promise<SesionEntrenador>
+  leerEntrenador: (id: string, signal?: AbortSignal) => Promise<SesionEntrenador>
+  revision?: (id: string, revisionVista?: number, signal?: AbortSignal) => Promise<LecturaRevision>
   guardar: (id: string, datos: GuardarBorrador) => Promise<Borrador>
   enviar: (id: string, datos: EnviarEntrenamiento) => Promise<ResultadoEntrenamiento>
-  resultado: (id: string) => Promise<ResultadoEntrenamiento>
+  resultado: (id: string, signal?: AbortSignal) => Promise<ResultadoEntrenamiento>
   mover: (id: string, datos: CambiarFecha) => Promise<SesionProgramada>
   cambios: (id: string, desplazamiento?: number) => Promise<ListadoCambios>
   ajustar: (id: string, datos: CambiarPrescripcion) => Promise<SesionEntrenador>
@@ -123,7 +127,7 @@ export type ApiEntrenamiento = {
     signal?: AbortSignal,
   ) => Promise<ListadoResultados>
   comentar: (sesionId: string, datos: ComentarSesion) => Promise<ComentarioSesion>
-  comentarios: (sesionId: string) => Promise<ListadoComentarios>
+  comentarios: (sesionId: string, signal?: AbortSignal) => Promise<ListadoComentarios>
   /** Compatibilidad histórica; el móvil ya no ofrece la revisión de sesiones. */
   revisar: (sesionId: string) => Promise<SesionEntrenador>
   novedades: (
@@ -170,11 +174,20 @@ export function crearApiEntrenamiento(pedir: PeticionAutenticada): ApiEntrenamie
         LecturaEstadoClienteSchema,
         { signal },
       ),
-    leerEntrenador: (id: string) =>
+    leerEntrenador: (id, signal) =>
       pedir(
         `/entrenamiento/sesiones/${encodeURIComponent(id)}?identificar=1`,
         SesionEntrenadorSchema,
+        { signal },
       ),
+    revision: (id, revisionVista, signal) => {
+      const consulta = revisionVista === undefined ? "" : `&revisionVista=${revisionVista}`
+      return pedir(
+        `/entrenamiento/sesiones/${encodeURIComponent(id)}?identificar=1${consulta}`,
+        LecturaRevisionSchema,
+        { signal, headers: { Prefer: PREFERENCIA_REVISION } },
+      )
+    },
     guardar: (id, datos) =>
       pedir(`/entrenamiento/sesiones/${encodeURIComponent(id)}/borrador`, BorradorSchema, {
         method: "PUT",
@@ -186,10 +199,11 @@ export function crearApiEntrenamiento(pedir: PeticionAutenticada): ApiEntrenamie
         ResultadoEntrenamientoSchema,
         { method: "POST", body: JSON.stringify(EnviarEntrenamientoSchema.parse(datos)) },
       ),
-    resultado: (id) =>
+    resultado: (id, signal) =>
       pedir(
         `/entrenamiento/sesiones/${encodeURIComponent(id)}/resultado`,
         ResultadoEntrenamientoSchema,
+        { signal },
       ),
     mover: (id, datos) =>
       pedir(`/agenda/sesiones/${encodeURIComponent(id)}/fecha`, SesionProgramadaSchema, {
@@ -280,10 +294,11 @@ export function crearApiEntrenamiento(pedir: PeticionAutenticada): ApiEntrenamie
         ComentarioSesionSchema,
         { method: "POST", body: JSON.stringify(ComentarSesionSchema.parse(datos)) },
       ),
-    comentarios: (sesionId) =>
+    comentarios: (sesionId, signal) =>
       pedir(
         `/entrenamiento/sesiones/${encodeURIComponent(sesionId)}/comentarios`,
         ListadoComentariosSchema,
+        { signal },
       ),
     revisar: (sesionId) =>
       pedir(
