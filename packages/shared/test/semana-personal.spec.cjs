@@ -39,3 +39,34 @@ test("las fechas de inicio solo pertenecen a sesiones pendientes, sin notas ni b
     false,
   )
 })
+
+test("la actividad de la ficha solo contiene referencias y contadores y acepta un servidor anterior", () => {
+  const { SemanaFichaSchema } = require("../dist")
+  const actividad = {
+    entregas: [[id, 2]],
+    avisos: { total: 1, abiertos: 1, ultimo: fecha.actualizadoEn, atendido: null },
+  }
+  const nueva = { ...semana, actividad }
+  assert.deepEqual(SemanaFichaSchema.parse(semana), semana)
+  assert.deepEqual(SemanaFichaSchema.parse(nueva), nueva)
+  assert.equal(SemanaFichaSchema.safeParse({ ...nueva, inicios: {} }).success, false)
+  assert.equal(
+    SemanaFichaSchema.safeParse({ ...nueva, actividad: { ...actividad, notas: "privado" } })
+      .success,
+    false,
+  )
+  assert.equal(
+    SemanaFichaSchema.safeParse({
+      ...nueva,
+      actividad: { ...actividad, entregas: Array(61).fill([id, 1]) },
+    }).success,
+    false,
+  )
+  assert.equal(
+    SemanaFichaSchema.safeParse({
+      ...nueva,
+      actividad: { ...actividad, avisos: { ...actividad.avisos, abiertos: 2 } },
+    }).success,
+    false,
+  )
+})

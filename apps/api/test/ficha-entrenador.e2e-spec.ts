@@ -4,6 +4,8 @@ import {
   ComentarioSesionSchema,
   ListadoComentariosSchema,
   ListadoResultadosSchema,
+  SemanaFichaSchema,
+  PREFERENCIA_ACTIVIDAD,
   PlanAsignadoSchema,
 } from "@alpha-omega/shared"
 import { entornoEntrenamiento } from "./entrenamiento-ayuda.js"
@@ -72,6 +74,73 @@ describe("Ficha del cliente para el entrenador", () => {
       .get(`/entrenamiento/clientes/${ids.otro}/resultados`)
       .set(como("cliente"))
       .expect(404)
+  })
+
+  it("la actividad del entrenador detecta entregas y respuestas sin incluir datos del registro", async () => {
+    const { app, como, ids } = entorno
+    const servidor = app.getHttpServer()
+    const ruta = (clienteId = ids.cliente) =>
+      `/entrenamiento/clientes/${clienteId}/sesiones?semana=2026-09-14`
+    const consultar = (rol = "entrenador", clienteId = ids.cliente) =>
+      request(servidor).get(ruta(clienteId)).set(como(rol)).set("Prefer", PREFERENCIA_ACTIVIDAD)
+    const estado = async () => {
+      const r = await consultar().expect(200)
+      expect(r.headers["cache-control"]).toContain("no-store")
+      for (const excluido of [
+        "notas",
+        "registro",
+        "nota de prueba",
+        "respuesta de prueba",
+        "sintomas",
+        "borrador",
+        "pesoKg",
+        "inicios",
+        "checkin",
+      ]) {
+        expect(r.text).not.toContain(excluido)
+      }
+      const datos = SemanaFichaSchema.parse(r.body)
+      expect(datos.actividad?.entregas).toEqual([[sesionId, datos.sesiones[0]!.agenda.revision]])
+      return datos.actividad!.avisos
+    }
+    const antigua = await request(servidor).get(ruta()).set(como("entrenador")).expect(200)
+    expect(antigua.body).not.toHaveProperty("actividad")
+    for (const rol of ["cliente", "otro", "nutricionista", "empleado"])
+      await consultar(rol).expect(403)
+    await consultar("entrenador", randomUUID()).expect(404)
+    const vacia = await consultar("entrenador", ids.otro).expect(200)
+    expect(vacia.body.actividad.entregas).toEqual([])
+    expect(await estado()).toEqual({ total: 0, abiertos: 0, ultimo: null, atendido: null })
+    const aviso = await request(servidor)
+      .post(`/entrenamiento/sesiones/${sesionId}/molestias`)
+      .set(como("cliente"))
+      .send({
+        operacionId: randomUUID(),
+        ejercicioPrescritoId,
+        serie: 1,
+        zona: "hombro",
+        intensidad: 4,
+        sintomas: [],
+        nota: "nota de prueba",
+      })
+      .expect(201)
+    expect(await estado()).toEqual({
+      total: 1,
+      abiertos: 1,
+      ultimo: aviso.body.creadaEn,
+      atendido: null,
+    })
+    const atendida = await request(servidor)
+      .post(`/entrenamiento/molestias/${aviso.body.id}/atender`)
+      .set(como("entrenador"))
+      .send({ respuesta: "respuesta de prueba" })
+      .expect(200)
+    expect(await estado()).toEqual({
+      total: 1,
+      abiertos: 0,
+      ultimo: aviso.body.creadaEn,
+      atendido: atendida.body.atendidaEn,
+    })
   })
 
   it("comenta la sesión o un ejercicio; repetir la operación no duplica", async () => {

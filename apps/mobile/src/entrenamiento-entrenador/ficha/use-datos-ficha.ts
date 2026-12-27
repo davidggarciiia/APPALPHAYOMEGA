@@ -1,4 +1,4 @@
-import { useCallback, useRef, useState } from "react"
+import { useCallback, useLayoutEffect, useRef, useState } from "react"
 import { useFocusEffect } from "expo-router"
 import { AppState } from "react-native"
 import type {
@@ -12,6 +12,8 @@ import type {
   PlanVigente,
 } from "@alpha-omega/shared"
 
+import { LIMITE_FICHA } from "@alpha-omega/shared"
+import { cambiosDeFicha } from "./actividad-ficha"
 import type { ApiEntrenamiento } from "../../entrenamiento/api"
 import { lunesDeSemana, sumarDias } from "../../entrenamiento/fechas"
 import { semanaDelBloque } from "../../entrenamiento/plan/modelo"
@@ -57,11 +59,17 @@ type ControlFicha = {
 
 type DestinoFicha = "sesiones" | "molestias" | "valoraciones" | "progreso" | "fotos" | "seguimiento"
 
+const relojCopia = new Intl.DateTimeFormat("es-ES", { hour: "2-digit", minute: "2-digit" })
+
 export function useDatosFicha(
   { clienteId, leerFicha, api, seguimiento, valoraciones, nutricion }: FuentesFicha,
   destino?: DestinoFicha,
 ): ControlFicha {
   const [datos, setDatos] = useState<DatosFicha | null>(null)
+  const visibles = useRef<DatosFicha | null>(null)
+  useLayoutEffect(() => {
+    visibles.current = datos
+  }, [datos])
   const [error, setError] = useState("")
   const [copia, setCopia] = useState("")
   const [intento, setIntento] = useState(0)
@@ -82,6 +90,14 @@ export function useDatosFicha(
       let cargando = false
       let ultimaLenta: number | null = null
       let falloLento = false
+      let admiteResumen = true
+      let revisarTodo = true
+      let interrumpida = false
+      let peticion: AbortController | undefined
+      const sincronizada = (): void => {
+        setError("")
+        setCopia(relojCopia.format(new Date()))
+      }
       const cargar = async (): Promise<void> => {
         if (
           cargando ||
@@ -90,12 +106,27 @@ export function useDatosFicha(
         )
           return
         cargando = true
+        interrumpida = false
+        peticion = new AbortController()
+        const { signal } = peticion
         const lenta = ultimaLenta === null || Date.now() - ultimaLenta >= 60000
         if (lenta) ultimaLenta = Date.now()
         const completa = destino === undefined
         const versionDelPerfil = versionFicha.current
         const versionDeMolestias = versionMolestias.current
         try {
+          let lectura: ReturnType<typeof cambiosDeFicha> | undefined
+          const anterior = visibles.current
+          if (completa && api.semanaFicha && anterior && admiteResumen && !revisarTodo) {
+            const breve = await api.semanaFicha(clienteId, lunes, signal)
+            if (!vigente || signal.aborted || permisoRevocado.current) return
+            admiteResumen = breve.actividad !== undefined
+            lectura = cambiosDeFicha(anterior, breve)
+            if (lectura.igual && !lenta) {
+              if (!falloLento) sincronizada()
+              return
+            }
+          }
           const [
             semana,
             resultados,
@@ -107,12 +138,16 @@ export function useDatosFicha(
             consentimiento,
             visitas,
           ] = await Promise.allSettled([
-            completa ? api.semana(clienteId, lunes) : undefined,
-            completa || destino === "sesiones" || destino === "progreso"
-              ? api.resultados(clienteId, 60)
+            completa ? (lectura?.semana ?? api.semana(clienteId, lunes, signal)) : undefined,
+            (completa && (lectura?.resultados ?? true)) ||
+            destino === "sesiones" ||
+            destino === "progreso"
+              ? api.resultados(clienteId, LIMITE_FICHA, signal)
               : undefined,
-            completa || destino === "sesiones" || destino === "molestias"
-              ? api.molestias(clienteId, "todas")
+            (completa && (lectura?.molestias ?? true)) ||
+            destino === "sesiones" ||
+            destino === "molestias"
+              ? api.molestias(clienteId, "todas", signal)
               : undefined,
             lenta ? leerFicha() : undefined,
             completa && lenta ? api.plan(clienteId, lunes) : undefined,
@@ -121,7 +156,7 @@ export function useDatosFicha(
             completa && lenta ? seguimiento.consentimiento(clienteId) : undefined,
             completa && lenta ? valoraciones.listar(clienteId, 1) : undefined,
           ])
-          if (!vigente || permisoRevocado.current) return
+          if (!vigente || signal.aborted || permisoRevocado.current) return
           const consultas = [
             semana,
             resultados,
@@ -156,7 +191,7 @@ export function useDatosFicha(
               falloSiguiente = causa
             }
           }
-          if (!vigente || permisoRevocado.current) return
+          if (!vigente || signal.aborted || permisoRevocado.current) return
           setDatos((actual) => {
             const perfil =
               ficha.status === "fulfilled" &&
@@ -213,15 +248,20 @@ export function useDatosFicha(
           if (lenta)
             falloLento = consultas.slice(3).some((r) => r.status === "rejected") || !!falloSiguiente
           const fallo = consultas.slice(0, 3).some((r) => r.status === "rejected") || falloLento
-          setError(fallo ? "No se pudo cargar la ficha" : "")
-          if (!fallo)
-            setCopia(
-              new Intl.DateTimeFormat("es-ES", { hour: "2-digit", minute: "2-digit" }).format(
-                new Date(),
-              ),
-            )
+          revisarTodo = fallo
+          if (fallo) setError("No se pudo cargar la ficha")
+          else sincronizada()
+        } catch (causa) {
+          if (!vigente || signal.aborted || permisoRevocado.current) return
+          if (causa instanceof ErrorDeSesion || causa instanceof ErrorDePermiso)
+            return sinAcceso(causa)
+          revisarTodo = true
+          if (lenta) ultimaLenta = null
+          setError("No se pudo cargar la ficha")
         } finally {
           cargando = false
+          peticion = undefined
+          if (vigente && interrumpida && AppState.currentState === "active") void cargar()
         }
       }
       void cargar()
@@ -231,8 +271,19 @@ export function useDatosFicha(
           ? 60000
           : 10000,
       )
+      const actividad = AppState.addEventListener("change", (estado) => {
+        if (estado === "active") {
+          if (!cargando) void cargar()
+        } else {
+          interrumpida = cargando
+          ultimaLenta = null
+          peticion?.abort()
+        }
+      })
       return () => {
         vigente = false
+        peticion?.abort()
+        actividad.remove()
         clearInterval(reloj)
       }
     }, [

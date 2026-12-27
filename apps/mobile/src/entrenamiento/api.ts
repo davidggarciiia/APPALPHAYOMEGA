@@ -2,6 +2,9 @@ import {
   AsignarPlanSchema,
   ListadoSesionesSchema,
   PREFERENCIA_INICIOS,
+  PREFERENCIA_ACTIVIDAD,
+  SemanaFichaSchema,
+  type SemanaFicha,
   SemanaPersonalSchema,
   type SemanaPersonal,
   PlanAsignadoSchema,
@@ -68,6 +71,7 @@ import type { PeticionAutenticada } from "../lib/peticion-autenticada"
 export type ApiEntrenamiento = {
   asignar: (clienteId: string, datos: AsignarPlan) => Promise<PlanAsignado>
   semana: (clienteId: string, semana: string, signal?: AbortSignal) => Promise<ListadoSesiones>
+  semanaFicha?: (clienteId: string, semana: string, signal?: AbortSignal) => Promise<SemanaFicha>
   semanaPersonal?: (
     clienteId: string,
     semana: string,
@@ -90,13 +94,18 @@ export type ApiEntrenamiento = {
   molestias: (
     clienteId: string,
     estado?: "abierta" | "atendida" | "todas",
+    signal?: AbortSignal,
   ) => Promise<ListadoMolestias>
   atenderMolestia: (id: string, respuesta: string) => Promise<Molestia>
   /** El plan que cubre la semana (su bloque, fases y notas), o null. */
   plan: (clienteId: string, semana: string) => Promise<PlanVigenteRespuesta>
   cambiarBloque: (planId: string, datos: CambiarBloque) => Promise<PlanVigente>
   /** Las últimas sesiones enviadas, con su resultado. */
-  resultados: (clienteId: string, limite?: number) => Promise<ListadoResultados>
+  resultados: (
+    clienteId: string,
+    limite?: number,
+    signal?: AbortSignal,
+  ) => Promise<ListadoResultados>
   comentar: (sesionId: string, datos: ComentarSesion) => Promise<ComentarioSesion>
   comentarios: (sesionId: string) => Promise<ListadoComentarios>
   /** Compatibilidad histórica; el móvil ya no ofrece la revisión de sesiones. */
@@ -118,6 +127,11 @@ export function crearApiEntrenamiento(pedir: PeticionAutenticada): ApiEntrenamie
       }),
     semana: (clienteId, semana, signal) =>
       pedir(rutaSemana(clienteId, semana), ListadoSesionesSchema, { signal }),
+    semanaFicha: (clienteId, semana, signal) =>
+      pedir(rutaSemana(clienteId, semana), SemanaFichaSchema, {
+        signal,
+        headers: { Prefer: PREFERENCIA_ACTIVIDAD },
+      }),
     semanaPersonal: (clienteId, semana, signal) =>
       pedir(rutaSemana(clienteId, semana), SemanaPersonalSchema, {
         signal,
@@ -188,13 +202,14 @@ export function crearApiEntrenamiento(pedir: PeticionAutenticada): ApiEntrenamie
         method: "POST",
         body: JSON.stringify(RegistrarMolestiaSchema.parse(datos)),
       }),
-    molestias: async (clienteId, estado = "todas") => {
+    molestias: async (clienteId, estado = "todas", signal) => {
       const molestias = new Map<string, Molestia>()
       let desplazamiento = 0
       for (;;) {
         const pagina = await pedir(
           `/entrenamiento/clientes/${encodeURIComponent(clienteId)}/molestias?estado=${estado}&limite=100&desplazamiento=${desplazamiento}`,
           ListadoMolestiasSchema,
+          { signal },
         )
         const previas = molestias.size
         for (const molestia of pagina.molestias) molestias.set(molestia.id, molestia)
@@ -220,10 +235,11 @@ export function crearApiEntrenamiento(pedir: PeticionAutenticada): ApiEntrenamie
         method: "PATCH",
         body: JSON.stringify(CambiarBloqueSchema.parse(datos)),
       }),
-    resultados: (clienteId, limite = 20) =>
+    resultados: (clienteId, limite = 20, signal) =>
       pedir(
         `/entrenamiento/clientes/${encodeURIComponent(clienteId)}/resultados?limite=${limite}`,
         ListadoResultadosSchema,
+        { signal },
       ),
     comentar: (sesionId, datos) =>
       pedir(

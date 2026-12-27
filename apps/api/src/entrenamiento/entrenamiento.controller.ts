@@ -39,6 +39,8 @@ import {
   type ApoyoRegistro,
   type ComparacionRevision,
   type SemanaPersonal,
+  type SemanaFicha,
+  PREFERENCIA_ACTIVIDAD,
   PREFERENCIA_INICIOS,
   type PlanAsignado,
   type SesionCliente,
@@ -253,9 +255,12 @@ export class EntrenamientoController {
     @Param("clienteId", new EntradaApiPipe(z.uuid())) clienteId: string,
     @Query(new EntradaApiPipe(ConsultarSemanaSchema)) consulta: ConsultarSemana,
     @Headers("prefer") preferencia?: string,
-  ): Promise<SemanaPersonal> {
+  ): Promise<SemanaPersonal | SemanaFicha> {
+    const identidad = this.actor(peticion)
+    if (preferencia === PREFERENCIA_ACTIVIDAD)
+      return this.sesiones.actividadFicha(identidad, clienteId, consulta.semana)
     return this.sesiones.semana(
-      this.actor(peticion),
+      identidad,
       clienteId,
       consulta.semana,
       preferencia === PREFERENCIA_INICIOS,

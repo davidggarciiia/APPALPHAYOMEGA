@@ -143,3 +143,26 @@ it("pide inicios solo para la agenda personal y acepta la respuesta de una versi
     expect(headers.get("Prefer")).toBe(i < 2 ? "incluir-inicios" : null)
   }
 })
+
+it("consulta la actividad de la ficha con autenticación y permite interrumpir una descarga", async () => {
+  const breve = {
+    sesiones: [],
+    total: 0,
+    actividad: { entregas: [], avisos: { total: 0, abiertos: 0, ultimo: null, atendido: null } },
+  }
+  const anterior = { sesiones: [], total: 0 }
+  fetchMock
+    .mockResolvedValueOnce(new Response(JSON.stringify(breve)))
+    .mockResolvedValueOnce(new Response(JSON.stringify(anterior)))
+  await expect(api.semanaFicha!("persona/uno", "2026-10-12")).resolves.toEqual(breve)
+  const [ruta, opciones] = fetchMock.mock.calls[0]!
+  expect(String(ruta)).toContain("/persona%2Funo/sesiones?semana=2026-10-12")
+  expect(new Headers(opciones?.headers).get("Prefer")).toBe("actividad-ficha")
+  expect(new Headers(opciones?.headers).get("Authorization")).toBe("Bearer token-vigente")
+  await expect(api.semanaFicha!("persona/uno", "2026-10-12")).resolves.toEqual(anterior)
+  const c = new AbortController()
+  c.abort()
+  await expect(api.resultados("persona", 60, c.signal)).rejects.toThrow("cancelada")
+  await expect(api.molestias("persona", "todas", c.signal)).rejects.toThrow("cancelada")
+  expect(fetchMock).toHaveBeenCalledTimes(2)
+})

@@ -554,3 +554,107 @@ it("muestra la evolución profesional si solo hay una visita y ninguna sesión",
     params: { id: clienteId, visitas: "1" },
   })
 })
+
+describe("actividad de una ficha abierta", () => {
+  const sinAvisos = { total: 0, abiertos: 0, ultimo: null, atendido: null }
+  const reciente = (ids: string[]) => ({
+    sesiones: [],
+    total: 0,
+    actividad: { entregas: ids.map((id) => [id, 0]), avisos: sinAvisos },
+  })
+  it("omite el historial idéntico y solicita solo la sección que cambió", async () => {
+    const datos = fuentes()
+    const semanaFicha = jest.fn().mockResolvedValue(reciente(["A"]))
+    Object.assign(datos.api, { semanaFicha })
+    datos.api.resultados.mockResolvedValue({ resultados: [resultado("A")] })
+    await render(vista(datos))
+    mockPintarCargas.mockClear()
+    await pasar(20_000)
+    expect(semanaFicha).toHaveBeenCalledTimes(2)
+    expect(datos.api.resultados).toHaveBeenCalledTimes(1)
+    expect(datos.api.semana).toHaveBeenCalledTimes(1)
+    expect(datos.api.molestias).toHaveBeenCalledTimes(1)
+    expect(mockPintarCargas).not.toHaveBeenCalled()
+    datos.api.resultados.mockResolvedValue({ resultados: [resultado("B"), resultado("A")] })
+    semanaFicha.mockResolvedValue(reciente(["B", "A"]))
+    await pasar(10_000)
+    expect(screen.getByText("2 enviadas")).toBeOnTheScreen()
+    expect(datos.api.resultados).toHaveBeenCalledTimes(2)
+    expect(datos.api.molestias).toHaveBeenCalledTimes(1)
+    const nueva = reciente(["B", "A"])
+    const avisos = { total: 1, abiertos: 1, ultimo: molestia.creadaEn, atendido: null }
+    semanaFicha.mockResolvedValue({ ...nueva, actividad: { ...nueva.actividad, avisos } })
+    datos.api.molestias.mockResolvedValue({ molestias: [molestia], total: 1 })
+    await pasar(20_000)
+    expect(datos.api.resultados).toHaveBeenCalledTimes(2)
+    expect(datos.api.molestias).toHaveBeenCalledTimes(2)
+    expect(screen.getByRole("button", { name: /^Responder:/ })).toBeEnabled()
+    const atendido = "2026-10-26T13:00:00Z"
+    semanaFicha.mockResolvedValue({
+      ...nueva,
+      actividad: { ...nueva.actividad, avisos: { ...avisos, abiertos: 0, atendido } },
+    })
+    datos.api.molestias.mockResolvedValue({
+      molestias: [{ ...molestia, estado: "atendida", atendidaEn: atendido }],
+      total: 1,
+    })
+    await pasar(20_000)
+    expect(datos.api.molestias).toHaveBeenCalledTimes(3)
+    expect(datos.api.resultados).toHaveBeenCalledTimes(2)
+    expect(screen.queryByRole("button", { name: /^Responder:/ })).toBeNull()
+    expect(datos.leerFicha).toHaveBeenCalledTimes(2)
+  })
+
+  it("si la versión anterior omite actividad vuelve a las lecturas normales sin repetir la semana", async () => {
+    const datos = fuentes()
+    const semanaFicha = jest.fn().mockResolvedValue({ sesiones: [], total: 0 })
+    Object.assign(datos.api, { semanaFicha })
+    await render(vista(datos))
+    await pasar(20_000)
+    expect(semanaFicha).toHaveBeenCalledTimes(1)
+    expect(datos.api.semana).toHaveBeenCalledTimes(2)
+    expect(datos.api.resultados).toHaveBeenCalledTimes(3)
+    expect(datos.api.molestias).toHaveBeenCalledTimes(3)
+  })
+
+  it("reconcilia al recuperar red y retira todos los datos si el resumen deniega acceso", async () => {
+    const datos = fuentes()
+    const semanaFicha = jest
+      .fn()
+      .mockRejectedValueOnce(new Error("sin red"))
+      .mockRejectedValueOnce(new ErrorDePermiso())
+    Object.assign(datos.api, { semanaFicha })
+    await render(vista(datos))
+    await pasar(10_000)
+    expect(screen.getByText(/Sin conexión · copia/)).toBeOnTheScreen()
+    await pasar(10_000)
+    expect(datos.api.resultados).toHaveBeenCalledTimes(2)
+    expect(screen.queryByRole("alert")).toBeNull()
+    await pasar(20_000)
+    expect(screen.queryByText("Lara García")).toBeNull()
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "No tienes permiso para acceder a estos datos.",
+    )
+    expect(semanaFicha).toHaveBeenCalledTimes(2)
+  })
+
+  it("si se cierra durante la comprobación cancela y no inicia una descarga tardía", async () => {
+    const datos = fuentes()
+    let resolver!: (datos: ReturnType<typeof reciente>) => void
+    const semanaFicha = jest.fn(
+      () =>
+        new Promise<ReturnType<typeof reciente>>((resolve) => {
+          resolver = resolve
+        }),
+    )
+    Object.assign(datos.api, { semanaFicha })
+    const inst = await render(vista(datos))
+    await pasar(10_000)
+    const signal = (semanaFicha.mock.calls[0] as unknown as [string, string, AbortSignal])[2]
+    expect(signal.aborted).toBe(false)
+    await inst.unmount()
+    expect(signal.aborted).toBe(true)
+    await act(async () => resolver(reciente(["B"])))
+    expect(datos.api.resultados).toHaveBeenCalledTimes(1)
+  })
+})

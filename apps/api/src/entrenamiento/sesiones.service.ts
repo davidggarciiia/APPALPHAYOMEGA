@@ -16,6 +16,7 @@ import {
   type ListadoResultados,
   type ProgresionFuerza,
   type SemanaPersonal,
+  type SemanaFicha,
   type ApoyoRegistro,
   type SerieRegistrada,
   type SesionCliente,
@@ -26,6 +27,7 @@ import { agendaPublica, fechaSql, sumarDias } from "../agenda/fechas.js"
 import type { IdentidadVerificada } from "../identity/peticion.js"
 import { PrismaService } from "../prisma/prisma.service.js"
 import { leerDocumento } from "./documentos.js"
+import { actividadFicha } from "./actividad-ficha.js"
 import { marcaAnterior } from "./marcas-anteriores.js"
 import { semanaPersonal } from "./semana-personal.js"
 import { apoyoRegistro } from "./apoyo-registro.js"
@@ -372,6 +374,17 @@ export class SesionesService {
       .map(([ejercicioId, datos]) => ({ ejercicioId, ...datos }))
       .sort((a, b) => b.puntos.length - a.puntos.length)
     return { ejercicios }
+  }
+
+  async actividadFicha(
+    identidad: IdentidadVerificada,
+    clienteId: string,
+    semana: string,
+  ): Promise<SemanaFicha> {
+    if (identidad.rol !== "entrenador") throw new ForbiddenException("Esta vista es del entrenador")
+    const actividad = await actividadFicha(this.prisma, clienteId, semana)
+    if (!actividad) throw new NotFoundException("Cliente no disponible")
+    return actividad
   }
 
   async semana(

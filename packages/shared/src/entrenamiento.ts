@@ -606,6 +606,26 @@ export const SemanaPersonalSchema = ListadoSesionesSchema.extend({
 )
 export type SemanaPersonal = z.infer<typeof SemanaPersonalSchema>
 
+/** Revisión de la actividad de una ficha ya abierta. Sin series, textos de avisos ni borradores. */
+export const PREFERENCIA_ACTIVIDAD = "actividad-ficha"
+export const LIMITE_FICHA = 60
+export const ActividadFichaSchema = z.strictObject({
+  entregas: z.array(z.tuple([z.uuid(), RevisionSchema])).max(LIMITE_FICHA),
+  avisos: z
+    .strictObject({
+      total: z.number().int().nonnegative(),
+      abiertos: z.number().int().nonnegative(),
+      ultimo: z.iso.datetime().nullable(),
+      atendido: z.iso.datetime().nullable(),
+    })
+    .refine((d) => d.abiertos <= d.total),
+})
+export type ActividadFicha = z.infer<typeof ActividadFichaSchema>
+export const SemanaFichaSchema = ListadoSesionesSchema.extend({
+  actividad: ActividadFichaSchema.optional(),
+})
+export type SemanaFicha = z.infer<typeof SemanaFichaSchema>
+
 export const PlanAsignadoSchema = z.strictObject({
   id: z.uuid(),
   operacionId: z.uuid(),
