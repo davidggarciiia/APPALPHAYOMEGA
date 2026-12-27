@@ -1,6 +1,9 @@
 import { useCallback, useRef, useState } from "react"
 import { useFocusEffect } from "expo-router"
-import { Pressable, StyleSheet, Text, View } from "react-native"
+import { StyleSheet, Text, View } from "react-native"
+import { Aparicion } from "../../componentes/aparicion"
+import { Pulsable } from "../../componentes/pulsable"
+import { FlechaDesplegable } from "../../componentes/flecha-desplegable"
 import type { EjercicioPrescrito } from "@alpha-omega/shared"
 import type { CopiaDelPlan } from "./pauta-semanal"
 import { usePauta } from "./use-pauta"
@@ -153,21 +156,27 @@ function SemanaDescargada({
       {datos.plan?.bloque &&
         (datos.plan.bloque.objetivos.length > 0 || datos.plan.bloque.notas.length > 0) && (
           <View style={s.indicaciones}>
-            <Pressable
+            <Pulsable
               accessibilityRole="button"
               accessibilityLabel="Indicaciones del entrenador"
               accessibilityState={{ expanded: indicacionesAbiertas }}
               onPress={() => setIndicacionesAbiertas(!indicacionesAbiertas)}
               style={s.filaIndicaciones}
             >
-              <Text style={s.indicacion}>Indicaciones del entrenador</Text>
-            </Pressable>
-            {indicacionesAbiertas &&
-              [...datos.plan.bloque.objetivos, ...datos.plan.bloque.notas].map((texto, indice) => (
-                <Text key={`${indice}-${texto}`} style={s.indicacion}>
-                  {texto}
-                </Text>
-              ))}
+              <Text style={[s.indicacion, s.tituloIndicaciones]}>Indicaciones del entrenador</Text>
+              <FlechaDesplegable abierta={indicacionesAbiertas} />
+            </Pulsable>
+            {indicacionesAbiertas && (
+              <Aparicion style={s.info}>
+                {[...datos.plan.bloque.objetivos, ...datos.plan.bloque.notas].map(
+                  (texto, indice) => (
+                    <Text key={`${indice}-${texto}`} style={s.indicacion}>
+                      {texto}
+                    </Text>
+                  ),
+                )}
+              </Aparicion>
+            )}
           </View>
         )}
       <RutinaDeLaSemana
@@ -205,7 +214,12 @@ const useEstilos = crearEstilos(({ tema }) =>
     contenido: { gap: 24 },
     error: { gap: 8 },
     indicaciones: { gap: 4, marginBottom: 24 },
+    info: { gap: 8, paddingVertical: 8 },
+    tituloIndicaciones: { flex: 1, fontFamily: tema.fuenteBoton },
     filaIndicaciones: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 12,
       minHeight: 52,
       justifyContent: "center",
       borderBottomWidth: 1,

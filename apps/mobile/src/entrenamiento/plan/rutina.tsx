@@ -13,10 +13,17 @@ import type { ReactNode } from "react"
 import type { EjercicioPrescrito, Prescripcion, ResumenSesion } from "@alpha-omega/shared"
 
 import { MiniaturaEjercicio } from "../../catalogo-ejercicios/miniatura-ejercicio"
-import { crearEstilos } from "../../tema"
+import { crearEstilos, useTema } from "../../tema"
+import { Aparicion } from "../../componentes/aparicion"
+import { BotonPrincipal } from "../../componentes/botones"
+import { Pulsable } from "../../componentes/pulsable"
+import { Icono } from "../../componentes/iconos"
+import { DiasDeRutina, detalleDeSesion, diaDeLaSemana } from "./dias-rutina"
+export { diaDeLaSemana } from "./dias-rutina"
 import { porSecciones } from "../sesion/modelo"
 import {
   NOMBRES_DE_DIA,
+  fechaCorta,
   cargaDeEjercicio,
   detalleDeEjercicio,
   dosisDeEjercicio,
@@ -25,11 +32,6 @@ import {
 import { Fila, Titulo } from "./piezas"
 
 export type DiaDelPlan = { resumen: ResumenSesion; prescripcion: Prescripcion | null }
-
-/** 1 = lunes … 7 = domingo. */
-export function diaDeLaSemana(fecha: string): number {
-  return ((new Date(`${fecha}T00:00:00Z`).getUTCDay() + 6) % 7) + 1
-}
 
 const PARTES = [
   { clave: "calentamiento", texto: "Calentar" },
@@ -67,52 +69,29 @@ export function RutinaDeLaSemana({
   const dia =
     dias.find((d) => d.resumen.agenda.id === elegido) ?? (vistaPrevia ? dias[0] : undefined)
   if (dias.length === 0) return <Text style={s.vacio}>No tienes sesiones esta semana.</Text>
-  const diasPorFecha = new Map<string, DiaDelPlan[]>()
-  for (const sesion of dias) {
-    const fecha = sesion.resumen.agenda.fechaActual
-    diasPorFecha.set(fecha, [...(diasPorFecha.get(fecha) ?? []), sesion])
-  }
+  const detalle = dia ? (
+    <DetalleSesion
+      dia={dia}
+      hoy={hoy}
+      verTecnica={verTecnica}
+      abrir={abrir}
+      cerrar={cerrar}
+      contenidoTecnica={contenidoTecnica}
+      empezada={empezadas[dia.resumen.agenda.id] === true}
+      vistaPrevia={vistaPrevia}
+      key={dia.resumen.agenda.id}
+    />
+  ) : null
   return (
-    <View style={s.contenido}>
-      <View style={s.dias} accessibilityLabel="Días de la semana">
-        {[...diasPorFecha].map(([fecha, sesiones]) => (
-          <View key={fecha} style={s.grupoDia}>
-            <Text accessibilityRole="header" style={s.tituloDia}>
-              {NOMBRES_DE_DIA[diaDeLaSemana(fecha) - 1]}
-            </Text>
-            {sesiones.map((d) => {
-              const activo = d === dia
-              return (
-                <View key={d.resumen.agenda.id}>
-                  <Pressable
-                    accessibilityRole="button"
-                    accessibilityState={{ expanded: activo }}
-                    accessibilityLabel={`${NOMBRES_DE_DIA[diaDeLaSemana(fecha) - 1]}: ${d.resumen.nombre}${d.resumen.enviadoEn !== null ? ", hecha" : ""}`}
-                    onPress={() => elegir(d.resumen.agenda.id)}
-                    style={[s.dia, activo && s.diaActivo]}
-                  >
-                    <Text style={[s.textoDia, activo && s.textoDiaActivo]}>{d.resumen.nombre}</Text>
-                    {d.resumen.enviadoEn !== null && <View style={s.hecho} />}
-                  </Pressable>
-                  {activo && (
-                    <DetalleSesion
-                      dia={d}
-                      hoy={hoy}
-                      verTecnica={verTecnica}
-                      abrir={abrir}
-                      cerrar={cerrar}
-                      contenidoTecnica={contenidoTecnica}
-                      empezada={empezadas[d.resumen.agenda.id] === true}
-                      vistaPrevia={vistaPrevia}
-                    />
-                  )}
-                </View>
-              )
-            })}
-          </View>
-        ))}
-      </View>
-    </View>
+    <DiasDeRutina
+      dias={dias}
+      actual={dia}
+      elegir={elegir}
+      hoy={hoy}
+      empezadas={empezadas}
+      vistaPrevia={vistaPrevia}
+      detalle={detalle}
+    />
   )
 }
 
@@ -136,6 +115,7 @@ function DetalleSesion({
   vistaPrevia: boolean
 }): React.JSX.Element {
   const s = useEstilos()
+  const { tema } = useTema()
   const { resumen, prescripcion } = dia
   const accion = vistaPrevia
     ? "Probar registro"
@@ -145,42 +125,22 @@ function DetalleSesion({
         ? "Continuar"
         : "Empezar"
   const numero = diaDeLaSemana(resumen.agenda.fechaActual)
-  const contenido = (
-    <View style={[s.contenidoDetalle, vistaPrevia && s.previa]}>
-      {!vistaPrevia && (
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="Cerrar detalle"
-          onPress={cerrar}
-          style={s.cerrarDetalle}
-        >
-          <Text style={s.textoDia}>Cerrar</Text>
-        </Pressable>
-      )}
-      {!vistaPrevia && (
-        <View style={s.cabecera}>
-          <Text style={s.nombreDia}>
-            {NOMBRES_DE_DIA[numero - 1]}
-            {resumen.agenda.fechaActual === hoy ? " · hoy" : ""}
-            {resumen.enviadoEn !== null ? " · hecha" : ""}
-          </Text>
-          <Text style={s.nombre} accessibilityRole="header">
-            {resumen.nombre}
-          </Text>
-        </View>
-      )}
-      <PautaDelDia prescripcion={prescripcion} elegir={verTecnica} accion="Ver técnica" />
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel={`${accion} ${resumen.nombre}`}
-        onPress={() => abrir(resumen.agenda.id)}
-        style={({ pressed }) => [s.abrir, vistaPrevia && s.probar, pressed && s.pulsado]}
-      >
-        <Text style={[s.textoAbrir, vistaPrevia && s.carga]}>{accion}</Text>
-      </Pressable>
-    </View>
+  const detalle = (
+    <PautaDelDia prescripcion={prescripcion} elegir={verTecnica} accion="Ver técnica" />
   )
-  if (vistaPrevia) return contenido
+  if (vistaPrevia)
+    return (
+      <View style={s.previa}>
+        {detalle}
+        <Pulsable
+          onPress={() => abrir(resumen.agenda.id)}
+          accessibilityLabel={`${accion} ${resumen.nombre}`}
+          style={s.probar}
+        >
+          <Text style={s.carga}>{accion}</Text>
+        </Pulsable>
+      </View>
+    )
   return (
     <Modal
       visible
@@ -189,7 +149,44 @@ function DetalleSesion({
       {...(Platform.OS === "web" ? { "aria-label": resumen.nombre } : {})}
     >
       <SafeAreaView style={s.pantallaDetalle}>
-        <ScrollView>{contenido}</ScrollView>
+        <View style={s.limite}>
+          <View style={s.barra}>
+            <Pulsable accessibilityLabel="Cerrar detalle" onPress={cerrar} style={s.cerrarDetalle}>
+              <Icono nombre="atras" color={tema.texto} tamano={23} />
+            </Pulsable>
+            <Text style={s.nombreDia}>
+              {NOMBRES_DE_DIA[numero - 1]}
+              {resumen.agenda.fechaActual === hoy ? " · hoy" : ""}
+              {resumen.enviadoEn !== null ? " · hecha" : ""}
+            </Text>
+            <Text style={s.fecha}>{fechaCorta(resumen.agenda.fechaActual)}</Text>
+          </View>
+          <ScrollView style={s.scroll} contentContainerStyle={s.interior}>
+            <Aparicion style={s.contenidoDetalle}>
+              <View style={s.cabecera}>
+                <Text style={s.nombre} accessibilityRole="header">
+                  {resumen.nombre}
+                </Text>
+                {!!prescripcion && (
+                  <Text style={s.estadisticas}>
+                    {detalleDeSesion(dia)}
+                    {prescripcion.duracion ? " · " + prescripcion.duracion : ""}
+                  </Text>
+                )}
+              </View>
+              {detalle}
+            </Aparicion>
+          </ScrollView>
+          <View style={s.accion}>
+            <BotonPrincipal
+              texto={accion}
+              flecha
+              sinMargen
+              etiquetaAccesible={`${accion} ${resumen.nombre}`}
+              onPress={() => abrir(resumen.agenda.id)}
+            />
+          </View>
+        </View>
       </SafeAreaView>
       {contenidoTecnica}
     </Modal>
@@ -315,45 +312,74 @@ export function PautaDelDia({
   )
 }
 
-const useEstilos = crearEstilos(({ tema, tipo }) =>
+const useEstilos = crearEstilos(({ tema }) =>
   StyleSheet.create({
-    contenido: { gap: 24 },
     pantallaDetalle: { flex: 1, backgroundColor: tema.fondo },
-    contenidoDetalle: { gap: 24, padding: 20 },
-    previa: { paddingHorizontal: 0, paddingVertical: 12, gap: 16 },
-    probar: { backgroundColor: tema.acentoSuave, borderColor: tema.acentoSuave },
-    carga: { color: tema.acento, fontFamily: tema.fuenteBoton, fontSize: 14 },
-    cerrarDetalle: { minHeight: 44, justifyContent: "center", alignSelf: "flex-start" },
-    vacio: { color: tema.textoTenue, fontFamily: tema.fuenteTexto, fontSize: 15, lineHeight: 22 },
-    dias: { gap: 20 },
-    grupoDia: { gap: 4 },
-    tituloDia: { ...tipo.titulo, color: tema.texto },
-    dia: {
-      minHeight: 52,
+    limite: { flex: 1, width: "100%", maxWidth: 730, alignSelf: "center" },
+    barra: {
       flexDirection: "row",
       alignItems: "center",
-      justifyContent: "space-between",
+      gap: 10,
+      paddingHorizontal: 12,
+      paddingVertical: 5,
       borderBottomWidth: 1,
       borderBottomColor: tema.borde,
     },
-    diaActivo: { borderBottomColor: tema.acento },
-    textoDia: { ...tipo.fila, color: tema.texto, flex: 1 },
-    textoDiaActivo: { color: tema.acento },
-    hecho: {
-      width: 4,
-      height: 4,
-      borderRadius: 2,
-      backgroundColor: tema.exito,
+    cerrarDetalle: {
+      width: 44,
+      minHeight: 44,
+      justifyContent: "center",
+      alignItems: "center",
+      borderRadius: 14,
     },
-    cabecera: { gap: 2 },
     nombreDia: {
+      color: tema.texto,
+      fontFamily: tema.fuenteBoton,
+      fontSize: 15,
+      lineHeight: 20,
+      flex: 1,
+      textTransform: "capitalize",
+    },
+    fecha: {
       color: tema.textoTenue,
       fontFamily: tema.fuenteSemi,
-      fontSize: 13,
-      textTransform: "uppercase",
-      letterSpacing: 0.6,
+      fontSize: 14,
+      lineHeight: 20,
+      paddingRight: 8,
     },
-    nombre: { ...tipo.titulo, color: tema.acento },
+    scroll: { flex: 1 },
+    interior: { padding: 20, paddingBottom: 28 },
+    contenidoDetalle: { gap: 22 },
+    previa: { gap: 16, paddingVertical: 16 },
+    accion: {
+      paddingVertical: 12,
+      paddingHorizontal: 20,
+      borderTopWidth: 1,
+      borderTopColor: tema.borde,
+    },
+    probar: {
+      backgroundColor: tema.acentoSuave,
+      minHeight: 48,
+      borderRadius: 14,
+      justifyContent: "center",
+      alignItems: "center",
+    },
+    carga: { color: tema.acento, fontFamily: tema.fuenteBoton, fontSize: 14 },
+    vacio: { color: tema.textoTenue, fontFamily: tema.fuenteTexto, fontSize: 15, lineHeight: 22 },
+    cabecera: { gap: 6 },
+    nombre: {
+      fontFamily: tema.fuentePortada,
+      color: tema.texto,
+      fontSize: 32,
+      lineHeight: 39,
+      textTransform: "uppercase",
+    },
+    estadisticas: {
+      color: tema.textoTenue,
+      fontFamily: tema.fuenteSemi,
+      fontSize: 14,
+      lineHeight: 20,
+    },
     partes: { flexDirection: "row", gap: 8 },
     parte: {
       flex: 1,
@@ -399,15 +425,5 @@ const useEstilos = crearEstilos(({ tema, tipo }) =>
       fontSize: 12,
       textAlign: "right",
     },
-    abrir: {
-      minHeight: 48,
-      borderRadius: 14,
-      borderWidth: 1,
-      borderColor: tema.bordeFuerte,
-      alignItems: "center",
-      justifyContent: "center",
-    },
-    pulsado: { opacity: 0.8 },
-    textoAbrir: { color: tema.texto, fontFamily: tema.fuenteBoton, fontSize: 15 },
   }),
 )

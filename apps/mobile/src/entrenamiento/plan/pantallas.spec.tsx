@@ -778,3 +778,29 @@ describe("Apertura de la pauta semanal", () => {
     expect(screen.queryByRole("button", { name: "Cerrar detalle" })).toBeNull()
   })
 })
+
+it("si dos sesiones se llaman igual el día se muestra una sola vez y cada acción conserva su destino", async () => {
+  const elegir = jest.fn(),
+    abrir = jest.fn()
+  const dias = [dia(1, "2026-09-24", "Torso", true), dia(2, "2026-09-24", "Torso")]
+  await render(
+    <RutinaDeLaSemana
+      dias={dias}
+      elegido={u(2)}
+      elegir={elegir}
+      abrir={abrir}
+      verTecnica={jest.fn()}
+      hoy="2026-09-24"
+      empezadas={{ [u(2)]: true }}
+    />,
+  )
+  expect(screen.getAllByRole("header", { name: "jueves" })).toHaveLength(1)
+  expect(
+    screen.getByRole("progressbar", { name: "Sesiones completadas" }),
+  ).toHaveAccessibilityValue({ min: 0, max: 2, now: 1 })
+  expect(screen.getByRole("button", { name: "jueves: Torso · 2 de 2, en curso" })).toBeOnTheScreen()
+  await fireEvent.press(screen.getByRole("button", { name: "jueves: Torso · 1 de 2, hecha" }))
+  expect(elegir).toHaveBeenCalledWith(u(1))
+  await fireEvent.press(screen.getByRole("button", { name: "Continuar Torso" }))
+  expect(abrir).toHaveBeenCalledWith(u(2))
+})
