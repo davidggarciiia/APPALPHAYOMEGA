@@ -171,15 +171,14 @@ function FichaActual(props: Propiedades): React.JSX.Element {
         onPress: abrirValoracion,
       })
   }
-  const peso = datos.medidas?.medidas.filter((m) => m.pesoKg !== null) ?? []
-  const delta = peso.length > 1 ? peso.at(-1)!.pesoKg! - peso[0]!.pesoKg! : null
+  const delta = datos.medidas?.variacionPesoKg ?? null
   const ajuste = plan?.bloque?.fases.find((f) => f.ajustes)
   const kcal = datos.dieta?.dieta
     ? tipoDelDia(datos.dieta.dieta.documento, hoyAgenda())?.objetivo?.kcal
     : null
   const hayVisitas = (datos.totalValoraciones ?? 0) > 0
   const hayRegistros =
-    datos.medidas?.medidas.length ||
+    datos.medidas?.hayMedidas ||
     datos.resultados.some((r) =>
       r.resultado.prescripcion.ejercicios.some((e) => (e.seccion ?? "principal") === "principal"),
     )

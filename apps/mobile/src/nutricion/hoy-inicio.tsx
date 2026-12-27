@@ -8,7 +8,6 @@ import type {
   CambiarDia,
   ConfiguracionSeguimiento,
   DiaDeSeguimiento,
-  Medida,
   Suplemento,
 } from "@alpha-omega/shared"
 
@@ -20,6 +19,7 @@ import { almacenDispositivo } from "../entrenamiento/almacen-dispositivo"
 import { Dialogo } from "../entrenamiento/sesion/controles"
 import { faltaDe } from "../lib/errores"
 import { espacio, radio, crearEstilos, useTema } from "../tema"
+import { leerCinturaDia } from "../seguimiento/resumen-medidas"
 import type { ApiSeguimiento } from "../seguimiento/api"
 import { leerDecimal, miles, pesoLegible, suenoLegible } from "../seguimiento/modelo"
 import type { ApiNutricion } from "./api"
@@ -69,14 +69,6 @@ function pedidosDeHoy(configuracion: ConfiguracionSeguimiento, diaSemana: number
   })
 }
 
-/** La última cintura medida hoy; el listado llega ordenado por fecha y hora. */
-function cinturaDeHoy(medidas: Medida[], hoy: string): number | null {
-  return (
-    [...medidas].reverse().find((m) => m.fecha === hoy && m.cinturaCm !== null)?.cinturaCm ?? null
-  )
-}
-
-/** «92,5 cm». */
 function cmLegible(cm: number): string {
   return `${String(cm).replace(".", ",")} cm`
 }
@@ -140,7 +132,7 @@ type PropsHoyInicio = {
   clienteId: string
   seguimiento: Pick<
     ApiSeguimiento,
-    "configuracion" | "dias" | "cambiarDia" | "medidas" | "registrarMedida"
+    "configuracion" | "dias" | "cambiarDia" | "medidas" | "registrarMedida" | "cinturaDia"
   >
   nutricion: Pick<ApiNutricion, "vigente">
   objetivoPasos: number | null
@@ -184,6 +176,7 @@ function HoyDeCuenta({
   useFocusEffect(
     useCallback(() => {
       let vigente = true
+      const peticion = new AbortController()
       // Sin vaciar lo ya mostrado: al volver a Inicio la tarjeta de Hoy se recarga en
       // silencio en lugar de quedarse en blanco y rellenarse (parpadeo en el caso más frecuente).
       setError("")
@@ -198,11 +191,9 @@ function HoyDeCuenta({
             return
           }
           const lecturaCintura = versionCintura.current
-          seguimiento
-            .medidas(clienteId)
-            .then(({ medidas }) => {
-              if (vigente && lecturaCintura === versionCintura.current)
-                setCintura(cinturaDeHoy(medidas, hoy))
+          leerCinturaDia(seguimiento, clienteId, hoy, peticion.signal)
+            .then((cintura) => {
+              if (vigente && lecturaCintura === versionCintura.current) setCintura(cintura)
             })
             .catch(() => {
               if (vigente && lecturaCintura === versionCintura.current)
@@ -242,6 +233,7 @@ function HoyDeCuenta({
         })
       return () => {
         vigente = false
+        peticion.abort()
       }
     }, [seguimiento, nutricion, clienteId, hoy]),
   )

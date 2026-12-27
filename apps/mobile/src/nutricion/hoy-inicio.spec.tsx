@@ -589,6 +589,19 @@ describe("cintura desde Inicio", () => {
       />,
     )
 
+  it("lee solo la última cintura del día y cancela la petición al salir", async () => {
+    const fuentes = apis(null)
+    conCintura(fuentes.seguimiento)
+    const cinturaDia = jest.fn().mockResolvedValue({ cinturaCm: 81.7 })
+    Object.assign(fuentes.seguimiento, { cinturaDia })
+    const vista = await pintar(fuentes)
+    expect(await screen.findByText("81,7 cm")).toBeOnTheScreen()
+    expect(fuentes.seguimiento.medidas).not.toHaveBeenCalled()
+    const signal = cinturaDia.mock.calls[0]![2] as AbortSignal
+    await vista.unmount()
+    expect(signal.aborted).toBe(true)
+  })
+
   it("se apunta en cm con coma decimal cuando está pautada a diario", async () => {
     const apisDePrueba = apis(dieta())
     conCintura(apisDePrueba.seguimiento)

@@ -1,5 +1,9 @@
 import {
   CambiarDiaSchema,
+  ResumenMedidasSchema,
+  CinturaDiaSchema,
+  type ResumenMedidas,
+  type CinturaDia,
   ConfiguracionSeguimientoSchema,
   DiaDeSeguimientoSchema,
   EstadoConsentimientoSchema,
@@ -37,6 +41,8 @@ export type ApiSeguimiento = {
   ) => Promise<ConfiguracionSeguimiento>
   cambiarDia: (clienteId: string, fecha: string, cambio: CambiarDia) => Promise<DiaDeSeguimiento>
   dias: (clienteId: string, desde: string, hasta: string) => Promise<ListadoDias>
+  resumenMedidas?: (clienteId: string, signal?: AbortSignal) => Promise<ResumenMedidas>
+  cinturaDia?: (clienteId: string, fecha: string, signal?: AbortSignal) => Promise<CinturaDia>
   /** Todas las medidas, de la más antigua a la más reciente; rechaza si falta alguna página. */
   medidas: (clienteId: string) => Promise<ListadoMedidas>
   registrarMedida: (clienteId: string, datos: RegistrarMedida) => Promise<Medida>
@@ -81,6 +87,12 @@ export function crearApiSeguimiento(pedir: PeticionAutenticada): ApiSeguimiento 
         `${base(clienteId)}/dias?desde=${encodeURIComponent(desde)}&hasta=${encodeURIComponent(hasta)}`,
         ListadoDiasSchema,
       ),
+    resumenMedidas: (clienteId, signal) =>
+      pedir(`${base(clienteId)}/medidas/resumen`, ResumenMedidasSchema, { signal }),
+    cinturaDia: (clienteId, fecha, signal) =>
+      pedir(`${base(clienteId)}/medidas/cintura/${encodeURIComponent(fecha)}`, CinturaDiaSchema, {
+        signal,
+      }),
     medidas: async (clienteId) => {
       const { primera, filas } = await historicoCompleto(
         (cursor) => pedir(pagina(clienteId, "medidas", cursor), PaginaMedidasSchema),

@@ -4,6 +4,8 @@ import {
   ConfiguracionSeguimientoSchema,
   ZONA_AGENDA,
   type CambiarDia,
+  type ResumenMedidas,
+  type CinturaDia,
   type ConfiguracionSeguimiento,
   type ConsultarPaginaSeguimiento,
   type ConsultarPeriodo,
@@ -214,6 +216,44 @@ export class SeguimientoService {
         throw new NotFoundException("Medida no disponible")
       return medida(fila)
     })
+  }
+
+  /** Mismo orden total que paginaMedidas, sin recorrer el histórico en el teléfono. */
+  async resumenMedidas(clienteId: string): Promise<ResumenMedidas> {
+    const [resumen] = await this.prisma.$queryRaw<ResumenMedidas[]>`
+      SELECT EXISTS (
+        SELECT 1 FROM medidas_corporales m WHERE m."clienteId" = u.id
+      ) AS "hayMedidas",
+        CASE WHEN primera.id <> ultima.id
+          THEN (ultima."pesoKg" - primera."pesoKg")::float8
+        END AS "variacionPesoKg"
+      FROM usuarios u
+      LEFT JOIN LATERAL (
+        SELECT id, "pesoKg" FROM medidas_corporales
+        WHERE "clienteId" = u.id AND "pesoKg" IS NOT NULL
+        ORDER BY fecha, "creadoEn", id LIMIT 1
+      ) primera ON true
+      LEFT JOIN LATERAL (
+        SELECT id, "pesoKg" FROM medidas_corporales
+        WHERE "clienteId" = u.id AND "pesoKg" IS NOT NULL
+        ORDER BY fecha DESC, "creadoEn" DESC, id DESC LIMIT 1
+      ) ultima ON true
+      WHERE u.id = ${clienteId} AND u.rol = 'cliente'`
+    if (!resumen) throw new NotFoundException("Cliente no disponible")
+    return resumen
+  }
+
+  /** No incluye medidas de otro día ni el resto de datos corporales. */
+  async cinturaDia(clienteId: string, dia: string): Promise<CinturaDia> {
+    const [toma] = await this.prisma.$queryRaw<CinturaDia[]>`
+      SELECT (
+        SELECT m."cinturaCm"::float8 FROM medidas_corporales m
+        WHERE m."clienteId" = u.id AND m.fecha = ${fechaSql(dia)} AND m."cinturaCm" IS NOT NULL
+        ORDER BY m."creadoEn" DESC, m.id DESC LIMIT 1
+      ) AS "cinturaCm"
+      FROM usuarios u WHERE u.id = ${clienteId} AND u.rol = 'cliente'`
+    if (!toma) throw new NotFoundException("Cliente no disponible")
+    return toma
   }
 
   /** Ruta anterior: las 500 más recientes, en el orden ascendente que esperaba. */

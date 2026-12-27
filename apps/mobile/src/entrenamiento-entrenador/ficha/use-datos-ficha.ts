@@ -5,7 +5,7 @@ import type {
   EstadoConsentimiento,
   FichaDeUsuario,
   LecturaDietaVigente,
-  ListadoMedidas,
+  ResumenMedidas,
   ListadoResultados,
   ListadoSesiones,
   Molestia,
@@ -20,6 +20,7 @@ import { semanaDelBloque } from "../../entrenamiento/plan/modelo"
 import { faltaDe } from "../../lib/errores"
 import { ErrorDePermiso, ErrorDeSesion } from "../../lib/http"
 import type { ApiNutricion } from "../../nutricion/api"
+import { leerResumenMedidas } from "../../seguimiento/resumen-medidas"
 import type { ApiSeguimiento } from "../../seguimiento/api"
 import type { ApiValoraciones } from "../../seguimiento/valoraciones-api"
 
@@ -40,7 +41,7 @@ export type DatosFicha = {
   resultados: ListadoResultados["resultados"]
   molestias: Molestia[]
   dieta: LecturaDietaVigente | null
-  medidas: ListadoMedidas | null
+  medidas: ResumenMedidas | null
   consentimiento: EstadoConsentimiento | null
   totalValoraciones: number | null
   ultimaValoracion: string | null
@@ -173,7 +174,7 @@ export function useDatosFicha(
             lenta ? leerFicha() : undefined,
             completa && lenta ? api.plan(clienteId, lunes) : undefined,
             completa && lenta ? nutricion.vigente(clienteId) : undefined,
-            completa && lenta ? seguimiento.medidas(clienteId) : undefined,
+            completa && lenta ? leerResumenMedidas(seguimiento, clienteId, signal) : undefined,
             completa && lenta ? seguimiento.consentimiento(clienteId) : undefined,
             completa && lenta ? valoraciones.listar(clienteId, 1) : undefined,
           ])
@@ -248,9 +249,7 @@ export function useDatosFicha(
                 dieta.status === "fulfilled" && dieta.value !== undefined
                   ? dieta.value
                   : (actual?.dieta ?? null),
-              medidas: nuevasMedidas
-                ? { ...nuevasMedidas, fechaNacimiento: perfil.fechaNacimiento ?? null }
-                : null,
+              medidas: nuevasMedidas ?? null,
               consentimiento:
                 consentimiento.status === "fulfilled" && consentimiento.value !== undefined
                   ? consentimiento.value
@@ -328,9 +327,6 @@ export function useDatosFicha(
         ? {
             ...actual,
             ficha,
-            medidas: actual.medidas
-              ? { ...actual.medidas, fechaNacimiento: ficha.fechaNacimiento }
-              : null,
           }
         : actual,
     )

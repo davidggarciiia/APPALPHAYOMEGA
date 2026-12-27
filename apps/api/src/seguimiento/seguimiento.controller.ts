@@ -3,6 +3,7 @@ import {
   Controller,
   Delete,
   Get,
+  Header,
   Param,
   Post,
   Put,
@@ -20,6 +21,8 @@ import {
   RegistrarMedidaSchema,
   RegistrarPruebaSchema,
   type CambiarDia,
+  type ResumenMedidas,
+  type CinturaDia,
   type ConfiguracionSeguimiento,
   type ConsultarPaginaSeguimiento,
   type ConsultarPeriodo,
@@ -127,6 +130,25 @@ export class SeguimientoController {
     @Param("medidaId", new EntradaApiPipe(IdSchema)) medidaId: string,
   ): Promise<Medida> {
     return this.seguimiento.borrarMedida(this.actor(peticion), clienteId, medidaId)
+  }
+
+  @Roles("entrenador")
+  @Get("medidas/resumen")
+  @Header("Cache-Control", "private, no-store")
+  resumenMedidas(
+    @Param("clienteId", new EntradaApiPipe(IdSchema)) clienteId: string,
+  ): Promise<ResumenMedidas> {
+    return this.seguimiento.resumenMedidas(clienteId)
+  }
+
+  @Roles("cliente")
+  @Get("medidas/cintura/:fecha")
+  @Header("Cache-Control", "private, no-store")
+  cinturaDia(
+    @Param("clienteId", new EntradaApiPipe(IdSchema)) clienteId: string,
+    @Param("fecha", new EntradaApiPipe(FechaAgendaSchema)) fecha: string,
+  ): Promise<CinturaDia> {
+    return this.seguimiento.cinturaDia(clienteId, fecha)
   }
 
   /** Histórico completo, de la más reciente a la más antigua, página a página. */

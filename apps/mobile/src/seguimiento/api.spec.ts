@@ -11,9 +11,10 @@ import {
 import type { z } from "zod"
 
 import { sumarDias } from "../entrenamiento/fechas"
-import { ErrorDeRed } from "../lib/http"
+import { ErrorDeRed, ErrorDelServidor, ErrorDePermiso, ErrorDeSesion } from "../lib/http"
 import type { PeticionAutenticada } from "../lib/peticion-autenticada"
 import { crearApiSeguimiento } from "./api"
+import { leerResumenMedidas, leerCinturaDia } from "./resumen-medidas"
 import { HistoricoIncompleto } from "./paginas"
 
 const CLIENTE = "10000000-0000-4000-8000-000000000000"
@@ -97,7 +98,7 @@ function pruebas(total: number): PruebaFisica[] {
 
 /** Responde cada petición con la siguiente respuesta, validada con el esquema pedido. */
 function pedirEnOrden(respuestas: unknown[]) {
-  return jest.fn(async (_ruta: string, esquema: z.ZodType<unknown>) => {
+  return jest.fn(async (_ruta: string, esquema: z.ZodType<unknown>, _opciones?: RequestInit) => {
     const respuesta = respuestas.shift()
     if (respuesta instanceof Error) throw respuesta
     return esquema.parse(respuesta)
@@ -277,4 +278,54 @@ describe("API de seguimiento: borrar registros propios", () => {
       method: "DELETE",
     })
   })
+})
+
+describe("lecturas breves de medidas", () => {
+  it("una lectura por pantalla y ningún dato del resto del historial", async () => {
+    const resumen = { hayMedidas: true, variacionPesoKg: -2.3 }
+    const pedir = pedirEnOrden([resumen, { cinturaCm: 82.6 }])
+    const seguimiento = api(pedir)
+    const { signal } = new AbortController()
+    await expect(leerResumenMedidas(seguimiento, CLIENTE, signal)).resolves.toEqual(resumen)
+    await expect(leerCinturaDia(seguimiento, CLIENTE, "2026-07-14", signal)).resolves.toBe(82.6)
+    expect(pedir).toHaveBeenNthCalledWith(1, `${RUTA}/medidas/resumen`, expect.anything(), {
+      signal,
+    })
+    expect(pedir).toHaveBeenNthCalledWith(
+      2,
+      `${RUTA}/medidas/cintura/2026-07-14`,
+      expect.anything(),
+      { signal },
+    )
+    expect(pedir).toHaveBeenCalledTimes(2)
+  })
+  it("un servidor anterior conserva el primer y último peso y la última cintura no vacía de cada día", async () => {
+    const filas = medidas(4)
+    filas[0]!.pesoKg = 83.2
+    filas[2]!.pesoKg = 81.8
+    filas[3]!.cinturaCm = null
+    const pedir = pedirEnOrden([
+      new ErrorDelServidor(404),
+      paginaMedidas(recientes(filas), null),
+      new ErrorDelServidor(404),
+      paginaMedidas(recientes(filas), null),
+    ])
+    const seguimiento = api(pedir)
+    await expect(leerResumenMedidas(seguimiento, CLIENTE)).resolves.toEqual({
+      hayMedidas: true,
+      variacionPesoKg: -1.4,
+    })
+    await expect(leerCinturaDia(seguimiento, CLIENTE, filas[3]!.fecha)).resolves.toBe(82)
+    expect(pedir).toHaveBeenCalledTimes(4)
+  })
+  it.each([new ErrorDePermiso(), new ErrorDeSesion(), new ErrorDeRed(), new ErrorDelServidor(503)])(
+    "no hace una segunda petición tras %s",
+    async (error) => {
+      const pedir = pedirEnOrden([error, error])
+      const seguimiento = api(pedir)
+      await expect(leerResumenMedidas(seguimiento, CLIENTE)).rejects.toBe(error)
+      await expect(leerCinturaDia(seguimiento, CLIENTE, "2026-09-24")).rejects.toBe(error)
+      expect(pedir).toHaveBeenCalledTimes(2)
+    },
+  )
 })

@@ -2,6 +2,8 @@ import { randomUUID } from "node:crypto"
 import request from "supertest"
 import {
   ErrorDeApiSchema,
+  ResumenMedidasSchema,
+  CinturaDiaSchema,
   ListadoMedidasSchema,
   ListadoPruebasSchema,
   PaginaMedidasSchema,
@@ -179,6 +181,59 @@ describe("Seguimiento: histórico paginado", () => {
     return { ids, paginas }
   }
 
+  it("la ficha solo recibe el delta de los pesos no nulos, aun con más de una página", async () => {
+    const { ids, app, como } = entorno
+    const leer = (rol: string, id = ids.cliente!) =>
+      request(app.getHttpServer()).get(ruta(id, "medidas/resumen")).set(como(rol))
+    const r = await leer("entrenador").expect(200)
+    expect(r.headers["cache-control"]).toContain("no-store")
+    expect(ResumenMedidasSchema.parse(r.body)).toEqual({ hayMedidas: true, variacionPesoKg: 2 })
+    expect((await leer("entrenador", ids.otro!).expect(200)).body).toEqual({
+      hayMedidas: false,
+      variacionPesoKg: null,
+    })
+    for (const rol of ["cliente", "otro", "nutricionista", "empleado"]) await leer(rol).expect(403)
+    await leer("entrenador", randomUUID()).expect(404)
+  })
+
+  it("la cintura solo es del titular y de la fecha exacta, deshace empates y omite tomas sin cintura", async () => {
+    const { ids, app, prisma, como } = entorno
+    const fecha = "2026-01-21"
+    const leer = (rol: string, dia = fecha) =>
+      request(app.getHttpServer())
+        .get(ruta(ids.cliente!, `medidas/cintura/${dia}`))
+        .set(como(rol))
+    const idsPrueba = Array.from({ length: 3 }, () => randomUUID()).sort()
+    await prisma.medidaCorporal.createMany({
+      data: idsPrueba.map((id, i) => ({
+        id,
+        clienteId: ids.cliente!,
+        autorId: ids.entrenador!,
+        operacionId: randomUUID(),
+        fecha: new Date(fecha + "T00:00:00Z"),
+        creadoEn: new Date("2026-01-21T12:00:00Z"),
+        cinturaCm: i === 2 ? null : 80.2 + i,
+        alturaCm: 180,
+      })),
+    })
+    try {
+      const r = await leer("cliente").expect(200)
+      expect(r.headers["cache-control"]).toContain("no-store")
+      expect(CinturaDiaSchema.parse(r.body)).toEqual({ cinturaCm: 81.2 })
+      expect((await leer("cliente", "2026-01-20").expect(200)).body).toEqual({ cinturaCm: null })
+      const resumen = await request(app.getHttpServer())
+        .get(ruta(ids.cliente!, "medidas/resumen"))
+        .set(como("entrenador"))
+        .expect(200)
+      expect(resumen.body).toEqual({ hayMedidas: true, variacionPesoKg: 2 })
+      await leer("cliente", "2026-02-31").expect(400)
+      for (const rol of ["otro", "entrenador", "nutricionista", "empleado"])
+        await leer(rol).expect(403)
+    } finally {
+      await prisma.medidaCorporal.deleteMany({ where: { id: { in: idsPrueba } } })
+    }
+  })
+
   it("sin filas devuelve una página vacía y con una sola fila no ofrece cursor", async () => {
     const { ids, prisma } = entorno
     expect(await paginaMedidas("entrenador", ids.otro!)).toEqual({
@@ -212,6 +267,11 @@ describe("Seguimiento: histórico paginado", () => {
     })
     const unaMedida = await paginaMedidas("otro", ids.otro!)
     expect(unaMedida.medidas).toHaveLength(1)
+    const resumen = await request(entorno.app.getHttpServer())
+      .get(ruta(ids.otro!, "medidas/resumen"))
+      .set(entorno.como("entrenador"))
+      .expect(200)
+    expect(resumen.body).toEqual({ hayMedidas: true, variacionPesoKg: null })
     expect(unaMedida.siguienteCursor).toBeNull()
     const unaPrueba = await paginaPruebas("otro", ids.otro!, { limite: 1 })
     expect(unaPrueba.pruebas).toHaveLength(1)

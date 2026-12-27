@@ -726,3 +726,13 @@ it("presenta los recuentos en singular y omite los contadores vacíos", async ()
   expect(screen.getByText("1 enviada")).toBeOnTheScreen()
   expect(screen.queryByText(/0 atendidas/)).toBeNull()
 })
+
+it("muestra la variación de peso sin descargar el historial de medidas", async () => {
+  const datos = fuentes()
+  const resumenMedidas = jest.fn().mockResolvedValue({ hayMedidas: true, variacionPesoKg: -2.3 })
+  Object.assign(datos.seguimiento, { resumenMedidas })
+  await render(vista(datos))
+  expect(screen.getByText("-2,3 kg desde el inicio")).toBeOnTheScreen()
+  expect(datos.seguimiento.medidas).not.toHaveBeenCalled()
+  expect(resumenMedidas).toHaveBeenCalledTimes(1)
+})

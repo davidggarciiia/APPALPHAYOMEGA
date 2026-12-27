@@ -169,6 +169,18 @@ export const ListadoMedidasSchema = z.strictObject({
 })
 export type ListadoMedidas = z.infer<typeof ListadoMedidasSchema>
 
+/** La ficha solo usa la existencia de registros y la diferencia entre el último y el primer peso. */
+export const ResumenMedidasSchema = z
+  .strictObject({
+    hayMedidas: z.boolean(),
+    variacionPesoKg: z.number().finite().nullable(),
+  })
+  .refine((resumen) => resumen.hayMedidas || resumen.variacionPesoKg === null)
+export type ResumenMedidas = z.infer<typeof ResumenMedidasSchema>
+
+export const CinturaDiaSchema = z.strictObject({ cinturaCm: CamposMedida.cinturaCm })
+export type CinturaDia = z.infer<typeof CinturaDiaSchema>
+
 export const RegistrarPruebaSchema = z.union([
   z.strictObject({
     operacionId: z.uuid(),
