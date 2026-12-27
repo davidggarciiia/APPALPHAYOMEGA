@@ -817,7 +817,9 @@ it.each([
       const dia = await screen.findByRole("button", {
         name: `${fechaLegible(fecha)}: Sesión de otra semana, pendiente`,
       })
-      expect(consultar.mock.calls).toEqual(semanas.map((lunes) => ["cliente", lunes]))
+      expect(consultar.mock.calls).toEqual(
+        semanas.map((lunes) => ["cliente", lunes, expect.any(AbortSignal)]),
+      )
       await fireEvent.press(dia)
       expect(abrir).toHaveBeenCalledWith(sesion.sesiones[0]!.agenda.id)
     } finally {
@@ -882,6 +884,7 @@ it("si falla una semana del mes enseña las demás, marca la que falta y permite
       ["2026-09-28", "2026-10-05", "2026-10-12", "2026-10-19", "2026-10-26"].map((lunes) => [
         "cliente",
         lunes,
+        expect.any(AbortSignal),
       ]),
     )
     expect(screen.queryByText("No se han podido cargar todas las semanas del mes.")).toBeNull()
@@ -1074,7 +1077,7 @@ it("el mes reconoce en curso una sesión de otra semana con inicio en el borrado
     const dia = await screen.findByRole("button", {
       name: `${fechaLegible("2026-10-01")}: Fuerza empezada, en curso`,
     })
-    expect(leerCliente).toHaveBeenCalledWith(sesion.sesiones[0]!.agenda.id)
+    expect(leerCliente).toHaveBeenCalledWith(sesion.sesiones[0]!.agenda.id, expect.any(AbortSignal))
     expect(
       screen.queryByRole("button", {
         name: `${fechaLegible("2026-10-01")}: Fuerza empezada, pendiente`,
@@ -1093,7 +1096,9 @@ it("el inicio sigue la semana actual al pasar de domingo a lunes", async () => {
   jest.setSystemTime(new Date("2026-09-20T21:59:58Z"))
   AppState.currentState = "active"
   const api = crearApiEntrenamiento(crearPeticionAutenticada(() => "token"))
-  const consultar = jest.spyOn(api, "semana").mockResolvedValue({ sesiones: [], total: 0 })
+  const consultar = jest
+    .spyOn(api, "semanaPersonal")
+    .mockResolvedValue({ sesiones: [], total: 0, inicios: {} })
   jest.spyOn(api, "plan").mockResolvedValue({ plan: null })
   const vista = await render(
     <SemanaEntrenamiento clienteId="cliente" api={api} abrir={jest.fn()} resumenHoy />,
@@ -1105,4 +1110,136 @@ it("el inicio sigue la semana actual al pasar de domingo a lunes", async () => {
   expect(consultar).toHaveBeenLastCalledWith("cliente", "2026-09-21", expect.any(AbortSignal))
   await vista.unmount()
   jest.useRealTimers()
+})
+
+it("actualiza Continuar sin descargar las sesiones ni incluir las horas privadas en la copia", async () => {
+  jest.useFakeTimers()
+  try {
+    const lista = listadoDePrueba("Fuerza", hoyAgenda())
+    const id = lista.sesiones[0]!.agenda.id
+    const semanaPersonal = jest
+      .fn()
+      .mockResolvedValueOnce({
+        ...lista,
+        inicios: { [id]: { inicio: null, actualizadoEn: "2026-10-14T09:00:00.000Z" } },
+      })
+      .mockResolvedValue({ ...lista, inicios: {} })
+    const api = {
+      semana: jest.fn(),
+      semanaPersonal,
+      leerCliente: jest.fn(),
+    } as unknown as ApiEntrenamiento
+    const vista = await render(
+      <SemanaEntrenamiento clienteId="cliente" api={api} abrir={jest.fn()} copiaLocal resumenHoy />,
+    )
+    expect(await screen.findByRole("button", { name: "Continuar Fuerza" })).toBeOnTheScreen()
+    expect(semanaPersonal).toHaveBeenLastCalledWith(
+      "cliente",
+      lunesDeSemana(),
+      expect.any(AbortSignal),
+    )
+    expect(almacenDispositivo.guardar).toHaveBeenCalledWith(
+      "cliente",
+      `semana-${lunesDeSemana()}`,
+      lista,
+    )
+    await act(async () => jest.advanceTimersByTimeAsync(15_000))
+    expect(await screen.findByRole("button", { name: "Empezar Fuerza" })).toBeOnTheScreen()
+    expect(semanaPersonal).toHaveBeenCalledTimes(2)
+    expect(almacenDispositivo.guardar).toHaveBeenCalledTimes(1)
+    expect(api.leerCliente).not.toHaveBeenCalled()
+    expect(api.semana).not.toHaveBeenCalled()
+    await vista.unmount()
+  } finally {
+    jest.useRealTimers()
+  }
+})
+
+it("el mes reconoce los inicios de otras semanas sin pedir detalles y guarda solo la agenda", async () => {
+  jest.useFakeTimers()
+  jest.setSystemTime(new Date("2026-10-14T12:00:00Z"))
+  try {
+    const lista = listadoDePrueba("Fuerza del jueves", "2026-10-01")
+    const id = lista.sesiones[0]!.agenda.id
+    const inicio = "2026-10-01T10:00:00.000Z"
+    const semanaPersonal = jest.fn(async (_: string, lunes: string) =>
+      lunes === "2026-09-28"
+        ? { ...lista, inicios: { [id]: { inicio, actualizadoEn: inicio } } }
+        : { sesiones: [], total: 0, inicios: {} },
+    )
+    const api = {
+      semanaPersonal,
+      semana: jest.fn(),
+      leerCliente: jest.fn(),
+    } as unknown as ApiEntrenamiento
+    const abrir = jest.fn()
+    const vista = await render(
+      <SemanaEntrenamiento clienteId="cliente" api={api} abrir={abrir} copiaLocal resumenHoy />,
+    )
+    await fireEvent.press(screen.getByRole("button", { name: "Ver mes" }))
+    const dia = await screen.findByRole("button", {
+      name: `${fechaLegible("2026-10-01")}: Fuerza del jueves, en curso`,
+    })
+    expect(api.semana).not.toHaveBeenCalled()
+    expect(api.leerCliente).not.toHaveBeenCalled()
+    expect(almacenDispositivo.guardar).toHaveBeenCalledWith("cliente", "semana-2026-09-28", lista)
+    await fireEvent.press(dia)
+    expect(abrir).toHaveBeenCalledWith(id)
+    await vista.unmount()
+  } finally {
+    jest.useRealTimers()
+  }
+})
+
+it("si la agenda personal de una versión anterior omite los inicios comprueba los detalles", async () => {
+  const lista = listadoDePrueba("Peso muerto", hoyAgenda())
+  const api = {
+    semanaPersonal: jest.fn().mockResolvedValue(lista),
+    leerCliente: jest.fn().mockResolvedValue({
+      borrador: {
+        actualizadoEn: "2026-10-14T11:00:00.000Z",
+        registro: { inicio: null, checkin: null, series: [{ hecha: true }] },
+      },
+    }),
+  } as unknown as ApiEntrenamiento
+  await render(<SemanaEntrenamiento clienteId="cliente" api={api} abrir={jest.fn()} resumenHoy />)
+  expect(await screen.findByRole("button", { name: "Continuar Peso muerto" })).toBeOnTheScreen()
+  expect(api.leerCliente).toHaveBeenCalledTimes(1)
+})
+
+it("si falla un detalle conserva Continuar, pero suspende la información al perder el acceso", async () => {
+  jest.useFakeTimers()
+  try {
+    const lista = listadoDePrueba("Peso muerto", hoyAgenda())
+    const leerCliente = jest
+      .fn()
+      .mockResolvedValueOnce({
+        borrador: {
+          actualizadoEn: "2026-10-14T11:00:00.000Z",
+          registro: { inicio: null, checkin: null, series: [{ hecha: true }] },
+        },
+      })
+      .mockRejectedValueOnce(new ErrorDelServidor(503))
+      .mockRejectedValueOnce(new ErrorDePermiso())
+    const api = {
+      semana: jest.fn().mockResolvedValue(lista),
+      leerCliente,
+    } as unknown as ApiEntrenamiento
+    const vista = await render(
+      <SemanaEntrenamiento clienteId="cliente" api={api} abrir={jest.fn()} resumenHoy copiaLocal />,
+    )
+    const boton = { name: "Continuar Peso muerto" }
+    expect(await screen.findByRole("button", boton)).toBeOnTheScreen()
+    await act(async () => jest.advanceTimersByTimeAsync(60_000))
+    expect(leerCliente).toHaveBeenCalledTimes(2)
+    expect(screen.getByRole("button", boton)).toBeOnTheScreen()
+    await act(async () => jest.advanceTimersByTimeAsync(60_000))
+    expect(screen.queryByRole("button", boton)).toBeNull()
+    expect(screen.getByText("No tienes permiso para acceder a estos datos.")).toBeOnTheScreen()
+    await act(async () => jest.advanceTimersByTimeAsync(60_000))
+    expect(leerCliente).toHaveBeenCalledTimes(3)
+    await vista.unmount()
+  } finally {
+    jest.useRealTimers()
+  }
 })

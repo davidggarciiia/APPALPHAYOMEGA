@@ -123,3 +123,23 @@ it("valida las referencias por ejercicio y conserva el acceso autenticado", asyn
   )
   await expect(api.apoyo!(sesionId!)).rejects.toThrow()
 })
+
+it("pide inicios solo para la agenda personal y acepta la respuesta de una versión anterior", async () => {
+  const basica = { sesiones: [], total: 0 }
+  const personal = { ...basica, inicios: {} }
+  for (const respuesta of [personal, basica, basica])
+    fetchMock.mockResolvedValueOnce(new Response(JSON.stringify(respuesta)))
+  const signal = new AbortController().signal
+  await expect(api.semanaPersonal!("perfil/uno", "2026-10-12", signal)).resolves.toEqual(personal)
+  await expect(api.semanaPersonal!("perfil/uno", "2026-10-12")).resolves.toEqual(basica)
+  await expect(api.semana("perfil/uno", "2026-10-12")).resolves.toEqual(basica)
+  for (const [i, [url, opciones]] of fetchMock.mock.calls.entries()) {
+    const ruta = new URL(String(url))
+    expect(ruta.pathname + ruta.search).toBe(
+      "/entrenamiento/clientes/perfil%2Funo/sesiones?semana=2026-10-12",
+    )
+    const headers = new Headers(opciones?.headers)
+    expect(headers.get("Authorization")).toBe("Bearer token-vigente")
+    expect(headers.get("Prefer")).toBe(i < 2 ? "incluir-inicios" : null)
+  }
+})

@@ -9,6 +9,7 @@ import {
   type Bloque,
   type DeporteDelPlan,
   type ListadoSesiones,
+  type SemanaPersonal,
   type SesionProgramada,
 } from "@alpha-omega/shared"
 import { almacenDispositivo } from "./almacen-dispositivo"
@@ -19,6 +20,7 @@ import { AvisoDeError, BotonSecundario } from "../componentes/formulario"
 import { faltaDe } from "../lib/errores"
 import { ErrorDePermiso, ErrorDeSesion, ErrorDeRed } from "../lib/http"
 import { Aviso } from "../componentes/aviso"
+import { exigirAcceso, fechasDeInicio, iniciosSinResumen } from "./inicios-agenda"
 
 async function empezadasLocales(
   clienteId: string,
@@ -102,6 +104,14 @@ export function SemanaEntrenamiento({
   const [reintentable, setReintentable] = useState(true)
   const [intento, setIntento] = useState(0)
   const [tienePlan, setTienePlan] = useState<boolean | undefined>(undefined)
+  const verInicios = resumenHoy || detectarEmpezadas
+  const consultarSemana = useCallback(
+    (lunes: string, signal?: AbortSignal): Promise<SemanaPersonal> => {
+      if (verInicios && api.semanaPersonal) return api.semanaPersonal(clienteId, lunes, signal)
+      return api.semana(clienteId, lunes, signal)
+    },
+    [api, clienteId, verInicios],
+  )
   const presentar = useCallback(
     (datos: ListadoSesiones): void => {
       const contenido = JSON.stringify(datos)
@@ -205,42 +215,41 @@ export function SemanaEntrenamiento({
             }
           }
           if (!vigente) return
-          const respuesta = await api.semana(clienteId, semana, cancelacion.signal)
+          const { inicios, ...respuesta } = await consultarSemana(semana, cancelacion.signal)
           if (!vigente) return
           const datos = conservarRevisiones(respuesta)
+          const buscarInicios = (resumenHoy && semana === actual) || detectarEmpezadas
+          if (buscarInicios && inicios !== undefined) {
+            remotas = fechasDeInicio(inicios, "semana")
+            idsPendientes = ""
+            actualizarEmpezadas({ ...remotas, ...locales })
+          }
           presentar(datos)
           setError("")
           setSinConexion(false)
           await guardarCopia(datos)
           if (!vigente) return
-          if ((resumenHoy && semana === actual) || detectarEmpezadas) {
-            const pendientes = datos.sesiones.filter((sesion) => sesion.enviadoEn === null)
-            const clave = pendientes.map((sesion) => sesion.agenda.id).join(",")
-            if (pendientes.length === 0) {
-              remotas = {}
-              if (vigente) actualizarEmpezadas({})
-              idsPendientes = ""
-            } else if (clave !== idsPendientes || Date.now() - ultimaConsultaDetalles >= 60_000) {
-              if (clave !== idsPendientes) remotas = {}
-              idsPendientes = clave
-              ultimaConsultaDetalles = Date.now()
-              const detalles = await Promise.allSettled(
-                pendientes.map((sesion) => api.leerCliente(sesion.agenda.id)),
-              )
-              if (vigente && detalles.some((detalle) => detalle.status === "fulfilled")) {
-                remotas = Object.fromEntries(
-                  detalles.flatMap((detalle, indice) => {
-                    if (detalle.status !== "fulfilled") return []
-                    const registro = detalle.value.borrador?.registro
-                    const empezada =
-                      registro?.checkin ||
-                      registro?.inicio ||
-                      registro?.series.some((serie) => serie.hecha)
-                    return empezada
-                      ? [[pendientes[indice]!.agenda.id, detalle.value.borrador!.actualizadoEn]]
-                      : []
-                  }),
+          if (buscarInicios) {
+            if (inicios === undefined) {
+              const pendientes = datos.sesiones.filter((sesion) => sesion.enviadoEn === null)
+              const clavePendientes = pendientes.map((s) => s.agenda.id).join(",")
+              if (pendientes.length === 0) {
+                remotas = {}
+                idsPendientes = ""
+              } else if (
+                clavePendientes !== idsPendientes ||
+                Date.now() - ultimaConsultaDetalles >= 60_000
+              ) {
+                idsPendientes = clavePendientes
+                ultimaConsultaDetalles = Date.now()
+                remotas = await iniciosSinResumen(
+                  api,
+                  pendientes,
+                  "semana",
+                  cancelacion.signal,
+                  remotas,
                 )
+                if (!vigente) return
               }
             }
             const contenido = JSON.stringify(datos)
@@ -288,6 +297,7 @@ export function SemanaEntrenamiento({
       copiaLocal,
       resumenHoy,
       detectarEmpezadas,
+      consultarSemana,
       guardarCopia,
       conservarRevisiones,
       presentar,
@@ -332,12 +342,17 @@ export function SemanaEntrenamiento({
       presentar(datos)
       await guardarCopia(datos)
     }
-    const datos = conservarRevisiones(await api.semana(clienteId, semana))
+    const { inicios, ...respuesta } = await consultarSemana(semana)
+    const datos = conservarRevisiones(respuesta)
+    if (inicios !== undefined) {
+      const locales = copiaLocal ? await empezadasLocales(clienteId, datos.sesiones) : {}
+      actualizarEmpezadas({ ...fechasDeInicio(inicios, "semana"), ...locales })
+    }
     presentar(datos)
     await guardarCopia(datos)
   }
   const cargarMes = useCallback(
-    async (mes: string): Promise<ResultadoMes> => {
+    async (mes: string, signal?: AbortSignal): Promise<ResultadoMes> => {
       const inicio = `${mes}-01`
       const siguiente = new Date(`${inicio}T00:00:00Z`)
       siguiente.setUTCMonth(siguiente.getUTCMonth() + 1)
@@ -346,15 +361,12 @@ export function SemanaEntrenamiento({
       for (let lunes = lunesDeSemana(inicio); lunes < fin; lunes = sumarDias(lunes, 7))
         semanas.push(lunes)
       const respuestas = await Promise.allSettled(
-        semanas.map((lunes) => api.semana(clienteId, lunes)),
+        semanas.map((lunes) => consultarSemana(lunes, signal)),
       )
-      // Sin acceso no hay mes parcial que valga: se avisa de eso y nada más.
-      for (const respuesta of respuestas)
-        if (
-          respuesta.status === "rejected" &&
-          (respuesta.reason instanceof ErrorDeSesion || respuesta.reason instanceof ErrorDePermiso)
-        )
-          throw respuesta.reason
+      if (signal?.aborted) throw new Error("Mes cancelado")
+      exigirAcceso(respuestas)
+      const determinadas = new Set<string>()
+      const remotas: Record<string, string> = {}
       const listados: ListadoSesiones[] = []
       const sinDatos: string[] = []
       let deCopia = false
@@ -362,10 +374,15 @@ export function SemanaEntrenamiento({
         respuestas.map(async (respuesta, n) => {
           const lunes = semanas[n]!
           if (respuesta.status === "fulfilled") {
-            listados.push(respuesta.value)
+            const { inicios, ...datos } = respuesta.value
+            listados.push(datos)
+            if (inicios !== undefined) {
+              for (const sesion of datos.sesiones) determinadas.add(sesion.agenda.id)
+              Object.assign(remotas, fechasDeInicio(inicios, "mes"))
+            }
             if (copiaLocal && lunes !== semana)
               await almacenDispositivo
-                .guardar(clienteId, `semana-${lunes}`, respuesta.value)
+                .guardar(clienteId, `semana-${lunes}`, datos)
                 .catch(() => undefined)
             return
           }
@@ -380,6 +397,7 @@ export function SemanaEntrenamiento({
           } else sinDatos.push(lunes)
         }),
       )
+      if (signal?.aborted) throw new Error("Mes cancelado")
       // Si no llegó nada, es un fallo del mes entero y se cuenta como tal.
       if (sinDatos.length === semanas.length)
         throw (respuestas.find((r) => r.status === "rejected") as PromiseRejectedResult).reason
@@ -391,18 +409,12 @@ export function SemanaEntrenamiento({
         ).values(),
       ].filter((s) => s.agenda.fechaActual >= inicio && s.agenda.fechaActual < fin)
       const locales = copiaLocal ? await empezadasLocales(clienteId, sesiones) : {}
-      const pendientes = sesiones.filter((s) => !s.enviadoEn && !locales[s.agenda.id])
-      // Si un detalle no llega, esa sesión sale como pendiente; no tumba el mes.
-      const detalles = await Promise.allSettled(pendientes.map((s) => api.leerCliente(s.agenda.id)))
-      const remotas = Object.fromEntries(
-        detalles.flatMap((detalle, n) => {
-          if (detalle.status !== "fulfilled") return []
-          const registro = detalle.value.borrador?.registro
-          return registro?.inicio || registro?.checkin || registro?.series.some((s) => s.hecha)
-            ? [[pendientes[n]!.agenda.id, registro.inicio ?? detalle.value.borrador!.actualizadoEn]]
-            : []
-        }),
+      if (signal?.aborted) throw new Error("Mes cancelado")
+      const pendientes = sesiones.filter(
+        (s) => !s.enviadoEn && !locales[s.agenda.id] && !determinadas.has(s.agenda.id),
       )
+      if (pendientes.length)
+        Object.assign(remotas, await iniciosSinResumen(api, pendientes, "mes", signal))
       return {
         sesiones: sesiones.map((s) => ({
           ...s,
@@ -412,7 +424,7 @@ export function SemanaEntrenamiento({
         deCopia,
       }
     },
-    [api, clienteId, conservarRevisiones, copiaLocal, semana],
+    [api, clienteId, conservarRevisiones, copiaLocal, semana, consultarSemana],
   )
   return (
     <View style={{ gap: 14 }}>

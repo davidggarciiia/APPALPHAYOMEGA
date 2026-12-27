@@ -31,7 +31,7 @@ export type ResultadoMes = {
   /** Alguna semana viene de la última copia guardada en el dispositivo. */
   deCopia?: boolean
 }
-export type CargarMes = (mes: string) => Promise<Sesiones | ResultadoMes>
+export type CargarMes = (mes: string, signal?: AbortSignal) => Promise<Sesiones | ResultadoMes>
 const DIAS = ["L", "M", "X", "J", "V", "S", "D"]
 
 export function CalendarioHoy({
@@ -81,7 +81,8 @@ export function CalendarioHoy({
       setError(null)
       setCargado(null)
       setSinSesion("")
-      cargarMes(mes).then(
+      const peticion = new AbortController()
+      cargarMes(mes, peticion.signal).then(
         (resultado) => {
           if (!vigente) return
           const completo = Array.isArray(resultado) ? { sesiones: resultado } : resultado
@@ -98,6 +99,7 @@ export function CalendarioHoy({
       )
       return () => {
         vigente = false
+        peticion.abort()
       }
     }, [expandido, mes, cargarMes, intento]),
   )

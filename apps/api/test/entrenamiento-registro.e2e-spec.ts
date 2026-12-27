@@ -6,6 +6,9 @@ import request from "supertest"
 import {
   BorradorSchema,
   ListadoAnterioresSchema,
+  ListadoSesionesSchema,
+  PREFERENCIA_INICIOS,
+  SemanaPersonalSchema,
   PlanAsignadoSchema,
   ResultadoEntrenamientoSchema,
   type GuardarBorrador,
@@ -56,7 +59,7 @@ describe("Borrador privado y envío atómico", () => {
         ],
       },
     }
-    return { id, borrador, base: `/entrenamiento/sesiones/${id}` }
+    return { id, semana: datos.semanaInicial, borrador, base: `/entrenamiento/sesiones/${id}` }
   }
   it("lleva la prescripción del diseño hasta el resultado: partes, RIR, check-in y cierre", async () => {
     const { app, como } = entorno
@@ -183,6 +186,58 @@ describe("Borrador privado y envío atómico", () => {
       .get(`${segunda.base}/anteriores`)
       .set(como("nutricionista"))
       .expect(403)
+  })
+
+  it("señala el inicio solo al titular si lo pide, sin exponer notas ni series en la agenda", async () => {
+    const { id, base, semana, borrador } = await preparar()
+    const { app, como, ids } = entorno
+    const servidor = app.getHttpServer()
+    const ruta = `/entrenamiento/clientes/${ids.cliente}/sesiones?semana=${semana}`
+    const consultar = (rol = "cliente") =>
+      request(servidor).get(ruta).set(como(rol)).set("Prefer", PREFERENCIA_INICIOS)
+    const inicio = async () => {
+      const consulta = await consultar().expect(200)
+      expect(consulta.headers["cache-control"]).toContain("no-store")
+      expect(consulta.text).not.toContain("Nota privada")
+      expect(consulta.text).not.toContain("pesoKg")
+      const datos = SemanaPersonalSchema.parse(consulta.body)
+      expect(datos.inicios).toBeDefined()
+      return datos.inicios?.[id]
+    }
+    await consultar("otro").expect(404)
+    expect(await inicio()).toBeUndefined()
+    const guardar = async (revisionBorrador: number, registro: GuardarBorrador["registro"]) =>
+      request(servidor)
+        .put(base + "/borrador")
+        .set(como("cliente"))
+        .send({ ...borrador, revisionBorrador, registro, operacionId: randomUUID() })
+        .expect(200)
+    const sinCompletar = {
+      ...borrador.registro,
+      series: borrador.registro.series.map((s) => ({ ...s, hecha: false })),
+    }
+    await guardar(0, sinCompletar)
+    expect(await inicio()).toBeUndefined()
+    const marcada = await guardar(1, borrador.registro)
+    expect(await inicio()).toEqual({ inicio: null, actualizadoEn: marcada.body.actualizadoEn })
+    const hora = "2026-09-14T09:00:00.000Z"
+    const crono = await guardar(2, { ...sinCompletar, inicio: hora })
+    expect(await inicio()).toEqual({ inicio: hora, actualizadoEn: crono.body.actualizadoEn })
+    const antiguo = await request(servidor).get(ruta).set(como("cliente")).expect(200)
+    const entrenador = await consultar("entrenador").expect(200)
+    for (const respuesta of [antiguo, entrenador]) {
+      expect(respuesta.body).not.toHaveProperty("inicios")
+      expect(respuesta.text).not.toContain("Nota privada")
+      expect(
+        ListadoSesionesSchema.parse(respuesta.body).sesiones.some((s) => s.agenda.id === id),
+      ).toBe(true)
+    }
+    await request(servidor)
+      .post(base + "/enviar")
+      .set(como("cliente"))
+      .send({ ...borrador, revisionBorrador: 3, operacionId: randomUUID() })
+      .expect(200)
+    expect(await inicio()).toBeUndefined()
   })
 
   it("comprueba si hay novedades sin devolver la sesión privada ni permitir otras cuentas", async () => {

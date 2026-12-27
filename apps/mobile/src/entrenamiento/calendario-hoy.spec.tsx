@@ -188,3 +188,20 @@ it("pinta un mes parcial: las semanas sin datos no son descanso y se puede reint
   await fireEvent.press(screen.getByRole("button", { name: "Reintentar mes" }))
   expect(cargarMes).toHaveBeenCalledTimes(2)
 })
+
+it("cancela el mes anterior al navegar y deja de descargar al cerrar", async () => {
+  const peticiones: AbortSignal[] = []
+  const cargarMes = jest.fn((_: string, signal?: AbortSignal) => {
+    if (signal) peticiones.push(signal)
+    return new Promise<ListadoSesiones["sesiones"]>(() => undefined)
+  })
+  const vista = await render(<CalendarioHoy {...propiedades} cargarMes={cargarMes} />)
+  await fireEvent.press(screen.getByRole("button", { name: "Ver mes" }))
+  expect(peticiones[0]?.aborted).toBe(false)
+  await fireEvent.press(screen.getByRole("button", { name: "Mes siguiente" }))
+  expect(peticiones[0]?.aborted).toBe(true)
+  expect(peticiones[1]?.aborted).toBe(false)
+  await fireEvent.press(screen.getByRole("button", { name: "Ver semana" }))
+  expect(peticiones[1]?.aborted).toBe(true)
+  await vista.unmount()
+})

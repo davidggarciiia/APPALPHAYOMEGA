@@ -1,6 +1,9 @@
 import {
   AsignarPlanSchema,
   ListadoSesionesSchema,
+  PREFERENCIA_INICIOS,
+  SemanaPersonalSchema,
+  type SemanaPersonal,
   PlanAsignadoSchema,
   SesionClienteSchema,
   LecturaEstadoClienteSchema,
@@ -65,6 +68,11 @@ import type { PeticionAutenticada } from "../lib/peticion-autenticada"
 export type ApiEntrenamiento = {
   asignar: (clienteId: string, datos: AsignarPlan) => Promise<PlanAsignado>
   semana: (clienteId: string, semana: string, signal?: AbortSignal) => Promise<ListadoSesiones>
+  semanaPersonal?: (
+    clienteId: string,
+    semana: string,
+    signal?: AbortSignal,
+  ) => Promise<SemanaPersonal>
   leerCliente: (id: string, signal?: AbortSignal) => Promise<SesionCliente>
   estadoCliente?: (id: string, signal?: AbortSignal) => Promise<LecturaEstadoCliente>
   leerEntrenador: (id: string) => Promise<SesionEntrenador>
@@ -97,6 +105,10 @@ export type ApiEntrenamiento = {
   leerNovedades: (sesionId: string, datos: MarcarNovedadesLeidas) => Promise<NovedadesLeidas>
 }
 
+function rutaSemana(clienteId: string, semana: string) {
+  return `/entrenamiento/clientes/${encodeURIComponent(clienteId)}/sesiones?semana=${encodeURIComponent(semana)}`
+}
+
 export function crearApiEntrenamiento(pedir: PeticionAutenticada): ApiEntrenamiento {
   return {
     asignar: (clienteId: string, datos: AsignarPlan) =>
@@ -104,12 +116,13 @@ export function crearApiEntrenamiento(pedir: PeticionAutenticada): ApiEntrenamie
         method: "POST",
         body: JSON.stringify(AsignarPlanSchema.parse(datos)),
       }),
-    semana: (clienteId: string, semana: string, signal?: AbortSignal) =>
-      pedir(
-        `/entrenamiento/clientes/${encodeURIComponent(clienteId)}/sesiones?semana=${encodeURIComponent(semana)}`,
-        ListadoSesionesSchema,
-        { signal },
-      ),
+    semana: (clienteId, semana, signal) =>
+      pedir(rutaSemana(clienteId, semana), ListadoSesionesSchema, { signal }),
+    semanaPersonal: (clienteId, semana, signal) =>
+      pedir(rutaSemana(clienteId, semana), SemanaPersonalSchema, {
+        signal,
+        headers: { Prefer: PREFERENCIA_INICIOS },
+      }),
     leerCliente: (id, signal) =>
       pedir(`/entrenamiento/sesiones/${encodeURIComponent(id)}`, SesionClienteSchema, { signal }),
     estadoCliente: (id, signal) =>

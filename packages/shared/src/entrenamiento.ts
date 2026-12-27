@@ -586,6 +586,26 @@ export const ListadoSesionesSchema = z.strictObject({
   total: z.number().int().nonnegative(),
 })
 export type ListadoSesiones = z.infer<typeof ListadoSesionesSchema>
+
+/** El cliente pide solo las fechas de sus sesiones en curso. Un servidor anterior
+ * ignora la preferencia y omite el mapa. Un objeto vacío significa que no hay inicios. */
+export const PREFERENCIA_INICIOS = "incluir-inicios"
+export const InicioEnAgendaSchema = z.strictObject({
+  inicio: z.iso.datetime().nullable(),
+  actualizadoEn: z.iso.datetime(),
+})
+export const SemanaPersonalSchema = ListadoSesionesSchema.extend({
+  inicios: z.record(z.uuid(), InicioEnAgendaSchema).optional(),
+}).refine(
+  ({ sesiones, inicios }) => {
+    if (!inicios) return true
+    const pendientes = new Set(sesiones.filter((s) => s.enviadoEn === null).map((s) => s.agenda.id))
+    return Object.keys(inicios).every((id) => pendientes.has(id))
+  },
+  { message: "Cada inicio debe pertenecer a una sesión pendiente de esta semana." },
+)
+export type SemanaPersonal = z.infer<typeof SemanaPersonalSchema>
+
 export const PlanAsignadoSchema = z.strictObject({
   id: z.uuid(),
   operacionId: z.uuid(),

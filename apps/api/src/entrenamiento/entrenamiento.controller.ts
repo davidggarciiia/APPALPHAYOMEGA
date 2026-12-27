@@ -6,6 +6,7 @@ import {
   Patch,
   HttpCode,
   Header,
+  Headers,
   Param,
   Post,
   Query,
@@ -37,7 +38,8 @@ import {
   type ListadoAnteriores,
   type ApoyoRegistro,
   type ComparacionRevision,
-  type ListadoSesiones,
+  type SemanaPersonal,
+  PREFERENCIA_INICIOS,
   type PlanAsignado,
   type SesionCliente,
   type EstadoSesionCliente,
@@ -244,13 +246,20 @@ export class EntrenamientoController {
   }
 
   @Roles("cliente", "entrenador")
+  @Header("Cache-Control", "private, no-store")
   @Get("clientes/:clienteId/sesiones")
   semana(
     @Req() peticion: PeticionAutenticada,
     @Param("clienteId", new EntradaApiPipe(z.uuid())) clienteId: string,
     @Query(new EntradaApiPipe(ConsultarSemanaSchema)) consulta: ConsultarSemana,
-  ): Promise<ListadoSesiones> {
-    return this.sesiones.semana(this.actor(peticion), clienteId, consulta.semana)
+    @Headers("prefer") preferencia?: string,
+  ): Promise<SemanaPersonal> {
+    return this.sesiones.semana(
+      this.actor(peticion),
+      clienteId,
+      consulta.semana,
+      preferencia === PREFERENCIA_INICIOS,
+    )
   }
 
   @Roles("cliente", "entrenador")

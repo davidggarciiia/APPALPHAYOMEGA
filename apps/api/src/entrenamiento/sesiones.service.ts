@@ -15,7 +15,7 @@ import {
   type ListadoAnteriores,
   type ListadoResultados,
   type ProgresionFuerza,
-  type ListadoSesiones,
+  type SemanaPersonal,
   type ApoyoRegistro,
   type SerieRegistrada,
   type SesionCliente,
@@ -27,6 +27,7 @@ import type { IdentidadVerificada } from "../identity/peticion.js"
 import { PrismaService } from "../prisma/prisma.service.js"
 import { leerDocumento } from "./documentos.js"
 import { marcaAnterior } from "./marcas-anteriores.js"
+import { semanaPersonal } from "./semana-personal.js"
 import { apoyoRegistro } from "./apoyo-registro.js"
 export { mejorSerie } from "./marcas-anteriores.js"
 
@@ -377,13 +378,17 @@ export class SesionesService {
     identidad: IdentidadVerificada,
     clienteId: string,
     semana: string,
-  ): Promise<ListadoSesiones> {
+    incluirInicios = false,
+  ): Promise<SemanaPersonal> {
     this.comprobarAcceso(identidad, clienteId)
     const cliente = await this.prisma.usuario.findFirst({
       where: { id: clienteId, rol: "cliente" },
       select: { id: true },
     })
     if (!cliente) throw new NotFoundException("Cliente no disponible")
+    if (incluirInicios && identidad.rol === "cliente") {
+      return semanaPersonal(this.prisma, identidad.sub, semana)
+    }
     const filas = await this.prisma.sesionEntrenamiento.findMany({
       where: {
         clienteId,
