@@ -10,7 +10,7 @@ import {
 } from "react-native"
 import type { EjercicioPrescrito, Molestia } from "@alpha-omega/shared"
 import { buscarSesiones, indiceDeSesiones, marcaDeSesion, type Sesion } from "./buscar-sesiones"
-import { fotoDeProgresion, MiniaturaProgresion } from "./miniatura-progresion"
+import { fotoDeProgresion, MiniaturaProgresion } from "../../entrenamiento/miniatura-progresion"
 import { Aparicion } from "../../componentes/aparicion"
 import { Buscador } from "../../componentes/buscador"
 import { Icono } from "../../componentes/iconos"

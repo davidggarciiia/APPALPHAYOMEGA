@@ -12,7 +12,7 @@ import {
 import { Icono } from "../../componentes/iconos"
 import { Campo, BotonEnlace } from "../../componentes/formulario"
 import { normalizar } from "../../lib/busqueda"
-import { MiniaturaProgresion, fotoDeProgresion } from "./miniatura-progresion"
+import { MiniaturaProgresion, fotoDeProgresion } from "../../entrenamiento/miniatura-progresion"
 import { Pulsable } from "../../componentes/pulsable"
 import { radio, crearEstilos, useTema } from "../../tema"
 import {

@@ -8,7 +8,7 @@ import {
   type EjercicioPrescrito,
   type ListadoResultados,
 } from "@alpha-omega/shared"
-import { MiniaturaProgresion, fotoDeProgresion } from "./miniatura-progresion"
+import { MiniaturaProgresion, fotoDeProgresion } from "../../entrenamiento/miniatura-progresion"
 import { Icono } from "../../componentes/iconos"
 import { Pulsable } from "../../componentes/pulsable"
 import { lunesDeSemana, sumarDias } from "../../entrenamiento/fechas"

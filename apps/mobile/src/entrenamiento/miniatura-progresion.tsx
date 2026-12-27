@@ -1,8 +1,8 @@
 import { memo } from "react"
 import { Image, type ImageSourcePropType, StyleSheet, Text, View } from "react-native"
-import { fotoDeMaterial } from "../../catalogo-ejercicios/fotos-material"
-import { imagenDeEjercicio } from "../../entrenamiento/sesion/imagenes-ejercicio"
-import { crearEstilos } from "../../tema"
+import { fotoDeMaterial } from "../catalogo-ejercicios/fotos-material"
+import { imagenDeEjercicio } from "./sesion/imagenes-ejercicio"
+import { crearEstilos } from "../tema"
 
 export function fotoDeProgresion(nombre: string): ImageSourcePropType | undefined {
   return imagenDeEjercicio(nombre, true) ?? fotoDeMaterial(nombre, true)
