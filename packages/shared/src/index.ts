@@ -21,6 +21,7 @@ export * from "./protocolo-inicial"
 export * from "./grasa-por-pliegues"
 export * from "./medios"
 export * from "./consentimiento"
+export * from "./leads"
 
 /**
  * Vocabulario y contratos compartidos por la app y el servidor.
