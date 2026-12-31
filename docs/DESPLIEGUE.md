@@ -254,7 +254,8 @@ fuera de Git.
 
 `servir` se queda en marcha y vuelve a levantar la API si se cae. El túnel estrena dirección cada
 vez que se abre: entonces publica sola la web y una actualización de la app, y tarda unos cuatro
-minutos. Tras reiniciar el ordenador basta con repetir esa orden, con Docker abierto.
+minutos. Tras reiniciar el ordenador basta con repetir esa orden, o con hacer doble clic en
+`tools/publicar/portatil.cmd`, con Docker abierto.
 
 Para pasar a Supabase y Render, seguir el apartado anterior, volver a publicar la web con su API y
 lanzar una actualización de la app con esa misma dirección.

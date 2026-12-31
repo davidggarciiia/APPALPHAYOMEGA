@@ -159,6 +159,9 @@ async function publicar(direccion) {
 }
 
 async function servir() {
+  if (await responde(`http://127.0.0.1:${PUERTO}/salud`)) {
+    return decir(`Ya está en marcha en otra ventana: ${WEB}`)
+  }
   mkdirSync(CARPETA, { recursive: true })
   await arrancarBase()
   let api
@@ -223,15 +226,20 @@ async function servir() {
     decir(`API en ${direccion}`)
     writeFileSync(ABIERTA, direccion)
 
-    const publicada = existsSync(DIRECCION) ? readFileSync(DIRECCION, "utf8") : ""
-    if (publicada !== direccion && !opciones["sin-publicar"])
+    // Si falla la publicación, se repite cada diez vueltas (unos cinco minutos).
+    const publicada = () => existsSync(DIRECCION) && readFileSync(DIRECCION, "utf8") === direccion
+    const publicarSiFalta = async () => {
+      if (opciones["sin-publicar"] || publicada()) return
       await publicar(direccion).catch((error) =>
         decir(`No se ha podido publicar: ${error.message}`),
       )
+    }
+    await publicarSiFalta()
 
     // Si falla el túnel pero hay internet, se abre otro. Sin internet se espera: el mismo vuelve.
-    for (let fallos = 0; fallos < 6 && tunel.exitCode === null;) {
+    for (let fallos = 0, vuelta = 1; fallos < 6 && tunel.exitCode === null; vuelta++) {
       await esperar(30_000)
+      if (vuelta % 10 === 0) await publicarSiFalta()
       if (await responde(`${direccion}/salud`)) fallos = 0
       else if ((await responde(WEB)) && (await responde(`http://127.0.0.1:${PUERTO}/salud`)))
         decir(`El túnel no responde (${++fallos} de 6)`)
