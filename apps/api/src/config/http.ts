@@ -27,6 +27,7 @@ export function configurarCuerposHttp(app: NestExpressApplication): void {
   app.use(compression({ threshold: 1024 }))
   // Lo que se envía sin cuenta no necesita más: nadie de fuera puede hacer leer 8 MB a la API.
   for (const [ruta, tope] of [
+    ["/auth", 16_384],
     ["/leads", 8_192],
     ["/oauth", 32_768],
     ["/mcp", 1_048_576],
@@ -43,7 +44,8 @@ export function configurarCuerposHttp(app: NestExpressApplication): void {
         else siguiente()
       },
     )
-  app.useBodyParser("json", { limit: "8mb" })
+  // Sin descomprimir: 8 kB de gzip se convertían en 8 MB antes de saber quién los enviaba.
+  app.useBodyParser("json", { limit: "8mb", inflate: false })
   const texto = leerVariableOpcional("API_PROXIES_CONFIABLES", "").trim()
   const proxies = texto === "" ? [] : texto.split(",").map((direccion) => direccion.trim())
   for (const proxy of proxies) {

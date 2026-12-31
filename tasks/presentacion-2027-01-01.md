@@ -15,13 +15,15 @@ Límite: 08:00. Rama `mejoras/app-2026-12-27`. Se marca al comprobarlo, no al es
 ## Servidor MCP
 
 - [x] Contratos, migración y SPEC-ia.md.
-- [x] Acceso con la cuenta: OAuth, página de entrada, tokens propios, desconexión (17 pruebas).
-- [ ] Herramientas de clientes, ejercicios, planes, rutinas y sesiones.
-- [ ] Herramientas de dietas, seguimiento, leads, citas y bonos.
-- [ ] Pantalla «Conecta tu IA» en el perfil.
-- [ ] Revisión de seguridad.
-- [ ] Prueba con una IA de verdad contra la API local y contra la publicada.
-- [ ] ADR 0008.
+- [x] Acceso con la cuenta: OAuth, página de entrada, tokens propios, desconexión (19 pruebas).
+- [x] Herramientas de clientes, ejercicios, planes, rutinas y sesiones.
+- [x] Herramientas de dietas, seguimiento, leads, citas y bonos.
+- [x] Pantalla «Conecta tu IA» en el perfil.
+- [x] Revisión de seguridad (1 grave y 6 menores, corregidos).
+- [x] Prueba con una IA de verdad contra la API local, como entrenador y como nutricionista.
+- [ ] Corregir lo que encontró.
+- [ ] La misma prueba contra la API publicada.
+- [x] ADR 0008.
 
 ## Vídeo tutorial
 

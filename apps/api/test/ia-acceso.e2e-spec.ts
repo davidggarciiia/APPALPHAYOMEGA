@@ -1,5 +1,6 @@
 import { createHash, randomBytes } from "node:crypto"
 import type { AddressInfo } from "node:net"
+import { gzipSync } from "node:zlib"
 
 import {
   Client,
@@ -341,6 +342,16 @@ describe("Acceso de una IA", () => {
       .type("form")
       .send({ relleno: "x".repeat(40_000) })
       .expect(413)
+  })
+
+  it("no descomprime lo que llega sin cuenta ni falla con un token imposible", async () => {
+    const bomba = gzipSync(Buffer.from(`[${"{},".repeat(300_000)}{}]`))
+    const headers = { "Content-Type": "application/json", "Content-Encoding": "gzip" }
+    for (const ruta of ["/mcp", "/leads", "/auth/login", "/oauth/register"]) {
+      const { status } = await fetch(base + ruta, { method: "POST", headers, body: bomba })
+      expect(status).toBe(415)
+    }
+    await http().post("/auth/refresh").send({ tokenRefresco: "a\u0000b.c" }).expect(401)
   })
 
   it("el cliente oficial descubre, se registra, entra y renueva sin ayuda", async () => {

@@ -347,6 +347,8 @@ export class TokensRefrescoService {
 
     const id = token.slice(0, separador)
     const secreto = token.slice(separador + 1)
+    // PostgreSQL falla con algunos caracteres: lo que no es un id no llega a la base.
+    if (!/^[0-9a-f-]{36}$/i.test(id)) throw new UnauthorizedException("Sesion no valida")
 
     const fila = await cliente.tokenRefresco.findUnique({ where: { id } })
 
