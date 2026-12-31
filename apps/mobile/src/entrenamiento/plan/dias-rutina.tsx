@@ -94,7 +94,7 @@ export function DiasDeRutina({
             {hechas} de {dias.length} completadas
           </Text>
           <View style={s.linea}>
-            <Avance actual={hechas} total={dias.length} />
+            <Avance crecer actual={hechas} total={dias.length} />
           </View>
         </View>
       )}

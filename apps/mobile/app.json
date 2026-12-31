@@ -2,8 +2,13 @@
   "expo": {
     "name": "Alpha & Omega",
     "slug": "alpha-omega",
-    "version": "0.0.0",
+    "version": "1.0.0",
+    "icon": "./assets/icono-app.png",
     "scheme": "alphaomega",
+    "runtimeVersion": { "policy": "appVersion" },
+    "updates": {
+      "url": "https://u.expo.dev/83cf4011-08b9-41cd-ad6e-6270a64d977b"
+    },
     "orientation": "portrait",
     "userInterfaceStyle": "dark",
     "plugins": [
@@ -38,6 +43,10 @@
     },
     "android": {
       "package": "com.alphaomegatraining.app",
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/icono-android.png",
+        "backgroundColor": "#F0D27D"
+      },
       "intentFilters": [
         {
           "action": "VIEW",
@@ -61,6 +70,12 @@
     "experiments": {
       "typedRoutes": true,
       "chunking": { "mode": "granular" }
-    }
+    },
+    "extra": {
+      "eas": {
+        "projectId": "83cf4011-08b9-41cd-ad6e-6270a64d977b"
+      }
+    },
+    "owner": "davidggarciiia"
   }
 }

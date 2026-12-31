@@ -13,6 +13,18 @@
         "EXPO_PUBLIC_API_URL": "https://api.alphayomegatraining.com"
       }
     },
+    "presentacion": {
+      "channel": "presentacion",
+      "distribution": "internal",
+      "node": "22.22.3",
+      "android": {
+        "buildType": "apk"
+      },
+      "env": {
+        "EXPO_PUBLIC_API_URL": "https://alphayomega-api.onrender.com",
+        "EXPO_PUBLIC_WEB_URL": "https://alphayomega.expo.app"
+      }
+    },
     "production": {
       "autoIncrement": true,
       "env": {

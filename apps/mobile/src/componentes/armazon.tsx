@@ -55,6 +55,7 @@ const titulos: Record<string, string> = {
   nutricionista: "Nutricionista",
   "mis-clientes": "Mis clientes",
   notificaciones: "Notificaciones",
+  leads: "Leads",
 }
 /** Título de cada apartado de la ficha del cliente del entrenador (`/entrenador/cliente/:id/<apartado>`). */
 const titulosDeFicha: Record<string, string> = {
@@ -291,6 +292,7 @@ export function Armazon({ children }: { children: ReactNode }): React.JSX.Elemen
             nombre: "Fotos",
             icono: "fotos" as const,
           },
+          { ruta: "/leads" as const, nombre: "Leads", icono: "leads" as const },
           {
             ruta: "/nutricionista" as const,
             nombre: "Nutricionista",

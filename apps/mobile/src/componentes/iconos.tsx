@@ -30,6 +30,9 @@ export type NombreIcono =
   | "notificaciones"
   | "comentario"
   | "aviso"
+  | "leads"
+  | "telefono"
+  | "descartar"
 
 export function Icono({
   nombre,
@@ -58,6 +61,24 @@ export function Icono({
           />
         )}
         {nombre === "aviso" && <Path d="M3 12h4l3-8 4 16 3-8h4" {...trazo} />}
+        {nombre === "leads" && (
+          <>
+            <Circle cx={10} cy={8} r={4} {...trazo} />
+            <Path d="M3 20a7 7 0 0 1 14 0M19 7v6M16 10h6" {...trazo} />
+          </>
+        )}
+        {nombre === "telefono" && (
+          <Path
+            d="M5 4h3.5l1.7 4.4-2.2 1.6a12 12 0 0 0 6 6l1.6-2.2L20 15.5V19a2 2 0 0 1-2.2 2A16 16 0 0 1 3 6.2 2 2 0 0 1 5 4Z"
+            {...trazo}
+          />
+        )}
+        {nombre === "descartar" && (
+          <>
+            <Circle cx={12} cy={12} r={9} {...trazo} />
+            <Path d="m5.8 5.8 12.4 12.4" {...trazo} />
+          </>
+        )}
         {nombre === "buscar" && (
           <>
             <Circle cx={10} cy={10} r={6.8} {...trazo} />

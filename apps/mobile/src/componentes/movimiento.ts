@@ -11,6 +11,8 @@ import {
 } from "react-native-reanimated"
 
 export const ANGULO = 20
+/** Desplazamiento de entrada: las piezas caen por la diagonal del rayo del logo. */
+export const RAYO = { x: 8, y: -22 }
 export const DURACION = { rapido: 120, normal: 220, lento: 360 } as const
 export const CURVA = {
   entrada: Easing.out(Easing.cubic),

@@ -1,0 +1,741 @@
+<!doctype html>
+<!--
+  Página de instalación (/descargar). En iPhone se instala desde esta misma página: por eso lleva
+  el manifiesto y los iconos de la app, y por eso, abierta ya como app instalada, salta a la app.
+  tools/publicar/web.mjs rellena los marcadores de doble guion bajo al construir la web.
+-->
+<html lang="es">
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; script-src __HUELLA_SCRIPT__; style-src __HUELLA_ESTILO__; img-src 'self'; font-src 'self'; manifest-src 'self'; base-uri 'none'; form-action 'none'"
+    />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#08090a" />
+    <meta name="color-scheme" content="dark" />
+    <title>Instala la app · Alpha &amp; Omega Training</title>
+    <meta
+      name="description"
+      content="Instala gratis la app de Alpha &amp; Omega Training en tu Android o en tu iPhone, en tres pasos."
+    />
+    <link rel="canonical" href="__WEB__/descargar" />
+    <meta property="og:type" content="website" />
+    <meta property="og:locale" content="es_ES" />
+    <meta property="og:site_name" content="Alpha &amp; Omega Training" />
+    <meta property="og:url" content="__WEB__/descargar" />
+    <meta property="og:title" content="Instala la app de Alpha &amp; Omega Training" />
+    <meta property="og:description" content="Gratis para Android y iPhone, en tres pasos." />
+    <meta property="og:image" content="__WEB__/iconos/compartir.jpg" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <link rel="icon" type="image/png" href="/iconos/favicon-48.png" />
+    <link rel="apple-touch-icon" href="/iconos/apple-touch-icon.png" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black" />
+    <meta name="apple-mobile-web-app-title" content="Alpha &amp; Omega" />
+    <!-- __ARRANQUE__ -->
+    <link
+      rel="preload"
+      href="/fuentes/archivo-condensada-900.woff2"
+      as="font"
+      type="font/woff2"
+      crossorigin
+    />
+    <link rel="preload" href="/fuentes/archivo-400.woff2" as="font" type="font/woff2" crossorigin />
+    <script>
+      ;(function () {
+        "use strict"
+        // Instalada desde aquí, la app debe abrir la app y no esta página.
+        if (navigator.standalone || matchMedia("(display-mode: standalone)").matches)
+          location.replace("/")
+
+        const agente = navigator.userAgent
+        // El iPad se presenta como un Mac, pero con pantalla táctil.
+        const apple =
+          /iPhone|iPad|iPod/.test(agente) ||
+          (/Macintosh/.test(agente) && navigator.maxTouchPoints > 1)
+        const android = /Android/.test(agente)
+        const raiz = document.documentElement
+        const ver = (equipo) => (raiz.dataset.equipo = equipo)
+        ver(apple ? "iphone" : android ? "android" : "ordenador")
+
+        const dentroDe = /Instagram/.test(agente)
+          ? "Instagram"
+          : /FBAN|FBAV|FB_IAB/.test(agente)
+            ? "Facebook"
+            : /TikTok|musical_ly|Bytedance/.test(agente)
+              ? "TikTok"
+              : (apple && !/Safari\//.test(agente)) || /; wv\)/.test(agente)
+                ? "otra app"
+                : ""
+
+        document.addEventListener("DOMContentLoaded", () => {
+          if (dentroDe) {
+            for (const hueco of document.querySelectorAll("[data-app]"))
+              hueco.textContent = dentroDe
+            for (const aviso of document.querySelectorAll(".aviso")) aviso.hidden = false
+          }
+          for (const boton of document.querySelectorAll("[data-ver]"))
+            boton.addEventListener("click", () => {
+              ver(boton.dataset.ver)
+              scrollTo(0, 0)
+              document.getElementById("titulo-" + boton.dataset.ver).focus({ preventScroll: true })
+            })
+          for (const boton of document.querySelectorAll("[data-copiar]"))
+            boton.addEventListener("click", async () => {
+              try {
+                await navigator.clipboard.writeText(location.origin + "/descargar")
+                boton.textContent = "Enlace copiado"
+              } catch {
+                boton.textContent = location.host + "/descargar"
+              }
+            })
+        })
+      })()
+    </script>
+    <style>
+      @font-face {
+        font-family: "Archivo Condensada";
+        src: url("/fuentes/archivo-condensada-900.woff2") format("woff2");
+        font-weight: 900;
+        font-display: swap;
+      }
+      @font-face {
+        font-family: Archivo;
+        src: url("/fuentes/archivo-400.woff2") format("woff2");
+        font-weight: 400;
+        font-display: swap;
+      }
+      @font-face {
+        font-family: Archivo;
+        src: url("/fuentes/archivo-600.woff2") format("woff2");
+        font-weight: 600;
+        font-display: swap;
+      }
+
+      :root {
+        color-scheme: dark;
+        --fondo: #08090a;
+        --campo: #121211;
+        --borde: #6b665a;
+        --filo: #34312a;
+        --marfil: #f1ece0;
+        --suave: #b0ab9e;
+        --oro: #f0d27d;
+        --oro-medio: #d3ae50;
+        --lado: max(1.25rem, env(safe-area-inset-left), env(safe-area-inset-right));
+        --curva: cubic-bezier(0.2, 0.7, 0.2, 1);
+      }
+
+      *,
+      ::before,
+      ::after {
+        box-sizing: border-box;
+      }
+
+      html {
+        background: var(--fondo);
+        -webkit-text-size-adjust: 100%;
+        text-size-adjust: 100%;
+      }
+
+      body {
+        margin: 0;
+        min-height: 100vh;
+        min-height: 100svh;
+        color: var(--marfil);
+        background: radial-gradient(
+            46rem 26rem at 50% -7rem,
+            rgb(188 142 41 / 34%),
+            rgb(188 142 41 / 10%) 52%,
+            transparent 100%
+          )
+          no-repeat;
+        font:
+          400 1rem/1.45 Archivo,
+          system-ui,
+          sans-serif;
+        -webkit-font-smoothing: antialiased;
+        -webkit-tap-highlight-color: transparent;
+      }
+
+      h1,
+      h2,
+      p,
+      ol {
+        margin: 0;
+        padding: 0;
+      }
+
+      [hidden] {
+        display: none !important;
+      }
+
+      a {
+        color: var(--oro);
+        text-underline-offset: 0.2em;
+      }
+
+      :focus-visible {
+        outline: 2px solid var(--oro);
+        outline-offset: 3px;
+      }
+
+      .pagina {
+        width: 100%;
+        max-width: 30rem;
+        margin-inline: auto;
+        padding: max(1.5rem, env(safe-area-inset-top)) var(--lado)
+          max(2.5rem, env(safe-area-inset-bottom));
+      }
+
+      /* ---------- Marca y titular ---------- */
+
+      .cabecera {
+        text-align: center;
+      }
+
+      .sello {
+        display: block;
+        width: 4.75rem;
+        height: 4.75rem;
+        margin-inline: auto;
+        fill: var(--oro);
+        stroke: var(--oro);
+        overflow: visible;
+      }
+
+      .sello .linea {
+        fill: none;
+        stroke-width: 57;
+        stroke-linecap: round;
+        stroke-linejoin: round;
+      }
+
+      .sello .rayo {
+        stroke: none;
+      }
+
+      .sello .aro {
+        fill: none;
+        stroke: var(--oro-medio);
+        stroke-width: 20;
+      }
+
+      .sello .fino {
+        stroke-width: 6;
+        opacity: 0.6;
+      }
+
+      .sello .luz {
+        fill: none;
+        stroke: #fde9bb;
+        stroke-width: 22;
+        stroke-linecap: round;
+        stroke-dasharray: 0.14 0.86;
+        opacity: 0;
+        animation: luz 1.9s 0.35s var(--curva) both;
+      }
+
+      @keyframes luz {
+        from {
+          stroke-dashoffset: 0.25;
+          opacity: 0;
+        }
+        25%,
+        70% {
+          opacity: 1;
+        }
+        to {
+          stroke-dashoffset: -0.85;
+          opacity: 0;
+        }
+      }
+
+      .marca {
+        margin-top: 0.875rem;
+        color: var(--oro);
+        font-size: 0.75rem;
+        font-weight: 600;
+        letter-spacing: 0.24em;
+        text-indent: 0.24em;
+        text-transform: uppercase;
+      }
+
+      .titular {
+        margin-top: 0.75rem;
+        font:
+          900 clamp(2rem, 11vw, 3.25rem) / 0.98 "Archivo Condensada",
+          Impact,
+          "Arial Narrow",
+          sans-serif;
+        letter-spacing: -0.01em;
+        text-transform: uppercase;
+        text-wrap: balance;
+      }
+
+      .titular span {
+        display: block;
+      }
+
+      .oro {
+        width: fit-content;
+        /* Sitio para las tildes: el recorte del degradado las cortaría. */
+        margin: -0.14em auto 0;
+        padding-top: 0.14em;
+        color: var(--oro);
+        background: linear-gradient(
+          96deg,
+          #bc8e29 0%,
+          #f0d27d 26%,
+          #fde9bb 36%,
+          #f0d27d 48%,
+          #d3ae50 84%,
+          #bc8e29 100%
+        );
+        -webkit-background-clip: text;
+        background-clip: text;
+        -webkit-text-fill-color: transparent;
+      }
+
+      .entradilla {
+        max-width: 25rem;
+        margin: 0.75rem auto 0;
+        color: var(--suave);
+        font-size: 1.0625rem;
+        text-wrap: balance;
+      }
+
+      /* ---------- Instalación ---------- */
+
+      .guia {
+        margin-top: 1.75rem;
+      }
+
+      /* Sin JavaScript se ven las dos guías; con él, la de este equipo. */
+      [data-equipo="iphone"] .guia:not(.iphone),
+      [data-equipo="android"] .guia:not(.android),
+      .escritorio {
+        display: none;
+      }
+
+      .guia h2 {
+        outline: 0;
+        font-size: 1.25rem;
+        font-weight: 600;
+        line-height: 1.25;
+      }
+
+      .boton {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        gap: 0.625rem;
+        width: 100%;
+        min-height: 3.375rem;
+        margin-bottom: 1.75rem;
+        padding: 0.75rem 1.5rem;
+        border-radius: 999px;
+        background: var(--oro);
+        color: #0f0f0f;
+        font-size: 1.0625rem;
+        font-weight: 600;
+        line-height: 1.2;
+        text-decoration: none;
+        transition:
+          background-color 0.18s,
+          transform 0.18s var(--curva);
+      }
+
+      .boton:active {
+        transform: scale(0.98);
+      }
+
+      .boton:focus-visible {
+        outline-color: var(--marfil);
+      }
+
+      .boton svg {
+        width: 1.25rem;
+        height: 1.25rem;
+      }
+
+      .icono {
+        fill: none;
+        stroke: currentcolor;
+        stroke-width: 1.8;
+        stroke-linecap: round;
+        stroke-linejoin: round;
+      }
+
+      .pasos {
+        display: grid;
+        margin-top: 0.5rem;
+        list-style: none;
+        counter-reset: paso;
+      }
+
+      .pasos li {
+        position: relative;
+        display: grid;
+        grid-template-columns: 3.25rem 1fr;
+        column-gap: 1rem;
+        padding-block: 1rem;
+        counter-increment: paso;
+      }
+
+      .pasos li + li {
+        border-top: 1px solid var(--filo);
+      }
+
+      .dibujo {
+        position: relative;
+        display: grid;
+        place-items: center;
+        grid-row: span 2;
+        width: 3.25rem;
+        height: 3.25rem;
+        border: 1px solid var(--filo);
+        border-radius: 0.875rem;
+        background: var(--campo);
+        color: var(--marfil);
+      }
+
+      .dibujo svg {
+        width: 1.625rem;
+        height: 1.625rem;
+      }
+
+      .dibujo::after {
+        content: counter(paso);
+        position: absolute;
+        top: -0.5rem;
+        left: -0.5rem;
+        display: grid;
+        place-items: center;
+        width: 1.375rem;
+        height: 1.375rem;
+        border-radius: 50%;
+        background: var(--oro);
+        box-shadow: 0 0 0 3px var(--fondo);
+        color: #0f0f0f;
+        font-size: 0.8125rem;
+        font-weight: 600;
+      }
+
+      .dibujo img {
+        width: 2.375rem;
+        height: 2.375rem;
+        border-radius: 0.5625rem;
+      }
+
+      .pasos strong {
+        align-self: end;
+        font-size: 1.0625rem;
+        font-weight: 600;
+        line-height: 1.3;
+      }
+
+      .pasos p {
+        margin-top: 0.1875rem;
+        color: var(--suave);
+        font-size: 0.9375rem;
+      }
+
+      .pasos b {
+        color: var(--marfil);
+        font-weight: 600;
+      }
+
+      .aviso {
+        margin-bottom: 1.5rem;
+        padding: 1rem;
+        border: 1px solid var(--oro);
+        border-radius: 0.875rem;
+        background: #1d190e;
+      }
+
+      .aviso strong {
+        display: block;
+        color: var(--oro);
+        font-weight: 600;
+      }
+
+      .aviso p {
+        margin-top: 0.25rem;
+        font-size: 0.9375rem;
+      }
+
+      .secundario {
+        min-height: 2.75rem;
+        padding: 0.5rem 1.125rem;
+        border: 1px solid var(--borde);
+        border-radius: 999px;
+        background: transparent;
+        color: var(--marfil);
+        font:
+          600 0.9375rem/1.2 Archivo,
+          system-ui,
+          sans-serif;
+        cursor: pointer;
+      }
+
+      .aviso .secundario {
+        margin-top: 0.75rem;
+      }
+
+      .otras {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 0.75rem 1.25rem;
+        margin-top: 1rem;
+        padding-top: 1.25rem;
+        border-top: 1px solid var(--filo);
+        font-size: 0.9375rem;
+      }
+
+      .otras a {
+        display: inline-flex;
+        align-items: center;
+        min-height: 2.75rem;
+      }
+
+      @media (hover: hover) {
+        .boton:hover {
+          background: #fde9bb;
+        }
+        .secundario:hover {
+          border-color: var(--oro);
+        }
+      }
+
+      /* ---------- Ordenador: el código para el móvil y las dos guías ---------- */
+
+      [data-equipo="ordenador"] .pagina {
+        max-width: 68rem;
+        padding-block: 3rem;
+      }
+
+      [data-equipo="ordenador"] .escritorio {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        gap: 1.5rem;
+        max-width: 34rem;
+        margin: 2rem auto 0;
+      }
+
+      .qr {
+        flex: none;
+        display: block;
+        width: 11rem;
+        height: 11rem;
+        /* Margen de cuatro módulos: sin él hay cámaras que no lo leen. */
+        padding: 1.125rem;
+        border-radius: 0.875rem;
+        background: var(--marfil);
+        fill: #0f0f0f;
+      }
+
+      .escritorio h2 {
+        font-size: 1.25rem;
+        font-weight: 600;
+        line-height: 1.25;
+      }
+
+      .escritorio p {
+        margin-top: 0.375rem;
+        color: var(--suave);
+      }
+
+      [data-equipo="ordenador"] .otras {
+        display: none;
+      }
+
+      @media (min-width: 56rem) {
+        [data-equipo="ordenador"] .guias {
+          display: grid;
+          grid-template-columns: 1fr 1fr;
+          gap: 4rem;
+          margin-top: 2.5rem;
+          padding-top: 0.5rem;
+          border-top: 1px solid var(--filo);
+        }
+        [data-equipo="ordenador"] .titular {
+          font-size: 4rem;
+        }
+        /* El botón va al final para que los pasos de las dos guías queden a la misma altura. */
+        [data-equipo="ordenador"] .android {
+          display: flex;
+          flex-direction: column;
+        }
+        [data-equipo="ordenador"] .android .boton {
+          order: 1;
+          margin: 0.75rem 0 0;
+        }
+      }
+
+      @media (prefers-reduced-motion: reduce) {
+        *,
+        ::before,
+        ::after {
+          animation: none !important;
+          transition: none !important;
+        }
+      }
+    </style>
+  </head>
+
+  <body>
+    <main class="pagina">
+      <header class="cabecera">
+        <svg class="sello" viewBox="0 0 1018 1018" aria-hidden="true">
+          <circle class="aro fino" cx="509" cy="509" r="424" />
+          <circle class="aro fino" cx="509" cy="509" r="398" />
+          <circle class="aro" cx="509" cy="509" r="468" />
+          <circle class="luz" cx="509" cy="509" r="468" pathLength="1" />
+          <g transform="translate(256 52) scale(.5)">
+            <path
+              class="linea"
+              d="M49 1144 80 1189H250L296 1106A394.5 330 0 1 1 714 1106L760 1189H930L961 1144M546 757 678 1025"
+            />
+            <path
+              class="rayo"
+              d="M698 21 433 605H634L323 1124 518 1127 110 1743 395 1217H206L479 658 334 657Z"
+            />
+          </g>
+        </svg>
+        <p class="marca">Alpha &amp; Omega Training</p>
+        <h1 class="titular">Tu plan, <span class="oro">en tu móvil</span></h1>
+        <p class="entradilla">Instala la app en tres pasos. Es gratis.</p>
+      </header>
+
+      <section class="escritorio" aria-labelledby="titulo-ordenador">
+        <svg
+          class="qr"
+          viewBox="0 0 __QR_LADO__ __QR_LADO__"
+          role="img"
+          aria-label="Código QR de esta página"
+          shape-rendering="crispEdges"
+        >
+          <path d="__QR_TRAZO__" />
+        </svg>
+        <div>
+          <h2 id="titulo-ordenador">Apunta con la cámara del móvil</h2>
+          <p>Se abre esta página con los pasos de tu teléfono.</p>
+          <p>¿Prefieres el ordenador? <a href="/">Usa la app en el navegador</a>.</p>
+        </div>
+      </section>
+
+      <div class="guias">
+        <section class="guia android" aria-labelledby="titulo-android">
+          <div class="aviso" hidden>
+            <strong>Estás dentro de <span data-app></span></strong>
+            <p>
+              Si la descarga no empieza, toca los tres puntos de arriba y elige «Abrir en el
+              navegador externo», o copia el enlace y pégalo en Chrome.
+            </p>
+            <button class="secundario" type="button" data-copiar>Copiar enlace</button>
+          </div>
+          <a class="boton" href="__APK__">
+            <svg class="icono" viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M12 3v12m-5-5 5 5 5-5M4 20h16" />
+            </svg>
+            Descargar para Android
+          </a>
+          <h2 id="titulo-android" tabindex="-1">En Android</h2>
+          <ol class="pasos">
+            <li>
+              <span class="dibujo" aria-hidden="true">
+                <svg class="icono" viewBox="0 0 24 24">
+                  <path d="M12 3v12m-5-5 5 5 5-5M4 20h16" />
+                </svg>
+              </span>
+              <strong>Descarga el archivo</strong>
+              <p>
+                Si el navegador pregunta, acepta con <b>«Descargar de todos modos»</b>. Lo pregunta
+                con cualquier app que se baja directamente de una web.
+              </p>
+            </li>
+            <li>
+              <span class="dibujo" aria-hidden="true">
+                <svg class="icono" viewBox="0 0 24 24">
+                  <rect x="2.5" y="6.5" width="19" height="11" rx="5.5" />
+                  <circle cx="16" cy="12" r="2.6" />
+                </svg>
+              </span>
+              <strong>Ábrelo y da permiso</strong>
+              <p>
+                La primera vez, Android te lleva a Ajustes: activa el permiso para tu navegador y
+                vuelve atrás.
+              </p>
+            </li>
+            <li>
+              <span class="dibujo" aria-hidden="true">
+                <img src="/iconos/icono-192.png" alt="" width="38" height="38" />
+              </span>
+              <strong>Toca «Instalar»</strong>
+              <p>Ábrela desde su icono y entra con tu cuenta.</p>
+            </li>
+          </ol>
+          <div class="otras">
+            <button class="secundario" type="button" data-ver="iphone">Tengo un iPhone</button>
+            <a href="/">Usarla sin instalar</a>
+          </div>
+        </section>
+
+        <section class="guia iphone" aria-labelledby="titulo-iphone">
+          <div class="aviso" hidden>
+            <strong>Estás dentro de <span data-app></span></strong>
+            <p>
+              Desde aquí el iPhone no deja instalar. Toca los tres puntos de arriba y elige «Abrir
+              en el navegador externo», o copia el enlace y pégalo en Safari.
+            </p>
+            <button class="secundario" type="button" data-copiar>Copiar enlace</button>
+          </div>
+          <h2 id="titulo-iphone" tabindex="-1">En iPhone, desde Safari</h2>
+          <ol class="pasos">
+            <li>
+              <span class="dibujo" aria-hidden="true">
+                <svg class="icono" viewBox="0 0 24 24">
+                  <path d="M12 15V3m-4 4 4-4 4 4M8 10.5H5.5V21h13V10.5H16" />
+                </svg>
+              </span>
+              <strong>Toca «Compartir»</strong>
+              <p>
+                Es este icono, en la barra de Safari. Si no lo ves, está
+                dentro&nbsp;de&nbsp;<b>•••</b>.
+              </p>
+            </li>
+            <li>
+              <span class="dibujo" aria-hidden="true">
+                <svg class="icono" viewBox="0 0 24 24">
+                  <rect x="3.5" y="3.5" width="17" height="17" rx="4.5" />
+                  <path d="M12 8v8m-4-4h8" />
+                </svg>
+              </span>
+              <strong>Elige «Añadir a pantalla de inicio»</strong>
+              <p>Baja por la lista hasta encontrarlo. Puede estar en <b>«Ver más»</b>.</p>
+            </li>
+            <li>
+              <span class="dibujo" aria-hidden="true">
+                <img src="/iconos/icono-192.png" alt="" width="38" height="38" />
+              </span>
+              <strong>Toca «Añadir»</strong>
+              <p>El icono queda junto a tus otras apps. Ábrela desde ahí y entra con tu cuenta.</p>
+            </li>
+          </ol>
+          <div class="otras">
+            <button class="secundario" type="button" data-ver="android">Tengo un Android</button>
+            <a href="/">Usarla sin instalar</a>
+          </div>
+        </section>
+      </div>
+    </main>
+  </body>
+</html>

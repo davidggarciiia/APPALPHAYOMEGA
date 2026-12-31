@@ -5,6 +5,7 @@ import { Esqueleto, GrupoEsqueletos } from "../componentes/esqueleto"
 import { useSesion } from "../sesion"
 import { EstadoVacio } from "../componentes/estado-vacio"
 import { Buscador } from "../componentes/buscador"
+import { Cascada } from "../componentes/entradas"
 import { useSubrayado } from "../componentes/subrayado"
 import { Pulsable } from "../componentes/pulsable"
 import { Icono } from "../componentes/iconos"
@@ -229,15 +230,15 @@ export function BandejaNotificaciones(): React.JSX.Element | null {
             }
           />
         ))}
-      {visibles
-        .slice(0, limite)
-        .map(({ cliente, sinLeer: cuenta }) =>
-          modo === "entrenador" ? (
-            <ClienteAvisos key={cliente.id} cliente={cliente} sinLeer={cuenta} />
+      {visibles.slice(0, limite).map(({ cliente, sinLeer: cuenta }, i) => (
+        <Cascada key={cliente.id} orden={i}>
+          {modo === "entrenador" ? (
+            <ClienteAvisos cliente={cliente} sinLeer={cuenta} />
           ) : (
-            <CanalesAvisos key={cliente.id} modo="cliente" cliente={cliente} />
-          ),
-        )}
+            <CanalesAvisos modo="cliente" cliente={cliente} />
+          )}
+        </Cascada>
+      ))}
       {limite < visibles.length && (
         <BotonSecundario
           texto="Mostrar más clientes"

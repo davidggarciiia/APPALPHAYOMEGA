@@ -1,17 +1,20 @@
 import { useEffect, useMemo, useState, type ReactNode, type RefObject } from "react"
 import {
   AccessibilityInfo,
-  Pressable,
   ScrollView,
   StyleSheet,
   Text,
   View,
   useWindowDimensions,
+  type ViewStyle,
 } from "react-native"
+import Animated, { type AnimatedStyle } from "react-native-reanimated"
 import type { Anterior, EjercicioPrescrito, GrupoMuscular, Prescripcion } from "@alpha-omega/shared"
 import { BotonPrincipal, vibrar } from "../../componentes/botones"
 import { Hoja } from "../../componentes/hoja"
+import { Pulsable } from "../../componentes/pulsable"
 import { cierreAlDesplazar } from "../../componentes/cierre-teclado"
+import { CintaRecord } from "./cinta-record"
 import { RirRegistro } from "./rir-registro"
 import { crearEstilos } from "../../tema"
 import {
@@ -60,6 +63,8 @@ type Props = {
   cabecera: ReactNode
   pie: ReactNode
   deshacer: ReactNode
+  /** Acompaña a la franja de descanso cuando aparece o se retira encima de la guía. */
+  desplazamiento?: AnimatedStyle<ViewStyle>
 }
 
 function Indicaciones({
@@ -139,6 +144,7 @@ export function RegistroGuiado({
   cabecera,
   pie,
   deshacer,
+  desplazamiento,
 }: Props): React.JSX.Element {
   const s = useEstilos()
   const ventana = useWindowDimensions()
@@ -171,9 +177,14 @@ export function RegistroGuiado({
     confirmar("")
     elegir(id)
   }
+  const record =
+    recordPersonal && ejercicio.series.some((p) => p.id === recordPersonal.serieId)
+      ? recordPersonal.mejora
+      : null
   const navegacion = (
     <PortadaEjercicio
       conexion={conexion}
+      cinta={<CintaRecord mejora={record} />}
       verTecnica={verTecnica}
       orden={orden}
       indice={indice}
@@ -275,10 +286,6 @@ export function RegistroGuiado({
         decimal(Number((factor * 100).toFixed(1))) +
         " %"
       : null
-  const record =
-    recordPersonal && ejercicio.series.some((p) => p.id === recordPersonal.serieId)
-      ? recordPersonal.mejora
-      : null
   const compacta = height < 525
   const repetible =
     !resuelta &&
@@ -345,7 +352,7 @@ export function RegistroGuiado({
   const anotacion = (
     <>
       {real.omitida ? (
-        <Pressable
+        <Pulsable
           style={s.enlace}
           accessibilityRole="button"
           accessibilityState={{ disabled: bloqueado }}
@@ -353,7 +360,7 @@ export function RegistroGuiado({
           onPress={() => ajustar({ hecha: false, omitida: undefined })}
         >
           <Text style={s.acento}>Recuperar serie {numero} omitida</Text>
-        </Pressable>
+        </Pulsable>
       ) : (
         <>
           <View style={[s.valores, espacio !== "normal" && s.pegados]}>
@@ -406,7 +413,7 @@ export function RegistroGuiado({
       {!real.omitida && (
         <>
           {repetible && (
-            <Pressable
+            <Pulsable
               style={s.atajo}
               accessibilityRole="button"
               disabled={bloqueado || !!foco}
@@ -417,7 +424,7 @@ export function RegistroGuiado({
                 Repetir {repetible.origen.toLowerCase()} ·{" "}
                 {marcaDeSerie(prescrita.tipoMedicion, repetible.valores)}
               </Text>
-            </Pressable>
+            </Pulsable>
           )}
           {confirmacion !== "" && (
             <Text style={s.acento} accessibilityLiveRegion="polite">
@@ -437,54 +444,56 @@ export function RegistroGuiado({
         </Text>
       )}
       <View style={[s.auxiliares, doble && s.auxiliaresLaterales]}>
-        <Pressable accessibilityRole="button" onPress={() => abrir("marcas")} style={s.enlace}>
+        <Pulsable onPress={() => abrir("marcas")} style={s.enlace}>
           <Text style={s.etiqueta}>Objetivo e historial</Text>
-        </Pressable>
+        </Pulsable>
         <View style={s.separador} />
-        <Pressable accessibilityRole="button" onPress={() => abrir("opciones")} style={s.enlace}>
+        <Pulsable onPress={() => abrir("opciones")} style={s.enlace}>
           <Text style={s.etiqueta}>Más opciones</Text>
-        </Pressable>
+        </Pulsable>
       </View>
     </>
   )
   return (
     <View style={s.raiz}>
-      <ScrollView
-        keyboardShouldPersistTaps="handled"
-        automaticallyAdjustKeyboardInsets
-        contentContainerStyle={[
-          s.contenido,
-          (height < 720 || espacio !== "normal") && s.estrecha,
-          espacio !== "normal" && height < 696 && s.pegados,
-          doble && s.dosColumnas,
-        ]}
-        scrollEventThrottle={64}
-        onScroll={(evento) => {
-          const oculto = evento.nativeEvent.contentOffset.y > Math.min(190, height * 0.19)
-          if (oculto !== sinFoto) mostrarContexto(oculto)
-        }}
-        keyboardDismissMode={cierreAlDesplazar}
-      >
-        {doble ? (
-          <>
-            <View style={s.ladoEjercicio}>
+      <Animated.View style={[s.lista, desplazamiento]}>
+        <ScrollView
+          keyboardShouldPersistTaps="handled"
+          automaticallyAdjustKeyboardInsets
+          contentContainerStyle={[
+            s.contenido,
+            (height < 720 || espacio !== "normal") && s.estrecha,
+            espacio !== "normal" && height < 696 && s.pegados,
+            doble && s.dosColumnas,
+          ]}
+          scrollEventThrottle={64}
+          onScroll={(evento) => {
+            const oculto = evento.nativeEvent.contentOffset.y > Math.min(190, height * 0.19)
+            if (oculto !== sinFoto) mostrarContexto(oculto)
+          }}
+          keyboardDismissMode={cierreAlDesplazar}
+        >
+          {doble ? (
+            <>
+              <View style={s.ladoEjercicio}>
+                {contexto}
+                {alternativas}
+              </View>
+              <View style={s.ladoSerie}>
+                {anotacion}
+                {!foco && acciones}
+              </View>
+            </>
+          ) : (
+            <>
               {contexto}
-              {alternativas}
-            </View>
-            <View style={s.ladoSerie}>
               {anotacion}
-              {!foco && acciones}
-            </View>
-          </>
-        ) : (
-          <>
-            {contexto}
-            {anotacion}
-            {alternativas}
-            {compacta && !foco && acciones}
-          </>
-        )}
-      </ScrollView>
+              {alternativas}
+              {compacta && !foco && acciones}
+            </>
+          )}
+        </ScrollView>
+      </Animated.View>
       {!compacta && !foco && acciones}
       <Hoja
         visible={detalle !== null}
@@ -514,7 +523,7 @@ export function RegistroGuiado({
             </Text>
             {pie}
             {verMolestia && (
-              <Pressable
+              <Pulsable
                 accessibilityRole="button"
                 style={s.enlace}
                 disabled={bloqueado}
@@ -525,10 +534,10 @@ export function RegistroGuiado({
                 }}
               >
                 <Text style={s.aviso}>Tengo una molestia</Text>
-              </Pressable>
+              </Pulsable>
             )}
             {!real.omitida && (
-              <Pressable
+              <Pulsable
                 accessibilityRole="button"
                 style={s.enlace}
                 accessibilityState={{ disabled: bloqueado || !!foco }}
@@ -542,9 +551,9 @@ export function RegistroGuiado({
                 <Text style={s.opcion}>
                   {real.hecha ? "Desmarcar" : "Omitir"} serie {numero}
                 </Text>
-              </Pressable>
+              </Pulsable>
             )}
-            <Pressable
+            <Pulsable
               accessibilityRole="button"
               onPress={() => {
                 abrir(null)
@@ -553,7 +562,7 @@ export function RegistroGuiado({
               style={s.enlace}
             >
               <Text style={s.opcion}>Ver tabla del bloque</Text>
-            </Pressable>
+            </Pulsable>
           </View>
         )}
       </Hoja>
@@ -564,6 +573,7 @@ export function RegistroGuiado({
 const useEstilos = crearEstilos(({ tema, tipo }) =>
   StyleSheet.create({
     raiz: { flex: 1 },
+    lista: { flexShrink: 1, flexGrow: 1 },
     contenido: { gap: 10, paddingHorizontal: 22, paddingBottom: 12 },
     estrecha: { gap: 5 },
     pegados: { gap: 2 },

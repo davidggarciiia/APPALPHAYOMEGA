@@ -66,6 +66,9 @@ function coincide(estado: EstadoSesionCliente, local: DocumentoSesion): boolean 
 }
 
 /** Una instancia por pantalla; al cerrarla ninguna respuesta puede escribir detrás de la siguiente. */
+const yaNoExiste = (error: unknown): boolean =>
+  error instanceof ErrorDelServidor && error.codigo === 404
+
 export class RegistroControl {
   documento: DocumentoSesion | null = null
   guardando = 0
@@ -74,6 +77,8 @@ export class RegistroControl {
   /** El servidor rechaza guardar porque el consentimiento de salud no está vigente. */
   sinConsentimiento = false
   sinRed = false
+  /** El entrenador la sustituyó por otra: el servidor ya no la tiene y no la aceptará. */
+  retirada = false
   private vigente = true
   private enCurso: Promise<void> | null = null
   private revisionEnCurso: Promise<void> | null = null
@@ -244,7 +249,8 @@ export class RegistroControl {
         : await this.api.leerCliente(this.id)
     } catch (error) {
       if (obsoleta()) return
-      if (sondeo && error instanceof ErrorDeRed && !this.sinRed) this.falloRemoto(error)
+      if (sondeo && ((error instanceof ErrorDeRed && !this.sinRed) || yaNoExiste(error)))
+        this.falloRemoto(error)
       throw error
     }
     if (obsoleta()) return
@@ -399,7 +405,7 @@ export class RegistroControl {
   }
   private async verificarCambios(signal: AbortSignal): Promise<void> {
     const local = this.exigir()
-    if (local.intencionEnvio || local.envioPendiente || this.enviando) return
+    if (this.retirada || local.intencionEnvio || local.envioPendiente || this.enviando) return
     await this.sincronizar()
     if (!this.vigente || signal.aborted || this.enviando) return
     // Se puede haber repetido un borrador de antes del corte. Guarda la versión más
@@ -477,7 +483,10 @@ export class RegistroControl {
     if (error instanceof ErrorDePeticion && error.detalle.codigo === "consentimiento_pendiente")
       this.sinConsentimiento = true
     else if (error instanceof ErrorDelServidor && error.codigo === 409) this.conflicto = true
-    else this.sinRed = true
+    else if (yaNoExiste(error)) {
+      this.retirada = true
+      this.sinRed = false
+    } else this.sinRed = true
     this.cambio()
   }
   async recuperarServidor(): Promise<void> {

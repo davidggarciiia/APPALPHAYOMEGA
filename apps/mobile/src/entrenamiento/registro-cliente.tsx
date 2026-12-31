@@ -56,6 +56,7 @@ import {
 import { usePantallaEncendida } from "./sesion/pantalla-encendida"
 import { fechaLegible } from "./fechas"
 import { RegistrarMolestiaPantalla, type LugarDeMolestia } from "./sesion/molestia"
+import { EmpujeDeFranja, useEmpujeDeFranja } from "./sesion/franja"
 import { CabeceraSesion, Descanso, DescansoLibre } from "./sesion/partes"
 import { useAhora } from "./sesion/use-ahora"
 import { ConexionRegistro } from "./sesion/conexion-registro"
@@ -79,6 +80,7 @@ import { Aviso } from "../componentes/aviso"
 import { AvisoDeshacer } from "../componentes/aviso-deshacer"
 import { BarraAjuste, type BorradorManual } from "../componentes/barra-ajuste"
 import { Esqueleto, GrupoEsqueletos } from "../componentes/esqueleto"
+import { Cascada } from "../componentes/entradas"
 import { useMovimientoReducido } from "../componentes/movimiento"
 import { cargaSugeridaDeFase, textoDeAjustes } from "./plan/ajustes-fase"
 import { serieParaReanudar } from "./sesion/guia-series"
@@ -276,6 +278,16 @@ export function RegistroCliente({
   // Solo se celebra el envío hecho en esta pantalla, no una sesión que ya estaba enviada.
   const [enviadaAqui, setEnviadaAqui] = useState(false)
   const [ocupado, setOcupado] = useState(false)
+  // Pasado un momento se ofrece salir: con mala cobertura no se espera mirando «Enviando».
+  const [envioLento, setEnvioLento] = useState(false)
+  useEffect(() => {
+    if (!ocupado || !enviadaAqui) return
+    const plazo = setTimeout(() => setEnvioLento(true), 600)
+    return () => {
+      clearTimeout(plazo)
+      setEnvioLento(false)
+    }
+  }, [ocupado, enviadaAqui])
   const [fase, setFase] = useState<Fase>("sesion")
   const [dialogo, setDialogo] = useState<"terminar" | null>(null)
   const [salidaPendiente, setSalidaPendiente] = useState<(() => void) | null>(null)
@@ -311,6 +323,7 @@ export function RegistroCliente({
   const avisoId = useRef(0)
   const intentoSerie = useRef(0)
   const reducido = useMovimientoReducido()
+  const franja = useEmpujeDeFranja()
   const [pausaMovimiento, setPausaMovimiento] = useState(false)
   const [mostrarDeshacer, setMostrarDeshacer] = useState(true)
   const turnosMovimiento = useRef<ReturnType<typeof setTimeout>[]>([])
@@ -572,10 +585,12 @@ export function RegistroCliente({
             duracion={documento.resultado.tiempoActivoSegundos ?? null}
             salir={listo ?? salir}
           />
-          <PrescripcionVisible
-            prescripcion={documento.resultado.prescripcion}
-            resultado={documento.resultado}
-          />
+          <Cascada orden={enviadaAqui ? 3 : Infinity}>
+            <PrescripcionVisible
+              prescripcion={documento.resultado.prescripcion}
+              resultado={documento.resultado}
+            />
+          </Cascada>
           <RespuestasDelEntrenador cuenta={cuenta} sesionId={id} api={api} />
           {documento.respaldo && (
             <View>
@@ -842,6 +857,9 @@ export function RegistroCliente({
           />
         </>
       )}
+      {control.retirada && (
+        <AvisoDeError mensaje="Tu entrenador ha cambiado esta sesión por otra, así que no se puede enviar. Lo que apuntaste sigue guardado en este móvil: enséñaselo." />
+      )}
       {control.sinConsentimiento && (
         <AvisoDeError mensaje="Acepta el consentimiento de salud en tu perfil para enviar; conservas tu copia local." />
       )}
@@ -894,12 +912,23 @@ export function RegistroCliente({
     </>
   )
   const comprometido = documento.envioPendiente?.registro ?? documento.intencionEnvio?.registro
+  // Un envío en marcha no está «pendiente»: solo lo estará si falla o no hay red.
+  const enviando = ocupado && enviadaAqui && !envioLento && !control.sinRed && !control.errorLocal
   if (comprometido)
     return (
       <SafeAreaView edges={["bottom"]} style={e.pantalla}>
         <ScrollView contentContainerStyle={e.contenido} keyboardShouldPersistTaps="handled">
           {pausaDeNavegacion}
-          {control.errorLocal || control.guardando > 0 ? (
+          {enviando ? (
+            <ConfirmacionSesion
+              estado="enviando"
+              nombre={prescripcion.nombre}
+              fecha={fechaDeSesion(documento.sesion.agenda.fechaActual)}
+              hechas={comprometido.series.filter((s) => s.hecha).length}
+              total={comprometido.series.length}
+              duracion={comprometido.tiempoActivoSegundos ?? null}
+            />
+          ) : control.errorLocal || control.guardando > 0 ? (
             <View>
               <Text accessibilityRole="header" style={e.titulo}>
                 ENVÍO PENDIENTE
@@ -927,8 +956,8 @@ export function RegistroCliente({
             />
           )}
           {avisos}
-          <PrescripcionVisible prescripcion={prescripcion} registro={comprometido} />
-          {error !== "" && !control.sinRed && <AvisoDeError mensaje={error} />}
+          {!enviando && <PrescripcionVisible prescripcion={prescripcion} registro={comprometido} />}
+          {error !== "" && !control.sinRed && !control.retirada && <AvisoDeError mensaje={error} />}
         </ScrollView>
         <Dialogo
           visible={salidaPendiente !== null}
@@ -1058,7 +1087,8 @@ export function RegistroCliente({
     })
     setFase("molestia")
   }
-  const conexionOculta = control.errorLocal || control.sinConsentimiento || control.conflicto
+  const conexionOculta =
+    control.errorLocal || control.sinConsentimiento || control.conflicto || control.retirada
   const conexion = conexionOculta
     ? "oculto"
     : control.reintentando
@@ -1262,29 +1292,31 @@ export function RegistroCliente({
             >{`Corregir ${porCorregir.nombre} · serie ${posCorregir + 1}`}</Text>
           </Pressable>
         )}
-        {documento.descansoHasta && (
-          <DescansoVivo
-            hasta={documento.descansoHasta}
-            total={documento.descansoTotal}
-            animar={!pausaMovimiento}
-            saltar={() => guardarVista(SIN_DESCANSO)}
-            ajustar={(delta) =>
-              guardarVista(ajustarDescanso(control.documento!, delta, Date.now()))
-            }
-          />
-        )}
-        {!documento.descansoHasta && documento.descansoDesde && !enPausaVisible && (
-          <DescansoLibreVivo
-            desde={documento.descansoDesde}
-            elegir={(segundos) =>
-              guardarVista({
-                ...elegirDescanso(control.documento!, segundos),
-                descansoElegido: segundos,
-              })
-            }
-            cerrar={() => guardarVista(SIN_DESCANSO)}
-          />
-        )}
+        <EmpujeDeFranja value={franja.empujar}>
+          {documento.descansoHasta && (
+            <DescansoVivo
+              hasta={documento.descansoHasta}
+              total={documento.descansoTotal}
+              animar={!pausaMovimiento}
+              saltar={() => guardarVista(SIN_DESCANSO)}
+              ajustar={(delta) =>
+                guardarVista(ajustarDescanso(control.documento!, delta, Date.now()))
+              }
+            />
+          )}
+          {!documento.descansoHasta && documento.descansoDesde && !enPausaVisible && (
+            <DescansoLibreVivo
+              desde={documento.descansoDesde}
+              elegir={(segundos) =>
+                guardarVista({
+                  ...elegirDescanso(control.documento!, segundos),
+                  descansoElegido: segundos,
+                })
+              }
+              cerrar={() => guardarVista(SIN_DESCANSO)}
+            />
+          )}
+        </EmpujeDeFranja>
       </View>
       {guiada && individual ? (
         <RegistroGuiado
@@ -1334,6 +1366,7 @@ export function RegistroCliente({
           conexion={<ConexionRegistro estado={conexion} reintentar={reintentarRed} />}
           cabecera={cabeceraLista}
           pie={pieLista}
+          desplazamiento={franja.estilo}
         />
       ) : actualTabla ? (
         <TablaDelBloque

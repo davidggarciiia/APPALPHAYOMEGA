@@ -1,5 +1,5 @@
-import { fireEvent, render, screen, within } from "@testing-library/react-native"
-import { Text } from "react-native"
+import { act, fireEvent, render, screen, within } from "@testing-library/react-native"
+import { AccessibilityInfo, Text } from "react-native"
 
 import { Dialogo } from "./dialogo"
 
@@ -49,4 +49,32 @@ it("si se pueden perder cambios, la primera acción conserva el borrador", async
   expect(salir).not.toHaveBeenCalled()
   await fireEvent.press(opciones[1]!)
   expect(salir).toHaveBeenCalledTimes(1)
+})
+
+it("al cancelar se despide con lo último que mostraba y sin aceptar más toques", async () => {
+  jest.useFakeTimers()
+  jest.spyOn(AccessibilityInfo, "isReduceMotionEnabled").mockResolvedValue(false)
+  const vista = (visible: boolean, texto: string) => (
+    <Dialogo
+      visible={visible}
+      titulo="¿Eliminar este registro?"
+      texto={texto}
+      confirmar="Eliminar"
+      cancelar="Cancelar"
+      alConfirmar={jest.fn()}
+      alCancelar={jest.fn()}
+    />
+  )
+  const v = await render(vista(true, "Peso 78,6 kg"))
+  await act(async () => undefined)
+  await fireEvent.press(screen.getByRole("button", { name: "Cancelar" }))
+  await v.rerender(vista(false, ""))
+  // Se ve, pero el lector de pantalla ya no lo encuentra.
+  expect(screen.queryByText("Peso 78,6 kg")).toBeNull()
+  expect(screen.getByText("Peso 78,6 kg", { includeHiddenElements: true })).toBeOnTheScreen()
+  expect(screen.getByTestId("dialogo-esquiva-teclado").props.pointerEvents).toBe("none")
+  await act(() => jest.advanceTimersByTime(130))
+  expect(screen.queryByText("Peso 78,6 kg", { includeHiddenElements: true })).toBeNull()
+  jest.useRealTimers()
+  jest.restoreAllMocks()
 })

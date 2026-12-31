@@ -10,6 +10,7 @@ import {
 } from "@alpha-omega/shared"
 import { rirLegible } from "../../entrenamiento/rir"
 import { MiniaturaProgresion, fotoDeProgresion } from "../../entrenamiento/miniatura-progresion"
+import { Cascada } from "../../componentes/entradas"
 import { Icono } from "../../componentes/iconos"
 import { Pulsable } from "../../componentes/pulsable"
 import { lunesDeSemana, sumarDias } from "../../entrenamiento/fechas"
@@ -98,7 +99,7 @@ export function CargasFicha({
   const conFotos = width >= 320 && fontScale <= 1.35 && cargas.some((c) => !!c.foto)
   if (!cargas.length) return null
   return (
-    <View style={s.grupo}>
+    <Cascada orden={3} style={s.grupo}>
       <View style={s.leyenda}>
         <Text style={s.micro}>Mejor serie · kg × reps</Text>
         <Text style={s.tenue}>esta semana vs anterior</Text>
@@ -140,7 +141,7 @@ export function CargasFicha({
           </Pulsable>
         ))}
       </View>
-    </View>
+    </Cascada>
   )
 }
 const useEstilos = crearEstilos(({ tipo, tema }) =>

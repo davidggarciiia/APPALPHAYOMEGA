@@ -9,6 +9,8 @@ jest.mock("./movimiento", () => ({
   ...jest.requireActual("./movimiento"),
   useMovimientoReducido: jest.fn(() => false),
 }))
+let mockRuta = "/"
+jest.mock("expo-router", () => ({ usePathname: () => mockRuta }))
 jest.mock("react-native-reanimated", () => {
   const base = jest.requireActual("react-native-reanimated/mock")
   return {
@@ -20,6 +22,7 @@ jest.mock("react-native-reanimated", () => {
 beforeEach(() => {
   jest.clearAllMocks()
   jest.mocked(useMovimientoReducido).mockReturnValue(false)
+  mockRuta = "/"
 })
 
 function Formulario() {
@@ -43,9 +46,24 @@ it("solo cambia al elegir otra pestaña, sin desmontar ni bloquear el contenido"
   expect(screen.getByDisplayValue("Torso A")).toBeOnTheScreen()
   await v.rerender(vista(1))
   expect(withTiming).toHaveBeenCalledTimes(2)
+  expect(screen.getByDisplayValue("Torso A")).toBeOnTheScreen()
+})
+
+it("abrir un detalle, profundizar y volver empujan una vez cada uno sin perder lo escrito", async () => {
+  const v = await render(vista(1))
+  await fireEvent.changeText(screen.getByLabelText("Rutina"), "Torso A")
+  mockRuta = "/entrenador/cliente/1"
   await v.rerender(vista(-1))
-  await v.rerender(vista(0))
+  expect(withTiming).toHaveBeenLastCalledWith(0, expect.objectContaining({ duration: 240 }))
+  await v.rerender(vista(-1))
+  expect(withTiming).toHaveBeenCalledTimes(1)
+  mockRuta = "/entrenador/cliente/1/sesiones"
+  await v.rerender(vista(-1))
   expect(withTiming).toHaveBeenCalledTimes(2)
+  mockRuta = "/clientes"
+  await v.rerender(vista(1))
+  expect(withTiming).toHaveBeenCalledTimes(3)
+  expect(withTiming).toHaveBeenLastCalledWith(0, expect.objectContaining({ duration: 200 }))
   expect(screen.getByDisplayValue("Torso A")).toBeOnTheScreen()
 })
 

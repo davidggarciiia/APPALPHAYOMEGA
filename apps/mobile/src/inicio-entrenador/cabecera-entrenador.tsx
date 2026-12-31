@@ -13,11 +13,13 @@ export function CabeceraEntrenador({
   hoy,
   agenda,
   fotos,
+  leads,
 }: {
   nombre: string
   hoy: string
   agenda: () => void
   fotos: () => void
+  leads: () => void
 }): React.JSX.Element {
   const s = useEstilos()
   const id = useId()
@@ -66,6 +68,14 @@ export function CabeceraEntrenador({
           <Icono nombre="fotos" color={marca.marfil} tamano={20} />
           <Text style={[s.agendaTexto, s.fotosTexto]}>Fotos</Text>
         </Pulsable>
+        <Pulsable
+          style={[s.agenda, s.fotos]}
+          accessibilityLabel="Leads del formulario"
+          onPress={leads}
+        >
+          <Icono nombre="leads" color={marca.marfil} tamano={20} />
+          <Text style={[s.agendaTexto, s.fotosTexto]}>Leads</Text>
+        </Pulsable>
       </View>
     </View>
   )
@@ -107,7 +117,8 @@ const useEstilos = crearEstilos(({ tipo, tema }) =>
       justifyContent: "center",
       gap: espacio[8],
       minHeight: alto.tactil,
-      paddingHorizontal: espacio[16],
+      // Con 16 los tres accesos no caben en una fila a 360 px.
+      paddingHorizontal: espacio[12],
       borderRadius: radio.pastilla,
       backgroundColor: marca.marfil,
     },

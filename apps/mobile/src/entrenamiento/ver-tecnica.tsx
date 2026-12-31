@@ -2,7 +2,6 @@ import { useEffect, useState } from "react"
 import {
   ActivityIndicator,
   Platform,
-  Pressable,
   ScrollView,
   StyleSheet,
   Text,
@@ -17,8 +16,10 @@ import { LicenciaMapa, ZonasEjercicio } from "../catalogo-ejercicios/mapa-muscul
 import { TecnicaEjercicio } from "../catalogo-ejercicios/tecnica-ejercicio"
 import type { AccesoAFiguras } from "../catalogo-ejercicios/figura-ejercicio"
 import { MedioTecnica } from "../catalogo-ejercicios/medio-tecnica"
+import { Empuje } from "../componentes/entradas"
 import { BotonSecundario } from "../componentes/formulario"
 import { Icono } from "../componentes/iconos"
+import { Pulsable } from "../componentes/pulsable"
 import { crearEstilos, useTema } from "../tema"
 import type { AlmacenLocal } from "./almacen-local"
 import { guardarFicha, leerFicha } from "./ficha-local"
@@ -92,15 +93,16 @@ export function VerTecnica({
       {...(Platform.OS === "web" ? { "aria-label": "Técnica de " + nombre } : {})}
     >
       <SafeAreaView style={estilos.pantalla}>
+        <Empuje style={estilos.llena}>
         <View style={estilos.barra}>
-          <Pressable
+          <Pulsable
             style={estilos.atras}
             accessibilityRole="button"
             accessibilityLabel="Volver al entrenamiento"
             onPress={cerrar}
           >
             <Icono nombre="atras" color={tema.texto} />
-          </Pressable>
+          </Pulsable>
           <Text style={estilos.leyenda}>Técnica</Text>
         </View>
         <ScrollView contentContainerStyle={estilos.contenido}>
@@ -150,6 +152,7 @@ export function VerTecnica({
             </>
           )}
         </ScrollView>
+        </Empuje>
       </SafeAreaView>
     </Modal>
   )
@@ -158,6 +161,7 @@ export function VerTecnica({
 const useEstilos = crearEstilos(({ fondoDeMarca, tema }) =>
   StyleSheet.create({
     pantalla: { flex: 1, ...fondoDeMarca },
+    llena: { flex: 1 },
     contenido: {
       padding: 20,
       paddingTop: 8,

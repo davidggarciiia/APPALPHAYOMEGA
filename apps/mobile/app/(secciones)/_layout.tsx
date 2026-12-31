@@ -1,4 +1,6 @@
-import { Tabs } from "expo-router"
+import { Tabs, useIsFocused } from "expo-router"
+import type { ReactNode } from "react"
+import { Platform, StyleSheet, View } from "react-native"
 
 import { PestanaSubible } from "../../src/componentes/subir-pestana"
 import { useSesion } from "../../src/sesion"
@@ -18,6 +20,15 @@ const PANTALLAS = [
 const sinBarra = (): null => null
 
 /**
+ * En la web las pestañas de detrás solo bajan de plano y, sin fondo propio, se verían
+ * mezcladas con la activa. Se ocultan sin quitarles el sitio: así conservan la posición
+ * y no repiten su entrada al volver.
+ */
+function EscenaWeb({ children }: { children: ReactNode }): React.JSX.Element {
+  return <View style={[s.escena, !useIsFocused() && s.oculta]}>{children}</View>
+}
+
+/**
  * Las pestañas de cada perfil. Quedan montadas al cambiar de una a otra: conservan lo ya
  * cargado, los filtros y la posición, y solo se monta la que se visita. La barra visible la
  * pinta `Armazon`, que también decide qué pestañas tiene cada perfil.
@@ -32,7 +43,9 @@ export default function Secciones(): React.JSX.Element {
       tabBar={sinBarra}
       backBehavior="none"
       screenLayout={({ children, navigation }) => (
-        <PestanaSubible activa={navigation.isFocused}>{children}</PestanaSubible>
+        <PestanaSubible activa={navigation.isFocused}>
+          {Platform.OS === "web" ? <EscenaWeb>{children}</EscenaWeb> : children}
+        </PestanaSubible>
       )}
       screenOptions={{
         headerShown: false,
@@ -46,3 +59,9 @@ export default function Secciones(): React.JSX.Element {
     </Tabs>
   )
 }
+
+const s = StyleSheet.create({
+  escena: { flex: 1 },
+  // `visibility` solo existe en la web y además saca la pestaña del tabulador.
+  oculta: { opacity: 0, ...({ visibility: "hidden" } as object) },
+})

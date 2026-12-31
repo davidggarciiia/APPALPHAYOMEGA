@@ -13,6 +13,7 @@ import { Icono } from "../../componentes/iconos"
 import { DiasDeRutina, detalleDeSesion, diaDeLaSemana } from "./dias-rutina"
 export { diaDeLaSemana } from "./dias-rutina"
 import { Buscador } from "../../componentes/buscador"
+import { Empuje } from "../../componentes/entradas"
 import { ListaDeSesion } from "../lista-de-sesion"
 import { ordenarPauta, filtrarPauta, type FilaDePauta } from "./filas-de-pauta"
 import { NOMBRES_DE_DIA, fechaCorta } from "./modelo"
@@ -171,7 +172,7 @@ function DetalleSesion({
       {...(Platform.OS === "web" ? { "aria-label": resumen.nombre } : {})}
     >
       <SafeAreaView style={s.pantallaDetalle}>
-        <View style={s.limite}>
+        <Empuje style={s.limite}>
           <View style={s.barra}>
             <Pulsable
               accessibilityLabel={buscando ? "Cerrar búsqueda" : "Cerrar detalle"}
@@ -212,13 +213,13 @@ function DetalleSesion({
             )}
           </View>
           {larga ? (
-            <Aparicion style={s.scroll}>{detalle}</Aparicion>
+            <View style={s.scroll}>{detalle}</View>
           ) : (
             <ScrollView style={s.scroll} contentContainerStyle={s.interior}>
-              <Aparicion style={s.contenidoDetalle}>
+              <View style={s.contenidoDetalle}>
                 {cabecera}
                 {detalle}
-              </Aparicion>
+              </View>
             </ScrollView>
           )}
           <View style={s.accion}>
@@ -230,7 +231,7 @@ function DetalleSesion({
               onPress={() => abrir(resumen.agenda.id)}
             />
           </View>
-        </View>
+        </Empuje>
       </SafeAreaView>
       {contenidoTecnica}
     </Modal>

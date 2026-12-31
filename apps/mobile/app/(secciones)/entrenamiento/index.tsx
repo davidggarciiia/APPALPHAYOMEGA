@@ -27,7 +27,11 @@ export default function MiEntrenamiento(): React.JSX.Element {
   const abrirDetalle = useAbrirDetalle()
   const [vista, setVista] = useState<"semana" | "rutina" | "guia">("semana")
   // La semana elegida es una sola: Semana y Rutina la comparten al cambiar de pestaña.
-  const [semana, setSemana] = useState(lunesDeSemana)
+  // Sin elegir ninguna sigue a la actual: la pestaña no se desmonta y llega el lunes.
+  const [elegida, setElegida] = useState<string | null>(null)
+  const actual = lunesDeSemana()
+  const semana = elegida ?? actual
+  const setSemana = (nueva: string): void => setElegida(nueva === actual ? null : nueva)
   const abrir = (id: string): void =>
     abrirDetalle({ pathname: "/entrenamiento/[id]", params: { id } })
   return (
@@ -38,7 +42,7 @@ export default function MiEntrenamiento(): React.JSX.Element {
           {vista !== "guia" && (
             <SelectorDeSemana
               semana={semana}
-              cambiarSemana={(dias) => setSemana((actual) => sumarDias(actual, dias))}
+              cambiarSemana={(dias) => setSemana(sumarDias(semana, dias))}
             />
           )}
           {estado.fase === "dentro" && vista === "semana" && (

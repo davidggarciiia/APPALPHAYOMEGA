@@ -3,12 +3,14 @@ import { randomUUID } from "expo-crypto"
 import { useFocusEffect } from "expo-router"
 import { Platform, StyleSheet, Text, useWindowDimensions, View } from "react-native"
 import { Avance } from "../componentes/avance"
+import { Casilla } from "../componentes/check-trazado"
 import { ConfirmarSeleccion } from "../componentes/confirmar-seleccion"
 import { Pulsable } from "../componentes/pulsable"
 import type {
   CambiarDia,
   ConfiguracionSeguimiento,
   DiaDeSeguimiento,
+  DietaPublicada,
   Suplemento,
 } from "@alpha-omega/shared"
 
@@ -18,7 +20,7 @@ import { Esqueleto, GrupoEsqueletos } from "../componentes/esqueleto"
 import { Icono } from "../componentes/iconos"
 import { useRefrescoDePantalla } from "../componentes/refresco-pantalla"
 import { almacenDispositivo } from "../entrenamiento/almacen-dispositivo"
-import { fechaLegible, sumarDias } from "../entrenamiento/fechas"
+import { diaDeAgenda, fechaLegible, sumarDias } from "../entrenamiento/fechas"
 import { faltaDe, type Falta } from "../lib/errores"
 import { espacio, radio, crearEstilos, useTema } from "../tema"
 import { leerCinturaDia } from "../seguimiento/resumen-medidas"
@@ -56,6 +58,17 @@ type PropsHoyInicio = {
   >
   nutricion: Pick<ApiNutricion, "vigente">
   objetivoPasos: number | null
+}
+
+function suplementosDe(
+  dieta: DietaPublicada | null | undefined,
+): { desde: string; suplementos: Suplemento[] } | null {
+  return dieta
+    ? {
+        desde: diaDeAgenda(new Date(dieta.publicadaEn)),
+        suplementos: dieta.documento.suplementos ?? [],
+      }
+    : null
 }
 
 /** «Hoy» de Inicio: datos diarios, cintura pautada y suplementos de la dieta publicada. */
@@ -104,7 +117,9 @@ function HoyDeCuenta({
   const [cintura, setCintura] = useState<number | null | undefined>(undefined)
   // Un reintento del mismo valor reutiliza la operación: el servidor no guarda dos medidas.
   const operacionCintura = useRef<{ id: string; cm: number } | null>(null)
-  const [suplementos, setSuplementos] = useState<Suplemento[]>([])
+  const [dieta, setDieta] = useState<{ desde: string; suplementos: Suplemento[] } | null>(null)
+  // La dieta de hoy no dice qué había que tomar antes de publicarse.
+  const suplementos = dieta && dieta.desde <= fecha ? dieta.suplementos : []
   const [suplementosDeCopia, setSuplementosDeCopia] = useState(false)
   const [editando, setEditando] = useState<Dato | null>(null)
   const [error, setError] = useState("")
@@ -128,7 +143,7 @@ function HoyDeCuenta({
     setDiaCargado(false)
     setCintura(undefined)
     setConfiguracion(null)
-    setSuplementos([])
+    setDieta(null)
     setSuplementosDeCopia(false)
     setFalloCarga(fallo)
   }, [])
@@ -195,14 +210,14 @@ function HoyDeCuenta({
         .then(({ dieta }) => {
           if (!vigente()) return
           verificarTitular(dieta, clienteId)
-          setSuplementos(dieta?.documento.suplementos ?? [])
+          setDieta(suplementosDe(dieta))
           setSuplementosDeCopia(false)
         })
         .catch(async (causa) => {
           if (!vigente()) return
           const copia = await copiaTrasFallo(causa, almacenDispositivo, clienteId)
           if (!vigente()) return
-          setSuplementos(copia?.dieta?.documento.suplementos ?? [])
+          setDieta(suplementosDe(copia?.dieta))
           setSuplementosDeCopia(copia !== null)
         })
       return () => peticion.abort()
@@ -326,7 +341,7 @@ function HoyDeCuenta({
       {dato === "pasos" && objetivoPasos !== null && objetivoPasos > 0 && (
         <View style={s.objetivo}>
           <View style={s.pista} accessible={false}>
-            <Avance actual={dia?.pasos ?? 0} total={objetivoPasos} />
+            <Avance crecer actual={dia?.pasos ?? 0} total={objetivoPasos} />
           </View>
           {compacto && <Text style={s.meta}>Meta {miles(objetivoPasos)}</Text>}
         </View>
@@ -361,7 +376,7 @@ function HoyDeCuenta({
                 </ConfirmarSeleccion>
               ) : (
                 <View style={[s.pista, s.pistaResumen]} aria-hidden>
-                  <Avance actual={completados} total={total} />
+                  <Avance crecer actual={completados} total={total} />
                 </View>
               )}
               <Text style={[s.cuenta, completos && s.listo]}>
@@ -448,13 +463,7 @@ function HoyDeCuenta({
                     <Text style={s.nombre}>{suplemento.nombre}</Text>
                     {suplemento.dosis && <Text style={s.dosis}>{suplemento.dosis}</Text>}
                   </View>
-                  <View style={[s.casilla, tomado && s.casillaHecha]}>
-                    {tomado && (
-                      <ConfirmarSeleccion>
-                        <Icono nombre="hecho" color={tema.sobreExito} tamano={16} />
-                      </ConfirmarSeleccion>
-                    )}
-                  </View>
+                  <Casilla hecho={tomado} />
                 </Pulsable>
               )
             })}
@@ -584,16 +593,6 @@ const useEstilos = crearEstilos(({ tema, tipo }) =>
     },
     listo: { color: tema.exito },
     pistaResumen: { width: 52 },
-    casilla: {
-      width: 28,
-      height: 28,
-      borderRadius: 8,
-      borderWidth: 1.5,
-      borderColor: tema.bordeFuerte,
-      alignItems: "center",
-      justifyContent: "center",
-    },
-    casillaHecha: { borderColor: tema.exito, backgroundColor: tema.exito },
     anuncio: { position: "absolute", left: -10000, width: 1, height: 1, overflow: "hidden" },
   }),
 )

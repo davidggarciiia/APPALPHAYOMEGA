@@ -2,7 +2,7 @@ import { Platform, Text, Pressable } from "react-native"
 import { z } from "zod"
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react-native"
 import { ProveedorDeSesion, useSesion } from "./sesion"
-import { ErrorDeRed, ErrorDeSesion, iniciarSesion, refrescarSesion } from "./lib/api"
+import { despertarApi, ErrorDeRed, ErrorDeSesion, iniciarSesion, refrescarSesion } from "./lib/api"
 import { borrarTokenRefresco, guardarTokenRefresco, leerTokenRefresco } from "./lib/almacen-seguro"
 import { leerIdentidadLocal, leerLimpieza } from "./lib/sesion-local"
 import { hayCambiosLocales } from "./entrenamiento/documento-local"
@@ -14,6 +14,7 @@ jest.mock("./lib/api", () => ({
   ...jest.requireActual("./lib/api"),
   refrescarSesion: jest.fn(),
   iniciarSesion: jest.fn(),
+  despertarApi: jest.fn(),
   cerrarSesionEnServidor: jest.fn(async () => undefined),
 }))
 jest.mock("./lib/almacen-seguro", () => ({
@@ -90,6 +91,7 @@ beforeEach(() => {
   jest.mocked(leerIdentidadLocal).mockResolvedValue(local)
   jest.mocked(hayCambiosLocales).mockResolvedValue(false)
   jest.mocked(leerLimpieza).mockResolvedValue(null)
+  jest.mocked(despertarApi).mockResolvedValue(false)
 })
 
 it("al reiniciar termina una limpieza pendiente antes de renovar o habilitar acceso", async () => {
@@ -112,6 +114,37 @@ it("un fallo de red restaura acceso local de cliente y conserva la credencial", 
   )
   await screen.findByText("local")
   expect(borrarTokenRefresco).not.toHaveBeenCalled()
+})
+it("cuando el servidor en reposo contesta, entra solo y no insiste si vuelve a fallar", async () => {
+  jest.mocked(leerIdentidadLocal).mockResolvedValue(null)
+  jest
+    .mocked(refrescarSesion)
+    .mockRejectedValueOnce(new ErrorDeRed("Tarda"))
+    .mockResolvedValueOnce({
+      tokenAcceso: "acceso",
+      tokenRefresco: "nuevo",
+      usuario: { ...local, email: "cliente@example.test", consentimientoSaludEn: null },
+    } as never)
+  jest.mocked(despertarApi).mockResolvedValue(true)
+  await render(
+    <ProveedorDeSesion>
+      <Visor />
+    </ProveedorDeSesion>,
+  )
+  await screen.findByText("dentro")
+  expect(refrescarSesion).toHaveBeenCalledTimes(2)
+  await cleanup()
+
+  jest.mocked(refrescarSesion).mockReset().mockRejectedValue(new ErrorDeRed("Sigue sin ir"))
+  await render(
+    <ProveedorDeSesion>
+      <Visor />
+    </ProveedorDeSesion>,
+  )
+  await waitFor(() => expect(refrescarSesion).toHaveBeenCalledTimes(2))
+  await screen.findByText("fuera")
+  await act(async () => new Promise((seguir) => setTimeout(seguir, 50)))
+  expect(refrescarSesion).toHaveBeenCalledTimes(2)
 })
 it("un 401 confirmado no concede acceso local", async () => {
   jest.mocked(refrescarSesion).mockRejectedValue(new ErrorDeSesion("Revocada"))

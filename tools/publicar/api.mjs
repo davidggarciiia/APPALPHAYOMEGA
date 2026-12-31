@@ -231,7 +231,7 @@ async function publicarServicio() {
   const detalles = {
     envSpecificDetails: {
       buildCommand:
-        "npm ci --include=dev && npm run build -w apps/api && node tools/publicar/traer-medios.mjs",
+        "npm ci --include=dev -w apps/api -w packages/shared --include-workspace-root && npm run build -w apps/api && node tools/publicar/traer-medios.mjs",
       startCommand: "node apps/api/dist/main.js",
     },
     healthCheckPath: "/salud",

@@ -1,6 +1,7 @@
 import { act, fireEvent, render, screen } from "@testing-library/react-native"
 import { AccessibilityInfo } from "react-native"
 import { withTiming } from "react-native-reanimated"
+import { useMovimientoReducido } from "../componentes/movimiento"
 import { ConfirmacionSesion } from "./resultado"
 
 jest.mock("react-native-reanimated", () => {
@@ -79,16 +80,30 @@ it("con movimiento reducido presenta todo inmediatamente y no programa interpola
   expect(screen.getByRole("text", { name: "12 de 13 series · 1 h 12 min" })).toBeTruthy()
 })
 
-it("muestra el título y Listo directamente mientras conserva el marcador", async () => {
-  expect(ConfirmacionSesion).toEqual(expect.any(Function))
+const contando = () => screen.queryByTestId("numero-contando", { includeHiddenElements: true })
+
+/** La app ya conoce el ajuste de movimiento cuando se llega a esta pantalla. */
+async function conMovimiento(pantalla: React.JSX.Element): Promise<void> {
   jest.spyOn(AccessibilityInfo, "isReduceMotionEnabled").mockResolvedValue(false)
+  function Ajuste({ children }: { children?: React.ReactNode }): React.ReactNode {
+    useMovimientoReducido()
+    return children
+  }
+  const vista = await render(<Ajuste />)
+  await act(async () => undefined)
+  await vista.rerender(<Ajuste>{pantalla}</Ajuste>)
+}
+
+it("muestra el título y Listo directamente mientras cuenta las series", async () => {
   const salir = jest.fn()
-  await render(<ConfirmacionSesion {...base} salir={salir} />)
+  await conMovimiento(<ConfirmacionSesion {...base} salir={salir} />)
   expect(screen.queryByTestId("confirmacion-cortina", { includeHiddenElements: true })).toBeNull()
   expect(screen.getByRole("header", { name: "ENVIADO" })).toBeOnTheScreen()
   expect(screen.getByRole("button", { name: "Listo" })).toBeEnabled()
-  await act(() => jest.advanceTimersByTime(1340))
-  expect(withTiming).toHaveBeenCalledWith(1, expect.objectContaining({ duration: 140 }))
+  expect(screen.getByRole("text", { name: "12 de 13 series · 1 h 12 min" })).toBeTruthy()
+  expect(contando()).toHaveTextContent("0")
+  await act(() => jest.advanceTimersByTime(1000))
+  expect(contando()).toBeNull()
   await fireEvent.press(screen.getByRole("button", { name: "Listo" }))
   expect(salir).toHaveBeenCalledTimes(1)
 })
@@ -99,12 +114,11 @@ it("nombra la sesión y su fecha", async () => {
 })
 
 it("al abrir una sesión ya enviada muestra el resumen sin repetir la celebración", async () => {
-  jest.spyOn(AccessibilityInfo, "isReduceMotionEnabled").mockResolvedValue(false)
-  await render(<ConfirmacionSesion {...base} celebrar={false} salir={() => undefined} />)
-  await act(() => jest.advanceTimersByTime(2000))
+  await conMovimiento(<ConfirmacionSesion {...base} celebrar={false} salir={() => undefined} />)
   expect(screen.getByRole("header", { name: "ENVIADO" })).toBeOnTheScreen()
   expect(screen.queryByRole("image", { name: "Alpha & Omega" })).toBeNull()
-  expect(withTiming).not.toHaveBeenCalledWith(1, expect.objectContaining({ duration: 140 }))
+  expect(contando()).toBeNull()
+  expect(withTiming).not.toHaveBeenCalled()
   expect(screen.getByRole("text", { name: "12 de 13 series · 1 h 12 min" })).toBeTruthy()
   expect(screen.getByRole("button", { name: "Listo" })).toBeEnabled()
 })

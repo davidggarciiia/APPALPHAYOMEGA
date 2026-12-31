@@ -1,6 +1,8 @@
 import type { ReactNode } from "react"
 import { View } from "react-native"
 
+import { PlanoCubierto } from "./plano-cubierto"
+
 export { Modal } from "react-native"
 
 /** El árbol que ya está hidratando la sesión no se desmonta al quitar el logo. */
@@ -18,7 +20,7 @@ export function PlanoPrincipal({
       importantForAccessibility={cubierto ? "no-hide-descendants" : "auto"}
       pointerEvents={cubierto ? "none" : "auto"}
     >
-      {children}
+      <PlanoCubierto.Provider value={cubierto}>{children}</PlanoCubierto.Provider>
     </View>
   )
 }

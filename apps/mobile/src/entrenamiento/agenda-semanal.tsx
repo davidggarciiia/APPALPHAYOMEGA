@@ -1,9 +1,10 @@
 import { useCallback, useRef, useState } from "react"
 import { useFocusEffect } from "expo-router"
-import { Platform, Pressable, StyleSheet, Text, View } from "react-native"
+import { Platform, StyleSheet, Text, View } from "react-native"
 import type { DeporteDelPlan, ListadoSesiones, SesionProgramada } from "@alpha-omega/shared"
 
 import { EnlaceCita, PrimeraSemana, type AgendaPersonal } from "../reservas/cliente"
+import { Cascada } from "../componentes/entradas"
 import { Hoja } from "../componentes/hoja"
 import { Icono } from "../componentes/iconos"
 import { Pulsable } from "../componentes/pulsable"
@@ -119,28 +120,30 @@ export function AgendaSemanal({
             {agendaCliente && mostrarCita ? (
               <PrimeraSemana cita={siguienteCita} agenda={agendaCliente} />
             ) : (
-              <TarjetaHoy
-                sesion={sesionHoy}
-                semana={{
-                  hechas: sesiones.filter((s) => s.enviadoEn !== null).length,
-                  total: sesiones.length,
-                }}
-                sinSesion={vacio.titulo}
-                hoy={hoy}
-                abrir={abrirSesion}
-                empezada={sesionHoy?.agenda.id === empezada?.agenda.id}
-                pendienteDesde={
-                  sesionHoy && sesionHoy.enviadoEn === null && sesionHoy.agenda.fechaActual < hoy
-                    ? sesionHoy.agenda.fechaActual
-                    : undefined
-                }
-                siguiente={
-                  vacio.detalle ??
-                  (siguiente
-                    ? `${siguiente.agenda.fechaActual === sumarDias(hoy, 1) ? "Mañana" : fechaCorta(siguiente.agenda.fechaActual)} · ${siguiente.nombre}`
-                    : undefined)
-                }
-              />
+              <Cascada>
+                <TarjetaHoy
+                  sesion={sesionHoy}
+                  semana={{
+                    hechas: sesiones.filter((s) => s.enviadoEn !== null).length,
+                    total: sesiones.length,
+                  }}
+                  sinSesion={vacio.titulo}
+                  hoy={hoy}
+                  abrir={abrirSesion}
+                  empezada={sesionHoy?.agenda.id === empezada?.agenda.id}
+                  pendienteDesde={
+                    sesionHoy && sesionHoy.enviadoEn === null && sesionHoy.agenda.fechaActual < hoy
+                      ? sesionHoy.agenda.fechaActual
+                      : undefined
+                  }
+                  siguiente={
+                    vacio.detalle ??
+                    (siguiente
+                      ? `${siguiente.agenda.fechaActual === sumarDias(hoy, 1) ? "Mañana" : fechaCorta(siguiente.agenda.fechaActual)} · ${siguiente.nombre}`
+                      : undefined)
+                  }
+                />
+              </Cascada>
             )}
             {agendaCliente && siguienteCita && !mostrarCita && (
               <EnlaceCita cita={siguienteCita} abrir={agendaCliente.abrir} />
@@ -160,16 +163,18 @@ export function AgendaSemanal({
                 />
               )
             )}
-            <CalendarioHoy
-              agendaCliente={agendaCliente}
-              semana={semana}
-              hoy={hoy}
-              sesiones={sesiones}
-              deportes={deportes}
-              abrir={abrirSesion}
-              empezadas={empezadas}
-              cargarMes={cargarMes}
-            />
+            <Cascada orden={2}>
+              <CalendarioHoy
+                agendaCliente={agendaCliente}
+                semana={semana}
+                hoy={hoy}
+                sesiones={sesiones}
+                deportes={deportes}
+                abrir={abrirSesion}
+                empezadas={empezadas}
+                cargarMes={cargarMes}
+              />
+            </Cascada>
           </>
         )}
       </View>
@@ -188,7 +193,7 @@ export function AgendaSemanal({
               const enCurso = !enviada && Boolean(empezadas[sesion.agenda.id])
               const fecha = sesion.agenda.fechaActual
               return (
-                <View key={sesion.agenda.id} style={[s.fila, n > 0 && s.separado]}>
+                <Cascada key={sesion.agenda.id} orden={n} style={[s.fila, n > 0 && s.separado]}>
                   <Pulsable
                     accessibilityRole="button"
                     accessibilityLabel={
@@ -225,16 +230,15 @@ export function AgendaSemanal({
                     />
                   </Pulsable>
                   {api && actualizado && !enviada && sesion.agenda.estado === "abierta" && (
-                    <Pressable
+                    <Pulsable
                       style={s.flecha}
-                      accessibilityRole="button"
                       accessibilityLabel={`Cambiar día de ${sesion.nombre}`}
                       onPress={() => setMoviendoId(sesion.agenda.id)}
                     >
                       <Icono nombre="plan" color={tema.textoTenue} tamano={20} />
-                    </Pressable>
+                    </Pulsable>
                   )}
-                </View>
+                </Cascada>
               )
             })}
           </View>

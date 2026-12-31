@@ -3,6 +3,8 @@ import type { z } from "zod"
 import { direccionDeLaApi } from "./direccion-api"
 
 const LIMITE_MS = 10_000
+/** Un servidor en reposo tarda hasta un minuto en contestar a la primera petición. */
+export const ESPERA_ARRANQUE_MS = 90_000
 
 /** Solo 401 indica que la credencial fue rechazada. */
 export class ErrorDeSesion extends Error {}
@@ -27,12 +29,16 @@ export class ErrorDePeticion extends ErrorDelServidor {
   }
 }
 
-export async function pedir(ruta: string, opciones: RequestInit = {}): Promise<unknown> {
+export async function pedir(
+  ruta: string,
+  opciones: RequestInit = {},
+  limiteMs = LIMITE_MS,
+): Promise<unknown> {
   const controlador = new AbortController()
   const cancelar = (): void => controlador.abort()
   const headers = new Headers(opciones.headers)
   if (!headers.has("Content-Type")) headers.set("Content-Type", "application/json")
-  const limite = setTimeout(cancelar, LIMITE_MS)
+  const limite = setTimeout(cancelar, limiteMs)
 
   opciones.signal?.addEventListener("abort", cancelar)
   if (opciones.signal?.aborted) cancelar()

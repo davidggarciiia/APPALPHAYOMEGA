@@ -2,7 +2,6 @@ import { memo, useId, useState, type ReactNode } from "react"
 import {
   Platform,
   Image,
-  Pressable,
   StyleSheet,
   Text,
   View,
@@ -99,6 +98,7 @@ const Foto = memo(function Foto({
 
 type PropsExtra = {
   conexion?: ReactNode
+  cinta?: ReactNode
   verTecnica: () => void
 }
 
@@ -170,7 +170,7 @@ export function PortadaEjercicio(props: Props & PropsExtra): React.JSX.Element {
           revelarNombre,
         ]}
       >
-        <Pressable
+        <Pulsable
           accessibilityRole="button"
           accessibilityLabel={
             Platform.OS === "web"
@@ -180,7 +180,7 @@ export function PortadaEjercicio(props: Props & PropsExtra): React.JSX.Element {
           accessibilityHint="Elegir otro ejercicio o ver la tabla del bloque"
           accessibilityState={{ expanded: visible }}
           onPress={() => abrir(true)}
-          style={({ pressed }) => [s.abrir, espacio !== "normal" && s.cerca, pressed && s.pulsado]}
+          style={[s.abrir, espacio !== "normal" && s.cerca]}
         >
           <View style={s.posicion}>
             <Text style={s.bloque}>{rotulo}</Text>
@@ -222,19 +222,15 @@ export function PortadaEjercicio(props: Props & PropsExtra): React.JSX.Element {
               <Text style={s.etiqueta}>{etiqueta}</Text>
             </View>
           )}
-        </Pressable>
-        <Pressable
+        </Pulsable>
+        <Pulsable
           onPress={verTecnica}
           accessibilityRole="button"
           accessibilityLabel={"Ver técnica — " + actual.nombre}
-          style={({ pressed }) => [
-            s.tecnica,
-            (ilustrada || minima) && s.tecnicaSobreMapa,
-            pressed && s.pulsado,
-          ]}
+          style={[s.tecnica,             (ilustrada || minima) && s.tecnicaSobreMapa]}
         >
           <Icono nombre="reproducir" tamano={24} color="#FFFFFF" />
-        </Pressable>
+        </Pulsable>
       </Animated.View>
       {props.conexion && (
         <View
@@ -242,6 +238,15 @@ export function PortadaEjercicio(props: Props & PropsExtra): React.JSX.Element {
           style={[s.conexion, doble && s.conexionLateral, minima && s.conexionCorta]}
         >
           {props.conexion}
+        </View>
+      )}
+      {!minima && (
+        <View
+          pointerEvents="none"
+          style={[s.cinta, (doble || espacio === "baja") && s.cintaAlta]}
+          aria-hidden
+        >
+          {props.cinta}
         </View>
       )}
       <Hoja
@@ -291,6 +296,9 @@ const useEstilos = crearEstilos(({ tema, tipo }) =>
     },
     conexion: { position: "absolute", top: 6, left: 14, right: 10 },
     conexionLateral: { left: 8, right: 8 },
+    // Entre el aviso de conexión y el nombre: no tapa ninguno de los dos.
+    cinta: { position: "absolute", top: 40, right: 0, left: 0 },
+    cintaAlta: { top: 0 },
     conexionCorta: { left: "auto", right: 8, top: 5, width: 94 },
     baja: { paddingBottom: 7 },
     minima: {
@@ -318,7 +326,6 @@ const useEstilos = crearEstilos(({ tema, tipo }) =>
     },
     abrir: { flex: 1, minHeight: 64, gap: 5, justifyContent: "flex-end" },
     posicion: { flexDirection: "row", gap: 6, alignItems: "center" },
-    pulsado: { opacity: 0.72 },
     tabla: {
       minHeight: 44,
       minWidth: 56,

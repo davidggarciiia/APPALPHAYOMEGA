@@ -13,6 +13,7 @@ import {
   PantallaDeFormulario,
 } from "../../src/componentes/formulario"
 import { ErrorDelServidor, crearUsuario } from "../../src/lib/api"
+import { altaCreada, datosDeAlta } from "../../src/leads/alta-desde-lead"
 import { faltaDe } from "../../src/lib/errores"
 import { useSesion } from "../../src/sesion"
 import { crearEstilos, espacio } from "../../src/tema"
@@ -48,7 +49,7 @@ const PERFILES = {
  */
 export default function NuevoCliente(): React.JSX.Element {
   const { estado, pedir } = useSesion()
-  const parametros = useLocalSearchParams<{ rol?: string | string[] }>()
+  const parametros = useLocalSearchParams<{ rol?: string | string[]; lead?: string }>()
   const pedido = Array.isArray(parametros.rol) ? parametros.rol[0] : parametros.rol
   const rol = pedido === "nutricionista" ? "nutricionista" : "cliente"
   if (estado.fase !== "dentro" || estado.usuario.rol !== "entrenador") {
@@ -58,7 +59,7 @@ export default function NuevoCliente(): React.JSX.Element {
       </PantallaDeFormulario>
     )
   }
-  return <Alta key={rol} rol={rol} pedir={pedir} />
+  return <Alta key={rol} rol={rol} pedir={pedir} lead={parametros.lead} />
 }
 
 const DUPLICADO = "Ya existe una cuenta con ese correo."
@@ -66,9 +67,12 @@ const DUPLICADO = "Ya existe una cuenta con ese correo."
 function Alta({
   rol,
   pedir,
+  lead,
 }: {
   rol: keyof typeof PERFILES
   pedir: PeticionAutenticada
+  /** Viene de los leads: su nombre ya se conoce y solo falta el correo. */
+  lead?: string
 }): React.JSX.Element {
   const estilos = useEstilos()
   const router = useRouter()
@@ -82,6 +86,7 @@ function Alta({
     }
   }, [])
   const perfil = PERFILES[rol]
+  const [conocido] = useState(() => (rol === "cliente" ? datosDeAlta(lead) : null))
 
   const {
     control,
@@ -90,7 +95,7 @@ function Alta({
     formState: { errors, isSubmitting },
   } = useForm<CrearUsuario>({
     resolver: zodResolver(CrearUsuarioSchema),
-    defaultValues: { nombre: "", apellidos: "", email: "", rol },
+    defaultValues: { nombre: "", apellidos: "", ...conocido, email: "", rol },
   })
 
   const enviar = handleSubmit(async (datos) => {
@@ -102,6 +107,7 @@ function Alta({
     try {
       const creado = await crearUsuario(pedir, { ...datos, rol })
 
+      altaCreada(lead)
       if (!vigente.current) return
       if (rol === "cliente") {
         router.replace({
@@ -132,6 +138,14 @@ function Alta({
     }
   })
 
+  // La hoja de la que se llega tarda en irse y, en web, devuelve el foco a su botón.
+  const faltaCorreo = !!conocido
+  useEffect(() => {
+    if (!faltaCorreo) return
+    const espera = setTimeout(() => setFocus("email"), 300)
+    return () => clearTimeout(espera)
+  }, [faltaCorreo, setFocus])
+
   return (
     <PantallaDeFormulario sinTarjeta>
       <View style={estilos.cuerpo}>
@@ -158,7 +172,7 @@ function Alta({
               returnKeyType="next"
               submitBehavior="submit"
               onSubmitEditing={() => setFocus("apellidos")}
-              autoFocus
+              autoFocus={!conocido}
               error={errors.nombre !== undefined ? "Escribe su nombre" : undefined}
             />
           )}

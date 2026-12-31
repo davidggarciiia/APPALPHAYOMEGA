@@ -1,6 +1,7 @@
 const cargas: Record<string, () => Promise<unknown>> = {
   "/": () => import("../../app/(secciones)/index"),
   "/cartera": () => import("../../app/(secciones)/cartera"),
+  "/leads": () => import("../../app/leads"),
   "/rutinas": () => import("../../app/(secciones)/rutinas/index"),
   "/catalogo": () => import("../../app/(secciones)/catalogo/index"),
   "/entrenamiento": () => import("../../app/(secciones)/entrenamiento/index"),

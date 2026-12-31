@@ -5,6 +5,7 @@ import { Platform, StyleSheet, Text, View } from "react-native"
 import { ETIQUETA_DE_ZONA, type Molestia } from "@alpha-omega/shared"
 import { AvisoDeError, BotonPrincipal, BotonSecundario } from "../../componentes/formulario"
 import { Aviso } from "../../componentes/aviso"
+import { Cascada } from "../../componentes/entradas"
 import { Esqueleto, GrupoEsqueletos } from "../../componentes/esqueleto"
 import { Hoja } from "../../componentes/hoja"
 import { Icono, type NombreIcono } from "../../componentes/iconos"
@@ -413,12 +414,13 @@ function FichaActual(props: Propiedades): React.JSX.Element {
               {acciones.length > 0 && (
                 <View style={s.grupo}>
                   {acciones.slice(0, 3).map((accion, i) => (
-                    <TarjetaDeAccion
-                      key={accion.accion}
-                      {...accion}
-                      principal={i === 0}
-                      deshabilitado={error !== ""}
-                    />
+                    <Cascada key={accion.accion} orden={i}>
+                      <TarjetaDeAccion
+                        {...accion}
+                        principal={i === 0}
+                        deshabilitado={error !== ""}
+                      />
+                    </Cascada>
                   ))}
                 </View>
               )}
@@ -436,13 +438,15 @@ function FichaActual(props: Propiedades): React.JSX.Element {
                   />
                 )}
               {datos.semana && (plan || datos.semana.total > 0) && (
-                <TiraSemana
-                  semana={datos.semana}
-                  molestias={datos.molestias}
-                  plan={plan ?? null}
-                  lunes={lunes}
-                  abrirSesion={verSesion}
-                />
+                <Cascada orden={acciones.length}>
+                  <TiraSemana
+                    semana={datos.semana}
+                    molestias={datos.molestias}
+                    plan={plan ?? null}
+                    lunes={lunes}
+                    abrirSesion={verSesion}
+                  />
+                </Cascada>
               )}
               <CargasFicha
                 resultados={datos.resultados}
@@ -456,11 +460,11 @@ function FichaActual(props: Propiedades): React.JSX.Element {
               />
             </>
           )}
-          <View style={s.lista}>
+          <Cascada orden={acciones.length + 2} style={s.lista}>
             {destinos.map((destino) => (
               <FilaDestino key={destino.titulo} {...destino} />
             ))}
-          </View>
+          </Cascada>
         </View>
       </View>
       {menu && (

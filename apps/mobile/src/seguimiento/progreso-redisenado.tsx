@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { randomUUID } from "expo-crypto"
 import { useFocusEffect } from "expo-router"
-import { Platform, Pressable, ScrollView, SectionList, StyleSheet, Text, View } from "react-native"
+import { Platform, ScrollView, SectionList, StyleSheet, Text, View } from "react-native"
+import { Cascada, Empuje, TandaInicial } from "../componentes/entradas"
 import { useMovimientoReducido } from "../componentes/movimiento"
 import { Pulsable } from "../componentes/pulsable"
 import { useSubirPestana } from "../componentes/subir-pestana"
@@ -301,60 +302,61 @@ function ProgresoPorCuenta({
       {...(Platform.OS === "web" ? { "aria-label": detalle.titulo } : {})}
     >
       <SafeAreaView style={s.pantalla}>
-        {detalle.fotos && medios ? (
-          <GaleriaFotos
-            fotos={fotos}
-            clienteId={clienteId}
-            api={medios}
-            volver={() => setAbierto(null)}
-            retirada={(foto) =>
-              setFotos((anteriores) =>
-                anteriores.map((anterior) => (anterior.id === foto.id ? foto : anterior)),
-              )
-            }
-            {...privacidad}
-          />
-        ) : detalle.historial ? (
-          <DetalleHistorial
-            key={abierto && "clave" in abierto ? abierto.clave : detalle.titulo}
-            detalle={detalle}
-            historial={detalle.historial}
-            desdeMarcas={viendoMarcas}
-            registrarAtras={registrarAtras}
-            volver={() => setAbierto(null)}
-            borrar={iniciarBorrado}
-            confirmacion={confirmacion && <Confirmacion texto={confirmacion.texto} />}
-          />
-        ) : (
-          <ScrollView contentContainerStyle={s.lista}>
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="Volver a progreso"
-              onPress={() => setAbierto(null)}
-              style={s.fila}
-            >
-              <Text style={s.nombre}>Volver</Text>
-            </Pressable>
-            {confirmacion && <Confirmacion texto={confirmacion.texto} />}
-            <Text accessibilityRole="header" style={s.titulo}>
-              {detalle.titulo}
-            </Text>
-            {detalle.serie && evolucion && (
-              <DetalleSeriePublicada
-                key={detalle.serie.clave}
-                serie={detalle.serie}
-                series={evolucion.series}
-              />
-            )}
-            {detalle.valoraciones && valoraciones && (
-              <ValoracionesCliente
-                clienteId={clienteId}
-                api={valoraciones}
-                registrarAtras={registrarAtras}
-              />
-            )}
-          </ScrollView>
-        )}
+        <Empuje style={s.flexible}>
+          {detalle.fotos && medios ? (
+            <GaleriaFotos
+              fotos={fotos}
+              clienteId={clienteId}
+              api={medios}
+              volver={() => setAbierto(null)}
+              retirada={(foto) =>
+                setFotos((anteriores) =>
+                  anteriores.map((anterior) => (anterior.id === foto.id ? foto : anterior)),
+                )
+              }
+              {...privacidad}
+            />
+          ) : detalle.historial ? (
+            <DetalleHistorial
+              key={abierto && "clave" in abierto ? abierto.clave : detalle.titulo}
+              detalle={detalle}
+              historial={detalle.historial}
+              desdeMarcas={viendoMarcas}
+              registrarAtras={registrarAtras}
+              volver={() => setAbierto(null)}
+              borrar={iniciarBorrado}
+              confirmacion={confirmacion && <Confirmacion texto={confirmacion.texto} />}
+            />
+          ) : (
+            <ScrollView contentContainerStyle={s.lista}>
+              <Pulsable
+                accessibilityLabel="Volver a progreso"
+                onPress={() => setAbierto(null)}
+                style={s.fila}
+              >
+                <Text style={s.nombre}>Volver</Text>
+              </Pulsable>
+              {confirmacion && <Confirmacion texto={confirmacion.texto} />}
+              <Text accessibilityRole="header" style={s.titulo}>
+                {detalle.titulo}
+              </Text>
+              {detalle.serie && evolucion && (
+                <DetalleSeriePublicada
+                  key={detalle.serie.clave}
+                  serie={detalle.serie}
+                  series={evolucion.series}
+                />
+              )}
+              {detalle.valoraciones && valoraciones && (
+                <ValoracionesCliente
+                  clienteId={clienteId}
+                  api={valoraciones}
+                  registrarAtras={registrarAtras}
+                />
+              )}
+            </ScrollView>
+          )}
+        </Empuje>
         <Dialogo
           visible={aBorrar !== null}
           titulo="¿Eliminar este registro?"
@@ -401,202 +403,210 @@ function ProgresoPorCuenta({
         </View>
       )}
       {datos && (
-        <SectionList
-          ref={lista}
-          sections={secciones}
-          initialNumToRender={30}
-          keyExtractor={(fila) => fila.clave}
-          contentContainerStyle={s.listaPrincipal}
-          ListHeaderComponent={
-            hayCabecera ? (
-              <View>
-                {objetivo && (
-                  <View
-                    accessible
-                    accessibilityLabel={`Objetivo de peso: ${textoObjetivo(objetivo)}`}
-                    style={s.fila}
-                  >
-                    <Text style={s.etiquetaDato}>Objetivo de peso</Text>
-                    <Text style={s.nombre}>{textoObjetivo(objetivo)}</Text>
-                  </View>
-                )}
-                {pautaProxima &&
-                  (valoraciones ? (
-                    <Pressable
-                      accessibilityRole="button"
-                      accessibilityLabel={`Próxima revisión: ${cuandoProxima}. Ver valoraciones`}
-                      onPress={abrirValoraciones}
-                      style={s.fila}
-                    >
-                      <Text style={s.etiquetaDato}>Próxima revisión</Text>
-                      <Text style={s.nombre}>{cuandoProxima}</Text>
-                    </Pressable>
-                  ) : (
+        <TandaInicial>
+          <SectionList
+            ref={lista}
+            sections={secciones}
+            initialNumToRender={30}
+            keyExtractor={(fila) => fila.clave}
+            contentContainerStyle={s.listaPrincipal}
+            ListHeaderComponent={
+              hayCabecera ? (
+                <View>
+                  {objetivo && (
                     <View
                       accessible
-                      accessibilityLabel={`Próxima revisión: ${cuandoProxima}`}
+                      accessibilityLabel={`Objetivo de peso: ${textoObjetivo(objetivo)}`}
                       style={s.fila}
                     >
-                      <Text style={s.etiquetaDato}>Próxima revisión</Text>
-                      <Text style={s.nombre}>{cuandoProxima}</Text>
+                      <Text style={s.etiquetaDato}>Objetivo de peso</Text>
+                      <Text style={s.nombre}>{textoObjetivo(objetivo)}</Text>
                     </View>
-                  ))}
-                {(pendientes.length > 0 || solicitudesMontadas) && (
-                  <Pressable
-                    accessibilityRole="button"
-                    accessibilityLabel={
-                      Platform.OS === "web"
-                        ? undefined
-                        : textoPendientes
-                          ? `Fotos pendientes: ${textoPendientes.replace(" · ", ", ")}`
-                          : "Fotos pendientes"
-                    }
-                    onPress={() => {
-                      setSolicitudesMontadas(true)
-                    }}
-                    style={s.fila}
-                  >
-                    <Text style={s.nombre}>Fotos pendientes</Text>
-                    {textoPendientes !== "" && <Text style={s.texto}>{textoPendientes}</Text>}
-                  </Pressable>
-                )}
-                {primeraFoto && botonDeFoto}
-              </View>
-            ) : undefined
-          }
-          ListEmptyComponent={
-            erroresAdicionales.length === 0 &&
-            cargasAdicionales === 0 &&
-            pendientes.length === 0 ? (
-              <View style={s.inicio}>
-                <FotoPortada fuente={salida} />
-                <View style={s.mensajeInicial}>
-                  <Text style={s.primera} accessibilityRole="header">
-                    Tu punto de partida
-                  </Text>
-                  <Text style={s.instruccion}>
-                    Tu entrenador registrará tu punto de partida en la primera valoración
-                  </Text>
+                  )}
+                  {pautaProxima &&
+                    (valoraciones ? (
+                      <Pulsable
+                        accessibilityLabel={`Próxima revisión: ${cuandoProxima}. Ver valoraciones`}
+                        onPress={abrirValoraciones}
+                        style={s.fila}
+                      >
+                        <Text style={s.etiquetaDato}>Próxima revisión</Text>
+                        <Text style={s.nombre}>{cuandoProxima}</Text>
+                      </Pulsable>
+                    ) : (
+                      <View
+                        accessible
+                        accessibilityLabel={`Próxima revisión: ${cuandoProxima}`}
+                        style={s.fila}
+                      >
+                        <Text style={s.etiquetaDato}>Próxima revisión</Text>
+                        <Text style={s.nombre}>{cuandoProxima}</Text>
+                      </View>
+                    ))}
+                  {(pendientes.length > 0 || solicitudesMontadas) && (
+                    <Pulsable
+                      accessibilityLabel={
+                        Platform.OS === "web"
+                          ? undefined
+                          : textoPendientes
+                            ? `Fotos pendientes: ${textoPendientes.replace(" · ", ", ")}`
+                            : "Fotos pendientes"
+                      }
+                      onPress={() => {
+                        setSolicitudesMontadas(true)
+                      }}
+                      style={s.fila}
+                    >
+                      <Text style={s.nombre}>Fotos pendientes</Text>
+                      {textoPendientes !== "" && <Text style={s.texto}>{textoPendientes}</Text>}
+                    </Pulsable>
+                  )}
+                  {primeraFoto && botonDeFoto}
                 </View>
-              </View>
-            ) : undefined
-          }
-          ListFooterComponent={
-            <View style={s.aviso}>
-              {!secciones.some((seccion) => seccion.titulo === "Medidas") &&
-                (datos.configuracion.indicadores.includes("peso") ||
-                  datos.configuracion.indicadores.includes("cintura")) && (
-                  <BotonSecundario texto="Añadir medida" onPress={() => setFormulario("medida")} />
-                )}
-              {datos.configuracion.indicadores.includes("pruebas") &&
-                datos.configuracion.pruebasPrescritas.length > 0 && (
-                  <BotonSecundario texto="Añadir prueba" onPress={() => setFormulario("prueba")} />
-                )}
-              {valoraciones && (
-                <BotonSecundario texto="Ver valoraciones" onPress={abrirValoraciones} />
-              )}
-            </View>
-          }
-          renderSectionHeader={({ section }) =>
-            section.fechas ? (
-              <FechasDeComposicion
-                fechas={section.fechas}
-                anterior={anterior}
-                cambiar={compararAnterior}
-              />
-            ) : section.titulo ? (
-              <View style={s.encabezadoSeccion}>
-                <Text accessibilityRole="header" style={s.titulo}>
-                  {section.titulo}
-                </Text>
-                {section.marcas && section.marcas.length > section.data.length && (
-                  <Pulsable
-                    style={s.anadir}
-                    onPress={() => verTodas(true)}
-                    accessibilityLabel={`Ver todos (${miles(section.marcas.length)}) · Ejercicios de fuerza`}
-                  >
-                    <Text style={s.textoAnadir}>Ver todos ({miles(section.marcas.length)})</Text>
-                  </Pulsable>
-                )}
-                {section.marcas && <Text style={s.leyenda}>Primera marca → Mejor marca</Text>}
-                {section.titulo === "Medidas" &&
+              ) : undefined
+            }
+            ListEmptyComponent={
+              erroresAdicionales.length === 0 &&
+              cargasAdicionales === 0 &&
+              pendientes.length === 0 ? (
+                <View style={s.inicio}>
+                  <FotoPortada fuente={salida} />
+                  <View style={s.mensajeInicial}>
+                    <Text style={s.primera} accessibilityRole="header">
+                      Tu punto de partida
+                    </Text>
+                    <Text style={s.instruccion}>
+                      Tu entrenador registrará tu punto de partida en la primera valoración
+                    </Text>
+                  </View>
+                </View>
+              ) : undefined
+            }
+            ListFooterComponent={
+              <View style={s.aviso}>
+                {!secciones.some((seccion) => seccion.titulo === "Medidas") &&
                   (datos.configuracion.indicadores.includes("peso") ||
                     datos.configuracion.indicadores.includes("cintura")) && (
-                    <Pressable
-                      accessibilityRole="button"
-                      accessibilityLabel="Añadir medida"
-                      onPress={() => setFormulario("medida")}
-                      style={s.anadir}
-                    >
-                      <Text style={s.textoAnadir}>Añadir</Text>
-                    </Pressable>
-                  )}
-              </View>
-            ) : null
-          }
-          renderItem={({ item, index, section }) =>
-            item.fotosCompactas && medios ? (
-              <View style={s.espacioIntro}>
-                <CabeceraFotos titulo="Tus fotos" {...privacidad} />
-                {privacidad.ocultas ? (
-                  botonDeFoto
-                ) : fotos.some((foto) => foto.estado === "disponible") ? (
-                  <FotosProgreso
-                    fotos={fotos}
-                    acceso={medios.acceso}
-                    enPausa={viendoMarcas || !!detalle || capturando || solicitudesMontadas}
-                    anadir={() => capturar(true)}
-                    abrirGaleria={() => setAbierto({ especial: { titulo: "Fotos", fotos: true } })}
-                  />
-                ) : (
-                  <>
-                    {botonDeFoto}
                     <BotonSecundario
-                      texto="Ver galería"
-                      etiquetaAccesible="Ver galería de fotos"
-                      onPress={() => setAbierto({ especial: { titulo: "Fotos", fotos: true } })}
+                      texto="Añadir medida"
+                      onPress={() => setFormulario("medida")}
                     />
-                  </>
+                  )}
+                {datos.configuracion.indicadores.includes("pruebas") &&
+                  datos.configuracion.pruebasPrescritas.length > 0 && (
+                    <BotonSecundario
+                      texto="Añadir prueba"
+                      onPress={() => setFormulario("prueba")}
+                    />
+                  )}
+                {valoraciones && (
+                  <BotonSecundario texto="Ver valoraciones" onPress={abrirValoraciones} />
                 )}
               </View>
-            ) : item.pesoDestacado && item.comparativa ? (
-              <View style={s.espacioIntro}>
-                <TarjetaPeso
-                  etiqueta={item.comparativa.nombre}
-                  inicial={item.comparativa.inicial}
-                  actual={item.comparativa.actual}
-                  unidad={item.comparativa.unidad}
-                  sentido={item.comparativa.sentido}
-                  descripcion={item.comparativa.descripcion}
-                  alPulsar={item.detalle ? () => setAbierto({ clave: item.clave }) : undefined}
+            }
+            renderSectionHeader={({ section }) =>
+              section.fechas ? (
+                <FechasDeComposicion
+                  fechas={section.fechas}
+                  anterior={anterior}
+                  cambiar={compararAnterior}
                 />
-              </View>
-            ) : item.comparativa ? (
-              <FilaComparativa
-                fila={{
-                  ...item.comparativa,
-                  alPulsar: item.detalle ? () => setAbierto({ clave: item.clave }) : undefined,
-                }}
-                posicion={posicionEnTarjeta(section.data, index)}
-              />
-            ) : item.detalle ? (
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel={`${item.nombre}, ${item.texto}`}
-                onPress={() => setAbierto({ clave: item.clave })}
-                style={s.fila}
-              >
-                <Text style={s.nombre}>{item.nombre}</Text>
-                <Text style={s.texto}>{item.texto}</Text>
-              </Pressable>
-            ) : (
-              <View style={s.fila}>
-                <Text style={s.nombre}>{item.nombre}</Text>
-                <Text style={s.texto}>{item.texto}</Text>
-              </View>
-            )
-          }
-        />
+              ) : section.titulo ? (
+                <View style={s.encabezadoSeccion}>
+                  <Text accessibilityRole="header" style={s.titulo}>
+                    {section.titulo}
+                  </Text>
+                  {section.marcas && section.marcas.length > section.data.length && (
+                    <Pulsable
+                      style={s.anadir}
+                      onPress={() => verTodas(true)}
+                      accessibilityLabel={`Ver todos (${miles(section.marcas.length)}) · Ejercicios de fuerza`}
+                    >
+                      <Text style={s.textoAnadir}>Ver todos ({miles(section.marcas.length)})</Text>
+                    </Pulsable>
+                  )}
+                  {section.marcas && <Text style={s.leyenda}>Primera marca → Mejor marca</Text>}
+                  {section.titulo === "Medidas" &&
+                    (datos.configuracion.indicadores.includes("peso") ||
+                      datos.configuracion.indicadores.includes("cintura")) && (
+                      <Pulsable
+                        accessibilityLabel="Añadir medida"
+                        onPress={() => setFormulario("medida")}
+                        style={s.anadir}
+                      >
+                        <Text style={s.textoAnadir}>Añadir</Text>
+                      </Pulsable>
+                    )}
+                </View>
+              ) : null
+            }
+            renderItem={({ item, index, section }) => (
+              <Cascada orden={2 * secciones.indexOf(section) + index}>
+                {item.fotosCompactas && medios ? (
+                  <View style={s.espacioIntro}>
+                    <CabeceraFotos titulo="Tus fotos" {...privacidad} />
+                    {privacidad.ocultas ? (
+                      botonDeFoto
+                    ) : fotos.some((foto) => foto.estado === "disponible") ? (
+                      <FotosProgreso
+                        fotos={fotos}
+                        acceso={medios.acceso}
+                        enPausa={viendoMarcas || !!detalle || capturando || solicitudesMontadas}
+                        anadir={() => capturar(true)}
+                        abrirGaleria={() =>
+                          setAbierto({ especial: { titulo: "Fotos", fotos: true } })
+                        }
+                      />
+                    ) : (
+                      <>
+                        {botonDeFoto}
+                        <BotonSecundario
+                          texto="Ver galería"
+                          etiquetaAccesible="Ver galería de fotos"
+                          onPress={() => setAbierto({ especial: { titulo: "Fotos", fotos: true } })}
+                        />
+                      </>
+                    )}
+                  </View>
+                ) : item.pesoDestacado && item.comparativa ? (
+                  <View style={s.espacioIntro}>
+                    <TarjetaPeso
+                      etiqueta={item.comparativa.nombre}
+                      inicial={item.comparativa.inicial}
+                      actual={item.comparativa.actual}
+                      unidad={item.comparativa.unidad}
+                      sentido={item.comparativa.sentido}
+                      descripcion={item.comparativa.descripcion}
+                      alPulsar={item.detalle ? () => setAbierto({ clave: item.clave }) : undefined}
+                    />
+                  </View>
+                ) : item.comparativa ? (
+                  <FilaComparativa
+                    fila={{
+                      ...item.comparativa,
+                      alPulsar: item.detalle ? () => setAbierto({ clave: item.clave }) : undefined,
+                    }}
+                    posicion={posicionEnTarjeta(section.data, index)}
+                  />
+                ) : item.detalle ? (
+                  <Pulsable
+                    accessibilityLabel={`${item.nombre}, ${item.texto}`}
+                    onPress={() => setAbierto({ clave: item.clave })}
+                    style={s.fila}
+                  >
+                    <Text style={s.nombre}>{item.nombre}</Text>
+                    <Text style={s.texto}>{item.texto}</Text>
+                  </Pulsable>
+                ) : (
+                  <View style={s.fila}>
+                    <Text style={s.nombre}>{item.nombre}</Text>
+                    <Text style={s.texto}>{item.texto}</Text>
+                  </View>
+                )}
+              </Cascada>
+            )}
+          />
+        </TandaInicial>
       )}
       {viendoMarcas ? (
         <MarcasFuerza marcas={marcas} abrir={abrirMarca} volver={() => verTodas(false)}>
@@ -624,23 +634,24 @@ function ProgresoPorCuenta({
           {...(Platform.OS === "web" ? { "aria-label": "Solicitudes de fotos" } : {})}
         >
           <SafeAreaView style={s.pantalla}>
-            <ScrollView contentContainerStyle={s.lista}>
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel="Volver a progreso"
-                onPress={cerrarSolicitudes}
-                style={s.fila}
-              >
-                <Text style={s.nombre}>Volver</Text>
-              </Pressable>
-              <SolicitudesFotos
-                clienteId={clienteId}
-                api={medios}
-                modo="cliente"
-                nuevoId={randomUUID}
-                registrarCierre={registrarCierre}
-              />
-            </ScrollView>
+            <Empuje style={s.flexible}>
+              <ScrollView contentContainerStyle={s.lista}>
+                <Pulsable
+                  accessibilityLabel="Volver a progreso"
+                  onPress={cerrarSolicitudes}
+                  style={s.fila}
+                >
+                  <Text style={s.nombre}>Volver</Text>
+                </Pulsable>
+                <SolicitudesFotos
+                  clienteId={clienteId}
+                  api={medios}
+                  modo="cliente"
+                  nuevoId={randomUUID}
+                  registrarCierre={registrarCierre}
+                />
+              </ScrollView>
+            </Empuje>
           </SafeAreaView>
         </Modal>
       )}
@@ -707,6 +718,7 @@ function ProgresoPorCuenta({
 const useEstilos = crearEstilos(({ tema, tipo }) =>
   StyleSheet.create({
     pantalla: { flex: 1, backgroundColor: tema.fondo },
+    flexible: { flex: 1 },
     lista: { width: "100%", maxWidth: 680, alignSelf: "center", gap: 12, padding: 20 },
     listaPrincipal: { width: "100%", maxWidth: 700, alignSelf: "center", padding: 20 },
     espacioIntro: { marginBottom: 24 },

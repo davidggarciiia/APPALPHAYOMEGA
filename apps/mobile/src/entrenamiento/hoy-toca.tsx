@@ -102,7 +102,7 @@ export function TarjetaHoy({
                 {portada && (
                   <ContextoTema.Provider value={oscuro}>
                     <View style={s.pista} aria-hidden>
-                      <Avance actual={semana.hechas} total={semana.total} />
+                      <Avance crecer actual={semana.hechas} total={semana.total} />
                     </View>
                   </ContextoTema.Provider>
                 )}

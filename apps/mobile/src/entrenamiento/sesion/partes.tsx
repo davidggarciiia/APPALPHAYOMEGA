@@ -1,5 +1,5 @@
 import { memo, useEffect, useRef, useState } from "react"
-import { AccessibilityInfo, Pressable, StyleSheet, Text, TextInput, View } from "react-native"
+import { AccessibilityInfo, StyleSheet, Text, TextInput, View } from "react-native"
 import Animated, {
   cancelAnimation,
   Easing,
@@ -11,13 +11,16 @@ import Animated, {
 
 import { vibrar } from "../../componentes/botones"
 import { Icono } from "../../componentes/iconos"
+import { Pulsable } from "../../componentes/pulsable"
 import { Avance } from "../../componentes/avance"
+import { Casilla } from "../../componentes/check-trazado"
 import { useMovimientoReducido } from "../../componentes/movimiento"
 import { RecorridoSesion } from "../../componentes/recorrido-sesion"
 import { alto, espacio, radio, crearEstilos, useTema } from "../../tema"
 import type { EdicionRegistro, EjercicioConDistancia } from "../registro-modelo"
 import { cantidadObjetivo } from "../tabla-series"
 import { BotonAtras, Enlace } from "./controles"
+import { Franja } from "./franja"
 import { reloj, resumenPrescrito } from "./modelo"
 import { DESCANSOS_RAPIDOS, MAXIMO_DESCANSO_LIBRE } from "./tiempo"
 
@@ -92,17 +95,17 @@ export function CabeceraSesion({
       <View style={s.barra}>
         <View style={[s.lado, s.izquierda]}>
           {salir && (
-            <Pressable
+            <Pulsable
               accessibilityRole="button"
               accessibilityLabel={etiquetaVolver}
               style={s.pausa}
               onPress={salir}
             >
               <Icono nombre="atras" color={tema.texto} tamano={23} />
-            </Pressable>
+            </Pulsable>
           )}
         </View>
-        <Pressable
+        <Pulsable
           accessibilityRole="button"
           accessibilityLabel={
             (enPausa ? "Reanudar entrenamiento" : "Pausar entrenamiento") +
@@ -118,10 +121,10 @@ export function CabeceraSesion({
           <Text style={s.tiempoSimple} accessibilityRole="timer" numberOfLines={1}>
             {reloj(segundos ?? 0)}
           </Text>
-        </Pressable>
+        </Pulsable>
         <View style={[s.lado, s.derecha]}>
           {terminar && (
-            <Pressable
+            <Pulsable
               accessibilityRole="button"
               accessibilityLabel="Terminar"
               onPress={terminar}
@@ -130,7 +133,7 @@ export function CabeceraSesion({
               style={[s.terminar, (ocupado || deshabilitado) && s.inactiva]}
             >
               <Text style={s.terminarSimple}>Terminar</Text>
-            </Pressable>
+            </Pulsable>
           )}
         </View>
         {mostrarProgreso && total > 0 && <ProgresoGuiado hechas={hechas} total={total} />}
@@ -142,7 +145,7 @@ export function CabeceraSesion({
         <View style={[s.lado, s.izquierda]}>
           {salir && <BotonAtras etiqueta={etiquetaVolver} onPress={salir} />}
           {alternarPausa && (
-            <Pressable
+            <Pulsable
               accessibilityRole="button"
               accessibilityLabel={enPausa ? "Reanudar entrenamiento" : "Pausar entrenamiento"}
               accessibilityHint={
@@ -153,7 +156,7 @@ export function CabeceraSesion({
               accessibilityState={{ disabled: bloquearPausa }}
               disabled={bloquearPausa}
               onPress={alternarPausa}
-              style={({ pressed }) => [s.pausa, pressed && s.pulsado, bloquearPausa && s.inactiva]}
+              style={[s.pausa, bloquearPausa && s.inactiva]}
             >
               <View style={[s.disco, enPausa && s.reanudar]}>
                 <Icono
@@ -162,7 +165,7 @@ export function CabeceraSesion({
                   tamano={20}
                 />
               </View>
-            </Pressable>
+            </Pulsable>
           )}
         </View>
         <Text
@@ -175,8 +178,8 @@ export function CabeceraSesion({
         </Text>
         <View style={[s.lado, s.derecha]}>
           {terminar && (
-            <Pressable
-              style={({ pressed }) => [s.terminar, pressed && s.pulsado]}
+            <Pulsable
+              style={s.terminar}
               accessibilityRole="button"
               accessibilityLabel="Terminar"
               accessibilityState={{ busy: ocupado, disabled: ocupado || deshabilitado }}
@@ -184,7 +187,7 @@ export function CabeceraSesion({
               onPress={terminar}
             >
               <Text style={s.textoTerminar}>Terminar</Text>
-            </Pressable>
+            </Pulsable>
           )}
         </View>
       </View>
@@ -244,7 +247,7 @@ export function Descanso({
   const cuenta = useAnimatedStyle(() => ({ transform: [{ scale: pulso.value }] }))
   if (restante <= 0) return null
   return (
-    <View style={s.descanso}>
+    <Franja style={s.descanso} margen={2 * espacio[8]}>
       <View style={s.medidaDescanso}>
         <Text style={s.rotuloDescanso}>Descanso</Text>
         <Animated.Text
@@ -265,7 +268,7 @@ export function Descanso({
       <View style={s.pistaDescanso}>
         <Animated.View style={[s.rellenoDescanso, relleno]} />
       </View>
-    </View>
+    </Franja>
   )
 }
 
@@ -282,7 +285,7 @@ export function DescansoLibre({
   const s = useEstilos()
   if (transcurrido >= MAXIMO_DESCANSO_LIBRE) return null
   return (
-    <View style={[s.descanso, s.descansoLibre]}>
+    <Franja style={[s.descanso, s.descansoLibre]} margen={2 * espacio[8]}>
       <View style={[s.medidaDescanso, s.medidaLibre]}>
         <Text style={s.rotuloDescanso}>Descanso</Text>
         <Text
@@ -306,7 +309,7 @@ export function DescansoLibre({
         />
       ))}
       <Enlace texto="Quitar" etiqueta="Quitar la cuenta de descanso" onPress={cerrar} />
-    </View>
+    </Franja>
   )
 }
 
@@ -362,21 +365,19 @@ export function ListaMarcable({
   const [abierta, setAbierta] = useState(!completo)
   return (
     <View style={s.tarjeta}>
-      <Pressable
+      <Pulsable
         style={s.filaLista}
         accessibilityRole="button"
         accessibilityState={{ expanded: abierta }}
         accessibilityLabel={`${titulo}, ${hechos} de ${ejercicios.length} hechos`}
         onPress={() => setAbierta(!abierta)}
       >
-        <View style={[s.casilla, completo && s.casillaHecha]}>
-          {completo && <Icono nombre="hecho" color={tema.sobreExito} tamano={14} />}
-        </View>
+        <Casilla hecho={completo} />
         <Text style={s.tituloTarjeta}>{titulo}</Text>
         <Text style={s.tenue}>
           {hechos}/{ejercicios.length}
         </Text>
-      </Pressable>
+      </Pulsable>
       {abierta &&
         ejercicios.map((ejercicio, n) => {
           const listo = hecho(ejercicio)
@@ -386,7 +387,7 @@ export function ListaMarcable({
               ejercicio.series.some((serie) => serie.pesoKg !== null))
           return (
             <View key={ejercicio.id} style={[s.bloqueLista, n === 0 && s.primero]}>
-              <Pressable
+              <Pulsable
                 style={s.elemento}
                 accessibilityRole="checkbox"
                 aria-checked={listo}
@@ -398,14 +399,12 @@ export function ListaMarcable({
                 disabled={bloqueado}
                 onPress={() => marcar(ejercicio, !listo)}
               >
-                <View style={[s.casilla, listo && s.casillaHecha]}>
-                  {listo && <Icono nombre="hecho" color={tema.sobreExito} tamano={14} />}
-                </View>
+                <Casilla hecho={listo} />
                 <View style={s.textos}>
                   <Text style={s.nombreElemento}>{ejercicio.nombre}</Text>
                   <Text style={s.tenue}>{ejercicio.dosis ?? resumenPrescrito(ejercicio)}</Text>
                 </View>
-              </Pressable>
+              </Pulsable>
               {mostrarPeso &&
                 ejercicio.series.map((prescrita, indice) => (
                   <View key={prescrita.id} style={s.filaPeso}>
@@ -494,7 +493,6 @@ const useEstilos = crearEstilos(({ tipo, tema }) =>
       borderRadius: radio.pastilla,
       justifyContent: "center",
     },
-    pulsado: { opacity: 0.8 },
     textoTerminar: {
       color: tema.acento,
       fontFamily: tema.fuenteSemi,
@@ -550,16 +548,6 @@ const useEstilos = crearEstilos(({ tipo, tema }) =>
       transformOrigin: "0% 50%",
     },
     filaLista: { flexDirection: "row", alignItems: "center", gap: 12, minHeight: 44 },
-    casilla: {
-      width: 28,
-      height: 28,
-      borderRadius: 8,
-      borderWidth: 1.5,
-      borderColor: tema.bordeFuerte,
-      alignItems: "center",
-      justifyContent: "center",
-    },
-    casillaHecha: { borderColor: tema.exito, backgroundColor: tema.exito },
     bloqueLista: { gap: 8, borderTopWidth: 1, borderTopColor: tema.borde, paddingTop: 10 },
     elemento: {
       flexDirection: "row",

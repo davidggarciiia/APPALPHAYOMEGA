@@ -25,7 +25,7 @@ import {
   type UsuarioCreado,
 } from "@alpha-omega/shared"
 
-import { pedir } from "./http"
+import { ESPERA_ARRANQUE_MS, pedir } from "./http"
 import type { PeticionAutenticada } from "./peticion-autenticada"
 
 export { ErrorDeSesion, ErrorDePermiso, ErrorDeRed, ErrorDelServidor } from "./http"
@@ -37,9 +37,20 @@ export async function consultarSalud(): Promise<EstadoSalud> {
   return EstadoSaludSchema.parse(await pedir("/salud"))
 }
 
+/** Avisa al servidor de que hay alguien y dice si ha llegado a contestar. */
+export const despertarApi = (): Promise<boolean> =>
+  pedir("/salud", {}, ESPERA_ARRANQUE_MS).then(
+    () => true,
+    () => false,
+  )
+
 export async function iniciarSesion(credenciales: Credenciales): Promise<Sesion> {
   return SesionSchema.parse(
-    await pedir("/auth/login", { method: "POST", body: JSON.stringify(credenciales) }),
+    await pedir(
+      "/auth/login",
+      { method: "POST", body: JSON.stringify(credenciales) },
+      ESPERA_ARRANQUE_MS,
+    ),
   )
 }
 

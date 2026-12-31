@@ -1,6 +1,6 @@
 import { zodResolver } from "@hookform/resolvers/zod"
 import { useLocalSearchParams, useRouter } from "expo-router"
-import { useState } from "react"
+import { useContext, useEffect, useState } from "react"
 import { Controller, useForm } from "react-hook-form"
 import { z } from "zod"
 import { CredencialesSchema, type Credenciales } from "@alpha-omega/shared"
@@ -16,21 +16,42 @@ import {
   View,
 } from "react-native"
 import { SafeAreaView } from "react-native-safe-area-context"
+import Animated, { useAnimatedStyle } from "react-native-reanimated"
 import portada from "../assets/portada-acceso.webp"
 import Svg, { Circle, Defs, LinearGradient, Path, Rect, Stop } from "react-native-svg"
 
 import logotipo from "../assets/logotipo.png"
 import { CambiarApariencia } from "../src/componentes/apariencia"
+import { Aparicion } from "../src/componentes/aparicion"
+import { vibrar } from "../src/componentes/botones"
 import { cierreAlDesplazar } from "../src/componentes/cierre-teclado"
+import { Cascada } from "../src/componentes/entradas"
+import { PlanoCubierto } from "../src/componentes/plano-cubierto"
+import { useEntrada, useSacudida } from "../src/componentes/transiciones"
 import { AvisoDeError, BotonEnlace, BotonPrincipal, Campo } from "../src/componentes/formulario"
-import { ErrorDeRed, ErrorDeSesion } from "../src/lib/api"
+import { despertarApi, ErrorDeRed, ErrorDeSesion } from "../src/lib/api"
 import { useEnvioUnico } from "../src/lib/envio-unico"
 import { useSesion } from "../src/sesion"
 import { alto, espacio, crearEstilos, useTema, oscuro, topeDeLetra } from "../src/tema"
 
 const CorreoSchema = z.email()
 
+/** Al abrir la app se monta tapado por el logo: la entrada se guarda para cuando se vea. */
 export default function Login(): React.JSX.Element {
+  return <Acceso key={useContext(PlanoCubierto) ? "tapado" : "visible"} />
+}
+
+/** La foto se asienta mientras caen el título y los campos. */
+function FotoDeAcceso({ children }: { children: React.ReactNode }): React.JSX.Element {
+  const entrada = useEntrada(420)
+  const estilo = useAnimatedStyle(() => ({
+    opacity: 0.4 + 0.6 * entrada.value,
+    transform: [{ scale: 1.06 - 0.06 * entrada.value }],
+  }))
+  return <Animated.View style={[StyleSheet.absoluteFill, estilo]}>{children}</Animated.View>
+}
+
+function Acceso(): React.JSX.Element {
   const { tema, claro } = useTema()
   const { width, height } = useWindowDimensions()
   const amplio = width >= 740
@@ -50,6 +71,7 @@ export default function Login(): React.JSX.Element {
       : ""
   const [errorGeneral, setErrorGeneral] = useState<string | null>(null)
   const [mostrarContrasena, fijarMostrarContrasena] = useState(false)
+  const sacudida = useSacudida()
 
   const {
     control,
@@ -66,6 +88,8 @@ export default function Login(): React.JSX.Element {
     try {
       await entrar(credenciales)
     } catch (error) {
+      sacudida.sacudir()
+      vibrar("error")
       // Un mismo mensaje para credenciales mal y para correo inexistente. El
       // servidor ya no los distingue; la app tampoco debe hacerlo, o se pierde
       // aqui lo que se protegio alli.
@@ -79,6 +103,17 @@ export default function Login(): React.JSX.Element {
     }
   })
   const enviarUnaVez = useEnvioUnico(enviar)
+  // Mientras la persona escribe, el servidor en reposo va arrancando.
+  useEffect(() => void despertarApi(), [])
+  const [tarda, setTarda] = useState(false)
+  useEffect(() => {
+    if (!isSubmitting) return
+    const aviso = setTimeout(() => setTarda(true), 5_000)
+    return () => {
+      clearTimeout(aviso)
+      setTarda(false)
+    }
+  }, [isSubmitting])
 
   return (
     <SafeAreaView edges={["bottom", "left", "right"]} style={s.pantalla}>
@@ -93,12 +128,14 @@ export default function Login(): React.JSX.Element {
         >
           <View style={[s.identidad, amplio && s.lateral]}>
             <View style={s.recorteFoto} pointerEvents="none" aria-hidden>
-              <Image
-                source={portada}
-                style={[s.imagen, encuadre]}
-                resizeMode="cover"
-                accessible={false}
-              />
+              <FotoDeAcceso>
+                <Image
+                  source={portada}
+                  style={[s.imagen, encuadre]}
+                  resizeMode="cover"
+                  accessible={false}
+                />
+              </FotoDeAcceso>
               <Svg width="100%" height="100%" style={StyleSheet.absoluteFill}>
                 <Defs>
                   <LinearGradient id="luzAcceso" x1="0%" y1="0%" x2="0%" y2="100%">
@@ -122,7 +159,7 @@ export default function Login(): React.JSX.Element {
                 <CambiarApariencia compacto />
               </View>
             </SafeAreaView>
-            <View style={s.titular}>
+            <Cascada orden={1} style={s.titular}>
               <Text
                 accessibilityRole="header"
                 accessibilityLabel="Inicia sesión"
@@ -131,14 +168,18 @@ export default function Login(): React.JSX.Element {
               >
                 INICIA{"\n"}SESIÓN<Text style={s.oro}>.</Text>
               </Text>
-            </View>
+            </Cascada>
           </View>
           <View style={[s.panel, claro && !amplio && s.solapa, amplio && s.panelAncho]}>
-            <View style={s.formulario}>
+            <Animated.View style={[s.formulario, sacudida.estilo]}>
               {sesionCaducada && <AvisoDeError mensaje="Tu sesión ha caducado. Entra otra vez." />}
-              {errorGeneral !== null && <AvisoDeError mensaje={errorGeneral} />}
+              {errorGeneral !== null && (
+                <Aparicion>
+                  <AvisoDeError mensaje={errorGeneral} />
+                </Aparicion>
+              )}
 
-              <View style={s.clave}>
+              <Cascada orden={2} style={s.clave}>
                 <Controller
                   control={control}
                   name="email"
@@ -160,8 +201,8 @@ export default function Login(): React.JSX.Element {
                 />
 
                 <Simbolo tipo="correo" />
-              </View>
-              <View style={s.clave}>
+              </Cascada>
+              <Cascada orden={3} style={s.clave}>
                 <Controller
                   control={control}
                   name="contrasena"
@@ -207,15 +248,22 @@ export default function Login(): React.JSX.Element {
                     </Svg>
                   </View>
                 </Pressable>
-              </View>
+              </Cascada>
 
-              <BotonPrincipal
-                acabado="metal"
-                flecha
-                texto="Entrar"
-                onPress={enviarUnaVez}
-                ocupado={isSubmitting}
-              />
+              <Cascada orden={4}>
+                <BotonPrincipal
+                  acabado="metal"
+                  flecha
+                  texto="Entrar"
+                  onPress={enviarUnaVez}
+                  ocupado={isSubmitting}
+                />
+              </Cascada>
+              {tarda && (
+                <Text accessibilityLiveRegion="polite" style={s.ayuda}>
+                  El servidor está arrancando. La primera vez puede tardar hasta un minuto.
+                </Text>
+              )}
 
               <BotonEnlace
                 texto="He olvidado mi contraseña"
@@ -225,7 +273,7 @@ export default function Login(): React.JSX.Element {
               <Text style={s.ayuda}>
                 Tu entrenador crea tu cuenta y te envía el enlace de activación por correo.
               </Text>
-            </View>
+            </Animated.View>
           </View>
         </ScrollView>
       </KeyboardAvoidingView>

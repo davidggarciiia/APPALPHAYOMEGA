@@ -152,7 +152,10 @@ function Enrutador(): React.JSX.Element {
       <View style={estilos.centrado}>
         <Text style={estilos.marca}>ALPHA &amp; OMEGA</Text>
         <Text style={estilos.aviso}>No hemos podido conectar con el servidor.</Text>
-        <Text style={estilos.detalle}>Tu sesión sigue guardada. Comprueba tu conexión.</Text>
+        <Text style={estilos.detalle}>
+          Tu sesión sigue guardada. Si tienes cobertura, el servidor está arrancando y entrarás solo
+          en menos de un minuto.
+        </Text>
         <Pressable
           style={({ pressed }) => [estilos.boton, pressed && estilos.botonPulsado]}
           onPress={reintentar}

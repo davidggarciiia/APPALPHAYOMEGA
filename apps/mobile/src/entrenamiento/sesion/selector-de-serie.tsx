@@ -2,7 +2,7 @@ import type { EjercicioPrescrito } from "@alpha-omega/shared"
 import { useState } from "react"
 import { Platform, Pressable, StyleSheet, Text, View, useWindowDimensions } from "react-native"
 import Animated from "react-native-reanimated"
-import { ConfirmarSeleccion } from "../../componentes/confirmar-seleccion"
+import { CheckTrazado } from "../../componentes/check-trazado"
 import { FlechaDesplegable } from "../../componentes/flecha-desplegable"
 import { Hoja } from "../../componentes/hoja"
 import { Icono } from "../../componentes/iconos"
@@ -148,11 +148,7 @@ function Opciones({
             ]}
             onPress={() => seleccionar(id)}
           >
-            {real?.hecha && (
-              <ConfirmarSeleccion>
-                <Icono nombre="hecho" tamano={16} color={activa ? tema.acento : tema.exito} />
-              </ConfirmarSeleccion>
-            )}
+            <CheckTrazado hecho={!!real?.hecha} color={activa ? tema.acento : tema.exito} />
             <Text
               style={[
                 s.serieTexto,

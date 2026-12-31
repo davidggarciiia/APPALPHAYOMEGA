@@ -1,6 +1,8 @@
 import { useCallback, useLayoutEffect, useRef, useSyncExternalStore, type ReactNode } from "react"
 import { Modal as Ventana, View, type ModalProps } from "react-native"
 
+import { PlanoCubierto } from "./plano-cubierto"
+
 // React Native Web lleva el foco al último diálogo, pero también expone el fondo
 // al lector. Cada ventana ocupa un portal hermano, por lo que podemos aislar
 // las cubiertas sin ocultar la hoja que se acaba de abrir dentro de otra.
@@ -68,7 +70,7 @@ export function PlanoPrincipal({
   const aislamiento = useAislamiento()
   return (
     <View style={{ flex: 1 }} {...(cubierto ? { inert: true, "aria-hidden": true } : aislamiento)}>
-      {children}
+      <PlanoCubierto.Provider value={cubierto}>{children}</PlanoCubierto.Provider>
     </View>
   )
 }

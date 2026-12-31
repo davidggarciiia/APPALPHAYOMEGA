@@ -20,6 +20,7 @@ import { useCartera, type Cartera as EstadoCartera } from "../../src/cartera/use
 import { Aviso } from "../../src/componentes/aviso"
 import { BotonEnlace, BotonPrincipal, BotonSecundario } from "../../src/componentes/botones"
 import { Buscador } from "../../src/componentes/buscador"
+import { Cascada, TandaInicial } from "../../src/componentes/entradas"
 import { Esqueleto, GrupoEsqueletos } from "../../src/componentes/esqueleto"
 import { Icono } from "../../src/componentes/iconos"
 import { ETIQUETA_DE_ESTADO } from "../../src/componentes/insignia-estado"
@@ -170,8 +171,10 @@ const Resultados = memo(function Resultados({
     [abrirDetalle],
   )
   const fila = useCallback(
-    ({ item }: { item: ResumenUsuario }) => (
-      <Fila cliente={item} acciones={setElegido} onAbrir={abrir} />
+    ({ item, index }: { item: ResumenUsuario; index: number }) => (
+      <Cascada orden={index}>
+        <Fila cliente={item} acciones={setElegido} onAbrir={abrir} />
+      </Cascada>
     ),
     [abrir],
   )
@@ -224,78 +227,80 @@ const Resultados = memo(function Resultados({
             importantForAccessibility={bloquear ? "no-hide-descendants" : "auto"}
             {...(Platform.OS === "web" && bloquear ? { inert: true } : {})}
           >
-            <FlatList
-              ref={lista}
-              data={ordenadas}
-              keyExtractor={(cliente) => cliente.id}
-              contentContainerStyle={estilos.lista}
-              keyboardShouldPersistTaps="handled"
-              keyboardDismissMode={cierreAlDesplazar}
-              refreshControl={
-                <RefreshControl
-                  refreshing={refrescando}
-                  onRefresh={() => recargar(true)}
-                  tintColor={tema.acento}
-                  colors={[tema.acento]}
-                />
-              }
-              renderItem={fila}
-              ListEmptyComponent={
-                bloquear ? undefined : (
-                  <View style={estilos.vacio}>
-                    <Icono nombre="clientes" color={tema.textoTenue} tamano={48} />
-                    <Text style={estilos.textoVacio} accessibilityRole="header">
-                      {datos.consulta
-                        ? "Nadie coincide"
-                        : datos.filtro === "activo"
-                          ? "Sin clientes activos"
-                          : datos.filtro === "pendiente"
-                            ? "Sin activaciones pendientes"
-                            : datos.filtro === "desactivado"
-                              ? "Sin clientes de baja"
-                              : "Aún no tienes clientes"}
-                    </Text>
-                    {hayFiltroPuesto ? (
-                      <>
-                        {datos.consulta && datos.filtro && (
-                          <BotonSecundario
-                            texto="Buscar en todos"
-                            onPress={() => filtrar(null)}
-                            compacto
-                            sinMargen
-                          />
-                        )}
-                        <BotonEnlace texto="Quitar filtros" onPress={restablecer} />
-                      </>
-                    ) : (
-                      <BotonSecundario
-                        texto="Dar de alta"
-                        sinMargen
-                        onPress={() => abrirDetalle("/cliente/nuevo")}
+            <TandaInicial>
+              <FlatList
+                ref={lista}
+                data={ordenadas}
+                keyExtractor={(cliente) => cliente.id}
+                contentContainerStyle={estilos.lista}
+                keyboardShouldPersistTaps="handled"
+                keyboardDismissMode={cierreAlDesplazar}
+                refreshControl={
+                  <RefreshControl
+                    refreshing={refrescando}
+                    onRefresh={() => recargar(true)}
+                    tintColor={tema.acento}
+                    colors={[tema.acento]}
+                  />
+                }
+                renderItem={fila}
+                ListEmptyComponent={
+                  bloquear ? undefined : (
+                    <View style={estilos.vacio}>
+                      <Icono nombre="clientes" color={tema.textoTenue} tamano={48} />
+                      <Text style={estilos.textoVacio} accessibilityRole="header">
+                        {datos.consulta
+                          ? "Nadie coincide"
+                          : datos.filtro === "activo"
+                            ? "Sin clientes activos"
+                            : datos.filtro === "pendiente"
+                              ? "Sin activaciones pendientes"
+                              : datos.filtro === "desactivado"
+                                ? "Sin clientes de baja"
+                                : "Aún no tienes clientes"}
+                      </Text>
+                      {hayFiltroPuesto ? (
+                        <>
+                          {datos.consulta && datos.filtro && (
+                            <BotonSecundario
+                              texto="Buscar en todos"
+                              onPress={() => filtrar(null)}
+                              compacto
+                              sinMargen
+                            />
+                          )}
+                          <BotonEnlace texto="Quitar filtros" onPress={restablecer} />
+                        </>
+                      ) : (
+                        <BotonSecundario
+                          texto="Dar de alta"
+                          sinMargen
+                          onPress={() => abrirDetalle("/cliente/nuevo")}
+                        />
+                      )}
+                    </View>
+                  )
+                }
+                ListFooterComponent={
+                  recortada && !bloquear ? (
+                    <View style={estilos.piePagina}>
+                      <Text style={estilos.pie}>
+                        {`Mostrando ${String(clientes.length)} de ${String(total)}`}
+                      </Text>
+                      {falloMas && (
+                        <Aviso mensaje="No hemos podido cargar más clientes." tipo="error" />
+                      )}
+                      <BotonEnlace
+                        texto="Cargar más"
+                        etiquetaAccesible={`Cargar más clientes, quedan ${String(total - clientes.length)}`}
+                        ocupado={cargandoMas || actualizando}
+                        onPress={cargarMas}
                       />
-                    )}
-                  </View>
-                )
-              }
-              ListFooterComponent={
-                recortada && !bloquear ? (
-                  <View style={estilos.piePagina}>
-                    <Text style={estilos.pie}>
-                      {`Mostrando ${String(clientes.length)} de ${String(total)}`}
-                    </Text>
-                    {falloMas && (
-                      <Aviso mensaje="No hemos podido cargar más clientes." tipo="error" />
-                    )}
-                    <BotonEnlace
-                      texto="Cargar más"
-                      etiquetaAccesible={`Cargar más clientes, quedan ${String(total - clientes.length)}`}
-                      ocupado={cargandoMas || actualizando}
-                      onPress={cargarMas}
-                    />
-                  </View>
-                ) : undefined
-              }
-            />
+                    </View>
+                  ) : undefined
+                }
+              />
+            </TandaInicial>
           </View>
         </View>
       )}

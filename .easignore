@@ -1,0 +1,63 @@
+# Lo que NO se sube al compilar en Expo. Sustituye a .gitignore: repite sus exclusiones.
+node_modules/
+dist/
+build/
+coverage/
+
+# Secretos. Nunca, bajo ningun concepto, en el repositorio.
+.env
+.env.*
+!.env.example
+
+# Expo
+.expo/
+*.jks
+*.p8
+*.p12
+*.key
+*.mobileprovision
+
+# Sistema
+.DS_Store
+Thumbs.db
+*.log
+
+# Objetos del almacén local de fotos (desarrollo y pruebas). Nunca a Git.
+.almacen-local/
+
+# Registros, capturas y pruebas sueltas de las sesiones de trabajo.
+.tmp/
+
+# Cachés de Python de tools/ (se regeneran solas).
+__pycache__/
+*.pyc
+
+# Referencias personales del entrenador: resultados reales de una persona
+# (tasks/para-claude.md: «permanecen fuera de Git»). Nunca a Git.
+PDF/referencias-entrenador/
+
+# Worktrees de agentes en paralelo (copias locales con su propio node_modules).
+.claude/worktrees/
+
+# Archivos personales de David que no se suben sin que lo pida
+# (tasks/propuesta-commits-2026-10-28.md): diseño anterior en PDF, referencia
+# visual de pantallas, informe externo y la configuración local de lanzamiento.
+PDF/ALPHA Y OMEGA.pdf
+Alpha & Omega · Pantallas con el plan.html
+compass_artifact_*.md
+.claude/launch.json
+
+# Nada de esto hace falta para compilar la app. Con «/» delante: solo en la raíz.
+/.git/
+/.claude/
+/.obsidian/
+/PDF/
+/marca/
+/muneco-david/
+/tour-videos/
+/referencias-david/
+/tools/
+/tasks/
+/docs/
+/SPEC*.md
+expo-env.d.ts

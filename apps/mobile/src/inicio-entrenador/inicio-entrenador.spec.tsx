@@ -16,6 +16,8 @@ jest.mock("expo-router", () => ({
     }, [efecto, mockEnfocada])
   },
 }))
+// Tiene su propia petición y sus pruebas en src/leads.
+jest.mock("../leads/leads-nuevos", () => ({ LeadsNuevos: () => null }))
 jest.mock("./cargar-trabajo", () => ({
   cargarTrabajo: jest.fn(),
   ACTIVACIONES_POR_PAGINA: 8,

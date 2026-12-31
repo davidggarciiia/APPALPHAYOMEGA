@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, type ReactNode } from "react"
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react"
 import {
   KeyboardAvoidingView,
   PanResponder,
@@ -63,26 +63,14 @@ function Tirador({
   )
 }
 
+const SALIDA_DIALOGO = 130
+
 /**
  * La operación ocupada también bloquea la salida por Android. El contenido se
  * desplaza si no cabe (teclado abierto, letra grande o muchos campos); si cabe,
  * el diálogo se ve igual que antes.
  */
-export function Dialogo({
-  visible,
-  titulo,
-  texto,
-  confirmar,
-  cancelar,
-  alConfirmar,
-  alCancelar,
-  hoja = false,
-  peligro = false,
-  descarte = false,
-  ocupado = false,
-  incompleto = false,
-  children,
-}: {
+export function Dialogo(props: {
   visible: boolean
   titulo: string
   texto: string
@@ -99,8 +87,32 @@ export function Dialogo({
   incompleto?: boolean
   children?: ReactNode
 }): React.JSX.Element {
+  const { visible } = props
+  // Mientras sale se sigue viendo lo último que había: quien lo cierra suele vaciarlo a la vez.
+  const ultimas = useRef(props)
+  if (visible) ultimas.current = props
+  const {
+    titulo,
+    texto,
+    confirmar,
+    cancelar,
+    alConfirmar,
+    alCancelar,
+    hoja = false,
+    peligro = false,
+    descarte = false,
+    ocupado = false,
+    incompleto = false,
+    children,
+  } = visible ? props : ultimas.current
   const s = useEstilos()
   const reducido = useMovimientoReducido()
+  const [montado, fijarMontado] = useState(visible)
+  const cancelado = useRef(false)
+  const salir = (): void => {
+    cancelado.current = true
+    alCancelar()
+  }
   const { width } = useWindowDimensions()
   const desdeAbajo = hoja && width < 600
   const apertura = useSharedValue(0)
@@ -113,21 +125,34 @@ export function Dialogo({
   useEffect(() => {
     cancelAnimation(apertura)
     cancelAnimation(fondo)
-    const animar = visible && !reducido && !anteriorVisible.current
+    // iOS cierra también la ventana que se abra encima de otra que está saliendo. Al
+    // confirmar puede venir otra detrás, así que allí solo se despide al cancelar.
+    const conSalida = Platform.OS !== "ios" || cancelado.current
+    const animar = !reducido && visible !== anteriorVisible.current && (visible || conSalida)
     anteriorVisible.current = visible
-    if (animar) {
+    cancelado.current = false
+    let espera: ReturnType<typeof setTimeout> | undefined
+    if (visible) fijarMontado(true)
+    else if (animar) espera = setTimeout(() => fijarMontado(false), SALIDA_DIALOGO)
+    else fijarMontado(false)
+    if (animar && visible) {
       apertura.value = 0
       fondo.value = 0
     }
-    apertura.value = !animar
-      ? visible
-        ? 1
-        : 0
-      : withTiming(1, { duration: 180, easing: CURVA.entrada })
-    fondo.value = !animar ? (visible ? 1 : 0) : withTiming(1, { duration: 160 })
+    const destino = visible ? 1 : 0
+    apertura.value = animar
+      ? withTiming(destino, {
+          duration: visible ? 180 : SALIDA_DIALOGO,
+          easing: visible ? CURVA.entrada : CURVA.salida,
+        })
+      : destino
+    fondo.value = animar
+      ? withTiming(destino, { duration: visible ? 160 : SALIDA_DIALOGO })
+      : destino
     return () => {
       cancelAnimation(apertura)
       cancelAnimation(fondo)
+      clearTimeout(espera)
     }
   }, [visible, reducido, apertura, fondo])
   const cuerpo = useAnimatedStyle(() => ({
@@ -142,19 +167,25 @@ export function Dialogo({
     <Modal
       testID="dialogo-modal"
       {...(Platform.OS === "web" ? { "aria-label": titulo } : {})}
-      visible={visible}
+      visible={visible || montado}
       transparent
       animationType="none"
-      onRequestClose={ocupado ? () => undefined : alCancelar}
+      onRequestClose={ocupado || !visible ? () => undefined : salir}
     >
       <Animated.View pointerEvents="none" style={[s.scrim, scrim]} />
       <KeyboardAvoidingView
         testID="dialogo-esquiva-teclado"
         behavior={Platform.OS === "ios" ? "padding" : "height"}
+        pointerEvents={visible ? "auto" : "none"}
         style={[s.velo, desdeAbajo && s.inferior]}
       >
-        <Animated.View accessibilityViewIsModal style={[s.dialogo, desdeAbajo && s.hoja, cuerpo]}>
-          {desdeAbajo && <Tirador ocupado={ocupado} cancelar={alCancelar} distancia={distancia} />}
+        <Animated.View
+          accessibilityViewIsModal={visible}
+          accessibilityElementsHidden={!visible}
+          importantForAccessibility={visible ? "auto" : "no-hide-descendants"}
+          style={[s.dialogo, desdeAbajo && s.hoja, cuerpo]}
+        >
+          {desdeAbajo && <Tirador ocupado={ocupado} cancelar={salir} distancia={distancia} />}
           <ScrollView
             testID="dialogo-desplazable"
             style={s.desplazable}
@@ -167,12 +198,7 @@ export function Dialogo({
             <Text style={s.texto}>{texto}</Text>
             {children}
             {descarte && (
-              <BotonPrincipal
-                texto={cancelar}
-                onPress={alCancelar}
-                deshabilitado={ocupado}
-                sinMargen
-              />
+              <BotonPrincipal texto={cancelar} onPress={salir} deshabilitado={ocupado} sinMargen />
             )}
             <Confirmar
               texto={confirmar}
@@ -182,14 +208,9 @@ export function Dialogo({
               sinMargen
             />
             {descarte ? null : desdeAbajo ? (
-              <BotonEnlace texto={cancelar} onPress={alCancelar} deshabilitado={ocupado} />
+              <BotonEnlace texto={cancelar} onPress={salir} deshabilitado={ocupado} />
             ) : (
-              <BotonSecundario
-                texto={cancelar}
-                onPress={alCancelar}
-                deshabilitado={ocupado}
-                sinMargen
-              />
+              <BotonSecundario texto={cancelar} onPress={salir} deshabilitado={ocupado} sinMargen />
             )}
           </ScrollView>
           {desdeAbajo && <SafeAreaView edges={["bottom"]} />}

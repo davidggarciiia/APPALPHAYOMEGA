@@ -1,11 +1,12 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react-native"
 import NuevoCliente from "../../app/cliente/nuevo"
 import { crearUsuario, ErrorDelServidor } from "../lib/api"
+import { empezarAlta, tomarAltaCreada } from "../leads/alta-desde-lead"
 import { useSesion } from "../sesion"
 
 const mockReplace = jest.fn()
 const mockDismissTo = jest.fn()
-let mockParametros: { rol?: string } = {}
+let mockParametros: { rol?: string; lead?: string } = {}
 jest.mock("expo-router", () => ({
   useLocalSearchParams: () => mockParametros,
   useRouter: () => ({ back: jest.fn(), replace: mockReplace, dismissTo: mockDismissTo }),
@@ -130,4 +131,26 @@ it("el teclado avanza por nombre y apellidos antes de enviar el alta", async () 
     await fireEvent(entrada, "submitEditing")
   }
   expect(crearUsuario).not.toHaveBeenCalled()
+})
+
+it("desde un lead llega el nombre escrito y, al crear la cuenta, queda anotado", async () => {
+  const lead = { id: "lead-1", nombre: "Lara Gómez Ruiz" } as Parameters<typeof empezarAlta>[0]
+  empezarAlta(lead)
+  mockParametros = { lead: "lead-1" }
+  await render(<NuevoCliente />)
+  expect(screen.getByLabelText("Nombre")).toHaveDisplayValue("Lara")
+  expect(screen.getByLabelText("Apellidos")).toHaveDisplayValue("Gómez Ruiz")
+  expect(screen.getByLabelText("Nombre")).toHaveProp("autoFocus", false)
+  expect(tomarAltaCreada()).toBeNull()
+  await fireEvent.changeText(screen.getByLabelText("Correo"), "lara@prueba.local")
+  await fireEvent.press(screen.getByRole("button", { name: "Dar de alta" }))
+  await waitFor(() => expect(mockReplace).toHaveBeenCalled())
+  expect(tomarAltaCreada()).toBe(lead)
+})
+
+it("un alta normal no hereda el nombre de un lead que se dejó a medias", async () => {
+  empezarAlta({ id: "lead-1", nombre: "Lara" } as Parameters<typeof empezarAlta>[0])
+  await render(<NuevoCliente />)
+  expect(screen.getByLabelText("Nombre")).toHaveDisplayValue("")
+  expect(screen.getByLabelText("Nombre")).toHaveProp("autoFocus", true)
 })

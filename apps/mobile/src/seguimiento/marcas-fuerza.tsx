@@ -2,8 +2,8 @@ import { memo, useCallback, useMemo, useRef, useState, type ReactNode } from "re
 import { FlatList, Platform, StyleSheet, Text, View, type ListRenderItem } from "react-native"
 import { SafeAreaView } from "react-native-safe-area-context"
 
-import { Aparicion } from "../componentes/aparicion"
 import { Buscador } from "../componentes/buscador"
+import { Empuje } from "../componentes/entradas"
 import { Icono } from "../componentes/iconos"
 import { Modal } from "../componentes/modal"
 import { Pulsable } from "../componentes/pulsable"
@@ -76,7 +76,7 @@ export function MarcasFuerza({
       {...(Platform.OS === "web" ? { "aria-label": ENCABEZADO } : {})}
     >
       <SafeAreaView style={s.fondo}>
-        <Aparicion style={s.panel}>
+        <Empuje style={s.panel}>
           <View style={s.encabezado}>
             <Pulsable accessibilityLabel="Volver a progreso" onPress={volver} style={s.atras}>
               <Icono nombre="atras" color={tema.texto} tamano={20} />
@@ -116,7 +116,7 @@ export function MarcasFuerza({
             maxToRenderPerBatch={8}
             ListEmptyComponent={<Text style={s.vacio}>No hay ejercicios con ese nombre.</Text>}
           />
-        </Aparicion>
+        </Empuje>
         {children}
       </SafeAreaView>
     </Modal>

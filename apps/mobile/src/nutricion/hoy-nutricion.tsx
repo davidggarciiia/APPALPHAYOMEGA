@@ -1,5 +1,6 @@
 import { useState } from "react"
-import { Platform, Pressable, StyleSheet, Text, View } from "react-native"
+import { Platform, StyleSheet, Text, View } from "react-native"
+import Animated from "react-native-reanimated"
 import type {
   Comida,
   ComidaRegistrada,
@@ -10,22 +11,18 @@ import type {
 import { tieneAlgunNumero } from "@alpha-omega/shared"
 
 import { Avance } from "../componentes/avance"
+import { Casilla } from "../componentes/check-trazado"
+import { Cascada } from "../componentes/entradas"
+import { FlechaDesplegable } from "../componentes/flecha-desplegable"
+import { Aparicion } from "../componentes/aparicion"
 import { Icono } from "../componentes/iconos"
+import { useOrdenAnimado } from "../componentes/orden-animado"
+import { Pulsable } from "../componentes/pulsable"
 import { BotonSecundario } from "../componentes/botones"
 import { Enlace } from "../entrenamiento/sesion/controles"
 import { radio, crearEstilos, useTema } from "../tema"
 import { Objetivo } from "./dia-dieta"
 import { comidaDeAhora, subtituloDeComida, suplementoTomado, tipoDelDia } from "./hoy-modelo"
-
-function Check({ hecho }: { hecho: boolean }): React.JSX.Element {
-  const { tema } = useTema()
-  const s = useEstilos()
-  return (
-    <View style={[s.check, hecho && s.checkHecho]} accessible={false}>
-      {hecho && <Icono nombre="hecho" color={tema.sobreExito} tamano={16} />}
-    </View>
-  )
-}
 
 /**
  * «Nutrición» del diseño. Con comidas: el día con cada comida y su progreso.
@@ -76,6 +73,7 @@ export function HoyNutricion({
   const { tema } = useTema()
   const s = useEstilos()
   const [objetivoAbierto, setObjetivoAbierto] = useState(false)
+  const { transicion } = useOrdenAnimado()
   const tipo = tipoDelDia(documento, hoy)
   const comidas = tipo?.comidas ?? []
   const soloConsulta = documento.registroComidas === false
@@ -119,7 +117,7 @@ export function HoyNutricion({
                 accessibilityLabel="Comidas hechas"
                 accessibilityValue={{ min: 0, max: comidas.length, now: hechas.size }}
               >
-                <Avance actual={hechas.size} total={comidas.length} />
+                <Avance crecer actual={hechas.size} total={comidas.length} />
               </View>
             )}
             <View style={s.lista}>
@@ -129,63 +127,67 @@ export function HoyNutricion({
                 const momento = comida.hora !== null && comida.hora > hora ? "siguiente" : "ahora"
                 const subtitulo = subtituloDeComida(comida, porComida.get(comida.id))
                 return (
-                  <View
-                    key={comida.id}
-                    style={[s.filaComida, n > 0 && s.separada, esAhora && s.filaAhora]}
-                  >
-                    {!soloConsulta &&
-                      registradas !== null &&
-                      (puedeRegistrar && marcarComida ? (
-                        <Pressable
-                          style={s.zonaCheck}
-                          accessibilityRole="checkbox"
-                          aria-checked={hecha}
-                          accessibilityLabel={`Comida hecha: ${comida.nombre}`}
-                          accessibilityState={{
-                            checked: hecha,
-                            disabled: comidaOcupada !== null,
-                            busy: comidaOcupada === comida.id,
-                          }}
-                          disabled={comidaOcupada !== null}
-                          onPress={() => marcarComida(comida, !hecha)}
-                        >
-                          <Check hecho={hecha} />
-                        </Pressable>
-                      ) : (
-                        <View style={s.zonaCheck} accessible={false}>
-                          <Check hecho={hecha} />
-                        </View>
-                      ))}
-                    <Pressable
-                      style={s.cuerpoFila}
-                      accessibilityRole="button"
-                      accessibilityLabel={
-                        Platform.OS === "web"
-                          ? undefined
-                          : `${comida.nombre}${esAhora ? `, ${momento}` : ""}${
-                              hecha ? ", hecha" : ""
-                            }${hecha && subtitulo === "Hecha" ? "" : `: ${subtitulo}`}`
-                      }
-                      onPress={() => abrirComida(comida)}
+                  // Al marcar «Ahora» la siguiente comida sube: se ve el relevo en vez de un salto.
+                  <Animated.View key={comida.id} layout={transicion}>
+                    <Cascada
+                      orden={n}
+                      style={[s.filaComida, n > 0 && s.separada, esAhora && s.filaAhora]}
                     >
-                      <View style={s.textos}>
-                        <View style={s.nombreFila}>
-                          <Text style={[s.nombre, esAhora && s.nombreAhora]}>{comida.nombre}</Text>
-                          {esAhora && (
-                            <View style={s.ahora}>
-                              <Text style={s.textoAhora}>
-                                {momento === "ahora" ? "Ahora" : "Siguiente"}
-                              </Text>
-                            </View>
-                          )}
+                      {!soloConsulta &&
+                        registradas !== null &&
+                        (puedeRegistrar && marcarComida ? (
+                          <Pulsable
+                            style={s.zonaCheck}
+                            accessibilityRole="checkbox"
+                            aria-checked={hecha}
+                            accessibilityLabel={`Comida hecha: ${comida.nombre}`}
+                            accessibilityState={{
+                              checked: hecha,
+                              disabled: comidaOcupada !== null,
+                              busy: comidaOcupada === comida.id,
+                            }}
+                            disabled={comidaOcupada !== null}
+                            onPress={() => marcarComida(comida, !hecha)}
+                          >
+                            <Casilla hecho={hecha} radio={14} />
+                          </Pulsable>
+                        ) : (
+                          <View style={s.zonaCheck} accessible={false}>
+                            <Casilla hecho={hecha} radio={14} />
+                          </View>
+                        ))}
+                      <Pulsable
+                        style={s.cuerpoFila}
+                        accessibilityLabel={
+                          Platform.OS === "web"
+                            ? undefined
+                            : `${comida.nombre}${esAhora ? `, ${momento}` : ""}${
+                                hecha ? ", hecha" : ""
+                              }${hecha && subtitulo === "Hecha" ? "" : `: ${subtitulo}`}`
+                        }
+                        onPress={() => abrirComida(comida)}
+                      >
+                        <View style={s.textos}>
+                          <View style={s.nombreFila}>
+                            <Text style={[s.nombre, esAhora && s.nombreAhora]}>
+                              {comida.nombre}
+                            </Text>
+                            {esAhora && (
+                              <View style={s.ahora}>
+                                <Text style={s.textoAhora}>
+                                  {momento === "ahora" ? "Ahora" : "Siguiente"}
+                                </Text>
+                              </View>
+                            )}
+                          </View>
+                          <Text style={s.tenue} numberOfLines={1}>
+                            {subtitulo}
+                          </Text>
                         </View>
-                        <Text style={s.tenue} numberOfLines={1}>
-                          {subtitulo}
-                        </Text>
-                      </View>
-                      <Icono nombre="adelante" color={tema.textoTenue} tamano={18} />
-                    </Pressable>
-                  </View>
+                        <Icono nombre="adelante" color={tema.textoTenue} tamano={18} />
+                      </Pulsable>
+                    </Cascada>
+                  </Animated.View>
                 )
               })}
             </View>
@@ -204,23 +206,19 @@ export function HoyNutricion({
 
         {tipo?.objetivo && tieneAlgunNumero(tipo.objetivo) && (
           <View style={s.grupo}>
-            <Pressable
-              accessibilityRole="button"
+            <Pulsable
               accessibilityLabel="Ver objetivo nutricional"
               accessibilityState={{ expanded: objetivoAbierto }}
               onPress={() => setObjetivoAbierto((abierto) => !abierto)}
               style={s.botonObjetivo}
             >
               <Text style={s.nombre}>Objetivo nutricional</Text>
-              {/* No hay icono de desplegar: el de «adelante» girado apunta abajo o arriba. */}
-              <View style={{ transform: [{ rotate: objetivoAbierto ? "-90deg" : "90deg" }] }}>
-                <Icono nombre="adelante" color={tema.textoTenue} tamano={18} />
-              </View>
-            </Pressable>
+              <FlechaDesplegable abierta={objetivoAbierto} />
+            </Pulsable>
             {objetivoAbierto && (
-              <View style={s.objetivo}>
+              <Aparicion style={s.objetivo}>
                 <Objetivo macros={tipo.objetivo} margenKcal={tipo.margenKcal} />
-              </View>
+              </Aparicion>
             )}
           </View>
         )}
@@ -234,7 +232,7 @@ export function HoyNutricion({
               {suplementos.map((suplemento, n) => {
                 const tomado = suplementoTomado(suplemento, dia)
                 return (
-                  <Pressable
+                  <Pulsable
                     key={suplemento.nombre}
                     style={[s.fila, n > 0 && s.separada]}
                     accessibilityRole={diaCargado ? "checkbox" : "text"}
@@ -251,13 +249,13 @@ export function HoyNutricion({
                     disabled={!puedeTomar}
                     onPress={() => tomarSuplemento(suplemento, !tomado)}
                   >
-                    {diaCargado && <Check hecho={tomado} />}
+                    {diaCargado && <Casilla hecho={tomado} radio={14} />}
                     <View style={s.textos}>
                       <Text style={s.nombre}>{suplemento.nombre}</Text>
                       {suplemento.dosis && <Text style={s.tenue}>{suplemento.dosis}</Text>}
                       {!diaCargado && <Text style={s.tenue}>Registro no disponible</Text>}
                     </View>
-                  </Pressable>
+                  </Pulsable>
                 )
               })}
             </View>
@@ -338,16 +336,6 @@ const useEstilos = crearEstilos(({ tipo: tipografia, tema }) =>
       backgroundColor: tema.acentoSuave,
     },
     textoAhora: { color: tema.acento, fontFamily: tema.fuenteSemi, fontSize: 11 },
-    check: {
-      width: 28,
-      height: 28,
-      borderRadius: 14,
-      borderWidth: 1.5,
-      borderColor: tema.bordeFuerte,
-      alignItems: "center",
-      justifyContent: "center",
-    },
-    checkHecho: { borderColor: tema.exito, backgroundColor: tema.exito },
     objetivo: {
       backgroundColor: tema.superficie,
       borderRadius: radio.tarjeta,

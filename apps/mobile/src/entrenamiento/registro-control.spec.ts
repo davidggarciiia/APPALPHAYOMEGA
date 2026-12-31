@@ -7,7 +7,7 @@ import { DocumentoSesionSchema, claveSesion, hayCambiosLocales } from "./documen
 import type { Borrador, SesionCliente, ResultadoEntrenamiento } from "@alpha-omega/shared"
 import { iniciarTramo } from "./sesion/tiempo"
 import { registroParaEnviar } from "./registro-modelo"
-import { ErrorDePeticion, ErrorDeRed } from "../lib/http"
+import { ErrorDelServidor, ErrorDePeticion, ErrorDeRed } from "../lib/http"
 
 jest.mock("../lib/direccion-api", () => ({ direccionDeLaApi: () => "http://localhost:3000" }))
 const cuenta = randomUUID(),
@@ -174,6 +174,19 @@ it("una caída en reposo avisa una sola vez y la vuelta de la red no reescribe v
   expect(control.sinRed).toBe(false)
   expect(cambio).toHaveBeenCalledTimes(2)
   expect(guardado).not.toHaveBeenCalled()
+})
+
+it("si el entrenador sustituyó la sesión lo dice, conserva lo apuntado y deja de insistir", async () => {
+  const { api, control } = preparar()
+  await control.abrir()
+  await control.editar({ ...control.documento!.edicion, notas: "Hecho sin cobertura" })
+  const guardar = jest.spyOn(api, "guardar").mockRejectedValue(new ErrorDelServidor(404))
+  await expect(control.comprobar()).rejects.toThrow()
+  expect(control).toMatchObject({ retirada: true, sinRed: false })
+  expect(control.documento?.edicion.notas).toBe("Hecho sin cobertura")
+  const intentos = guardar.mock.calls.length
+  await control.comprobar()
+  expect(api.guardar).toHaveBeenCalledTimes(intentos)
 })
 
 it("otra revisión conserva lo anotado en el dispositivo e identifica el conflicto", async () => {

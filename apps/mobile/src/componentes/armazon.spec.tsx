@@ -347,6 +347,18 @@ it("la barra lateral del entrenador llama Ejercicios a la pestaña del catálogo
   expect(screen.queryByText(/catálogo/i)).toBeNull()
 })
 
+it.each([390, 1440])("los leads llevan su título y vuelven a Inicio a %i px", async (ancho) => {
+  mockAncho = ancho
+  jest.mocked(usePathname).mockReturnValue("/leads")
+  jest.mocked(useCanGoBack).mockReturnValue(false)
+  await render(<Pantalla />)
+  expect(screen.getByRole("header", { name: "Leads" })).toBeOnTheScreen()
+  if (ancho >= 1024) expect(screen.getByRole("tab", { name: "Leads" })).toBeSelected()
+  else expect(screen.queryByRole("tab")).toBeNull()
+  await fireEvent.press(screen.getByRole("button", { name: "Volver" }))
+  expect(mockRouter.dismissTo).toHaveBeenCalledWith("/")
+})
+
 it("en móvil distingue el alta de una ficha ya creada", async () => {
   jest.mocked(usePathname).mockReturnValue("/cliente/nuevo")
   await render(<Pantalla />)

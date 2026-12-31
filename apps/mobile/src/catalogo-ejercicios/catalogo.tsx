@@ -14,6 +14,7 @@ import { SafeAreaView } from "react-native-safe-area-context"
 
 import hierro from "../../assets/color/hierro.jpg"
 import { Buscador } from "../componentes/buscador"
+import { Cascada, TandaInicial } from "../componentes/entradas"
 import { FotoPortada } from "../componentes/foto-portada"
 import { useMovimientoReducido } from "../componentes/movimiento"
 import { Pulsable } from "../componentes/pulsable"
@@ -339,98 +340,104 @@ export function Catalogo({
           )}
         </View>
       ) : (
-        <FlatList
-          {...listaTecnica}
-          testID="lista-ejercicios"
-          ListHeaderComponent={desplazable ? cabecera : undefined}
-          key={origen}
-          data={ejercicios}
-          keyExtractor={(fila) => fila.id}
-          contentContainerStyle={estilos.lista}
-          keyboardShouldPersistTaps="handled"
-          refreshControl={
-            <RefreshControl
-              refreshing={refrescando}
-              onRefresh={() => {
-                setRefrescando(true)
-                setIntento((n) => n + 1)
-              }}
-              tintColor={tema.acento}
-              colors={[tema.acento]}
-            />
-          }
-          initialNumToRender={10}
-          maxToRenderPerBatch={10}
-          windowSize={7}
-          onEndReached={errorMas || pendiente ? undefined : cargarMas}
-          style={pendiente ? estilos.pendiente : undefined}
-          onEndReachedThreshold={0.5}
-          renderItem={({ item, index }) => (
-            <Fila
-              ejercicio={item}
-              leer={api.leer}
-              abierta={abierta === item.id && !pendiente}
-              alMedir={alMedir}
-              pendiente={pendiente}
-              indice={index}
-              alternar={alternar}
-              onAbrir={onAbrir}
-            />
-          )}
-          ListEmptyComponent={
-            pendiente ? undefined : (
-              <View style={estilos.sinResultados}>
-                <Text style={estilos.vacio} accessibilityLiveRegion="polite">
-                  {hayFiltroPuesto
-                    ? "Ningún ejercicio coincide con esa búsqueda."
-                    : verRetirados
-                      ? "No hay ejercicios retirados."
-                      : "Todavía no hay ejercicios. Crea el primero con «+ Nuevo»."}
-                </Text>
-                {grupo ? (
-                  <Pulsable style={estilos.limpiar} onPress={() => filtrar(null)}>
-                    <Text style={estilos.enlace}>Buscar en todos los grupos</Text>
-                  </Pulsable>
-                ) : busqueda ? (
-                  <Text style={estilos.ayuda}>
-                    Prueba con el nombre del material o con una abreviatura como RDL.
+        <TandaInicial>
+          <FlatList
+            {...listaTecnica}
+            testID="lista-ejercicios"
+            ListHeaderComponent={desplazable ? cabecera : undefined}
+            key={origen}
+            data={ejercicios}
+            keyExtractor={(fila) => fila.id}
+            contentContainerStyle={estilos.lista}
+            keyboardShouldPersistTaps="handled"
+            refreshControl={
+              <RefreshControl
+                refreshing={refrescando}
+                onRefresh={() => {
+                  setRefrescando(true)
+                  setIntento((n) => n + 1)
+                }}
+                tintColor={tema.acento}
+                colors={[tema.acento]}
+              />
+            }
+            initialNumToRender={10}
+            maxToRenderPerBatch={10}
+            windowSize={7}
+            onEndReached={errorMas || pendiente ? undefined : cargarMas}
+            style={pendiente ? estilos.pendiente : undefined}
+            onEndReachedThreshold={0.5}
+            renderItem={({ item, index }) => (
+              <Cascada orden={index}>
+                <Fila
+                  ejercicio={item}
+                  leer={api.leer}
+                  abierta={abierta === item.id && !pendiente}
+                  alMedir={alMedir}
+                  pendiente={pendiente}
+                  indice={index}
+                  alternar={alternar}
+                  onAbrir={onAbrir}
+                />
+              </Cascada>
+            )}
+            ListEmptyComponent={
+              pendiente ? undefined : (
+                <View style={estilos.sinResultados}>
+                  <Text style={estilos.vacio} accessibilityLiveRegion="polite">
+                    {hayFiltroPuesto
+                      ? "Ningún ejercicio coincide con esa búsqueda."
+                      : verRetirados
+                        ? "No hay ejercicios retirados."
+                        : "Todavía no hay ejercicios. Crea el primero con «+ Nuevo»."}
                   </Text>
-                ) : null}
-              </View>
-            )
-          }
-          ListFooterComponent={
-            recortada ? (
-              <View style={estilos.pieCarga}>
-                <Text style={estilos.pie}>
-                  {`Mostrando ${String(ejercicios.length)} de ${String(total)}.`}
-                </Text>
-                {errorMas && (
-                  <Text style={estilos.pie} accessibilityRole="alert">
-                    No hemos podido cargar más ejercicios.
+                  {grupo ? (
+                    <Pulsable style={estilos.limpiar} onPress={() => filtrar(null)}>
+                      <Text style={estilos.enlace}>Buscar en todos los grupos</Text>
+                    </Pulsable>
+                  ) : busqueda ? (
+                    <Text style={estilos.ayuda}>
+                      Prueba con el nombre del material o con una abreviatura como RDL.
+                    </Text>
+                  ) : null}
+                </View>
+              )
+            }
+            ListFooterComponent={
+              recortada ? (
+                <View style={estilos.pieCarga}>
+                  <Text style={estilos.pie}>
+                    {`Mostrando ${String(ejercicios.length)} de ${String(total)}.`}
                   </Text>
-                )}
-                {cargandoMas ? (
-                  <ActivityIndicator
-                    color={tema.acento}
-                    accessibilityLabel="Cargando más ejercicios"
-                  />
-                ) : (
-                  <Pressable
-                    style={({ pressed }) => [estilos.botonMas, pressed && estilos.pulsado]}
-                    onPress={cargarMas}
-                    accessibilityRole="button"
-                    accessibilityLabel={
-                      errorMas ? "Reintentar cargar más" : "Cargar más ejercicios"
-                    }
-                  >
-                    <Text style={estilos.textoBoton}>{errorMas ? "Reintentar" : "Cargar más"}</Text>
-                  </Pressable>
-                )}
-              </View>
-            ) : undefined
-          }
-        />
+                  {errorMas && (
+                    <Text style={estilos.pie} accessibilityRole="alert">
+                      No hemos podido cargar más ejercicios.
+                    </Text>
+                  )}
+                  {cargandoMas ? (
+                    <ActivityIndicator
+                      color={tema.acento}
+                      accessibilityLabel="Cargando más ejercicios"
+                    />
+                  ) : (
+                    <Pressable
+                      style={({ pressed }) => [estilos.botonMas, pressed && estilos.pulsado]}
+                      onPress={cargarMas}
+                      accessibilityRole="button"
+                      accessibilityLabel={
+                        errorMas ? "Reintentar cargar más" : "Cargar más ejercicios"
+                      }
+                    >
+                      <Text style={estilos.textoBoton}>
+                        {errorMas ? "Reintentar" : "Cargar más"}
+                      </Text>
+                    </Pressable>
+                  )}
+                </View>
+              ) : undefined
+            }
+          />
+        </TandaInicial>
       )}
     </SafeAreaView>
   )

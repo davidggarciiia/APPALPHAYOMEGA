@@ -1,8 +1,11 @@
-import { Platform, Pressable, StyleSheet, Text, View, type DimensionValue } from "react-native"
+import { Platform, StyleSheet, Text, View, type DimensionValue } from "react-native"
 import Svg, { Circle } from "react-native-svg"
 
 import { MiniaturaProgresion, fotoDeProgresion } from "../entrenamiento/miniatura-progresion"
+import { Crece } from "../componentes/entradas"
 import { Icono } from "../componentes/iconos"
+import { NumeroCuenta } from "../componentes/numero-cuenta"
+import { Pulsable } from "../componentes/pulsable"
 import { espacio, radio, crearEstilos, useTema } from "../tema"
 
 type Sentido = "favorable" | "desfavorable" | "neutral"
@@ -100,11 +103,11 @@ function Barras({
     <View accessible={false} importantForAccessibility="no-hide-descendants" style={s.barras}>
       {inicial !== null && (
         <View style={s.pista}>
-          <View testID={`barra-${id}-inicial`} style={[s.barraInicial, { width: antes }]} />
+          <Crece testID={`barra-${id}-inicial`} style={[s.barraInicial, { width: antes }]} />
         </View>
       )}
       <View style={s.pista}>
-        <View testID={`barra-${id}-actual`} style={[s.barraActual, { width: ahora }]} />
+        <Crece orden={2} testID={`barra-${id}-actual`} style={[s.barraActual, { width: ahora }]} />
       </View>
     </View>
   )
@@ -128,8 +131,13 @@ function Tramo({
       importantForAccessibility="no-hide-descendants"
       style={[s.pista, s.tramo]}
     >
-      <View testID={`tramo-${id}-base`} style={[s.barraInicial, { width: `${base}%` }]} />
-      <View testID={`tramo-${id}-aumento`} style={[s.barraActual, { width: `${100 - base}%` }]} />
+      <Crece testID={`tramo-${id}-base`} style={[s.barraInicial, { width: `${base}%` }]} />
+      {/* El aumento dorado sale cuando la marca de partida ya ha llegado a su sitio. */}
+      <Crece
+        orden={6}
+        testID={`tramo-${id}-aumento`}
+        style={[s.barraActual, { width: `${100 - base}%` }]}
+      />
     </View>
   )
 }
@@ -203,7 +211,7 @@ export function TarjetaPeso({
             <Text style={s.flechaPeso}> → </Text>
           </>
         )}
-        <Text style={s.pesoActual}>{numero(actual)}</Text>
+        <NumeroCuenta valor={actual} desde={inicial ?? 0} style={s.pesoActual} />
         <Text style={s.unidadPeso}> {unidad}</Text>
       </View>
       {inicial !== null && <Barras id="peso" inicial={inicial} actual={actual} />}
@@ -225,14 +233,13 @@ export function TarjetaPeso({
     descripcion,
   })
   return alPulsar ? (
-    <Pressable
-      accessibilityRole="button"
+    <Pulsable
       accessibilityLabel={Platform.OS === "web" ? undefined : etiquetaCompleta}
       onPress={alPulsar}
       style={s.peso}
     >
       {contenido}
-    </Pressable>
+    </Pulsable>
   ) : (
     <View accessible accessibilityLabel={etiquetaCompleta} style={s.peso}>
       {contenido}
@@ -311,16 +318,15 @@ export function FilaComparativa({
     (posicion === "ultima" || posicion === "unica") && s.bordeInferior,
   ]
   return fila.alPulsar ? (
-    <Pressable
+    <Pulsable
       testID={`comparativa-${fila.id}`}
-      accessibilityRole="button"
       accessibilityLabel={Platform.OS === "web" ? undefined : etiquetaAccesible(fila)}
       accessibilityHint={Platform.OS === "web" ? fila.descripcion : undefined}
       onPress={fila.alPulsar}
-      style={({ pressed }) => [s.fila, conFoto && s.filaMarca, ...bordes, pressed && s.presionada]}
+      style={[s.fila, conFoto && s.filaMarca, ...bordes]}
     >
       {contenido}
-    </Pressable>
+    </Pulsable>
   ) : (
     <View
       testID={`comparativa-${fila.id}`}
@@ -430,7 +436,6 @@ const useEstilos = crearEstilos(({ tema, tipo }) =>
       paddingBottom: espacio[20],
     },
     filaMarca: { paddingHorizontal: 14, paddingVertical: 12 },
-    presionada: { backgroundColor: tema.superficieAlta },
     identidad: { flexDirection: "row", alignItems: "center", gap: 10 },
     nombreMarca: { ...tipo.fila, color: tema.texto },
     bloqueMarca: { flex: 1, minWidth: 0, gap: 4 },

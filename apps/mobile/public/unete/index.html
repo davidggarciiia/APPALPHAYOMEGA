@@ -1,0 +1,1286 @@
+<!doctype html>
+<!--
+  Formulario público de interesados (/unete). Autónomo a propósito: se abre dentro de Instagram
+  y no puede esperar al paquete de la app.
+
+  tools/publicar/web.mjs rellena los marcadores de doble guion bajo al construir la web.
+  Contrato del envío: CrearLeadSchema, en packages/shared/src/leads.ts.
+
+  Enlaces de campaña:
+    ?para=boxeo              marca ese interés en lugar de «Clase de prueba»
+    ?para=prueba,boxeo       marca varios
+    ?utm_source=ig&utm_campaign=enero   llegan a la ficha como origen y campaña
+-->
+<html lang="es" data-api="__API__">
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; script-src __HUELLA_SCRIPT__; style-src __HUELLA_ESTILO__; img-src 'self'; font-src 'self'; connect-src __API_ORIGEN__; base-uri 'none'; form-action 'none'"
+    />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#08090a" />
+    <meta name="color-scheme" content="dark" />
+    <meta name="format-detection" content="telephone=no" />
+    <title>Empieza a entrenar · Alpha &amp; Omega Training</title>
+    <meta
+      name="description"
+      content="Clase de prueba, entrenamiento personal, boxeo, readaptación y nutrición en Sant Martí, Barcelona. Dinos qué buscas y te escribimos por WhatsApp."
+    />
+    <link rel="canonical" href="__WEB__/unete" />
+    <meta property="og:type" content="website" />
+    <meta property="og:locale" content="es_ES" />
+    <meta property="og:site_name" content="Alpha &amp; Omega Training" />
+    <meta property="og:url" content="__WEB__/unete" />
+    <meta property="og:title" content="Tu mejor forma empieza aquí" />
+    <meta
+      property="og:description"
+      content="Dinos qué buscas y te escribimos por WhatsApp. Entrenamiento en Sant Martí, Barcelona."
+    />
+    <meta property="og:image" content="__WEB__/iconos/compartir.jpg" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta
+      property="og:image:alt"
+      content="Alpha &amp; Omega Training. Tu mejor forma empieza aquí"
+    />
+    <meta name="twitter:card" content="summary_large_image" />
+    <link rel="icon" type="image/png" href="/iconos/favicon-48.png" />
+    <link rel="apple-touch-icon" href="/iconos/apple-touch-icon.png" />
+    <link rel="preconnect" href="__API_ORIGEN__" crossorigin />
+    <link
+      rel="preload"
+      href="/fuentes/archivo-condensada-900.woff2"
+      as="font"
+      type="font/woff2"
+      crossorigin
+    />
+    <link rel="preload" href="/fuentes/archivo-400.woff2" as="font" type="font/woff2" crossorigin />
+    <style>
+      @font-face {
+        font-family: "Archivo Condensada";
+        src: url("/fuentes/archivo-condensada-900.woff2") format("woff2");
+        font-weight: 900;
+        font-display: swap;
+      }
+      @font-face {
+        font-family: Archivo;
+        src: url("/fuentes/archivo-400.woff2") format("woff2");
+        font-weight: 400;
+        font-display: swap;
+      }
+      @font-face {
+        font-family: Archivo;
+        src: url("/fuentes/archivo-600.woff2") format("woff2");
+        font-weight: 600;
+        font-display: swap;
+      }
+
+      :root {
+        color-scheme: dark;
+        --fondo: #08090a;
+        --campo: #121211;
+        --borde: #6b665a;
+        --marfil: #f1ece0;
+        --suave: #b0ab9e;
+        --oro: #f0d27d;
+        --oro-medio: #d3ae50;
+        --error: #fe8477;
+        --lado: max(1.25rem, env(safe-area-inset-left), env(safe-area-inset-right));
+        --curva: cubic-bezier(0.2, 0.7, 0.2, 1);
+      }
+
+      *,
+      ::before,
+      ::after {
+        box-sizing: border-box;
+      }
+
+      html {
+        background: var(--fondo);
+        -webkit-text-size-adjust: 100%;
+        text-size-adjust: 100%;
+        /* El campo enfocado queda por encima del botón fijo. */
+        scroll-padding-block: 1.5rem 9.5rem;
+      }
+
+      body {
+        margin: 0;
+        min-height: 100vh;
+        min-height: 100svh;
+        color: var(--marfil);
+        background: radial-gradient(
+            46rem 26rem at 50% -7rem,
+            rgb(188 142 41 / 34%),
+            rgb(188 142 41 / 10%) 52%,
+            transparent 100%
+          )
+          no-repeat;
+        font:
+          400 1rem/1.45 Archivo,
+          system-ui,
+          sans-serif;
+        -webkit-font-smoothing: antialiased;
+        -webkit-tap-highlight-color: transparent;
+      }
+
+      h1,
+      h2,
+      p,
+      ul,
+      fieldset {
+        margin: 0;
+        padding: 0;
+        border: 0;
+      }
+
+      [hidden] {
+        display: none !important;
+      }
+
+      a {
+        color: var(--oro);
+        text-underline-offset: 0.2em;
+      }
+
+      :focus-visible {
+        outline: 2px solid var(--oro);
+        outline-offset: 3px;
+      }
+
+      .pagina {
+        width: 100%;
+        max-width: 30rem;
+        margin-inline: auto;
+        padding: max(1.25rem, env(safe-area-inset-top)) var(--lado) 0;
+      }
+
+      /* ---------- Marca y titular ---------- */
+
+      .cabecera {
+        text-align: center;
+      }
+
+      .sello {
+        display: block;
+        width: 4.25rem;
+        height: 4.25rem;
+        margin-inline: auto;
+        fill: var(--oro);
+        stroke: var(--oro);
+        overflow: visible;
+      }
+
+      .sello .linea {
+        fill: none;
+        stroke-width: 57;
+        stroke-linecap: round;
+        stroke-linejoin: round;
+      }
+
+      .sello .rayo {
+        stroke: none;
+      }
+
+      .sello .aro {
+        fill: none;
+        stroke: var(--oro-medio);
+        stroke-width: 20;
+      }
+
+      .sello .fino {
+        stroke-width: 6;
+        opacity: 0.6;
+      }
+
+      /* La luz recorre el metal del anillo una vez, al abrir. */
+      .sello .luz {
+        fill: none;
+        stroke: #fde9bb;
+        stroke-width: 22;
+        stroke-linecap: round;
+        stroke-dasharray: 0.14 0.86;
+        opacity: 0;
+        animation: luz 1.9s 0.35s var(--curva) both;
+      }
+
+      @keyframes luz {
+        from {
+          stroke-dashoffset: 0.25;
+          opacity: 0;
+        }
+        25%,
+        70% {
+          opacity: 1;
+        }
+        to {
+          stroke-dashoffset: -0.85;
+          opacity: 0;
+        }
+      }
+
+      .marca {
+        margin-top: 0.75rem;
+        color: var(--oro);
+        font-size: 0.75rem;
+        font-weight: 600;
+        letter-spacing: 0.24em;
+        text-indent: 0.24em;
+        text-transform: uppercase;
+      }
+
+      .titular {
+        margin-top: 0.625rem;
+        font:
+          900 clamp(2rem, 11vw, 3.25rem) / 0.98 "Archivo Condensada",
+          Impact,
+          "Arial Narrow",
+          sans-serif;
+        letter-spacing: -0.01em;
+        text-transform: uppercase;
+        text-wrap: balance;
+        overflow-wrap: anywhere;
+      }
+
+      .titular span {
+        display: block;
+      }
+
+      /* El degradado de la marca va en una sola pieza: esta línea. */
+      .oro {
+        width: fit-content;
+        /* Sitio para las tildes: el recorte del degradado las cortaría. */
+        margin: -0.14em auto 0;
+        padding-top: 0.14em;
+        color: var(--oro);
+        background: linear-gradient(
+          96deg,
+          #bc8e29 0%,
+          #f0d27d 26%,
+          #fde9bb 36%,
+          #f0d27d 48%,
+          #d3ae50 84%,
+          #bc8e29 100%
+        );
+        -webkit-background-clip: text;
+        background-clip: text;
+        -webkit-text-fill-color: transparent;
+      }
+
+      .entradilla {
+        max-width: 25rem;
+        margin: 0.625rem auto 0;
+        color: var(--suave);
+        text-wrap: balance;
+      }
+
+      /* ---------- Campos ---------- */
+
+      .campos {
+        display: grid;
+        gap: 1rem;
+        margin-top: 1.375rem;
+        transition: opacity 0.2s;
+      }
+
+      [aria-busy="true"] .campos {
+        opacity: 0.5;
+      }
+
+      .etiqueta {
+        display: block;
+        padding: 0;
+        margin-bottom: 0.4375rem;
+        font-size: 0.9375rem;
+        font-weight: 600;
+      }
+
+      .nota {
+        color: var(--suave);
+        font-weight: 400;
+      }
+
+      .pildoras {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 0.5rem;
+      }
+
+      .pildora {
+        position: relative;
+        display: inline-flex;
+        cursor: pointer;
+        user-select: none;
+        -webkit-user-select: none;
+      }
+
+      .cara {
+        display: inline-flex;
+        align-items: center;
+        min-height: 2.75rem;
+        padding: 0.5rem 0.875rem;
+        border: 1px solid var(--borde);
+        border-radius: 999px;
+        background: var(--campo);
+        font-size: 0.9375rem;
+        line-height: 1.2;
+        transition:
+          background-color 0.18s,
+          border-color 0.18s,
+          color 0.18s,
+          transform 0.18s var(--curva);
+      }
+
+      .pildora:active .cara {
+        transform: scale(0.96);
+      }
+
+      /* Cubre la píldora entera: se toca, se enfoca y se lee como la casilla que es. */
+      .pildora input {
+        position: absolute;
+        inset: 0;
+        width: 100%;
+        height: 100%;
+        margin: 0;
+        border-radius: inherit;
+        opacity: 0;
+        cursor: inherit;
+        z-index: 1;
+      }
+
+      /* El ancho no cambia al marcar: si no, las píldoras saltarían de fila bajo el dedo. */
+      input:checked + .cara {
+        border-color: var(--marfil);
+        background: var(--marfil);
+        color: #0f0f0f;
+      }
+
+      input:focus-visible + .cara {
+        outline: 2px solid var(--oro);
+        outline-offset: 3px;
+      }
+
+      /* 16 px como mínimo: por debajo, el iPhone amplía la página al tocar el campo. */
+      .entrada {
+        display: block;
+        width: 100%;
+        height: 3.25rem;
+        padding: 0 1rem;
+        border: 1px solid var(--borde);
+        border-radius: 0.875rem;
+        background: var(--campo);
+        color: var(--marfil);
+        font: inherit;
+        font-size: 1.0625rem;
+        font-feature-settings: "tnum";
+        appearance: none;
+        transition:
+          border-color 0.18s,
+          box-shadow 0.18s;
+      }
+
+      .entrada::placeholder {
+        color: #8d887c;
+        opacity: 1;
+      }
+
+      .entrada:focus {
+        outline: 0;
+        border-color: var(--oro);
+        box-shadow: 0 0 0 1px var(--oro);
+      }
+
+      .entrada[aria-invalid="true"] {
+        border-color: var(--error);
+      }
+
+      .entrada[aria-invalid="true"]:focus {
+        box-shadow: 0 0 0 1px var(--error);
+      }
+
+      .entrada:-webkit-autofill {
+        -webkit-text-fill-color: var(--marfil);
+        box-shadow: inset 0 0 0 4rem #1d1a12;
+        caret-color: var(--marfil);
+      }
+
+      .fallo {
+        margin-top: 0.4375rem;
+        color: var(--error);
+        font-size: 0.9375rem;
+        line-height: 1.35;
+      }
+
+      .fallo:empty {
+        display: none;
+      }
+
+      summary {
+        display: inline-flex;
+        align-items: center;
+        gap: 0.5rem;
+        min-height: 2.75rem;
+        margin-block: -0.375rem;
+        border-radius: 0.5rem;
+        color: var(--suave);
+        font-size: 0.9375rem;
+        cursor: pointer;
+        list-style: none;
+      }
+
+      summary::-webkit-details-marker {
+        display: none;
+      }
+
+      summary svg {
+        width: 0.875rem;
+        height: 0.875rem;
+        fill: none;
+        stroke: var(--oro);
+        stroke-width: 2;
+        stroke-linecap: round;
+        transition: transform 0.2s var(--curva);
+      }
+
+      details[open] summary svg {
+        transform: rotate(45deg);
+      }
+
+      .extra {
+        display: grid;
+        gap: 1.125rem;
+        padding-top: 0.875rem;
+      }
+
+      .corta {
+        max-width: 7rem;
+      }
+
+      .trampa {
+        position: absolute;
+        left: -100vw;
+        width: 1px;
+        height: 1px;
+        overflow: hidden;
+      }
+
+      /* ---------- Envío ---------- */
+
+      .barra {
+        position: sticky;
+        bottom: 0;
+        z-index: 1;
+        margin: 1.25rem calc(var(--lado) * -1) 0;
+        padding: 1.25rem var(--lado) max(1rem, env(safe-area-inset-bottom));
+        background: linear-gradient(transparent, var(--fondo) 1.125rem);
+      }
+
+      /* Con el teclado abierto o el móvil tumbado no hay sitio para un botón fijo. */
+      @media (max-height: 30rem) {
+        .barra {
+          position: static;
+        }
+      }
+
+      .boton {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        gap: 0.625rem;
+        width: 100%;
+        min-height: 3.375rem;
+        padding: 0.75rem 1.5rem;
+        border: 0;
+        border-radius: 999px;
+        background: var(--oro);
+        color: #0f0f0f;
+        font:
+          600 1.0625rem/1.2 Archivo,
+          system-ui,
+          sans-serif;
+        text-align: center;
+        text-decoration: none;
+        cursor: pointer;
+        transition:
+          background-color 0.18s,
+          transform 0.18s var(--curva);
+      }
+
+      .boton:active {
+        transform: scale(0.98);
+      }
+
+      .boton:focus-visible {
+        outline-color: var(--marfil);
+      }
+
+      .boton[aria-disabled="true"] {
+        background: var(--oro-medio);
+        cursor: progress;
+      }
+
+      @media (hover: hover) {
+        .boton:not([aria-disabled="true"]):hover {
+          background: #fde9bb;
+        }
+        .pildora:hover .cara {
+          border-color: var(--oro-medio);
+        }
+      }
+
+      .giro {
+        flex: none;
+        width: 1.125rem;
+        height: 1.125rem;
+        border: 2px solid rgb(15 15 15 / 28%);
+        border-top-color: #0f0f0f;
+        border-radius: 50%;
+        animation: giro 0.8s linear infinite;
+      }
+
+      @keyframes giro {
+        to {
+          transform: rotate(1turn);
+        }
+      }
+
+      .estado {
+        padding-bottom: 0.625rem;
+        font-size: 0.9375rem;
+        line-height: 1.4;
+        text-align: center;
+        text-wrap: balance;
+      }
+
+      .estado:empty {
+        display: none;
+      }
+
+      .estado.mal {
+        color: var(--error);
+      }
+
+      .legal {
+        margin-top: 0.625rem;
+        color: var(--suave);
+        font-size: 0.8125rem;
+        line-height: 1.4;
+        text-align: center;
+        text-wrap: balance;
+      }
+
+      /* ---------- Confirmación ---------- */
+
+      .hecho {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        min-height: calc(100vh - 3rem);
+        min-height: calc(100svh - 3rem);
+        padding-bottom: max(2rem, env(safe-area-inset-bottom));
+        text-align: center;
+      }
+
+      .hecho .sello {
+        width: 8.5rem;
+        height: 8.5rem;
+      }
+
+      .hecho .titular {
+        margin-top: 1.5rem;
+        outline: 0;
+      }
+
+      .hecho .entradilla {
+        color: var(--marfil);
+      }
+
+      .hecho .entradilla strong {
+        white-space: nowrap;
+        font-weight: 600;
+        font-feature-settings: "tnum";
+      }
+
+      .pedido {
+        display: flex;
+        flex-wrap: wrap;
+        justify-content: center;
+        gap: 0.5rem;
+        margin-top: 1.25rem;
+        list-style: none;
+      }
+
+      .pedido li {
+        padding: 0.4375rem 0.875rem;
+        border: 1px solid var(--borde);
+        border-radius: 999px;
+        color: var(--oro);
+        font-size: 0.9375rem;
+      }
+
+      .perfil {
+        display: inline-flex;
+        align-items: center;
+        gap: 0.625rem;
+        min-height: 3rem;
+        margin-top: 2rem;
+        padding: 0.625rem 1.25rem;
+        border: 1px solid var(--borde);
+        border-radius: 999px;
+        color: var(--marfil);
+        font-weight: 600;
+        text-decoration: none;
+      }
+
+      .perfil svg {
+        width: 1.25rem;
+        height: 1.25rem;
+        fill: none;
+        stroke: var(--oro);
+        stroke-width: 1.8;
+      }
+
+      .hecho .traza {
+        stroke-dasharray: 1;
+        animation: trazo 0.8s var(--curva) both;
+      }
+
+      .hecho .omega {
+        animation-delay: 0.3s;
+      }
+
+      .hecho .pata {
+        animation-delay: 0.75s;
+        animation-duration: 0.35s;
+      }
+
+      .hecho .rayo {
+        animation: rayo 0.32s 0.85s cubic-bezier(0.6, 0, 0.9, 0.4) both;
+      }
+
+      .hecho .luz {
+        animation-delay: 1.15s;
+      }
+
+      .hecho .sube {
+        animation: sube 0.5s var(--curva) both;
+        animation-delay: calc(0.45s + var(--orden, 0) * 0.08s);
+      }
+
+      .hecho .pedido {
+        --orden: 2;
+      }
+
+      .hecho .perfil {
+        --orden: 3;
+      }
+
+      @keyframes trazo {
+        from {
+          stroke-dashoffset: 1;
+          opacity: 0;
+        }
+        12% {
+          opacity: 1;
+        }
+        to {
+          stroke-dashoffset: 0;
+        }
+      }
+
+      @keyframes rayo {
+        from {
+          clip-path: inset(0 0 100% 0);
+        }
+        to {
+          clip-path: inset(0);
+        }
+      }
+
+      @keyframes sube {
+        from {
+          opacity: 0;
+          transform: translateY(0.75rem);
+        }
+      }
+
+      /* ---------- Escritorio: titular a un lado, formulario al otro ---------- */
+
+      @media (min-width: 60rem) and (min-height: 36rem) {
+        .pagina {
+          max-width: 68rem;
+          padding-block: 3rem;
+        }
+        .solicitud {
+          display: grid;
+          grid-template-columns: 1fr 27rem;
+          align-items: center;
+          gap: 5rem;
+          min-height: calc(100vh - 6rem);
+        }
+        .solicitud .cabecera {
+          text-align: left;
+        }
+        .solicitud .sello {
+          width: 7rem;
+          height: 7rem;
+          margin-inline: 0;
+        }
+        .solicitud .marca {
+          margin-top: 1.75rem;
+          font-size: 0.8125rem;
+          text-indent: 0;
+        }
+        .solicitud .titular {
+          margin-top: 1rem;
+          font-size: clamp(4rem, 6.4vw, 5.25rem);
+          text-wrap: wrap;
+        }
+        .solicitud .oro {
+          margin-inline: 0;
+        }
+        .solicitud .entradilla {
+          margin: 1.25rem 0 0;
+          font-size: 1.25rem;
+        }
+        .campos {
+          margin-top: 0;
+        }
+        .barra {
+          position: static;
+          margin-inline: 0;
+          padding-inline: 0;
+          background: none;
+        }
+        .hecho {
+          min-height: calc(100vh - 6rem);
+        }
+      }
+
+      @media (prefers-reduced-motion: reduce) {
+        *,
+        ::before,
+        ::after {
+          animation: none !important;
+          transition: none !important;
+        }
+        .giro {
+          border-color: #0f0f0f;
+        }
+      }
+    </style>
+  </head>
+
+  <body>
+    <main class="pagina">
+      <div class="solicitud" id="solicitud">
+        <header class="cabecera">
+          <svg class="sello" viewBox="0 0 1018 1018" aria-hidden="true">
+            <circle class="aro fino" cx="509" cy="509" r="424" />
+            <circle class="aro fino" cx="509" cy="509" r="398" />
+            <circle class="aro" cx="509" cy="509" r="468" />
+            <circle class="luz" cx="509" cy="509" r="468" pathLength="1" />
+            <g transform="translate(256 52) scale(.5)">
+              <path
+                class="linea"
+                d="M49 1144 80 1189H250L296 1106A394.5 330 0 1 1 714 1106L760 1189H930L961 1144M546 757 678 1025"
+              />
+              <path
+                class="rayo"
+                d="M698 21 433 605H634L323 1124 518 1127 110 1743 395 1217H206L479 658 334 657Z"
+              />
+            </g>
+          </svg>
+          <p class="marca">Alpha &amp; Omega Training</p>
+          <h1 class="titular">Tu mejor forma <span class="oro">empieza aquí</span></h1>
+          <p class="entradilla">Te escribimos por WhatsApp. Entrenamos en Sant Martí, Barcelona.</p>
+        </header>
+
+        <form id="formulario" novalidate>
+          <div class="campos" id="campos">
+            <fieldset aria-describedby="fallo-intereses">
+              <legend class="etiqueta">
+                ¿Qué te interesa? <span class="nota">Marca lo que quieras</span>
+              </legend>
+              <div class="pildoras" id="intereses">
+                <label class="pildora"
+                  ><input type="checkbox" name="intereses" value="prueba" checked /><span
+                    class="cara"
+                    >Clase de prueba</span
+                  ></label
+                >
+                <label class="pildora"
+                  ><input type="checkbox" name="intereses" value="personal" /><span class="cara"
+                    >Entrenamiento personal</span
+                  ></label
+                >
+                <label class="pildora"
+                  ><input type="checkbox" name="intereses" value="boxeo" /><span class="cara"
+                    >Boxeo y kickboxing</span
+                  ></label
+                >
+                <label class="pildora"
+                  ><input type="checkbox" name="intereses" value="preparacion" /><span class="cara"
+                    >Preparación física</span
+                  ></label
+                >
+                <label class="pildora"
+                  ><input type="checkbox" name="intereses" value="readaptacion" /><span class="cara"
+                    >Readaptación</span
+                  ></label
+                >
+                <label class="pildora"
+                  ><input type="checkbox" name="intereses" value="mayores" /><span class="cara"
+                    >Mayores</span
+                  ></label
+                >
+                <label class="pildora"
+                  ><input type="checkbox" name="intereses" value="nutricion" /><span class="cara"
+                    >Nutrición</span
+                  ></label
+                >
+              </div>
+              <p class="fallo" id="fallo-intereses" aria-live="polite"></p>
+            </fieldset>
+
+            <div>
+              <label class="etiqueta" for="nombre">Nombre</label>
+              <input
+                class="entrada"
+                id="nombre"
+                name="nombre"
+                type="text"
+                autocomplete="name"
+                autocapitalize="words"
+                autocorrect="off"
+                spellcheck="false"
+                enterkeyhint="next"
+                maxlength="80"
+                aria-required="true"
+                aria-describedby="fallo-nombre"
+              />
+              <p class="fallo" id="fallo-nombre" aria-live="polite"></p>
+            </div>
+
+            <div>
+              <label class="etiqueta" for="telefono">WhatsApp</label>
+              <input
+                class="entrada"
+                id="telefono"
+                name="telefono"
+                type="tel"
+                inputmode="tel"
+                autocomplete="tel"
+                enterkeyhint="send"
+                maxlength="40"
+                placeholder="612 345 678"
+                aria-required="true"
+                aria-describedby="fallo-telefono"
+              />
+              <p class="fallo" id="fallo-telefono" aria-live="polite"></p>
+            </div>
+
+            <details id="mas">
+              <summary>
+                <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2v12M2 8h12" /></svg>
+                Añadir algo más (opcional)
+              </summary>
+              <div class="extra">
+                <fieldset>
+                  <legend class="etiqueta">¿Cuánto has entrenado?</legend>
+                  <div class="pildoras" id="niveles">
+                    <label class="pildora"
+                      ><input type="radio" name="nivel" value="principiante" /><span class="cara"
+                        >Empiezo ahora</span
+                      ></label
+                    >
+                    <label class="pildora"
+                      ><input type="radio" name="nivel" value="intermedio" /><span class="cara"
+                        >Algo</span
+                      ></label
+                    >
+                    <label class="pildora"
+                      ><input type="radio" name="nivel" value="avanzado" /><span class="cara"
+                        >Bastante</span
+                      ></label
+                    >
+                  </div>
+                </fieldset>
+                <div>
+                  <label class="etiqueta" for="edad">Edad</label>
+                  <input
+                    class="entrada corta"
+                    id="edad"
+                    name="edad"
+                    type="text"
+                    inputmode="numeric"
+                    autocomplete="off"
+                    enterkeyhint="send"
+                    maxlength="3"
+                    aria-describedby="fallo-edad"
+                  />
+                  <p class="fallo" id="fallo-edad" aria-live="polite"></p>
+                </div>
+              </div>
+            </details>
+
+            <div class="trampa" aria-hidden="true">
+              <label for="web">No rellenes este campo</label>
+              <input id="web" name="web" type="text" tabindex="-1" autocomplete="off" />
+            </div>
+          </div>
+
+          <div class="barra">
+            <p class="estado" id="estado" role="status"></p>
+            <button class="boton" id="enviar" type="submit">
+              <span class="giro" id="giro" hidden></span>
+              <span id="rotulo">Quiero empezar</span>
+            </button>
+            <p class="legal">
+              Usamos tus datos solo para contactarte por lo que nos pides.
+              <a href="https://alphayomegatraining.com/privacidad/" target="_blank" rel="noopener"
+                >Política de privacidad</a
+              >
+            </p>
+            <noscript>
+              <p class="legal">
+                Este formulario necesita JavaScript. También puedes escribirnos por
+                <a href="https://instagram.com/alphayomega_.training">Instagram</a>.
+              </p>
+            </noscript>
+          </div>
+        </form>
+      </div>
+
+      <section class="hecho" id="hecho" aria-labelledby="gracias" hidden>
+        <svg class="sello" viewBox="0 0 1018 1018" aria-hidden="true">
+          <circle class="aro fino" cx="509" cy="509" r="424" />
+          <circle class="aro fino" cx="509" cy="509" r="398" />
+          <circle
+            class="aro traza"
+            cx="509"
+            cy="509"
+            r="468"
+            pathLength="1"
+            transform="rotate(-78 509 509)"
+          />
+          <circle class="luz" cx="509" cy="509" r="468" pathLength="1" />
+          <g transform="translate(256 52) scale(.5)">
+            <path
+              class="linea traza omega"
+              pathLength="1"
+              d="M49 1144 80 1189H250L296 1106A394.5 330 0 1 1 714 1106L760 1189H930L961 1144"
+            />
+            <path class="linea traza pata" pathLength="1" d="M546 757 678 1025" />
+            <path
+              class="rayo"
+              d="M698 21 433 605H634L323 1124 518 1127 110 1743 395 1217H206L479 658 334 657Z"
+            />
+          </g>
+        </svg>
+        <h1 class="titular sube" id="gracias" tabindex="-1">
+          Listo, <span class="oro" id="quien"></span>
+        </h1>
+        <p class="entradilla sube">
+          Te escribimos por WhatsApp al <strong id="numero"></strong> para hablar de lo que buscas:
+        </p>
+        <ul class="pedido sube" id="pedido"></ul>
+        <a class="perfil sube" href="https://instagram.com/alphayomega_.training" rel="noopener">
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <rect x="3" y="3" width="18" height="18" rx="5" />
+            <circle cx="12" cy="12" r="4.2" />
+            <path d="M17.2 6.8h.01" stroke-width="2.6" stroke-linecap="round" />
+          </svg>
+          Míranos en Instagram
+        </a>
+      </section>
+    </main>
+
+    <script>
+      ;(function () {
+        "use strict"
+
+        const API = document.documentElement.dataset.api
+        const LIMITE_MS = 90000
+        const PRIMER_INTENTO_MS = 60000
+
+        const $ = (id) => document.getElementById(id)
+        const formulario = $("formulario")
+        const nombre = $("nombre")
+        const telefono = $("telefono")
+        const edad = $("edad")
+        const parametros = new URLSearchParams(location.search)
+
+        // El servidor puede estar dormido: que empiece a despertar mientras se rellena.
+        fetch(API + "/salud", { credentials: "omit", cache: "no-store" }).catch(() => {})
+
+        // --- Intereses que pide el enlace
+
+        const casillas = [...$("intereses").querySelectorAll("input")]
+        const pedidos = (parametros.get("para") || "").toLowerCase().split(/[\s,]+/)
+        if (casillas.some((casilla) => pedidos.includes(casilla.value)))
+          casillas.forEach((casilla) => (casilla.checked = pedidos.includes(casilla.value)))
+
+        /** Como EtiquetaCampanaSchema: lo que no vale se omite para no perder el envío. */
+        function etiqueta(...nombres) {
+          for (const clave of nombres) {
+            const valor = (parametros.get(clave) || "").trim()
+            if (valor.length <= 60 && /^[\p{L}\p{N}_.\- ]+$/u.test(valor)) return valor
+          }
+        }
+
+        // --- Teléfono
+
+        /** Copia literal de normalizarTelefono, en packages/shared/src/leads.ts. */
+        function normalizarTelefono(texto) {
+          const limpio = texto.replace(/[\s().\-/]/g, "")
+          const internacional = limpio.replace(/^00/, "+")
+          if (/^\+[1-9]\d{7,14}$/.test(internacional)) {
+            const espanol = /^\+34(\d*)$/.exec(internacional)
+            return espanol && !/^[6-9]\d{8}$/.test(espanol[1]) ? null : internacional
+          }
+          if (/^[6-9]\d{8}$/.test(limpio)) return "+34" + limpio
+          if (/^34[6-9]\d{8}$/.test(limpio)) return "+" + limpio
+          return null
+        }
+
+        /** Agrupa de tres en tres los números españoles; los demás se quedan como se escriben. */
+        function formatear(texto) {
+          const partes = /^(\+34|0034|34)?([6-9]\d*)$/.exec(texto.replace(/[\s().\-/]/g, ""))
+          if (!partes) return texto
+          const grupos = partes[2].match(/\d{1,3}/g).join(" ")
+          return partes[1] ? partes[1] + " " + grupos : grupos
+        }
+
+        telefono.addEventListener("input", (evento) => {
+          const nuevo = formatear(telefono.value)
+          if (evento.isComposing || nuevo === telefono.value) return
+          // El cursor se queda tras la misma cifra aunque cambien los espacios.
+          let cifras = telefono.value.slice(0, telefono.selectionStart).replace(/\s/g, "").length
+          let cursor = 0
+          while (cifras > 0) if (nuevo[cursor++] !== " ") cifras--
+          telefono.value = nuevo
+          telefono.setSelectionRange(cursor, cursor)
+        })
+
+        // --- Comprobaciones, las mismas que hará el servidor
+
+        const comprobar = {
+          intereses: () =>
+            casillas.some((casilla) => casilla.checked) ? "" : "Marca al menos una opción.",
+          nombre: () => {
+            const valor = nombre.value.trim()
+            if (valor.length < 2) return "Escribe tu nombre."
+            return /[<>]/.test(valor) ? "Escribe el nombre sin los signos < y >." : ""
+          },
+          telefono: () => {
+            if (telefono.value.trim() === "") return "Escribe tu número para poder contestarte."
+            if (normalizarTelefono(telefono.value)) return ""
+            return /^\s*(\+|00)(?!\s*34)/.test(telefono.value)
+              ? "Revisa el número y el prefijo del país."
+              : "Revisa el número: deben ser 9 cifras. Si es de otro país, empieza por + y su prefijo."
+          },
+          edad: () => {
+            const valor = edad.value.trim()
+            if (valor === "") return ""
+            return /^\d{2}$/.test(valor) && Number(valor) >= 14
+              ? ""
+              : "Pon una edad entre 14 y 99, o déjalo en blanco."
+          },
+        }
+
+        function mostrarFallo(campo) {
+          const texto = comprobar[campo]()
+          const aviso = $("fallo-" + campo)
+          if (aviso.textContent !== texto) aviso.textContent = texto
+          if (campo !== "intereses") $(campo).setAttribute("aria-invalid", String(texto !== ""))
+          return texto !== ""
+        }
+
+        for (const campo of [nombre, telefono, edad]) {
+          // Al salir solo se avisa de lo escrito mal; lo vacío, al enviar.
+          campo.addEventListener("blur", () => {
+            if (campo.value.trim() !== "") mostrarFallo(campo.id)
+          })
+          campo.addEventListener("input", () => {
+            if (campo.getAttribute("aria-invalid") === "true") mostrarFallo(campo.id)
+          })
+        }
+        $("intereses").addEventListener("change", () => mostrarFallo("intereses"))
+
+        nombre.addEventListener("keydown", (evento) => {
+          if (evento.key !== "Enter" || evento.isComposing) return
+          evento.preventDefault()
+          telefono.focus()
+        })
+
+        // Tocar otra vez el nivel elegido lo quita: es opcional.
+        let nivel = null
+        $("niveles").addEventListener("click", (evento) => {
+          if (evento.target.type !== "radio") return
+          if (evento.target === nivel) evento.target.checked = false
+          nivel = evento.target.checked ? evento.target : null
+        })
+
+        // --- Envío
+
+        let enviando = false
+        let operacion = null
+        let anterior = null
+
+        function identificador() {
+          if (crypto.randomUUID) return crypto.randomUUID()
+          const b = crypto.getRandomValues(new Uint8Array(16))
+          b[6] = (b[6] & 15) | 64
+          b[8] = (b[8] & 63) | 128
+          const h = [...b].map((n) => n.toString(16).padStart(2, "0")).join("")
+          return h.replace(/^(.{8})(.{4})(.{4})(.{4})/, "$1-$2-$3-$4-")
+        }
+
+        function reunir() {
+          const datos = {
+            nombre: nombre.value.trim(),
+            telefono: normalizarTelefono(telefono.value),
+            intereses: casillas
+              .filter((casilla) => casilla.checked)
+              .map((casilla) => casilla.value),
+          }
+          const opcionales = {
+            nivel: nivel && nivel.value,
+            edad: Number(edad.value.trim()),
+            origen: etiqueta("utm_source"),
+            campana: etiqueta("utm_campaign", "utm_content"),
+            web: $("web").value.slice(0, 200),
+          }
+          for (const clave in opcionales) if (opcionales[clave]) datos[clave] = opcionales[clave]
+          return datos
+        }
+
+        function decir(texto, mal) {
+          $("estado").textContent = texto
+          $("estado").classList.toggle("mal", Boolean(mal))
+        }
+
+        function ocupado(si, rotulo) {
+          enviando = si
+          formulario.setAttribute("aria-busy", String(si))
+          $("campos").inert = si
+          $("enviar").setAttribute("aria-disabled", String(si))
+          $("giro").hidden = !si
+          $("rotulo").textContent = rotulo
+        }
+
+        const pausa = (ms) => new Promise((sigue) => setTimeout(sigue, ms))
+
+        /** Devuelve la respuesta, o null si no llega: sin red, servidor arrancando o sin contestar. */
+        async function pedir(ruta, opciones, plazo) {
+          const corte = new AbortController()
+          const reloj = setTimeout(() => corte.abort(), plazo)
+          try {
+            const respuesta = await fetch(API + ruta, {
+              ...opciones,
+              credentials: "omit",
+              cache: "no-store",
+              signal: corte.signal,
+            })
+            if (respuesta.status >= 500 || respuesta.status === 408) return null
+            const contenido = await respuesta.json().catch(() => null)
+            return { ok: respuesta.ok, codigo: respuesta.status, contenido }
+          } catch {
+            return null
+          } finally {
+            clearTimeout(reloj)
+          }
+        }
+
+        /**
+         * Un envío y, si no llega, un único reintento con el mismo identificador cuando el servidor
+         * ya contesta. Entre los dos se pregunta a /salud, que no gasta el cupo de envíos.
+         */
+        async function enviar(cuerpo) {
+          const limite = Date.now() + LIMITE_MS
+          const opciones = {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: cuerpo,
+          }
+          const primera = await pedir("/leads", opciones, PRIMER_INTENTO_MS)
+          if (primera) return primera
+          while (navigator.onLine !== false && Date.now() < limite) {
+            await pausa(2000)
+            if (await pedir("/salud", {}, limite - Date.now()))
+              return pedir("/leads", opciones, Math.max(limite - Date.now(), 10000))
+          }
+          return null
+        }
+
+        formulario.addEventListener("submit", async (evento) => {
+          evento.preventDefault()
+          if (enviando) return
+
+          const conFallo = ["intereses", "nombre", "telefono", "edad"].filter(mostrarFallo)
+          if (conFallo.length > 0) {
+            decir("")
+            if (conFallo.includes("edad")) $("mas").open = true
+            const primero = conFallo[0] === "intereses" ? casillas[0] : $(conFallo[0])
+            primero.focus()
+            return
+          }
+
+          // Reintentar lo mismo repite el identificador y no duplica; corregir algo es otro envío.
+          const datos = reunir()
+          const contenido = JSON.stringify(datos)
+          if (contenido !== anterior) operacion = identificador()
+          anterior = contenido
+
+          decir("")
+          ocupado(true, "Enviando…")
+          $("enviar").focus({ preventScroll: true })
+          const avisos = [
+            setTimeout(() => decir("Un momento, estamos conectando…"), 4000),
+            setTimeout(
+              () =>
+                decir("Está tardando más de lo normal. No cierres la página, seguimos en ello."),
+              18000,
+            ),
+          ]
+          const respuesta = await enviar(JSON.stringify({ operacionId: operacion, ...datos }))
+          avisos.forEach(clearTimeout)
+
+          if (respuesta && respuesta.ok) return confirmar(datos)
+
+          ocupado(false, "Volver a intentarlo")
+          const mensaje = respuesta && respuesta.contenido && respuesta.contenido.mensaje
+          if (respuesta && respuesta.codigo === 429)
+            decir(
+              typeof mensaje === "string"
+                ? mensaje
+                : "Hemos recibido muchos envíos seguidos. Espera un poco y vuelve a probar.",
+              true,
+            )
+          else if (respuesta)
+            decir("No hemos podido enviarlo. Revisa tus datos y vuelve a probar.", true)
+          else if (navigator.onLine === false)
+            decir("No tienes conexión. Tus datos siguen aquí: prueba cuando vuelva.", true)
+          else decir("No hemos podido conectar. Tus datos siguen aquí: vuelve a intentarlo.", true)
+        })
+
+        function confirmar(datos) {
+          $("quien").textContent = datos.nombre.split(/\s+/)[0]
+          $("numero").textContent = formatear(telefono.value.trim())
+          for (const casilla of casillas.filter((una) => una.checked)) {
+            const punto = document.createElement("li")
+            punto.textContent = casilla.closest("label").textContent.trim()
+            $("pedido").append(punto)
+          }
+          $("solicitud").hidden = true
+          $("hecho").hidden = false
+          document.title = "Recibido · Alpha & Omega Training"
+          scrollTo(0, 0)
+          $("gracias").focus({ preventScroll: true })
+        }
+      })()
+    </script>
+  </body>
+</html>

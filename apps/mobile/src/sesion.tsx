@@ -14,6 +14,7 @@ import { Modal } from "./componentes/modal"
 import type { Credenciales, Sesion, UsuarioPublico } from "@alpha-omega/shared"
 import { borrarTokenRefresco, guardarTokenRefresco, leerTokenRefresco } from "./lib/almacen-seguro"
 import {
+  despertarApi,
   ErrorDeRed,
   ErrorDeSesion,
   cerrarSesionEnServidor,
@@ -341,6 +342,23 @@ export function ProveedorDeSesion({ children }: { children: ReactNode }): React.
     if (actual.current.fase === "fuera") actualizar({ fase: "comprobando" })
     setIntento((n) => n + 1)
   }, [actualizar])
+  // Si el servidor estaba en reposo, la app entra sola en cuanto contesta. Una vez por corte:
+  // si vuelve a fallar no es el arranque, y decide la persona.
+  const reconexionProbada = useRef(false)
+  const esperando = sinConexion && (estado.fase === "fuera" || estado.fase === "local")
+  useEffect(() => {
+    if (!sinConexion) reconexionProbada.current = false
+    if (!esperando || reconexionProbada.current) return
+    let vigente = true
+    void despertarApi().then((responde) => {
+      if (!vigente || !responde) return
+      reconexionProbada.current = true
+      reintentar()
+    })
+    return () => {
+      vigente = false
+    }
+  }, [sinConexion, esperando, reintentar])
   const generacion = epoca.current
   const pedir = useMemo(() => {
     const comprobar = (): void => {
