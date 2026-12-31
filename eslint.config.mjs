@@ -14,6 +14,7 @@ export default tseslint.config(
       "muneco-david/**",
       // Generador de vídeos (WebGL) y material de marca: tampoco son código de la app.
       "tools/animaciones-3d/**",
+      "video-tutorial/**",
       "marca/**",
       ".tmp/**",
     ],

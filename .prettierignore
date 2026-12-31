@@ -27,6 +27,7 @@ tour-videos/
 # Generadores de vídeo y material de marca, con su propio formato.
 tools/animaciones-3d/
 tools/entrenador-hd/
+video-tutorial/
 marca/
 
 # Cliente de Prisma y migraciones. El SQL lo escribe la herramienta, o lo

@@ -1,0 +1,7 @@
+node_modules/
+.cache/
+public/capturas/
+public/voz/
+public/sonido/
+salida/
+pruebas/

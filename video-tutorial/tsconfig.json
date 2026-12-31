@@ -1,0 +1,28 @@
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "module": "ESNext",
+    "moduleResolution": "bundler",
+    "jsx": "react-jsx",
+    "strict": true,
+    "noEmit": true,
+    "allowJs": true,
+    "checkJs": false,
+    "skipLibCheck": true,
+    "esModuleInterop": true,
+    "resolveJsonModule": true,
+    "noUncheckedIndexedAccess": true,
+    "lib": [
+      "ES2023"
+    ],
+    "types": [
+      "node",
+      "web"
+    ],
+    "allowImportingTsExtensions": true
+  },
+  "include": [
+    "src",
+    "guion.mjs"
+  ]
+}

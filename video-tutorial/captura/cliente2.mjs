@@ -1,0 +1,31 @@
+// Resto de tomas del cliente, con la sesión de hoy ya enviada (BASE=alpha_omega_video_base2).
+import { navegador, abrir, toma, espera, mira, botones, tocar, ir, busca } from "./motor.mjs"
+const nav = await navegador()
+try {
+  const p = await abrir(nav, { email: "cliente@demo.alphaomega.test" })
+  await espera(2500)
+  let t = await toma(p, "c-plan")
+  await t.corre(100); await t.pulsa("Plan", { exacto: true }); await t.corre(900, 30); t.marca("semana")
+  await t.pulsa("Rutina", { exacto: true }); await t.corre(1200, 30); t.marca("rutina"); await t.fin()
+  t = await toma(p, "c-comidas")
+  await t.corre(100); await t.pulsa("Nutrición", { exacto: true }); await t.corre(900, 40); t.marca("lista"); await t.caja("comidas", "Comidas", { exacto: true })
+  await t.pulsa("Comida hecha: Merienda"); await t.corre(1600, 20); await t.fin()
+  await espera(5500)
+  t = await toma(p, "c-compra")
+  await t.corre(100); await t.pulsa("Lista de la compra"); await t.corre(900, 30)
+  await t.pulsa("Yogur con avena y frutos rojos"); await t.corre(400); await t.pulsa("Pechuga de pollo"); await t.corre(500); await t.fin()
+  for (const x of ["Arroz (en crudo)", "Brócoli", "Fruta y nueces", "Salmón", "Espinacas salteadas", "Aceite de oliva"]) { await tocar(p, x, { exacto: true }).catch((e) => console.log(e.message)); await espera(250) }
+  await espera(500); await mira(p, "compra-elegida"); console.log(await botones(p))
+  t = await toma(p, "c-lista")
+  await t.corre(100); await t.pulsa("Ver lista"); await t.corre(1500, 40); await t.fin()
+  await mira(p, "compra-lista"); console.log((await botones(p)).slice(-12))
+  await ir(p, "/")
+  t = await toma(p, "c-progreso")
+  await t.corre(100); await t.pulsa("Progreso", { exacto: true }); await t.corre(1100, 40); t.marca("fotos"); await t.caja("fotos", "Tus fotos")
+  await t.baja(330, 900); await t.corre(300); t.marca("peso"); await t.baja(420, 1000); await t.corre(300); t.marca("medidas"); await t.fin()
+  await ir(p, "/")
+  t = await toma(p, "c-avisos")
+  await t.corre(100); await t.pulsa("Notificaciones"); await t.corre(900, 40); t.marca("lista"); await t.caja("aviso", "Entrenador comentó Torso")
+  await t.pulsa("Entrenador comentó Torso"); await t.corre(1000, 60); t.marca("abierto"); await t.baja(3000, 1500); await t.corre(500); t.marca("comentario"); await t.fin()
+  await mira(p, "aviso-abierto"); console.log((await p.evaluate(() => document.body.innerText)).replace(/\n+/g, " | ").slice(0, 2500))
+} finally { await nav.close() }
