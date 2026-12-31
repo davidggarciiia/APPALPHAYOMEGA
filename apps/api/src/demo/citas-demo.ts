@@ -13,6 +13,8 @@ const HUECOS: { diaSemana: number; hora: string; cliente?: ClaveActiva }[] = [
   { diaSemana: 4, hora: "10:00", cliente: "carmen" },
   { diaSemana: 4, hora: "19:00" },
   { diaSemana: 5, hora: "09:00" },
+  { diaSemana: 6, hora: "10:00", cliente: "sara" },
+  { diaSemana: 6, hora: "11:00" },
 ]
 const BONOS: Partial<Record<ClaveActiva, number>> = { lucia: 5, marcos: 8, carmen: 10, sara: 4 }
 
