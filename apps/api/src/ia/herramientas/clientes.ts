@@ -111,7 +111,7 @@ function motivosDe(c: DelResumen, semana: string, hoy: string) {
       ? "Molestia abierta, que no se enseña sin su consentimiento de datos de salud"
       : `Molestia abierta: ${ETIQUETA_DE_ZONA[m.zona]}, ${m.intensidad}/10 (${NIVEL_DE_MOLESTIA[m.nivel]})`,
   )
-  if (actual && c.sesionesPrevistas === 0 && c.sesionesEnviadas === 0)
+  if (actual && c.sesionesPrevistas === 0 && c.sesionesEnviadas === 0 && !c.planHasta)
     urgentes.push("No tiene entrenos esta semana")
   for (const e of c.ejercicios.filter((e) => e.estado === "Baja"))
     urgentes.push(`Baja en ${e.nombre}`)

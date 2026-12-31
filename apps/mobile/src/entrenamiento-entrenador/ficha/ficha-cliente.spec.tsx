@@ -653,6 +653,17 @@ it("consulta siguiente plan solo al final y prepara si no existe", async () => {
   expect(datos.editarPlan).toHaveBeenCalledTimes(1)
   expect(datos.api.plan).toHaveBeenLastCalledWith(clienteId, "2026-11-02", expect.any(AbortSignal))
 })
+it("si el plan empieza la semana que viene, lo dice en vez de pedir otro", async () => {
+  const datos = fuentes()
+  datos.api.plan
+    .mockResolvedValueOnce({ plan: null })
+    .mockResolvedValueOnce({ plan: { ...plan, nombre: "Fuerza", semanaInicial: "2026-11-02" } })
+  await render(vista(datos))
+  expect(screen.getByText(/^Fuerza · empieza el lunes 2 /)).toBeOnTheScreen()
+  expect(screen.queryByText("Sin plan esta semana")).toBeNull()
+  expect(screen.queryByRole("button", { name: /^Crear plan/ })).toBeNull()
+  expect(datos.api.plan).toHaveBeenLastCalledWith(clienteId, "2026-11-02", expect.any(AbortSignal))
+})
 it("conserva el fallo de fuentes lentas hasta recuperarlas, sin marcar la copia como nueva", async () => {
   const datos = fuentes()
   datos.nutricion.vigente.mockRejectedValueOnce(new Error("sin dieta disponible"))

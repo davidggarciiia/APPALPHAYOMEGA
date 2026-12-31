@@ -99,11 +99,15 @@ it("separa a quien se queda sin plan el lunes, sin urgencia hasta el miércoles"
     // Un servidor anterior no lo dice.
     ficha("sinDato"),
     ficha("sinPlan", { sesionesPrevistas: 0, sesionesEnviadas: 0, planHasta: null }),
+    // Su plan empieza la semana que viene: ya no hay que crearlo.
+    ficha("preparado", { sesionesPrevistas: 0, sesionesEnviadas: 0, planHasta: "2026-11-20" }),
   ]
   const ids = (filas: { cliente: Cliente }[]) => filas.map((f) => f.cliente.clienteId)
   const alPrincipio = actividadSemanal(lista, semana, semana).grupos
   expect(ids(alPrincipio.acaban)).toEqual(["domingo"])
   expect(ids(alPrincipio.avisos)).toEqual(["sinPlan"])
+  expect(ids(alPrincipio.plan)).toEqual(["sinPlan"])
+  expect(ids(alPrincipio.todos.filter((f) => f.planPreparado))).toEqual(["preparado"])
   expect(ids(actividadSemanal(lista, semana, jueves).grupos.avisos)).toContain("domingo")
   expect(actividadSemanal(lista, "2026-10-19", jueves).grupos.acaban).toEqual([])
 })

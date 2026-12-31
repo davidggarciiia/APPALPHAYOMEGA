@@ -37,6 +37,7 @@ export type DatosFicha = {
   ficha: FichaDeUsuario
   /** Sin comprobar, sin plan o con el plan conocido, respectivamente. */
   plan: undefined | null | PlanVigente
+  /** El de la semana que viene; solo se consulta si no hay plan o si acaba esta semana. */
   siguiente: PlanVigente | null | undefined
   semana: ListadoSesiones | null
   resultados: ListadoResultados["resultados"]
@@ -242,8 +243,9 @@ export function useDatosFicha(
           let falloSiguiente: unknown
           if (
             plan.status === "fulfilled" &&
-            plan.value?.plan &&
-            semanaDelBloque(plan.value.plan, lunes) === plan.value.plan.semanas
+            plan.value &&
+            (!plan.value.plan ||
+              semanaDelBloque(plan.value.plan, lunes) === plan.value.plan.semanas)
           ) {
             try {
               siguiente = (await api.plan(clienteId, sumarDias(lunes, 7), signal)).plan

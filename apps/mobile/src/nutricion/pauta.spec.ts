@@ -89,7 +89,12 @@ it("una publicación parcial no completa sus huecos con medidas antiguas", () =>
     ],
   }
   expect(textosIniciales(null, medidas, parcial).textos).toEqual(
-    expect.objectContaining({ peso: "82,5", altura: "", grasa: "", edad: "30" }),
+    expect.objectContaining({
+      peso: "82,5",
+      altura: "",
+      grasa: "",
+      edad: String(new Date().getFullYear() - 1996),
+    }),
   )
 })
 

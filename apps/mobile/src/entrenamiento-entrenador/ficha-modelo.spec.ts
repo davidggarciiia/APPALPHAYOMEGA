@@ -114,11 +114,11 @@ describe("tabla de la sesión", () => {
   })
 
   it("resumen: duración, RPE y series de trabajo", () => {
-    expect(resumenDeResultado(resultado())).toBe("1 h 38 min · RPE 7 · 7 de 7 series")
+    expect(resumenDeResultado(resultado())).toBe("1 h 38 min · RPE 7 · 7 de 7 series principales")
     expect(hechoLegible([])).toBe("Quitada")
     // Enviada días después de empezar: la duración no es real y no se enseña.
     expect(resumenDeResultado(resultado({ inicio: "2026-09-21T17:30:00.000Z" }))).toBe(
-      "RPE 7 · 7 de 7 series",
+      "RPE 7 · 7 de 7 series principales",
     )
   })
 
@@ -128,7 +128,7 @@ describe("tabla de la sesión", () => {
     [null, 0, "0 min"],
   ])("prioriza la duración activa aunque inicio sea %s", (inicio, segundos, esperado) => {
     expect(resumenDeResultado(resultado({ inicio, tiempoActivoSegundos: segundos }))).toBe(
-      `${esperado} · RPE 7 · 7 de 7 series`,
+      `${esperado} · RPE 7 · 7 de 7 series principales`,
     )
   })
 })

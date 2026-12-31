@@ -135,6 +135,7 @@ function FichaActual(props: Propiedades): React.JSX.Element {
   const nombre = [datos.ficha.nombre, datos.ficha.apellidos].filter(Boolean).join(" ")
   const plan = datos.plan
   const semana = plan ? semanaDelBloque(plan, lunes) : null
+  const preparado = plan === null ? datos.siguiente : null
   const abiertas = datos.molestias
     .filter((m) => m.estado === "abierta")
     .sort((a, b) => b.intensidad - a.intensidad)
@@ -148,7 +149,11 @@ function FichaActual(props: Propiedades): React.JSX.Element {
     .filter(Boolean)
     .join(" · ")
   const nueva =
-    plan === null && datos.totalValoraciones === 0 && !datos.resultados.length && !abiertas.length
+    plan === null &&
+    !preparado &&
+    datos.totalValoraciones === 0 &&
+    !datos.resultados.length &&
+    !abiertas.length
   const abrirValoracion = () =>
     abrirDetalle({
       pathname: "/entrenador/cliente/[id]/valoraciones",
@@ -193,7 +198,7 @@ function FichaActual(props: Propiedades): React.JSX.Element {
         onPress: editarPlan,
         variante: "aviso",
       })
-    if (plan === null && datos.resultados.length)
+    if (plan === null && !preparado && datos.resultados.length)
       acciones.push({
         titulo: "Sin plan esta semana",
         detalle: "Crea el siguiente bloque",
@@ -356,9 +361,11 @@ function FichaActual(props: Propiedades): React.JSX.Element {
                 ? `${plan.nombre} · semana ${semana} de ${plan.semanas}`
                 : plan === undefined
                   ? "Plan sin comprobar"
-                  : nueva
-                    ? "Sin plan todavía"
-                    : "Sin plan esta semana"}
+                  : preparado
+                    ? `${preparado.nombre} · empieza el lunes ${fechaCorta(preparado.semanaInicial)}`
+                    : nueva
+                      ? "Sin plan todavía"
+                      : "Sin plan esta semana"}
             </Text>
           </View>
           {plan && (

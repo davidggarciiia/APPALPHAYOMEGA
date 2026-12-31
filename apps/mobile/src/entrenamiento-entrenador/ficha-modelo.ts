@@ -148,6 +148,12 @@ export function textoDeResumen(
       : resultado.inicio
         ? Date.parse(resultado.enviadoEn) - Date.parse(resultado.inicio)
         : Number.NaN
+  // El cliente cuenta todas; aquí se dice cuáles son para que no parezca que faltan.
+  const parte = resultado.prescripcion.ejercicios.some(
+    (e) => (e.seccion ?? "principal") !== "principal",
+  )
+    ? " principales"
+    : ""
   return [
     dura >= 0 && dura <= DURACION_MAXIMA_MS
       ? duracionLegible(
@@ -156,7 +162,7 @@ export function textoDeResumen(
         )
       : null,
     resultado.cierre ? `RPE ${resultado.cierre.esfuerzo}` : null,
-    total > 0 ? `${hechas} de ${total} series` : null,
+    total > 0 ? `${hechas} de ${total} series${parte}` : null,
   ]
     .filter(Boolean)
     .join(" · ")

@@ -355,6 +355,24 @@ it("ofrece crear el plan de quien no tiene sesiones esta semana y conserva activ
   expect(pedir).toHaveBeenCalledTimes(1)
 })
 
+it("con el plan ya preparado para más adelante no pide crear otro", async () => {
+  pedir.mockResolvedValue(
+    resumen([
+      {
+        ...cliente,
+        sesionesPrevistas: 0,
+        sesionesEnviadas: 0,
+        ejercicios: [],
+        planHasta: "2026-11-20",
+      },
+    ]),
+  )
+  await render(vista())
+  expect(await screen.findByText(/^Plan preparado · esta semana no entrena/)).toBeOnTheScreen()
+  expect(screen.queryByText("Sin plan esta semana")).toBeNull()
+  expect(screen.queryByRole("button", { name: /Crear plan/ })).toBeNull()
+})
+
 it("solo marca sin plan la semana en curso: una anterior sin sesiones no es un hueco", async () => {
   const sinSesiones = { ...cliente, sesionesPrevistas: 0, sesionesEnviadas: 0, ejercicios: [] }
   pedir.mockResolvedValue(resumen([sinSesiones]))

@@ -70,7 +70,7 @@ export const TarjetaCliente = memo(function TarjetaCliente({
 }): React.JSX.Element {
   const { tema } = useTema()
   const s = useEstilos()
-  const { cliente, nombre, sinPlan, sinEnvios, planAcaba, atencion, descenso } = fila
+  const { cliente, nombre, sinPlan, planPreparado, sinEnvios, planAcaba, atencion, descenso } = fila
   const id = cliente.clienteId
   const sesiones = adherencia(cliente)
   const hayMarcas = cliente.ejercicios.some((ejercicio) => ejercicio.mejorSerie !== null)
@@ -89,9 +89,11 @@ export const TarjetaCliente = memo(function TarjetaCliente({
   const sinMarcas = [
     sinPlan
       ? "Sin plan esta semana"
-      : cliente.sesionesEnviadas === 0
-        ? "Sin envíos esta semana"
-        : "Sin marcas esta semana",
+      : planPreparado
+        ? "Plan preparado · esta semana no entrena"
+        : cliente.sesionesEnviadas === 0
+          ? "Sin envíos esta semana"
+          : "Sin marcas esta semana",
     cliente.ultimaFechaEnviada
       ? `último: ${fechaLegible(cliente.ultimaFechaEnviada).replace(",", "")}`
       : null,
@@ -103,7 +105,7 @@ export const TarjetaCliente = memo(function TarjetaCliente({
   )
   const verSemana = sinEnvios && actual
   const detalle = [
-    sinPlan ? null : sesiones,
+    sinPlan || planPreparado ? null : sesiones,
     planAcaba ? "El plan acaba esta semana" : null,
     compacta && descenso ? `Descenso en ${descenso.nombre}` : null,
     !hayMarcas ? sinMarcas : null,

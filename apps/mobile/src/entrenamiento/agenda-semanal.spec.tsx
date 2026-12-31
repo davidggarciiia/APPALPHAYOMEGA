@@ -177,9 +177,10 @@ it("al tocar un día libre del mes dice que no hay sesión", async () => {
     />,
   )
   await fireEvent.press(screen.getByRole("button", { name: "Ver mes" }))
-  const fecha = `${hoy.slice(0, 7)}-01`
+  // Un día que no sea hoy: el de hoy se anuncia de otra forma.
+  const fecha = `${hoy.slice(0, 7)}-${hoy.endsWith("-01") ? "02" : "01"}`
   await fireEvent.press(
-    await screen.findByRole("button", { name: `${fechaLegible(fecha)}: descanso` }),
+    (await screen.findAllByRole("button", { name: `${fechaLegible(fecha)}: descanso` })).at(-1)!,
   )
   expect(screen.getByText(`Sin sesión el ${fechaLegible(fecha)}`)).toBeOnTheScreen()
 })

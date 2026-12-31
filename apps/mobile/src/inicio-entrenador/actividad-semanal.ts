@@ -28,7 +28,10 @@ export function actividadSemanal(
     enviadas += cliente.sesionesEnviadas
     const nombre = nombreCliente(cliente)
     // En otra semana puede que todavía no fuera cliente.
-    const sinPlan = actual && cliente.sesionesPrevistas === 0 && cliente.sesionesEnviadas === 0
+    const semanaVacia = actual && cliente.sesionesPrevistas === 0 && cliente.sesionesEnviadas === 0
+    // Sin entrenos esta semana, pero con otros más adelante: ya tiene el plan hecho.
+    const planPreparado = semanaVacia && !!cliente.planHasta
+    const sinPlan = semanaVacia && !planPreparado
     const sinEnvios = cliente.sesionesPrevistas > 0 && cliente.sesionesEnviadas === 0
     // Última semana con sesiones: el lunes se quedaría sin plan.
     const planAcaba =
@@ -44,6 +47,7 @@ export function actividadSemanal(
       nombre,
       busqueda: normalizar(nombre),
       sinPlan,
+      planPreparado,
       sinEnvios,
       planAcaba,
       conMolestias,
@@ -76,6 +80,7 @@ export type ActividadCliente = {
   nombre: string
   busqueda: string
   sinPlan: boolean
+  planPreparado: boolean
   sinEnvios: boolean
   planAcaba: boolean
   conMolestias: boolean
