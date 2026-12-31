@@ -1,4 +1,4 @@
-import { StyleSheet, Text, View } from "react-native"
+import { StyleSheet, Text, useWindowDimensions, View } from "react-native"
 import { BotonEnlace, BotonPrincipal } from "../componentes/botones"
 import { Cascada } from "../componentes/entradas"
 import { NumeroCuenta } from "../componentes/numero-cuenta"
@@ -39,6 +39,7 @@ export function ConfirmacionSesion({
   ocupado = false,
 }: PropsConfirmacionSesion): React.JSX.Element {
   const estilos = useEstilos()
+  const { width } = useWindowDimensions()
   const enviando = estado === "enviando"
   const celebra = estado === "enviado" && celebrar
   const sesion = [nombre, fecha].filter(Boolean).join(" · ")
@@ -60,7 +61,7 @@ export function ConfirmacionSesion({
           accessibilityRole="header"
           accessibilityLiveRegion={enviando ? "polite" : undefined}
           maxFontSizeMultiplier={topeDeLetra.titular}
-          style={estilos.titulo}
+          style={[estilos.titulo, width < 340 && estilos.tituloEstrecho]}
         >
           {TITULO[estado]}
         </Text>
@@ -110,6 +111,8 @@ const useEstilos = crearEstilos(({ tipo, tema }) =>
     logo: { width: LOGO, height: LOGO, borderRadius: LOGO / 2 },
     reservado: { opacity: 0 },
     titulo: { ...tipo.heroGrande, fontSize: 64, lineHeight: 68 },
+    // A 320 px «ENVIANDO» y «GUARDADO» no caben en una línea; el alto no cambia.
+    tituloEstrecho: { fontSize: 56 },
     sesion: { ...tipo.cuerpo, color: tema.texto },
     resumen: { flexDirection: "row", flexWrap: "wrap", alignItems: "center" },
     resumenTexto: { ...tipo.cuerpo, ...tipo.cifras, color: tema.textoSecundario },

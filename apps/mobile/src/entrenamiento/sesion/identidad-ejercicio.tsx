@@ -1,12 +1,5 @@
 import { memo, useId, useState, type ReactNode } from "react"
-import {
-  Platform,
-  Image,
-  StyleSheet,
-  Text,
-  View,
-  useWindowDimensions,
-} from "react-native"
+import { Platform, Image, StyleSheet, Text, View, useWindowDimensions } from "react-native"
 import Animated, { useAnimatedStyle } from "react-native-reanimated"
 import Svg, { Defs, LinearGradient, Path, Rect, Stop } from "react-native-svg"
 import type { EjercicioPrescrito, GrupoMuscular } from "@alpha-omega/shared"
@@ -227,7 +220,7 @@ export function PortadaEjercicio(props: Props & PropsExtra): React.JSX.Element {
           onPress={verTecnica}
           accessibilityRole="button"
           accessibilityLabel={"Ver técnica — " + actual.nombre}
-          style={[s.tecnica,             (ilustrada || minima) && s.tecnicaSobreMapa]}
+          style={[s.tecnica, (ilustrada || minima) && s.tecnicaSobreMapa]}
         >
           <Icono nombre="reproducir" tamano={24} color="#FFFFFF" />
         </Pulsable>

@@ -35,6 +35,7 @@ export function HoyNutricion({
   hora,
   pasado = false,
   registradas,
+  cargandoRegistro = false,
   dia,
   diaCargado,
   puedeTomar,
@@ -57,6 +58,8 @@ export function HoyNutricion({
   registradas: ComidaRegistrada[] | null
   dia: DiaDeSeguimiento | null
   diaCargado: boolean
+  /** Aún no ha llegado: todavía no se sabe si está disponible. */
+  cargandoRegistro?: boolean
   /** Sin conexión no se apuntan suplementos. */
   puedeTomar: boolean
   /** Con red y registro permitido, la casilla marca la comida como hecha con un toque. */
@@ -73,14 +76,16 @@ export function HoyNutricion({
   const { tema } = useTema()
   const s = useEstilos()
   const [objetivoAbierto, setObjetivoAbierto] = useState(false)
-  const { transicion } = useOrdenAnimado()
+  const orden = useOrdenAnimado()
   const tipo = tipoDelDia(documento, hoy)
   const comidas = tipo?.comidas ?? []
   const soloConsulta = documento.registroComidas === false
   const porComida = new Map((soloConsulta ? [] : (registradas ?? [])).map((r) => [r.comidaId, r]))
   const hechas = new Set(comidas.filter((c) => porComida.has(c.id)).map((c) => c.id))
   const ahora =
-    pasado || (!soloConsulta && registradas === null) ? null : comidaDeAhora(comidas, hechas, hora)
+    pasado || (!soloConsulta && registradas === null && !cargandoRegistro)
+      ? null
+      : comidaDeAhora(comidas, hechas, hora)
   const ordenadas = ahora
     ? [
         ...comidas.filter((comida) => comida.id === ahora),
@@ -109,7 +114,11 @@ export function HoyNutricion({
               )}
             </View>
             {soloConsulta ? null : registradas === null ? (
-              <Text style={s.tenue}>Registro de comidas no disponible</Text>
+              cargandoRegistro ? (
+                <View style={s.pista} />
+              ) : (
+                <Text style={s.tenue}>Registro de comidas no disponible</Text>
+              )
             ) : (
               <View
                 style={s.pista}
@@ -128,13 +137,13 @@ export function HoyNutricion({
                 const subtitulo = subtituloDeComida(comida, porComida.get(comida.id))
                 return (
                   // Al marcar «Ahora» la siguiente comida sube: se ve el relevo en vez de un salto.
-                  <Animated.View key={comida.id} layout={transicion}>
+                  <Animated.View key={comida.id} layout={orden.transicion}>
                     <Cascada
                       orden={n}
                       style={[s.filaComida, n > 0 && s.separada, esAhora && s.filaAhora]}
                     >
                       {!soloConsulta &&
-                        registradas !== null &&
+                        (registradas !== null || cargandoRegistro) &&
                         (puedeRegistrar && marcarComida ? (
                           <Pulsable
                             style={s.zonaCheck}
@@ -191,7 +200,12 @@ export function HoyNutricion({
                 )
               })}
             </View>
-            {reciente && hechas.has(reciente.id) && marcarComida && (
+            {comidaOcupada !== null ? (
+              // Debajo de la lista, donde saldrá «Deshacer»: encima la haría saltar.
+              <View style={s.reciente} accessibilityLiveRegion="polite">
+                <Text style={s.tenue}>Guardando comida…</Text>
+              </View>
+            ) : reciente && hechas.has(reciente.id) && marcarComida ? (
               <View style={s.reciente} accessibilityLiveRegion="polite">
                 <Text style={s.textoReciente}>Registrada: {reciente.nombre}</Text>
                 <Enlace
@@ -200,7 +214,7 @@ export function HoyNutricion({
                   onPress={() => marcarComida(reciente, false)}
                 />
               </View>
-            )}
+            ) : null}
           </View>
         )}
 
@@ -253,7 +267,9 @@ export function HoyNutricion({
                     <View style={s.textos}>
                       <Text style={s.nombre}>{suplemento.nombre}</Text>
                       {suplemento.dosis && <Text style={s.tenue}>{suplemento.dosis}</Text>}
-                      {!diaCargado && <Text style={s.tenue}>Registro no disponible</Text>}
+                      {!diaCargado && !cargandoRegistro && (
+                        <Text style={s.tenue}>Registro no disponible</Text>
+                      )}
                     </View>
                   </Pulsable>
                 )
@@ -315,6 +331,7 @@ const useEstilos = crearEstilos(({ tipo: tipografia, tema }) =>
       marginLeft: -8,
     },
     reciente: {
+      minHeight: 44,
       flexDirection: "row",
       alignItems: "center",
       justifyContent: "space-between",

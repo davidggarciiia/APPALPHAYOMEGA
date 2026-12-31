@@ -1,12 +1,5 @@
 import { useEffect, useState } from "react"
-import {
-  ActivityIndicator,
-  Platform,
-  ScrollView,
-  StyleSheet,
-  Text,
-  View,
-} from "react-native"
+import { ActivityIndicator, Platform, ScrollView, StyleSheet, Text, View } from "react-native"
 import { Modal } from "../componentes/modal"
 import { SafeAreaView } from "react-native-safe-area-context"
 import type { Ejercicio } from "@alpha-omega/shared"
@@ -94,64 +87,64 @@ export function VerTecnica({
     >
       <SafeAreaView style={estilos.pantalla}>
         <Empuje style={estilos.llena}>
-        <View style={estilos.barra}>
-          <Pulsable
-            style={estilos.atras}
-            accessibilityRole="button"
-            accessibilityLabel="Volver al entrenamiento"
-            onPress={cerrar}
-          >
-            <Icono nombre="atras" color={tema.texto} />
-          </Pulsable>
-          <Text style={estilos.leyenda}>Técnica</Text>
-        </View>
-        <ScrollView contentContainerStyle={estilos.contenido}>
-          <View style={estilos.bloque}>
-            <Text accessibilityRole="header" aria-level={1} style={estilos.titulo}>
-              {carga.fase === "lista" ? carga.ejercicio.nombre : nombre}
-            </Text>
-            {carga.fase === "lista" && carga.ejercicio.figura && grupos !== null && (
-              <Text style={estilos.grupos}>{grupos}</Text>
-            )}
+          <View style={estilos.barra}>
+            <Pulsable
+              style={estilos.atras}
+              accessibilityRole="button"
+              accessibilityLabel="Volver al entrenamiento"
+              onPress={cerrar}
+            >
+              <Icono nombre="atras" color={tema.texto} />
+            </Pulsable>
+            <Text style={estilos.leyenda}>Técnica</Text>
           </View>
-          {carga.fase === "cargando" && (
-            <ActivityIndicator color={tema.acento} accessibilityLabel="Cargando la técnica" />
-          )}
-          {carga.fase === "lista" && (
-            <MedioTecnica key={carga.ejercicio.id} acceso={acceso} ejercicio={carga.ejercicio} />
-          )}
-          {carga.fase === "lista" && carga.ejercicio.figura === null && (
-            <ZonasEjercicio
-              principal={carga.ejercicio.grupoPrincipal}
-              secundarios={carga.ejercicio.gruposSecundarios}
-            />
-          )}
-          {carga.fase === "error" && (
-            <>
-              <Text style={estilos.texto}>
-                No hemos podido abrir la técnica. La primera vez necesitas conexión; después queda
-                guardada en este móvil.
+          <ScrollView contentContainerStyle={estilos.contenido}>
+            <View style={estilos.bloque}>
+              <Text accessibilityRole="header" aria-level={1} style={estilos.titulo}>
+                {carga.fase === "lista" ? carga.ejercicio.nombre : nombre}
               </Text>
-              <BotonSecundario texto="Reintentar" onPress={() => setIntento((n) => n + 1)} />
-            </>
-          )}
-          {carga.fase === "lista" && (
-            <>
-              {carga.copia && (
-                <Text style={estilos.aviso}>
-                  Sin conexión: mostramos la ficha guardada en este móvil.
-                </Text>
+              {carga.fase === "lista" && carga.ejercicio.figura && grupos !== null && (
+                <Text style={estilos.grupos}>{grupos}</Text>
               )}
-              <View style={estilos.bloque}>
-                <Text style={estilos.subtitulo} accessibilityRole="header" aria-level={2}>
-                  Cómo hacerlo
+            </View>
+            {carga.fase === "cargando" && (
+              <ActivityIndicator color={tema.acento} accessibilityLabel="Cargando la técnica" />
+            )}
+            {carga.fase === "lista" && (
+              <MedioTecnica key={carga.ejercicio.id} acceso={acceso} ejercicio={carga.ejercicio} />
+            )}
+            {carga.fase === "lista" && carga.ejercicio.figura === null && (
+              <ZonasEjercicio
+                principal={carga.ejercicio.grupoPrincipal}
+                secundarios={carga.ejercicio.gruposSecundarios}
+              />
+            )}
+            {carga.fase === "error" && (
+              <>
+                <Text style={estilos.texto}>
+                  No hemos podido abrir la técnica. La primera vez necesitas conexión; después queda
+                  guardada en este móvil.
                 </Text>
-                <TecnicaEjercicio ejercicio={carga.ejercicio} mostrarVideo={false} />
-              </View>
-              {!carga.ejercicio.figura && <LicenciaMapa />}
-            </>
-          )}
-        </ScrollView>
+                <BotonSecundario texto="Reintentar" onPress={() => setIntento((n) => n + 1)} />
+              </>
+            )}
+            {carga.fase === "lista" && (
+              <>
+                {carga.copia && (
+                  <Text style={estilos.aviso}>
+                    Sin conexión: mostramos la ficha guardada en este móvil.
+                  </Text>
+                )}
+                <View style={estilos.bloque}>
+                  <Text style={estilos.subtitulo} accessibilityRole="header" aria-level={2}>
+                    Cómo hacerlo
+                  </Text>
+                  <TecnicaEjercicio ejercicio={carga.ejercicio} mostrarVideo={false} />
+                </View>
+                {!carga.ejercicio.figura && <LicenciaMapa />}
+              </>
+            )}
+          </ScrollView>
         </Empuje>
       </SafeAreaView>
     </Modal>

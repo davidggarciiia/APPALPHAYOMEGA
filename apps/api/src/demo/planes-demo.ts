@@ -672,7 +672,7 @@ export function planesDemo(hoy: string): PlanDemo[] {
   return [
     {
       clave: "lucia",
-      nombre: "Recomposición · 16 semanas",
+      nombre: "Recomposición",
       semanasAtras: 12,
       semanas: 16,
       descarga: 7,
@@ -729,7 +729,7 @@ export function planesDemo(hoy: string): PlanDemo[] {
     },
     {
       clave: "marcos",
-      nombre: "Bloque de fuerza · 12 semanas",
+      nombre: "Bloque de fuerza",
       semanasAtras: 7,
       semanas: 12,
       desdeHoy: [-3, 1, -1],
@@ -767,7 +767,7 @@ export function planesDemo(hoy: string): PlanDemo[] {
     },
     {
       clave: "sara",
-      nombre: "Iniciación · 8 semanas",
+      nombre: "Iniciación",
       semanasAtras: 4,
       semanas: 8,
       desdeHoy: yaPasados(hoy),
@@ -794,7 +794,7 @@ export function planesDemo(hoy: string): PlanDemo[] {
     },
     {
       clave: "nerea",
-      nombre: "Vuelta a la rutina · 12 semanas",
+      nombre: "Vuelta a la rutina",
       semanasAtras: 8,
       semanas: 12,
       desdeHoy: yaPasados(hoy),
@@ -818,7 +818,7 @@ export function planesDemo(hoy: string): PlanDemo[] {
     },
     {
       clave: "pablo",
-      nombre: "Fuerza para corredor · 8 semanas",
+      nombre: "Fuerza para corredor",
       semanasAtras: 7,
       semanas: 8,
       desdeHoy: [-3, -1, 2],
@@ -849,7 +849,7 @@ export function planesDemo(hoy: string): PlanDemo[] {
     },
     {
       clave: "carmen",
-      nombre: "Fuerza y equilibrio · 12 semanas",
+      nombre: "Fuerza y equilibrio",
       semanasAtras: 6,
       semanas: 12,
       desdeHoy: [-2, 1],
@@ -876,7 +876,7 @@ export function planesDemo(hoy: string): PlanDemo[] {
     },
     {
       clave: "hugo",
-      nombre: "Preparación para boxeo · 10 semanas",
+      nombre: "Preparación para boxeo",
       semanasAtras: 6,
       semanas: 10,
       desdeHoy: [-2, 0, 2],
@@ -903,7 +903,7 @@ export function planesDemo(hoy: string): PlanDemo[] {
     },
     {
       clave: "elena",
-      nombre: "Readaptación de hombro · 8 semanas",
+      nombre: "Readaptación de hombro",
       semanasAtras: 5,
       semanas: 8,
       desdeHoy: [-2, 1],
@@ -939,7 +939,7 @@ export function planesDemo(hoy: string): PlanDemo[] {
     },
     {
       clave: "ruben",
-      nombre: "Hipertrofia · 10 semanas",
+      nombre: "Hipertrofia",
       semanasAtras: 6,
       semanas: 10,
       desdeHoy: [-1, -3, 1, 2],

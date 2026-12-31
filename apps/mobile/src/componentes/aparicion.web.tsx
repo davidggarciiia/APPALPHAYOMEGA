@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from "react"
+import { useEffect, useState, type ReactNode } from "react"
 import { StyleSheet, View, type StyleProp, type ViewStyle } from "react-native"
 import { DURACION, useMovimientoReducido } from "./movimiento"
 
@@ -13,6 +13,11 @@ export function Aparicion({
   const reducido = useMovimientoReducido()
   const [activa, detener] = useState(!reducido)
   if (reducido && activa) detener(false)
+  // Si se quedara puesta, el navegador la repetiría al volver a mostrar una pantalla oculta.
+  useEffect(() => {
+    const id = setTimeout(() => detener(false), DURACION.normal + 100)
+    return () => clearTimeout(id)
+  }, [])
   return <View style={[style, activa && !reducido && s.entrada]}>{children}</View>
 }
 

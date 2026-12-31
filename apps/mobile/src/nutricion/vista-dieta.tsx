@@ -43,6 +43,12 @@ import { ListaCompra } from "./lista-compra"
 const DIAS = ["Lunes", "Martes", "Miércoles", "Jueves", "Viernes", "Sábado", "Domingo"] as const
 const INICIALES = ["L", "M", "X", "J", "V", "S", "D"] as const
 
+/** «Día de descanso» se repite siete veces en la tira: basta «Descanso». */
+function nombreBreve(nombre: string): string {
+  const breve = nombre.replace(/^d[ií]a (de )?/i, "")
+  return breve.charAt(0).toLocaleUpperCase("es") + breve.slice(1)
+}
+
 function TiraDias({
   documento,
   dia,
@@ -98,7 +104,7 @@ function TiraDias({
           >
             <Text style={[s.inicial, dia === n && s.inicialActiva]}>{inicial}</Text>
             <Text numberOfLines={1} style={s.tipoDia}>
-              {tipo?.nombre ?? "—"}
+              {tipo ? nombreBreve(tipo.nombre) : "—"}
             </Text>
             {dia === n && <View style={s.marcaDia} />}
           </Pressable>
@@ -225,6 +231,7 @@ function VistaDietaDeCuenta({
   const [intento, setIntento] = useState(0)
   const [semana, setSemana] = useState(false)
   const [registradas, setRegistradas] = useState<ComidaRegistrada[] | null>(null)
+  const [comidasLeidas, setComidasLeidas] = useState(false)
   const [comidaOcupada, setComidaOcupada] = useState<string | null>(null)
   const [reciente, setReciente] = useState<Comida | null>(null)
   const comidaGuardando = useRef(false)
@@ -276,6 +283,7 @@ function VistaDietaDeCuenta({
             .comidas(clienteId, desde, hoy)
             .then(({ comidas }) => vigenteComidas() && setRegistradas(comidas))
             .catch(() => vigenteComidas() && setRegistradas(null))
+            .finally(() => actual() && setComidasLeidas(true))
           void seguimiento
             ?.dias(clienteId, desde, hoy)
             .then(({ dias }) => {
@@ -297,6 +305,7 @@ function VistaDietaDeCuenta({
           const copia = await copiaTrasFallo(error, almacen, cuenta, clienteId)
           if (!actual()) return
           setRegistradas(null)
+          setComidasLeidas(true)
           setReciente(null)
           setEstado(
             copia
@@ -464,11 +473,6 @@ function VistaDietaDeCuenta({
               Guardando suplemento…
             </Text>
           )}
-          {comidaOcupada !== null && (
-            <Text style={s.tenue} accessibilityLiveRegion="polite">
-              Guardando comida…
-            </Text>
-          )}
           {!apuntable ? (
             <View style={s.contenido}>
               {tipoVisible ? (
@@ -488,6 +492,7 @@ function VistaDietaDeCuenta({
               registradas={
                 registradas?.filter((r) => r.dietaId === dieta.id && r.fecha === fecha) ?? null
               }
+              cargandoRegistro={!comidasLeidas}
               dia={dia}
               diaCargado={diaCargado}
               puedeTomar={
@@ -556,7 +561,7 @@ const useEstilos = crearEstilos(({ tema, tipo: tipografia }) =>
       borderRadius: 14,
       alignItems: "center",
       justifyContent: "center",
-      paddingHorizontal: 1,
+      paddingHorizontal: 5,
       gap: 4,
     },
     diaActivo: { backgroundColor: tema.acentoSuave },

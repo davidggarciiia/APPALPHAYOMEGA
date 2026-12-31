@@ -12,7 +12,7 @@ import Animated, {
 import { CURVA, DURACION, RAYO, useMovimientoReducido } from "./movimiento"
 
 const ESCALON = 40
-const MAXIMO = 8
+const ULTIMO = 7
 const Tanda = createContext<(() => boolean) | null>(null)
 
 /**
@@ -42,7 +42,7 @@ const TIEMPO: Record<Modo, number> = { cae: 260, crece: DURACION.lento, empuja: 
 const EMPUJE = 32
 
 type Propiedades = {
-  /** Puesto en la tanda. A partir del octavo la pieza ya está en su sitio. */
+  /** Puesto en la tanda. Del octavo en adelante entran a la vez; con `Infinity`, sin moverse. */
   orden?: number
   style?: StyleProp<ViewStyle>
   testID?: string
@@ -77,11 +77,27 @@ function PiezaNativa({
 }
 
 function Pieza({ modo, ...props }: Propiedades & { modo: Modo }): React.JSX.Element {
-  const { orden = 0, style, ...resto } = props
-  const entra = useEntraEnTanda() && orden < MAXIMO
+  const { orden: puesto = 0, style, ...resto } = props
+  const orden = Math.min(puesto, ULTIMO)
+  const enTanda = useEntraEnTanda() && puesto !== Infinity
+  // Lo que no entra es una vista corriente: una lista larga no crea un nodo animado por fila.
+  const [animada] = useState(enTanda)
+  const [asentada, asentar] = useState(false)
+  const entra = enTanda && !asentada
+  // El navegador repite una animación CSS cada vez que la pantalla deja de estar oculta.
+  // Sin retirarla, volver de un detalle haría entrar otra vez toda la lista.
+  useEffect(() => {
+    if (Platform.OS !== "web" || !enTanda) return
+    const id = setTimeout(() => asentar(true), orden * ESCALON + TIEMPO[modo] + 100)
+    return () => clearTimeout(id)
+  }, [enTanda, modo, orden])
   const origen = modo === "crece" && s.origen
   if (Platform.OS !== "web")
-    return <PiezaNativa {...props} style={[style, origen]} modo={modo} entra={entra} />
+    return animada ? (
+      <PiezaNativa {...props} orden={orden} style={[style, origen]} modo={modo} entra={entra} />
+    ) : (
+      <View {...resto} style={[StyleSheet.flatten(style), origen]} />
+    )
   return (
     <View
       {...resto}

@@ -551,20 +551,28 @@ export function RegistroCliente({
             <>
               <AvisoDeError mensaje={error} />
               <BotonSecundario texto="Reintentar" onPress={() => setIntento((n) => n + 1)} />
+              {salir && <BotonSecundario texto="Volver" onPress={salir} />}
             </>
           ) : (
-            <GrupoEsqueletos>
-              {[0, 1].map((n) => (
-                <View key={n} style={e.esqueleto}>
-                  <Esqueleto ancho="65%" alto={24} />
-                  {[0, 1, 2, 3].map((fila) => (
-                    <Esqueleto key={fila} alto={52} />
-                  ))}
-                </View>
-              ))}
-            </GrupoEsqueletos>
+            <>
+              {/* En el sitio que tendrá en la sesión: al abrirse no salta nada. */}
+              {salir && (
+                <Pulsable accessibilityLabel="Volver" onPress={salir} style={e.volverAlCargar}>
+                  <Icono nombre="atras" color={tema.texto} tamano={23} />
+                </Pulsable>
+              )}
+              <GrupoEsqueletos>
+                {[0, 1].map((n) => (
+                  <View key={n} style={e.esqueleto}>
+                    <Esqueleto ancho="65%" alto={24} />
+                    {[0, 1, 2, 3].map((fila) => (
+                      <Esqueleto key={fila} alto={52} />
+                    ))}
+                  </View>
+                ))}
+              </GrupoEsqueletos>
+            </>
           )}
-          {salir && <BotonSecundario texto="Volver" onPress={salir} />}
         </View>
       </SafeAreaView>
     )
@@ -1627,6 +1635,14 @@ const useEstilos = crearEstilos(({ tipo, tema }) =>
     accionPie: { flex: 1 },
     pieTabla: { gap: 6, paddingHorizontal: 12, alignItems: "center" },
     contenido: { paddingHorizontal: 20, paddingTop: 8, paddingBottom: 24, gap: 24 },
+    volverAlCargar: {
+      width: 44,
+      height: 44,
+      marginLeft: -22,
+      marginTop: -3,
+      alignItems: "center",
+      justifyContent: "center",
+    },
     lista: { gap: 0 },
     contextoAjuste: { ...tipo.secundario, color: tema.textoSecundario, textAlign: "center" },
     bloques: { gap: 26 },

@@ -109,6 +109,8 @@ const useEstilos = crearEstilos(({ tipo, tema }) =>
       justifyContent: "space-between",
       gap: espacio[8],
       flexWrap: "wrap",
+      // Con `flexWrap`, centrar la línea en el alto mínimo depende de esto.
+      alignContent: "center",
       paddingVertical: espacio[4],
     },
     destacado: { ...tipo.cuerpo, fontFamily: tema.fuenteSemi, color: tema.texto },
