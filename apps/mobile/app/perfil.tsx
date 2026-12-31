@@ -1,9 +1,10 @@
-import type { PerfilPropio } from "@alpha-omega/shared"
+import type { PerfilPropio, Rol } from "@alpha-omega/shared"
 import Constants from "expo-constants"
-import { useFocusEffect, useRouter } from "expo-router"
-import { useCallback, useState } from "react"
+import { useFocusEffect, useRouter, type Href } from "expo-router"
+import { Fragment, useCallback, useState } from "react"
 import { Platform, StyleSheet, Text, View, useWindowDimensions } from "react-native"
 
+import { useAbrirDetalle } from "../src/componentes/abrir-detalle"
 import { ConfirmarSeleccion } from "../src/componentes/confirmar-seleccion"
 import {
   AvisoDeError,
@@ -25,6 +26,27 @@ import { alto, espacio, radio, crearEstilos, useTema } from "../src/tema"
 
 const VERSION = Constants.expoConfig?.version ?? null
 
+type Acceso = { ruta: Href; titulo: string; detalle: string }
+const CONECTA_IA: Acceso = {
+  ruta: "/conecta-ia",
+  titulo: "Conecta tu IA",
+  detalle: "Tu asistente, trabajando en tu cuenta",
+}
+const ACCESOS: Record<Rol, readonly Acceso[]> = {
+  cliente: [{ ruta: "/reservas", titulo: "Mis citas", detalle: "Citas, bonos y movimientos" }],
+  entrenador: [
+    { ruta: "/reservas", titulo: "Agenda", detalle: "Disponibilidad y citas presenciales" },
+    {
+      ruta: "/nutricionista",
+      titulo: "Nutricionista",
+      detalle: "Reparto de clientes y alta de su perfil",
+    },
+    CONECTA_IA,
+  ],
+  nutricionista: [CONECTA_IA],
+  empleado: [],
+}
+
 export default function Perfil(): React.JSX.Element {
   const { estado } = useSesion()
   const cuenta = estado.fase === "dentro" ? estado.usuario.id : null
@@ -38,6 +60,7 @@ function PerfilDeCuenta({ cuenta }: { cuenta: string | null }): React.JSX.Elemen
   const compacto = width < 360 || fontScale > 1.3
   const { salir, pedir, actualizarNombre } = useSesion()
   const router = useRouter()
+  const abrir = useAbrirDetalle()
   const [perfil, setPerfil] = useState<PerfilPropio | null>(null)
   const [fallo, fijarFallo] = useState<"red" | "acceso" | null>(null)
   const [intento, setIntento] = useState(0)
@@ -138,7 +161,7 @@ function PerfilDeCuenta({ cuenta }: { cuenta: string | null }): React.JSX.Elemen
         timeZone: "UTC",
       }).format(new Date(`${perfil.fechaNacimiento}T00:00:00Z`))
     : "Sin completar"
-  const entrenador = perfil.rol === "entrenador"
+  const accesos = ACCESOS[perfil.rol]
   return (
     <PantallaDeFormulario sinTarjeta>
       <View style={s.contenido}>
@@ -206,42 +229,28 @@ function PerfilDeCuenta({ cuenta }: { cuenta: string | null }): React.JSX.Elemen
           </View>
         </View>
         <Preferencias />
-        {(perfil.rol === "cliente" || entrenador) && (
+        {accesos.length > 0 && (
           <View style={s.enlaces}>
-            <Pulsable
-              onPress={() => router.push("/reservas")}
-              style={[s.filaEnlace, entrenador && s.superior]}
-            >
-              <View style={s.textos}>
-                <Text style={s.tituloFila}>{entrenador ? "Agenda" : "Mis citas"}</Text>
-                <Text style={s.detalleFila}>
-                  {entrenador
-                    ? "Disponibilidad y citas presenciales"
-                    : "Citas, bonos y movimientos"}
-                </Text>
-              </View>
-              <Icono nombre="adelante" color={tema.textoTenue} tamano={20} />
-            </Pulsable>
-            {entrenador && (
-              <>
-                <View style={s.separadorEnlace} />
+            {accesos.map(({ ruta, titulo, detalle }, indice) => (
+              <Fragment key={titulo}>
+                {indice > 0 && <View style={s.separadorEnlace} />}
                 <Pulsable
-                  accessibilityLabel={
-                    Platform.OS === "web"
-                      ? undefined
-                      : "Nutricionista. Reparto de clientes y alta de su perfil"
-                  }
-                  onPress={() => router.push("/nutricionista")}
-                  style={[s.filaEnlace, s.inferior]}
+                  accessibilityLabel={Platform.OS === "web" ? undefined : `${titulo}. ${detalle}`}
+                  onPress={() => abrir(ruta)}
+                  style={[
+                    s.filaEnlace,
+                    indice > 0 && s.inferior,
+                    indice < accesos.length - 1 && s.superior,
+                  ]}
                 >
                   <View style={s.textos}>
-                    <Text style={s.tituloFila}>Nutricionista</Text>
-                    <Text style={s.detalleFila}>Reparto de clientes y alta de su perfil</Text>
+                    <Text style={s.tituloFila}>{titulo}</Text>
+                    <Text style={s.detalleFila}>{detalle}</Text>
                   </View>
                   <Icono nombre="adelante" color={tema.textoTenue} tamano={20} />
                 </Pulsable>
-              </>
-            )}
+              </Fragment>
+            ))}
           </View>
         )}
         <CambiarContrasena correo={perfil.email} />

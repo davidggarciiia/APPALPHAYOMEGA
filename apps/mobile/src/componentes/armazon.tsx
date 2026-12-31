@@ -56,6 +56,7 @@ const titulos: Record<string, string> = {
   "mis-clientes": "Mis clientes",
   notificaciones: "Notificaciones",
   leads: "Leads",
+  "conecta-ia": "Conecta tu IA",
 }
 /** Título de cada apartado de la ficha del cliente del entrenador (`/entrenador/cliente/:id/<apartado>`). */
 const titulosDeFicha: Record<string, string> = {

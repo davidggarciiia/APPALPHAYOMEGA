@@ -28,6 +28,7 @@ const cargas: Record<string, () => Promise<unknown>> = {
   "/reservas": () => import("../../app/reservas"),
   "/notificaciones": () => import("../../app/notificaciones"),
   "/perfil": () => import("../../app/perfil"),
+  "/conecta-ia": () => import("../../app/conecta-ia"),
 }
 
 // Solo almacena las rutas estáticas del mapa. Un fallo sigue admitiendo reintento.

@@ -359,6 +359,13 @@ it.each([390, 1440])("los leads llevan su título y vuelven a Inicio a %i px", a
   expect(mockRouter.dismissTo).toHaveBeenCalledWith("/")
 })
 
+it.each([390, 1440])("la conexión con la IA lleva su título a %i px", async (ancho) => {
+  mockAncho = ancho
+  jest.mocked(usePathname).mockReturnValue("/conecta-ia")
+  await render(<Pantalla />)
+  expect(screen.getByRole("header", { name: "Conecta tu IA" })).toBeOnTheScreen()
+})
+
 it("en móvil distingue el alta de una ficha ya creada", async () => {
   jest.mocked(usePathname).mockReturnValue("/cliente/nuevo")
   await render(<Pantalla />)

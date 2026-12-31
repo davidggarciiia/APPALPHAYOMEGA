@@ -197,6 +197,31 @@ it("el cliente no ve la gestión del nutricionista", async () => {
   expect(screen.queryByRole("button", { name: /^Nutricionista/ })).toBeNull()
 })
 
+it.each(["entrenador", "nutricionista"] as const)(
+  "el %s llega a la conexión con su IA desde su perfil",
+  async (rol) => {
+    const profesional = { ...perfil, nombre: "Carlos", rol }
+    jest.mocked(useSesion).mockReturnValue({
+      estado: { fase: "dentro", usuario: profesional, tokenAcceso: "token" },
+      salir: jest.fn(),
+      pedir,
+    } as unknown as ReturnType<typeof useSesion>)
+    jest.mocked(leerPerfil).mockResolvedValue(profesional)
+    await render(<Perfil />)
+    await fireEvent.press(await screen.findByRole("button", { name: /^Conecta tu IA/ }))
+    expect(mockPush).toHaveBeenCalledWith("/conecta-ia")
+    const agenda = screen.queryByRole("button", { name: /^Agenda/ })
+    if (rol === "entrenador") expect(agenda).toBeOnTheScreen()
+    else expect(agenda).toBeNull()
+  },
+)
+
+it("el cliente no ve la conexión con una IA", async () => {
+  await render(<Perfil />)
+  await screen.findByRole("header", { name: "Cliente Demo" })
+  expect(screen.queryByRole("button", { name: /^Conecta tu IA/ })).toBeNull()
+})
+
 it("muestra la versión de la app", async () => {
   await render(<Perfil />)
   expect(await screen.findByText("Versión 1.4.2")).toBeOnTheScreen()

@@ -21,7 +21,7 @@ export type ApiLeads = {
  * Con el acceso caducado, la petición renueva y pide repetir a mano todo lo que no sea una
  * lectura. Cambiar o borrar un lead da lo mismo hecho dos veces: se repite sin molestar.
  */
-async function repetirTrasRenovar<T>(peticion: () => Promise<T>): Promise<T> {
+export async function repetirTrasRenovar<T>(peticion: () => Promise<T>): Promise<T> {
   try {
     return await peticion()
   } catch (error) {
