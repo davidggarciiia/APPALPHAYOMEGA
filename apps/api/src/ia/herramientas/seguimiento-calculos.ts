@@ -1,7 +1,7 @@
 import type { DiaDeSeguimiento, SerieEvolucion } from "@alpha-omega/shared"
 
 import { lunesDeSemana, sumarDias } from "../../agenda/fechas.js"
-import { media, sinVacios, unDecimal } from "./ayuda-seguimiento.js"
+import { igualar, media, sinVacios, unDecimal } from "./ayuda-seguimiento.js"
 
 /** Resúmenes del registro diario: medias que digan algo, no una lista de números. */
 
@@ -21,19 +21,68 @@ const mediaEntre = (lista: Apunte[], desde: string, hasta: string): number | nul
 
 const signo = (valor: number): string => `${valor > 0 ? "+" : ""}${unDecimal(valor)}`
 
-/** El peso de un día suelto engaña; se comparan medias de siete días. */
+// ─── Peso ───
+
+export type Peso = Apunte & { delCliente: boolean }
+
+/** El peso llega de tres sitios: registro diario, medidas sueltas y valoraciones. */
+export const esPeso = ({ clave, nombre, unidad }: SerieEvolucion): boolean =>
+  /^(c|h:medida|h:dia):/.test(clave) &&
+  unidad === "kg" &&
+  /^peso( corporal| en ayunas)?$/.test(igualar(nombre))
+
+/** Todos por fecha, uno por día y autor. El mismo día, el del equipo queda como el último. */
+export function pesosDe(series: SerieEvolucion[]): Peso[] {
+  const pesos = new Map<string, Peso>()
+  for (const { origen, puntos } of series.filter(esPeso))
+    for (const { fecha, valor } of puntos) {
+      const delCliente = origen === "autorregistro"
+      pesos.set(`${fecha} ${delCliente ? 0 : 1}`, { fecha, valor, delCliente })
+    }
+  return [...pesos].sort(([a], [b]) => (a < b ? -1 : 1)).map(([, peso]) => peso)
+}
+
+export const quienPeso = ({ delCliente }: Peso): string =>
+  delCliente ? "apuntado por el cliente" : "tomado por el equipo"
+
+/** Kilos entre dos pesos y si son demasiados para el tiempo que ha pasado. */
+export function saltoDePeso(a: Apunte, b: Apunte): { kg: number; cerca: boolean; raro: boolean } {
+  const kg = unDecimal(Math.abs(a.valor - b.valor))
+  const cerca = Math.abs(Date.parse(a.fecha) - Date.parse(b.fecha)) <= 21 * 86_400_000
+  return { kg, cerca, raro: kg >= (cerca ? 3 : 5) }
+}
+
+/**
+ * Un solo relato del peso: el último de todos, su cambio frente a los de su misma procedencia y,
+ * si la otra no cuadra, un aviso. El de un día suelto engaña: se comparan medias de siete días.
+ */
 export function resumirPeso(
-  dias: DiaDeSeguimiento[],
+  todos: Peso[],
+  desde: string,
   hoy: string,
 ): Record<string, unknown> | undefined {
-  const pesos = apuntes(dias, (dia) => dia.pesoKg)
-  const ultimo = pesos.at(-1)
+  const ultimo = todos.at(-1)
   if (!ultimo) return undefined
+  const comparables = todos.filter((peso) => peso.delCliente === ultimo.delCliente)
+  const primero = comparables[0]!
+  const otro = todos.filter((peso) => peso.delCliente !== ultimo.delCliente).at(-1)
+  const salto = otro && saltoDePeso(ultimo, otro)
+  const toma = (peso: Peso) => `${peso.valor} kg el ${peso.fecha}, ${quienPeso(peso)}`
+  const pesos = todos.filter((peso) => peso.delCliente && peso.fecha >= desde)
   const estaSemana = mediaEntre(pesos, sumarDias(hoy, -6), hoy)
   const anterior = mediaEntre(pesos, sumarDias(hoy, -13), sumarDias(hoy, -7))
   const semanas = [...new Set(pesos.map(({ fecha }) => lunesDeSemana(fecha)))]
   return sinVacios({
-    ultimo: `${ultimo.valor} kg el ${ultimo.fecha}`,
+    ultimo: toma(ultimo),
+    cambio_desde_el_primero:
+      comparables.length > 1
+        ? `${signo(ultimo.valor - primero.valor)} kg frente a ${toma(primero)}`
+        : null,
+    ultimo_de_la_otra_fuente: otro && toma(otro),
+    no_cuadran:
+      salto?.cerca && salto.raro
+        ? `Hay ${salto.kg} kg entre lo que apunta el cliente y lo que toma el equipo en fechas cercanas: pregunta cuál vale antes de usarlo.`
+        : null,
     media_ultimos_7_dias_kg: estaSemana === null ? null : unDecimal(estaSemana),
     media_7_dias_anteriores_kg: anterior === null ? null : unDecimal(anterior),
     cambio_semanal:
@@ -45,6 +94,8 @@ export function resumirPeso(
     }),
   })
 }
+
+// ─── Hábitos y medidas ───
 
 export const horas = (minutos: number): string => {
   const total = Math.round(minutos)

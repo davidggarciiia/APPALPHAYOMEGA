@@ -1,8 +1,9 @@
-import type { Bloque, PatronRutina, PlanConPatron, RutinaGuardada } from "@alpha-omega/shared"
+import type { Bloque, PatronRutina } from "@alpha-omega/shared"
 import type { z } from "zod"
 
 import { ErrorDeHerramienta, type ContextoIa } from "../herramienta.js"
-import { encontrarEnLista, fichasDeEjercicios } from "./ejercicios-por-nombre.js"
+import { encontrarEnLista, fichasDeEjercicios, nombresParecidos } from "./ejercicios-por-nombre.js"
+import { leerPlan, leerRutina } from "./lecturas-entreno.js"
 import {
   exigirSinProblemas,
   leerSesiones,
@@ -24,24 +25,22 @@ export type Base = PatronLeido & {
   bloque?: Bloque | null
 }
 
-export async function leerBase(contexto: ContextoIa, origen: Origen): Promise<Base> {
+export async function leerBase(
+  contexto: ContextoIa,
+  origen: Origen,
+  propios?: Iterable<string>,
+): Promise<Base> {
   const dados = [origen.sesiones, origen.rutina_id, origen.plan_id].filter((v) => v !== undefined)
   if (dados.length !== 1)
     throw new ErrorDeHerramienta(
       "Indica de dónde salen las sesiones con uno solo de estos campos: sesiones, rutina_id o plan_id.",
     )
-  if (origen.sesiones) return leerSesiones(contexto, origen.sesiones)
+  if (origen.sesiones) return leerSesiones(contexto, origen.sesiones, propios)
   if (origen.rutina_id) {
-    const { nombre, patron } = await contexto.pedir<RutinaGuardada>(
-      "GET",
-      `/entrenamiento/rutinas/${origen.rutina_id}`,
-    )
+    const { nombre, patron } = await leerRutina(contexto, origen.rutina_id)
     return { nombre, ...(await conNombres(contexto, patron)) }
   }
-  const { nombre, semanas, bloque, patron } = await contexto.pedir<PlanConPatron>(
-    "GET",
-    `/entrenamiento/planes/${origen.plan_id}`,
-  )
+  const { nombre, semanas, bloque, patron } = await leerPlan(contexto, origen.plan_id!)
   return { nombre, semanas, bloque, ...(await conNombres(contexto, patron)) }
 }
 
@@ -91,7 +90,7 @@ export function ponerCargas(
     if (elegido) kilos.set(elegido.id, kg)
     else
       problemas.push(
-        `cargas: «${ejercicio}» no está (o no queda claro cuál es) entre los ejercicios de estas sesiones: ${lista.map((e) => e.nombre).join(", ")}`,
+        `cargas: no queda claro cuál es «${ejercicio}» en estas sesiones. Escribe su nombre entero, del más parecido al menos: ${nombresParecidos(ejercicio, lista)}`,
       )
   }
   const sesiones = patron.sesiones.map((sesion) => ({

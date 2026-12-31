@@ -32,10 +32,22 @@ const Cantidad = {
     .union([z.int(), z.string()])
     .optional()
     .describe('Repeticiones: 8 o un rango "8-10". Usa solo una de reps, segundos o metros.'),
-  segundos: z.int().optional().describe("Duración de cada serie en segundos (planchas, cardio)."),
-  metros: z.int().optional().describe("Distancia de cada serie en metros (remo, transportes)."),
+  segundos: z
+    .int()
+    .min(1)
+    .max(86400)
+    .optional()
+    .describe("Duración de cada serie en segundos (planchas, cardio)."),
+  metros: z
+    .int()
+    .min(1)
+    .max(100_000)
+    .optional()
+    .describe("Distancia de cada serie en metros (remo, transportes)."),
   kg: z
     .number()
+    .min(0)
+    .max(1000)
     .optional()
     .describe("Kilos de cada serie. No los inventes: si no los sabes, usa `carga`."),
 }
@@ -61,6 +73,8 @@ export const EjercicioEscrito = z.strictObject({
     ),
   series: z
     .int()
+    .min(1)
+    .max(30)
     .optional()
     .describe(
       "Número de series, de 1 a 30. Obligatorio en la parte principal; en calentamiento y final es 1. En el circuito no lo pongas: son las vueltas.",
@@ -68,6 +82,8 @@ export const EjercicioEscrito = z.strictObject({
   ...Cantidad,
   detalle_series: z
     .array(z.strictObject(Cantidad))
+    .min(1)
+    .max(30)
     .optional()
     .describe(
       "Solo si las series son distintas entre sí (pirámide, serie pesada y descargas): una entrada por serie, en orden, en lugar de series/reps/kg.",
@@ -86,22 +102,37 @@ export const EjercicioEscrito = z.strictObject({
     .enum(["cada_serie", "al_final", "no"])
     .optional()
     .describe("Cuándo se le pregunta el RIR al cliente. Por defecto, en cada serie."),
-  descanso: z.string().optional().describe('Descanso entre series, como texto: "90 s", "2 min".'),
+  descanso: z
+    .string()
+    .max(30)
+    .optional()
+    .describe('Descanso entre series, como texto: "90 s", "2 min".'),
   compuesto: z
     .boolean()
     .optional()
     .describe(
       "true en los básicos (sentadilla, press, peso muerto…): las fases del bloque no les quitan series y usan su propio RIR.",
     ),
-  subida_kg: z.number().optional().describe("Cuánto subir la carga cuando toca, en kg: 2.5."),
+  subida_kg: z
+    .number()
+    .positive()
+    .max(50)
+    .optional()
+    .describe("Cuánto subir la carga cuando toca, en kg: 2.5."),
   dosis: z
     .string()
+    .max(60)
     .optional()
     .describe('Cómo se hace en calentamiento o final, en corto: "1×8 por lado".'),
-  nota: z.string().optional().describe("Indicación breve que verá el cliente (300 caracteres)."),
-  indicaciones: z.string().optional().describe("Explicación larga, si hace falta."),
+  nota: z
+    .string()
+    .max(300)
+    .optional()
+    .describe("Indicación breve que verá el cliente (300 caracteres)."),
+  indicaciones: z.string().max(2000).optional().describe("Explicación larga, si hace falta."),
   alternativas: z
-    .array(z.string())
+    .array(z.string().max(80))
+    .max(5)
     .optional()
     .describe("Hasta 5 ejercicios alternativos que verá el cliente, como texto."),
 })
@@ -111,27 +142,27 @@ export const SesionEscrita = z.strictObject({
   dia: z
     .union([z.int(), z.string()])
     .describe('Día de la semana: "lunes"… "domingo", o 1 (lunes) a 7 (domingo).'),
-  nombre: z.string().min(1).describe('Nombre de la sesión: "Torso A", "Pierna · fuerza".'),
-  duracion: z.string().optional().describe('Duración estimada, como texto: "60-70 min".'),
-  nota: z.string().optional().describe("Nota para el cliente sobre toda la sesión."),
+  nombre: z.string().min(1).max(120).describe('Nombre de la sesión: "Torso A", "Pierna · fuerza".'),
+  duracion: z.string().max(30).optional().describe('Duración estimada, como texto: "60-70 min".'),
+  nota: z.string().max(300).optional().describe("Nota para el cliente sobre toda la sesión."),
   partes: z
     .strictObject({
-      calentamiento: z.string().optional().describe("Minutos de calentamiento."),
-      fuerza: z.string().optional().describe("Minutos de la parte principal."),
-      cardio: z.string().optional().describe("Minutos de cardio."),
-      calma: z.string().optional().describe("Minutos de vuelta a la calma."),
+      calentamiento: z.string().max(20).optional().describe("Minutos de calentamiento."),
+      fuerza: z.string().max(20).optional().describe("Minutos de la parte principal."),
+      cardio: z.string().max(20).optional().describe("Minutos de cardio."),
+      calma: z.string().max(20).optional().describe("Minutos de vuelta a la calma."),
     })
     .optional()
     .describe('Minutos de cada parte, como texto: { calentamiento: "8-10" }.'),
   circuito: z
     .strictObject({
-      vueltas: z.int().describe("De 1 a 10."),
-      nombre: z.string().optional().describe("Cómo se llama el circuito."),
-      descanso: z.string().optional().describe("Descanso entre vueltas."),
+      vueltas: z.int().min(1).max(10).describe("De 1 a 10."),
+      nombre: z.string().max(30).optional().describe("Cómo se llama el circuito."),
+      descanso: z.string().max(30).optional().describe("Descanso entre vueltas."),
     })
     .optional()
     .describe("Obligatorio si algún ejercicio va en la sección circuito."),
-  ejercicios: z.array(EjercicioEscrito).min(1).describe("En el orden en que se hacen."),
+  ejercicios: z.array(EjercicioEscrito).min(1).max(40).describe("En el orden en que se hacen."),
 })
 export type SesionEscrita = z.input<typeof SesionEscrita>
 
@@ -141,6 +172,9 @@ export const SesionesEscritas = z.array(SesionEscrita).min(1).max(14)
 
 /** Lo que se va encontrando al leer, para decirlo todo en un solo mensaje. */
 export type Hallazgos = { problemas: string[]; avisos: string[] }
+
+export const QUEDA_SIN_PESO =
+  "queda como peso corporal y no se le pedirán kilos. Si lleva peso, indica sus kg"
 
 const CON_MATERIAL =
   /\b(?:barra(?! fija)|mancuernas?|poleas?|maquina|kettlebells?|multipower|discos?|prensa|lastre|contractora|landmine|smith|hack|trineo|balon|cable|con peso)\b/
@@ -208,14 +242,23 @@ export function convertirEjercicio(
   const antes = hallazgos.problemas.length
   const falla = (texto: string): void => void hallazgos.problemas.push(`${nombre}: ${texto}`)
 
-  const conKilos = [escrito, ...(detalle ?? [])].some((s) => (s.kg ?? 0) > 0)
+  const escritas = [escrito, ...(detalle ?? [])]
+  const conKilos = escritas.some((s) => (s.kg ?? 0) > 0)
   if (conKilos && escrito.carga)
     falla(`tiene kg y también carga "${escrito.carga}"; deja solo una de las dos`)
   const carga = cargaDe(escrito, nombre, seccion)
-  if (!conKilos && !escrito.carga && carga.tipoCarga === "conCargaExterna")
+  // Lo decidido solo por el nombre se dice: «Elevación de gemelos de pie» puede llevar peso o no.
+  const porElNombre = !escrito.carga && escritas.every((s) => s.kg === undefined)
+  if (porElNombre && carga.tipoCarga === "conCargaExterna")
     hallazgos.avisos.push(
       `${nombre}: sin kilos indicados, ${carga.calibrar ? "el cliente buscará su carga (calibrar)" : "el cliente apuntará los suyos"}.`,
     )
+  else if (
+    porElNombre &&
+    (seccion === "principal" || seccion === "circuito") &&
+    escritas.some((s) => s.reps !== undefined)
+  )
+    hallazgos.avisos.push(`${nombre}: ${QUEDA_SIN_PESO} o carga "calibrar".`)
 
   let cantidad = escrito.series ?? detalle?.length ?? 1
   if (seccion === "circuito" && cantidad === 1 && !detalle) cantidad = vueltas ?? 1
@@ -223,9 +266,7 @@ export function convertirEjercicio(
     falla("falta el número de series")
   if (detalle && cantidad !== detalle.length)
     falla(`dice ${cantidad} series, pero detalle_series trae ${detalle.length}`)
-  if (cantidad < 1 || cantidad > 30) falla("las series van de 1 a 30")
-  const medidas: Medida[] =
-    detalle ?? Array.from({ length: Math.min(30, Math.max(1, cantidad)) }, () => escrito)
+  const medidas: Medida[] = detalle ?? Array.from({ length: cantidad }, () => escrito)
   const series: SeriePrescrita[] = []
   for (const medida of medidas) {
     const kg = medida.kg ?? escrito.kg ?? null
@@ -285,10 +326,12 @@ export type PatronLeido = {
 export async function leerSesiones(
   contexto: ContextoIa,
   escritas: z.output<typeof SesionesEscritas>,
+  propios?: Iterable<string>,
 ): Promise<PatronLeido> {
   const resueltos = await resolverEjercicios(
     contexto,
     escritas.flatMap((s) => s.ejercicios.map((e) => e.ejercicio)),
+    propios,
   )
   return convertirSesiones(escritas, resueltos)
 }
@@ -416,10 +459,10 @@ export function escribirSesiones(
 // ─── Bloque: objetivos, fases, otros deportes y notas ───
 
 const FaseEscrita = z.strictObject({
-  desde: z.int().describe("Primera semana de la fase (1 es la primera del plan)."),
-  hasta: z.int().describe("Última semana de la fase."),
-  nombre: z.string().describe('"Calibrar", "Construir", "Descarga".'),
-  detalle: z.string().optional().describe("Una frase para el cliente."),
+  desde: z.int().min(1).max(52).describe("Primera semana de la fase (1 es la primera del plan)."),
+  hasta: z.int().min(1).max(52).describe("Última semana de la fase."),
+  nombre: z.string().max(40).describe('"Calibrar", "Construir", "Descarga".'),
+  detalle: z.string().max(120).optional().describe("Una frase para el cliente."),
   rir_basicos: z
     .union([z.int(), z.string()])
     .optional()
@@ -427,32 +470,55 @@ const FaseEscrita = z.strictObject({
   rir_accesorios: z.union([z.int(), z.string()]).optional().describe("RIR de los demás."),
   series_porcentaje: z
     .number()
+    .min(30)
+    .max(100)
     .optional()
-    .describe("Volumen de los accesorios, de 30 a 100. En una descarga, 60."),
+    .describe(
+      "Series de los accesorios, de 30 a 100. En una descarga, 60. Los marcados como compuesto las conservan todas.",
+    ),
   carga_porcentaje: z
     .number()
+    .min(50)
+    .max(110)
     .optional()
-    .describe("Kilos respecto a los del plan, de 50 a 110. En una descarga, 90."),
+    .describe(
+      "Kilos respecto a los del plan, de 50 a 110. En una descarga, 90. No afecta a los ejercicios sin kg.",
+    ),
 })
 
 export const BloqueEscrito = z.strictObject({
-  objetivos: z.array(z.string()).optional().describe("Qué se busca, hasta 6 frases cortas."),
+  objetivos: z
+    .array(z.string().max(120))
+    .max(6)
+    .optional()
+    .describe("Qué se busca, hasta 6 frases cortas."),
   fases: z
     .array(FaseEscrita)
+    .max(8)
     .optional()
     .describe("Hasta 8 fases. Sus porcentajes y RIR cambian la pauta de esas semanas."),
   deportes: z
     .array(
       z.strictObject({
-        nombre: z.string().describe("Pádel, fútbol, correr…"),
+        nombre: z.string().max(40).describe("Pádel, fútbol, correr…"),
         dias: z.array(z.union([z.int(), z.string()])).describe("Días de la semana."),
-        minutos: z.int().optional().describe("Duración de cada día."),
+        minutos: z.int().min(1).max(600).optional().describe("Duración de cada día."),
       }),
     )
+    .max(4)
     .optional()
     .describe("Otros deportes que hace el cliente, hasta 4."),
-  notas: z.array(z.string()).optional().describe("Notas del bloque para el cliente, hasta 10."),
-  pasos_diarios: z.int().optional().describe("Objetivo de pasos al día, de 1000 a 40000."),
+  notas: z
+    .array(z.string().max(200))
+    .max(10)
+    .optional()
+    .describe("Notas del bloque para el cliente, hasta 10."),
+  pasos_diarios: z
+    .int()
+    .min(1000)
+    .max(40_000)
+    .optional()
+    .describe("Objetivo de pasos al día, de 1000 a 40000."),
 })
 export type BloqueEscrito = z.input<typeof BloqueEscrito>
 

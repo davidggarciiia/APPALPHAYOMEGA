@@ -4,6 +4,7 @@ import {
   CrearUsuarioSchema,
   ETIQUETA_DE_ZONA,
   faseDeSemana,
+  type ConfiguracionSeguimiento,
   type EstadoConsentimiento,
   type EstadoUsuario,
   type FichaDeUsuario,
@@ -20,7 +21,13 @@ import {
 import { z } from "zod"
 
 import { lunesDeSemana, sumarDias } from "../../agenda/fechas.js"
-import { ErrorDeHerramienta, ErrorDeLaApi, herramienta, validar } from "../herramienta.js"
+import {
+  ErrorDeHerramienta,
+  ErrorDeLaApi,
+  herramienta,
+  validar,
+  type ContextoIa,
+} from "../herramienta.js"
 import {
   consulta,
   diaDe,
@@ -29,9 +36,14 @@ import {
   leerCliente,
   recortar,
   sinVacios,
+  SOLO_COMPROBADO,
+  SoloComprobar,
 } from "./ayuda-seguimiento.js"
+import { porTandas } from "./ejercicios-por-nombre.js"
+import { leerEmpezadas } from "./lecturas-entreno.js"
+import { describirCoincidente, finDe, leerPendientes, loQueQueda } from "./planes.js"
 import { molestiaLeida, resumenDeResultado, sesionDeAgenda } from "./sesiones-lectura.js"
-import { fechaConDia, nombreCompleto } from "./texto-entreno.js"
+import { DIAS, fechaConDia, nombreCompleto, numero } from "./texto-entreno.js"
 
 const SOLO_ENTRENADOR = ["entrenador"] as const
 const EXPLICACION: Record<EstadoUsuario, string> = {
@@ -40,22 +52,65 @@ const EXPLICACION: Record<EstadoUsuario, string> = {
   desactivado: "desactivado: no puede entrar; su histórico se conserva",
 }
 
-type DelResumen = ResumenSemanal["clientes"][number]
+type DelResumen = ResumenSemanal["clientes"][number] & {
+  /** Sin enviar, de hoy en adelante: todavía no le falta nada. */
+  porHacer: number
+  sinConsentimiento: boolean
+}
+
+/** El resumen no separa lo que ya tocaba de lo que queda, ni sabe quién retiró su permiso. */
+async function completar(
+  contexto: ContextoIa,
+  c: ResumenSemanal["clientes"][number],
+  semana: string,
+): Promise<DelResumen> {
+  const actual = semana === lunesDeSemana(contexto.hoy)
+  const [agenda, salud] = await Promise.all([
+    actual && c.sesionesEnviadas < c.sesionesPrevistas
+      ? contexto.pedir<ListadoSesiones>(
+          "GET",
+          `/entrenamiento/clientes/${c.clienteId}/sesiones?semana=${semana}`,
+        )
+      : null,
+    c.molestiasAbiertas.length > 0
+      ? contexto.pedir<EstadoConsentimiento>(
+          "GET",
+          `/seguimiento/clientes/${c.clienteId}/consentimiento`,
+        )
+      : null,
+  ])
+  const pendientes = agenda?.sesiones.filter(
+    (s) => !s.enviadoEn && s.agenda.fechaActual >= contexto.hoy,
+  )
+  return {
+    ...c,
+    porHacer: pendientes?.length ?? 0,
+    sinConsentimiento: salud?.vigente === false,
+  }
+}
+
+function entrenosDe(c: Pick<DelResumen, "sesionesPrevistas" | "sesionesEnviadas" | "porHacer">) {
+  if (c.sesionesPrevistas === 0) return "no tiene"
+  if (c.porHacer === 0) return `${c.sesionesEnviadas} enviados de ${c.sesionesPrevistas}`
+  return `${c.sesionesEnviadas} enviados de ${c.sesionesPrevistas - c.porHacer} hasta hoy, ${c.porHacer} por hacer`
+}
 
 /** Los mismos motivos que la pantalla de inicio del entrenador. */
 function motivosDe(c: DelResumen, semana: string, hoy: string) {
   const actual = semana === lunesDeSemana(hoy)
   const desdeMiercoles = hoy >= sumarDias(semana, 2)
-  const urgentes: string[] = c.molestiasAbiertas.map(
-    (m) => `Molestia abierta: ${ETIQUETA_DE_ZONA[m.zona]}, ${m.intensidad}/10 (${m.nivel})`,
+  const urgentes: string[] = c.molestiasAbiertas.map((m) =>
+    c.sinConsentimiento
+      ? "Molestia abierta, que no se enseña sin su consentimiento de datos de salud"
+      : `Molestia abierta: ${ETIQUETA_DE_ZONA[m.zona]}, ${m.intensidad}/10 (${m.nivel})`,
   )
   if (actual && c.sesionesPrevistas === 0 && c.sesionesEnviadas === 0)
     urgentes.push("No tiene entrenos esta semana")
   for (const e of c.ejercicios.filter((e) => e.estado === "Baja"))
     urgentes.push(`Baja en ${e.nombre}`)
   const otros: string[] = []
-  if (c.sesionesPrevistas > 0 && c.sesionesEnviadas === 0)
-    otros.push("No ha enviado ningún entreno esta semana")
+  if (c.sesionesPrevistas > c.porHacer && c.sesionesEnviadas === 0)
+    otros.push("No ha enviado ninguno de los entrenos que le tocaban")
   if (actual && c.sesionesPrevistas > 0 && c.planHasta && c.planHasta < sumarDias(semana, 7))
     otros.push(`Su plan acaba esta semana (último entreno, ${fechaConDia(c.planHasta)})`)
   return {
@@ -64,11 +119,48 @@ function motivosDe(c: DelResumen, semana: string, hoy: string) {
   }
 }
 
+/** De una semana que no ha empezado solo importa quién tiene entrenos y a quién le faltan. */
+function semanaFutura(clientes: ResumenSemanal["clientes"], semana: string) {
+  const con = clientes.filter((c) => c.sesionesPrevistas > 0)
+  const sin = clientes.filter((c) => c.sesionesPrevistas === 0)
+  const listos = recortar(
+    con.map((c) =>
+      sinVacios({
+        cliente: nombreCompleto(c),
+        cliente_id: c.clienteId,
+        entrenos: c.sesionesPrevistas,
+        aviso:
+          c.planHasta && c.planHasta < sumarDias(semana, 7)
+            ? `Es su última semana con entrenos (el último, ${fechaConDia(c.planHasta)})`
+            : null,
+      }),
+    ),
+    60,
+  )
+  const faltan = recortar(
+    sin.map((c) => ({
+      cliente: nombreCompleto(c),
+      cliente_id: c.clienteId,
+      motivo: c.planHasta
+        ? "Esa semana no tiene entrenos, pero después sí"
+        : "No tiene entrenos desde esa semana: necesita un plan",
+    })),
+    60,
+  )
+  return {
+    aviso: "Esa semana aún no ha empezado: se ve quién tiene entrenos puestos, no cómo va.",
+    sin_entrenos: faltan.visibles,
+    aviso_sin_entrenos: faltan.aviso,
+    con_entrenos: listos.visibles,
+    aviso_con_entrenos: listos.aviso,
+  }
+}
+
 const resumenSemanal = herramienta({
   nombre: "resumen_semanal",
   titulo: "Resumen de la semana",
   descripcion:
-    "Cómo va toda la cartera en una semana: quién necesita atención y por qué (molestias abiertas, sin plan, sin enviar entrenos, plan que acaba, cargas que bajan), entrenos enviados frente a previstos, récords y altas sin activar. Empieza por aquí cuando te pregunten «cómo van mis clientes» o «a quién tengo que mirar». Devuelve los ids para las demás herramientas.",
+    "Cómo va toda la cartera en una semana: quién necesita atención y por qué (molestias abiertas, sin plan, sin enviar entrenos, plan que acaba, cargas que bajan), entrenos enviados frente a los que ya tocaban, los que quedan por hacer, récords y altas sin activar. De una semana futura dice quién tiene entrenos puestos y a quién le falta un plan. Empieza por aquí cuando te pregunten «cómo van mis clientes» o «a quién tengo que mirar». Devuelve los ids para las demás herramientas.",
   tipo: "lectura",
   roles: SOLO_ENTRENADOR,
   entrada: z.strictObject({
@@ -78,18 +170,37 @@ const resumenSemanal = herramienta({
   }),
   async hacer(contexto, { fecha }) {
     const semana = lunesDeSemana(fecha ?? contexto.hoy)
-    const [{ clientes }, pendientes] = await Promise.all([
+    const [resumen, pendientes] = await Promise.all([
       contexto.pedir<ResumenSemanal>("GET", `/entrenamiento/resumen-semanal?semana=${semana}`),
       contexto.pedir<ListadoUsuarios>("GET", "/usuarios?rol=cliente&estado=pendiente&limite=20"),
     ])
+    const activar = recortar(
+      pendientes.usuarios.map((u) => ({ cliente: nombreCompleto(u), cliente_id: u.id })),
+      20,
+      pendientes.total,
+    )
+    const comun = {
+      semana: `del ${semana} al ${sumarDias(semana, 6)}`,
+      clientes_activos: resumen.clientes.length,
+    }
+    const porActivar = {
+      pendientes_de_activar: activar.visibles,
+      aviso_pendientes: activar.aviso,
+    }
+    if (semana > contexto.hoy)
+      return sinVacios({ ...comun, ...semanaFutura(resumen.clientes, semana), ...porActivar })
+
+    const clientes = await porTandas(resumen.clientes, (c) => completar(contexto, c, semana))
     const filas = clientes.map((c) => {
       const { motivos, atencion } = motivosDe(c, semana, contexto.hoy)
       return {
         atencion,
+        nombre: nombreCompleto(c),
+        conEntrenos: c.sesionesPrevistas > 0,
         fila: sinVacios({
           cliente: nombreCompleto(c),
           cliente_id: c.clienteId,
-          entrenos: `${c.sesionesEnviadas} enviados de ${c.sesionesPrevistas} previstos`,
+          entrenos: entrenosDe(c),
           ultimo_entreno: c.ultimaFechaEnviada,
           motivos,
           records: c.ejercicios
@@ -104,26 +215,24 @@ const resumenSemanal = herramienta({
       40,
     )
     const resto = recortar(
-      filas.filter((f) => !f.atencion).map((f) => f.fila),
+      filas.filter((f) => !f.atencion && f.conEntrenos).map((f) => f.fila),
       60,
     )
-    const activar = recortar(
-      pendientes.usuarios.map((u) => ({ cliente: nombreCompleto(u), cliente_id: u.id })),
-      20,
-      pendientes.total,
-    )
-    const suma = (dato: "sesionesPrevistas" | "sesionesEnviadas"): number =>
+    const suma = (dato: "sesionesPrevistas" | "sesionesEnviadas" | "porHacer"): number =>
       clientes.reduce((total, c) => total + c[dato], 0)
     return sinVacios({
-      semana: `del ${semana} al ${sumarDias(semana, 6)}`,
-      clientes_activos: clientes.length,
-      entrenos: `${suma("sesionesEnviadas")} enviados de ${suma("sesionesPrevistas")} previstos`,
+      ...comun,
+      entrenos: entrenosDe({
+        sesionesPrevistas: suma("sesionesPrevistas"),
+        sesionesEnviadas: suma("sesionesEnviadas"),
+        porHacer: suma("porHacer"),
+      }),
       necesitan_atencion: atencion.visibles,
       aviso_atencion: atencion.aviso,
       van_bien: resto.visibles,
       aviso_van_bien: resto.aviso,
-      pendientes_de_activar: activar.visibles,
-      aviso_pendientes: activar.aviso,
+      no_tenian_entrenos: filas.filter((f) => !f.atencion && !f.conEntrenos).map((f) => f.nombre),
+      ...porActivar,
     })
   },
 })
@@ -166,25 +275,34 @@ const buscarClientes = herramienta({
   },
 })
 
-function planEnCorto(plan: PlanVigente, lunes: string) {
+function planEnCorto(plan: PlanVigente, lunes: string, quedan: string) {
   const semana = Math.floor((Date.parse(lunes) - Date.parse(plan.semanaInicial)) / 604_800_000) + 1
   const fase = faseDeSemana(plan.bloque?.fases ?? [], semana)
   return sinVacios({
     nombre: plan.nombre,
     plan_id: plan.id,
     semana: semana >= 1 ? `${semana} de ${plan.semanas}` : `empieza el ${plan.semanaInicial}`,
-    acaba: sumarDias(plan.semanaInicial, plan.semanas * 7 - 1),
+    quedan,
     fase: fase?.nombre,
     objetivos: plan.bloque?.objetivos,
+    otros_deportes: plan.bloque?.deportes.map(
+      (d) => `${d.nombre} (${d.dias.map((dia) => DIAS[dia - 1]).join(", ")})`,
+    ),
     pasos_diarios: plan.bloque?.pasosDiarios,
   })
+}
+
+function objetivoDePeso({ objetivoPeso: o }: ConfiguracionSeguimiento): string | null {
+  if (!o) return null
+  const rango = o.rangoKg && `, entre ${numero(o.rangoKg.minimo)} y ${numero(o.rangoKg.maximo)} kg`
+  return `${o.direccion}${rango ?? ""}`
 }
 
 const verCliente = herramienta({
   nombre: "ver_cliente",
   titulo: "Ficha de un cliente",
   descripcion:
-    "La ficha de un cliente en una sola llamada: datos de contacto, estado de la cuenta, consentimiento de salud, plan y fase actuales, entrenos de esta semana, últimos cinco entrenos enviados y molestias abiertas. Úsala antes de proponerle un plan o de contestar algo sobre esa persona.",
+    "La ficha de un cliente en una sola llamada: datos de contacto, estado de la cuenta, consentimiento de salud, plan y fase actuales con lo que queda por hacer, entrenos de esta semana, últimos cinco entrenos enviados y molestias abiertas. Úsala antes de proponerle un plan o de contestar algo sobre esa persona. La app no guarda su nivel ni los días que puede entrenar: pregúntalos.",
   tipo: "lectura",
   roles: SOLO_ENTRENADOR,
   entrada: z.strictObject({ cliente_id: IdCliente }),
@@ -194,16 +312,38 @@ const verCliente = herramienta({
     const base = `/entrenamiento/clientes/${id}`
     const planDe = (lunes: string): Promise<PlanVigenteRespuesta> =>
       contexto.pedir("GET", `${base}/plan?semana=${lunes}`)
-    const [ficha, consentimiento, actual, siguiente, agenda, { resultados }, molestias] =
-      await Promise.all([
-        contexto.pedir<FichaDeUsuario>("GET", `/usuarios/${id}`),
-        contexto.pedir<EstadoConsentimiento>("GET", `/seguimiento/clientes/${id}/consentimiento`),
-        planDe(semana),
-        planDe(sumarDias(semana, 7)),
-        contexto.pedir<ListadoSesiones>("GET", `${base}/sesiones?semana=${semana}`),
-        contexto.pedir<ListadoResultados>("GET", `${base}/resultados?limite=5`),
-        contexto.pedir<ListadoMolestias>("GET", `${base}/molestias?estado=abierta&limite=20`),
-      ])
+    const [
+      ficha,
+      consentimiento,
+      actual,
+      siguiente,
+      agenda,
+      { resultados },
+      molestias,
+      pendientes,
+      configuracion,
+    ] = await Promise.all([
+      contexto.pedir<FichaDeUsuario>("GET", `/usuarios/${id}`),
+      contexto.pedir<EstadoConsentimiento>("GET", `/seguimiento/clientes/${id}/consentimiento`),
+      planDe(semana),
+      planDe(sumarDias(semana, 7)),
+      contexto.pedir<ListadoSesiones>("GET", `${base}/sesiones?semana=${semana}`),
+      contexto.pedir<ListadoResultados>("GET", `${base}/resultados?limite=5`),
+      contexto.pedir<ListadoMolestias>("GET", `${base}/molestias?estado=abierta&limite=20`),
+      leerPendientes(contexto, id),
+      contexto.pedir<ConfiguracionSeguimiento>("GET", `/seguimiento/clientes/${id}/configuracion`),
+    ])
+    const empezadas = await leerEmpezadas(contexto, agenda.sesiones)
+    const [plan, despues] = [actual.plan, siguiente.plan]
+    const cambia = despues !== null && despues.id !== plan?.id
+    // Un plan sustituido sigue cubriendo esta semana, pero sus entrenos siguientes ya no existen.
+    const domingo = sumarDias(semana, 6)
+    const sustituido =
+      plan &&
+      cambia &&
+      finDe(plan) > domingo &&
+      !pendientes.some((p) => p.id === plan.id && p.hasta > domingo)
+    const objetivos = plan?.bloque?.objetivos.length || despues?.bloque?.objetivos.length
     return sinVacios({
       cliente: nombreCompleto(ficha),
       cliente_id: id,
@@ -218,14 +358,29 @@ const verCliente = herramienta({
         : consentimiento.retiradoEn
           ? "retirado: no se pueden guardar datos de salud nuevos"
           : "sin dar: no se pueden guardar datos de salud",
-      plan_actual: actual.plan ? planEnCorto(actual.plan, semana) : "no tiene",
-      plan_siguiente:
-        siguiente.plan && siguiente.plan.id !== actual.plan?.id
-          ? planEnCorto(siguiente.plan, semana)
-          : null,
-      entrenos_de_esta_semana: agenda.sesiones.map((s) => sesionDeAgenda(s, contexto.hoy)),
+      plan_actual: plan
+        ? {
+            ...planEnCorto(plan, semana, loQueQueda(plan.id, pendientes)),
+            ...(sustituido && {
+              sustituido: `por «${despues.nombre}» desde el ${despues.semanaInicial}`,
+            }),
+          }
+        : "no tiene",
+      plan_siguiente: cambia
+        ? planEnCorto(despues, semana, loQueQueda(despues.id, pendientes))
+        : null,
+      otros_planes: pendientes
+        .filter((p) => p.id !== plan?.id && p.id !== despues?.id)
+        .map(describirCoincidente),
+      objetivo_de_peso: consentimiento.vigente ? objetivoDePeso(configuracion) : null,
+      no_consta: `La app no guarda su nivel${objetivos ? "" : ", sus objetivos"} ni los días que puede entrenar: pregúntalos antes de proponerle un plan.`,
+      entrenos_de_esta_semana: agenda.sesiones.map((s) =>
+        sesionDeAgenda(s, contexto.hoy, empezadas),
+      ),
       ultimos_entrenos: resultados.map(resumenDeResultado),
-      molestias_abiertas: molestias.molestias.map(molestiaLeida),
+      molestias_abiertas: consentimiento.vigente
+        ? molestias.molestias.map(molestiaLeida)
+        : "No se enseñan sin su consentimiento de datos de salud.",
     })
   },
 })
@@ -248,6 +403,7 @@ const crearCliente = herramienta({
     apellidos: z.string().optional().describe("Uno o dos."),
     correo: z.string().describe("Correo de la persona. No lo inventes: pídelo."),
     ...Contacto,
+    solo_comprobar: SoloComprobar,
   }),
   async hacer(contexto, e) {
     const alta = validar(CrearUsuarioSchema, {
@@ -261,6 +417,25 @@ const crearCliente = herramienta({
       fechaNacimiento: e.fecha_nacimiento,
       sexo: e.sexo,
     })
+    if (e.solo_comprobar) {
+      const { usuarios } = await contexto.pedir<ListadoUsuarios>(
+        "GET",
+        `/usuarios${consulta({ buscar: alta.email, limite: 1 })}`,
+      )
+      const yaEsta = usuarios.find((u) => u.email === alta.email)
+      if (yaEsta)
+        throw new ErrorDeHerramienta(
+          `${alta.email} ya es de ${nombreCompleto(yaEsta)} (${yaEsta.estado}). No hace falta otra cuenta.`,
+        )
+      return sinVacios({
+        hecho: SOLO_COMPROBADO,
+        cliente: [alta.nombre, alta.apellidos].filter(Boolean).join(" "),
+        correo_de_activacion: `Se enviará a ${alta.email}`,
+        telefono: datos.telefono,
+        fecha_nacimiento: datos.fechaNacimiento,
+        sexo: datos.sexo,
+      })
+    }
     const creado = await contexto.pedir<UsuarioCreado>("POST", "/usuarios", alta)
     let sinGuardar: string | undefined
     if (Object.values(datos).some((dato) => dato !== undefined))
@@ -339,14 +514,24 @@ const cambiarAcceso = herramienta({
   entrada: z.strictObject({
     cliente_id: IdCliente,
     accion: z.enum(["reenviar_activacion", "desactivar", "reactivar"]).describe("Qué hacer."),
+    solo_comprobar: SoloComprobar,
   }),
-  async hacer(contexto, { cliente_id: id, accion }) {
+  async hacer(contexto, { cliente_id: id, accion, solo_comprobar }) {
     const cliente = await leerCliente(contexto, id)
     if (accion === "reenviar_activacion") {
       if (cliente.estado !== "pendiente")
         throw new ErrorDeHerramienta(
           `${cliente.nombre} está ${cliente.estado}: solo se reenvía a quien está pendiente de activar.`,
         )
+      if (solo_comprobar) {
+        // La dirección se enseña antes de enviar: quien reciba ese enlace elige la contraseña.
+        const { email } = await contexto.pedir<FichaDeUsuario>("GET", `/usuarios/${id}`)
+        return {
+          cliente: cliente.nombre,
+          hecho: SOLO_COMPROBADO,
+          pasaria: `Se enviará un enlace nuevo a ${email} y el anterior dejará de valer.`,
+        }
+      }
       const { usuario, correoEnviado } = await contexto.pedir<ResultadoDeEnvio>(
         "POST",
         `/usuarios/${id}/reenviar-activacion`,
@@ -358,6 +543,16 @@ const cambiarAcceso = herramienta({
           : "El correo NO ha salido y el enlace anterior ya no vale. Vuelve a intentarlo en unos minutos.",
       }
     }
+    if (solo_comprobar)
+      return {
+        cliente: cliente.nombre,
+        estado: EXPLICACION[cliente.estado],
+        hecho: SOLO_COMPROBADO,
+        pasaria:
+          accion === "desactivar"
+            ? "No podrá entrar y se le cerrará la sesión al momento. No se borra nada."
+            : "Podrá volver a entrar con su cuenta de siempre.",
+      }
     const ficha = await contexto.pedir<FichaDeUsuario>("POST", `/usuarios/${id}/${accion}`)
     return sinVacios({
       cliente: cliente.nombre,

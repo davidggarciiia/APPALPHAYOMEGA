@@ -8,11 +8,9 @@ import { z } from "zod"
 import { herramienta } from "../herramienta.js"
 import { IdCliente, leerCliente, recortar, sinVacios } from "./ayuda-seguimiento.js"
 import { encontrarEnLista, resolverUno } from "./ejercicios-por-nombre.js"
-import { hechoEnTexto, numero, pautaEnTexto } from "./texto-entreno.js"
+import { marca, type Punto } from "./kilos.js"
+import { hechoEnTexto, pautaEnTexto } from "./texto-entreno.js"
 
-type Punto = ProgresionFuerza["ejercicios"][number]["puntos"][number]
-const marca = (p: Punto): string =>
-  `${numero(p.pesoKg)} kg × ${p.repeticiones} (${p.fecha}; 1RM estimado ${numero(p.estimado)} kg)`
 const mejorDe = (puntos: readonly Punto[]): Punto =>
   puntos.reduce((mejor, p) => (p.estimado > mejor.estimado ? p : mejor))
 

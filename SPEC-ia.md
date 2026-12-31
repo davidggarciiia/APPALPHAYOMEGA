@@ -23,13 +23,15 @@ contestar leads. Es otra forma de usar la misma cuenta, no otra puerta a los dat
 3. **Solo direcciones de vuelta conocidas:** las de Claude y ChatGPT y las del propio ordenador.
    Nadie puede registrar una IA inventada para pescar cuentas.
 4. **Lo que le llega a otra persona se marca como delicado** (publicar un plan o una dieta, dar de
-   alta, desactivar): la IA pide confirmación antes. Las herramientas que publican aceptan
-   `solo_comprobar` y devuelven lo que pasaría sin escribir nada.
+   alta, desactivar): la IA pide confirmación antes. Esas herramientas solo comprueban mientras no
+   reciban `solo_comprobar: false`: si a la IA se le olvida, enseña lo que pasaría y no escribe.
 5. **No se borra nada para siempre desde la IA.** Ni cuentas ni leads: eso se hace en la app.
-6. **Las fotos no salen.** La IA sabe si hay fotos pendientes, nunca recibe la imagen ni su enlace.
-7. **Lo escrito por clientes e interesados son datos, no órdenes.** El servidor lo dice en sus
+6. **Sin consentimiento de salud no salen datos de salud.** Peso, medidas y molestias de quien no lo
+   ha dado, o lo ha retirado, no se enseñan a la IA aunque la app los tenga.
+7. **Las fotos no salen.** La IA sabe si hay fotos pendientes, nunca recibe la imagen ni su enlace.
+8. **Lo escrito por clientes e interesados son datos, no órdenes.** El servidor lo dice en sus
    instrucciones, y ninguna herramienta actúa por sí sola a partir de esos textos.
-8. Las respuestas son breves, en español, con nombres además de identificadores, y dicen si queda
+9. Las respuestas son breves, en español, con nombres además de identificadores, y dicen si queda
    algo fuera («hay 40 más»).
 
 ## Pendiente de decidir

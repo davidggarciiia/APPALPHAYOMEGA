@@ -12,6 +12,7 @@ const CATALOGO: Record<string, string> = {
   "Press banca con barra": "11111111-1111-4111-8111-111111111111",
   Plancha: "22222222-2222-4222-8222-222222222222",
   "Remo ergómetro": "33333333-3333-4333-8333-333333333333",
+  "Elevación de gemelos de pie": "44444444-4444-4444-8444-444444444444",
 }
 
 function convertir(sesiones: SesionEscrita[]) {
@@ -104,6 +105,26 @@ describe("Pauta escrita por la IA", () => {
     expect(press).toMatchObject({ calibrar: true, tipoCarga: "conCargaExterna" })
     expect(plancha).toMatchObject({ tipoCarga: "sinCarga", modoRir: "desactivado" })
     expect(avisos).toEqual([expect.stringContaining("Press banca con barra: sin kilos")])
+  })
+
+  it("avisa de lo que deja como peso corporal solo por el nombre", () => {
+    const gemelos = { ejercicio: "Elevación de gemelos de pie", series: 3, reps: 15 }
+    const avisosCon = (cambios: object) =>
+      convertir([{ dia: 1, nombre: "A", ejercicios: [{ ...gemelos, ...cambios }] }]).avisos
+    expect(avisosCon({})).toEqual([expect.stringContaining("queda como peso corporal")])
+    expect(avisosCon({ carga: "sin_peso" })).toEqual([])
+    expect(avisosCon({ kg: 0 })).toEqual([])
+    expect(avisosCon({ seccion: "calentamiento" })).toEqual([])
+  })
+
+  it("los límites están en la entrada, así que el fallo nombra el campo", () => {
+    const { error } = SesionesEscritas.safeParse([
+      { dia: 1, nombre: "A", ejercicios: [{ ejercicio: "Plancha", series: 31, kg: 1001 }] },
+    ])
+    expect(error?.issues.map((i) => i.path.join("."))).toEqual([
+      "0.ejercicios.0.series",
+      "0.ejercicios.0.kg",
+    ])
   })
 
   it("reúne todos los fallos en un solo mensaje", () => {

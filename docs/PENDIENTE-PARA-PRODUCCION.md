@@ -186,6 +186,15 @@ Funciona perfectamente con un servidor. Si algún día se replica, deja de valer
 hay que moverlo a la base de datos o a Redis. Ver
 [ADR 0004](adr/0004-el-token-de-acceso-se-contrasta-con-la-base.md).
 
+### 8b. Lo que dejó abierto la revisión de seguridad de la IA (31-12-2026)
+
+- El límite de intentos cuenta por dirección de red: quien disponga de muchas puede seguir probando
+  contraseñas de una cuenta. Un límite por cuenta permitiría dejar fuera al entrenador a propósito;
+  la salida es un segundo factor para él.
+- No se avisa por correo al conectar una IA. Se puede cuando el dominio esté verificado (punto 1).
+- Falta ver conexiones reales de Claude y ChatGPT para exigir el parámetro `resource` y retirar
+  las cadenas de tokens que se quedan sin uso.
+
 ### 9. Revocar sesiones al desactivar, borrar o cambiar contraseña
 
 **Hecho para la baja el 2026-09-16 (tarea 17).** Dar de baja revoca ahora todas

@@ -47,6 +47,12 @@ describe("La IA lleva nutrición, seguimiento, leads y citas", () => {
     entrada: Record<string, unknown> = {},
     rol: "entrenador" | "nutricionista" = "entrenador",
   ) => entorno.usar<Respuesta>(cual, entrada, rol)
+  /** Con el sí de la persona: las que comprueban por defecto pasan a escribir. */
+  const hacer = (
+    cual: string,
+    entrada: Record<string, unknown> = {},
+    rol?: "entrenador" | "nutricionista",
+  ) => usar(cual, { ...entrada, solo_comprobar: false }, rol)
   const texto = (respuesta: unknown) => JSON.stringify(respuesta)
   const http = () => request(entorno.app.getHttpServer())
 
@@ -104,14 +110,15 @@ describe("La IA lleva nutrición, seguimiento, leads y citas", () => {
         nutricionista_id: entorno.ids.nutricionista,
         accion: "asignar",
       }
-      expect(
-        await usar("asignar_nutricionista", { ...asignar, solo_comprobar: true }),
-      ).toMatchObject({ hecho: false })
+      expect(await usar("asignar_nutricionista", asignar)).toMatchObject({
+        hecho: false,
+        siguiente_paso: expect.stringContaining("solo_comprobar: false"),
+      })
       expect(
         await entorno.prisma.asignacionNutricionista.count({ where: { clienteId: cliente } }),
       ).toBe(0)
-      expect(await usar("asignar_nutricionista", asignar)).toMatchObject({ hecho: true })
-      expect(await usar("asignar_nutricionista", asignar)).toMatchObject({
+      expect(await hacer("asignar_nutricionista", asignar)).toMatchObject({ hecho: true })
+      expect(await hacer("asignar_nutricionista", asignar)).toMatchObject({
         hecho: false,
         resultado: expect.stringContaining("ya lo tenía"),
       })
@@ -169,16 +176,35 @@ describe("La IA lleva nutrición, seguimiento, leads y citas", () => {
         .set(entorno.como("cliente"))
         .expect(200, { dieta: null, deNutricionista: false })
 
-      const revisada = await usar("publicar_dieta", { cliente_id: cliente, solo_comprobar: true })
-      expect(revisada).toMatchObject({ publicada: false, revision: 1 })
-      expect(texto(revisada)).toContain("primera dieta")
-      await expect(usar("publicar_dieta", { cliente_id: cliente })).rejects.toThrow(
-        /Falta la revisión/,
+      const revisada = await usar("publicar_dieta", { cliente_id: cliente })
+      expect(revisada).toMatchObject({
+        publicada: false,
+        siguiente_paso: expect.stringContaining("No se ha publicado nada"),
+        es_su_primera_dieta: expect.arrayContaining([
+          expect.stringContaining("«Yogur con avena»: Yogur griego · 150 g + Avena · 40 g"),
+          expect.stringContaining("«Proteína»: Salmón · 120 g / Huevos · 2 ud"),
+          "«Descanso» · objetivo: 1650 kcal; sin menú",
+          expect.stringContaining("miércoles «Entreno»"),
+        ]),
+      })
+      await expect(hacer("publicar_dieta", { cliente_id: cliente })).rejects.toThrow(
+        /No se ha publicado nada. Falta el código/,
       )
+      // El código de descartar no sirve para publicar.
+      const { codigo: deDescartar } = await usar("descartar_borrador_dieta", {
+        cliente_id: cliente,
+      })
+      await expect(
+        hacer("publicar_dieta", { cliente_id: cliente, codigo: deDescartar }),
+      ).rejects.toThrow(/No se ha publicado nada. Ese código no es/)
       expect((await dietas()).map((d) => d.estado)).toEqual(["borrador"])
 
       expect(
-        await usar("publicar_dieta", { cliente_id: cliente, revision: 1 }, "nutricionista"),
+        await hacer(
+          "publicar_dieta",
+          { cliente_id: cliente, codigo: revisada.codigo },
+          "nutricionista",
+        ),
       ).toMatchObject({ publicada: true, dieta: "Déficit suave" })
       const vista = await http()
         .get(`/nutricion/clientes/${cliente}/dieta`)
@@ -216,7 +242,9 @@ describe("La IA lleva nutrición, seguimiento, leads y citas", () => {
         "nutricionista",
       )
       expect(respuesta).toMatchObject({
-        cambios: ["«Entreno»: cambia «Cena»"],
+        cambios: [
+          "«Entreno» · «Cena»: la forma: antes tabla de intercambio, un alimento de cada columna; ahora un plato a elegir | se añade la opción «Tortilla»: Huevos · 2 ud | se quita la columna «Proteína»: Salmón · 120 g / Huevos · 2 ud | se quita la columna «Verdura»: Brócoli · al gusto",
+        ],
         sobre: "una copia de la dieta publicada",
         revision: 1,
       })
@@ -240,7 +268,10 @@ describe("La IA lleva nutrición, seguimiento, leads y citas", () => {
         accion: "anadir",
         nueva: { nombre: "Merienda", hora: "17:30", opciones: [opcion("Fruta", "Pieza de fruta")] },
       }
-      expect(await usar("cambiar_comida_dieta", merienda)).toMatchObject({ revision: 2 })
+      expect(await usar("cambiar_comida_dieta", merienda)).toMatchObject({
+        revision: 2,
+        sobre: expect.stringMatching(/el borrador que ya había.*cambiado por última vez el 20/),
+      })
       expect((await borrador!()).tiposDeDia[0]!.comidas.map((c) => c.nombre)).toEqual([
         "Desayuno",
         "Merienda",
@@ -261,33 +292,75 @@ describe("La IA lleva nutrición, seguimiento, leads y citas", () => {
       })
       expect(respuesta).toMatchObject({ revision: 3 })
       expect(texto(respuesta)).toContain(
-        "objetivo de 1850 kcal, 125 g de proteína, 190 g de hidratos, 65 g de grasa a 1950 kcal, 125 g de proteína, 215 g de hidratos, 65 g de grasa",
+        "el objetivo: antes 1850 kcal, 125 g de proteína, 190 g de hidratos, 65 g de grasa; ahora 1950 kcal, 125 g de proteína, 215 g de hidratos, 65 g de grasa",
       )
-      expect(texto(respuesta)).toContain("sabado pasa a «Libre»")
+      expect(texto(respuesta)).toContain("sábado pasa de «Descanso» a «Libre»")
       await expect(
         usar("cambiar_pauta_dieta", { cliente_id: cliente, quitar_tipos_de_dia: ["Libre"] }),
-      ).rejects.toThrow(/qué tipo de día toca: sabado/)
+      ).rejects.toThrow(/qué tipo de día toca: sábado/)
 
       const entera = { cliente_id: cliente, ...DIETA, nombre: "Otra" }
       await expect(usar("guardar_borrador_dieta", entera)).rejects.toThrow(/Ya hay un borrador/)
       await expect(usar("guardar_borrador_dieta", { ...entera, revision: 1 })).rejects.toThrow(
         /ha cambiado.*revisión 3/,
       )
-      await expect(usar("publicar_dieta", { cliente_id: cliente, revision: 2 })).rejects.toThrow(
-        /ha cambiado desde que se aprobó/,
-      )
       expect(await usar("ver_dieta", { cliente_id: cliente, cual: "borrador" })).toMatchObject({
         borrador: { revision: 3, dieta: { nombre: "Déficit suave" } },
       })
+      expect(
+        await usar("cambiar_pauta_dieta", {
+          cliente_id: cliente,
+          renombrar_tipos_de_dia: [{ tipo_de_dia: "libre", nombre: "Comida familiar" }],
+          semana: { sábado: "Comida familiar" },
+        }),
+      ).toMatchObject({ cambios: ["«Comida familiar» · antes se llamaba «Libre»"] })
+      await expect(
+        usar("cambiar_pauta_dieta", {
+          cliente_id: cliente,
+          renombrar_tipos_de_dia: [{ tipo_de_dia: "Descanso", nombre: "entreno" }],
+        }),
+      ).rejects.toThrow(/dos tipos de día que se llaman «entreno»/)
+      await expect(
+        usar("ver_dieta", { cliente_id: cliente, dieta_id: randomUUID() }),
+      ).rejects.toThrow(/Los que valen salen en «anteriores»/)
     })
 
-    it("descartar pide la revisión, no toca la publicada y devuelve lo que había", async () => {
-      await expect(usar("descartar_borrador_dieta", { cliente_id: cliente })).rejects.toThrow(
+    it("un sí antiguo no publica ni descarta otro borrador, aunque su revisión coincida", async () => {
+      const deCliente = { cliente_id: cliente }
+      const cambiar = (kcal: number) =>
+        usar("cambiar_pauta_dieta", {
+          ...deCliente,
+          objetivos: [{ tipo_de_dia: "Descanso", objetivo: { kcal } }],
+        })
+      const publicar = (codigo: unknown) => hacer("publicar_dieta", { ...deCliente, codigo })
+      const descartar = async () => {
+        const { codigo } = await usar("descartar_borrador_dieta", deCliente)
+        return hacer("descartar_borrador_dieta", { ...deCliente, codigo })
+      }
+      await expect(hacer("descartar_borrador_dieta", deCliente)).rejects.toThrow(
         /No se ha descartado nada/,
       )
-      expect(
-        await usar("descartar_borrador_dieta", { cliente_id: cliente, revision: 3 }),
-      ).toMatchObject({ descartado: true, contenido: { nombre: "Déficit suave" } })
+      expect(await descartar()).toMatchObject({
+        descartado: true,
+        contenido: { nombre: "Déficit suave" },
+      })
+      expect((await dietas()).map((d) => d.estado)).toEqual(["publicada"])
+
+      // Aprobado el borrador A, alguien lo cambia, y luego lo tira y empieza el B.
+      expect(await cambiar(1600)).toMatchObject({ revision: 1 })
+      const vista = await usar("publicar_dieta", deCliente)
+      expect(vista).toMatchObject({
+        cambios_para_el_cliente: ["«Descanso» · el objetivo: antes 1650 kcal; ahora 1600 kcal"],
+      })
+      await cambiar(0)
+      expect(await usar("publicar_dieta", deCliente)).toMatchObject({
+        conviene_revisar: ["«Descanso»: el objetivo es de 0 kcal."],
+      })
+      await expect(publicar(vista.codigo)).rejects.toThrow(/ha cambiado o es otro/)
+      await descartar()
+      expect(await cambiar(1600)).toMatchObject({ revision: 1 })
+      await expect(publicar(vista.codigo)).rejects.toThrow(/ha cambiado o es otro/)
+      await descartar()
       expect((await dietas()).map((d) => d.estado)).toEqual(["publicada"])
     })
 
@@ -319,27 +392,51 @@ describe("La IA lleva nutrición, seguimiento, leads y citas", () => {
       const lunes = Array.from({ length: 7 }, (_, i) => sumarDias(hoy, -1 - i)).find(
         (dia) => fechaSql(dia).getUTCDay() === 1,
       )!
-      await entorno.prisma.comidaRegistrada.create({
-        data: {
-          clienteId: cliente,
-          fecha: fechaSql(lunes),
-          comidaId: desayuno!.id,
-          dietaId: dieta.id,
-          eleccion: {
-            tipo: "alternativa",
-            alternativaId: desayuno!.grupos![0]!.alternativas[1]!.id,
+      const marcar = (fecha: string) =>
+        entorno.prisma.comidaRegistrada.create({
+          data: {
+            clienteId: cliente,
+            fecha: fechaSql(fecha),
+            comidaId: desayuno!.id,
+            dietaId: dieta.id,
+            eleccion: {
+              tipo: "alternativa",
+              alternativaId: desayuno!.grupos![0]!.alternativas[1]!.id,
+            },
           },
-        },
-      })
-      const respuesta = await usar(
-        "ver_adherencia_dieta",
-        { cliente_id: cliente, desde: lunes, hasta: lunes },
-        "nutricionista",
-      )
-      expect(respuesta).toMatchObject({
+        })
+      await marcar(lunes)
+      const ver = (desde: string, hasta = lunes) =>
+        usar("ver_adherencia_dieta", { cliente_id: cliente, desde, hasta }, "nutricionista")
+      expect(await ver(lunes)).toMatchObject({
         resultado: expect.stringContaining("1 de 2 comidas marcadas (50 %)"),
         dias: [{ dia: "lunes", eligio: ["Desayuno: Yogur con avena"], sin_marcar: ["Cena"] }],
       })
+      // Preguntar por más días hacia atrás no baja la cuenta: aún no marcaba.
+      expect(await ver(sumarDias(lunes, -10))).toMatchObject({
+        se_cuenta: expect.stringMatching(
+          new RegExp(`^Desde el ${lunes}.*No se cuentan \\d días.*No hay ninguna marca en los 90`),
+        ),
+        resultado: expect.stringContaining("1 de 2 comidas marcadas (50 %)"),
+      })
+      expect(await ver(sumarDias(lunes, 1), hoy)).toMatchObject({
+        se_cuenta: "Antes de este periodo ya marcaba comidas.",
+        resultado: expect.stringMatching(/No marcó ninguna comida|Sin días cerrados/),
+      })
+
+      // Si no caben todos los días, dice qué fechas pedir para ver el resto.
+      const haceMucho = sumarDias(lunes, -49)
+      await entorno.prisma.dieta.update({
+        where: { id: dieta.id },
+        data: { publicadaEn: new Date(`${haceMucho}T00:00:00.000Z`) },
+      })
+      await marcar(haceMucho)
+      const larga = await ver(haceMucho)
+      expect(larga.dias).toHaveLength(14)
+      const [, faltan, desde, hasta] = /^(\d) días más.*desde (\S+) hasta (\S+)\.$/.exec(
+        larga.aviso_dias as string,
+      )!
+      expect((await ver(desde!, hasta)).dias).toHaveLength(Number(faltan))
     })
   })
 
@@ -356,27 +453,29 @@ describe("La IA lleva nutrición, seguimiento, leads y citas", () => {
       })
       const toma = { cliente_id: cliente, peso_kg: 69.4, cintura_cm: 78.5 }
       const cuantas = () => entorno.prisma.medidaCorporal.count({ where: { clienteId: cliente } })
-      expect(
-        await usar("registrar_medida", { ...toma, solo_comprobar: true }, "nutricionista"),
-      ).toMatchObject({ guardada: false, medida: ["peso 69.4 kg", "cintura 78.5 cm"] })
+      // Se compara con el último peso conocido, aunque lo apuntara el cliente en su registro.
+      const conElDelCliente = `(antes 69, el ${hoy}, apuntado por el cliente)`
+      const previa = await usar("registrar_medida", toma, "nutricionista")
+      expect(previa).toMatchObject({
+        guardada: false,
+        medida: [`peso 69.4 kg ${conElDelCliente}`, "cintura 78.5 cm"],
+        siguiente_paso: expect.stringContaining("solo_comprobar: false"),
+      })
+      expect(previa).not.toHaveProperty("conviene_revisar")
+      expect(await usar("registrar_medida", { cliente_id: cliente, peso_kg: 64.9 })).toMatchObject({
+        conviene_revisar: [expect.stringContaining(conElDelCliente)],
+      })
       expect(await cuantas()).toBe(0)
-      expect(await usar("registrar_medida", toma, "nutricionista")).toMatchObject({
+      expect(await hacer("registrar_medida", toma, "nutricionista")).toMatchObject({
         guardada: true,
       })
-      expect(await usar("registrar_medida", toma, "nutricionista")).toMatchObject({
+      expect(await hacer("registrar_medida", toma, "nutricionista")).toMatchObject({
         aviso: expect.stringContaining("no se ha duplicado"),
       })
       expect(await cuantas()).toBe(1)
-      expect(
-        await usar("registrar_medida", {
-          cliente_id: cliente,
-          peso_kg: 96.4,
-          solo_comprobar: true,
-        }),
-      ).toMatchObject({ conviene_revisar: [expect.stringContaining("antes 69.4")] })
       await expect(
         usar("registrar_medida", { cliente_id: cliente, peso_kg: 69.45 }),
-      ).rejects.toThrow(/pesoKg/)
+      ).rejects.toThrow(/peso_kg/)
 
       const deNutricionista = await usar(
         "ver_seguimiento",
@@ -386,6 +485,8 @@ describe("La IA lleva nutrición, seguimiento, leads y citas", () => {
       expect(deNutricionista).toMatchObject({
         consentimiento_de_salud: "dado",
         peso: {
+          ultimo: `69.4 kg el ${hoy}, tomado por el equipo`,
+          ultimo_de_la_otra_fuente: `69 kg el ${hoy}, apuntado por el cliente`,
           media_ultimos_7_dias_kg: 69,
           media_7_dias_anteriores_kg: 70,
           cambio_semanal: "-1 kg",
@@ -393,25 +494,54 @@ describe("La IA lleva nutrición, seguimiento, leads y citas", () => {
         pasos: { media: "8000 pasos", dias_apuntados: 5 },
         sueno: { media: "7 h 30 min" },
       })
-      expect(texto(deNutricionista)).toContain("78.5 cm")
+      expect(texto(deNutricionista.medidas)).toContain("78.5 cm")
+      expect(texto(deNutricionista.medidas)).not.toMatch(/peso/i)
       expect(deNutricionista).not.toHaveProperty("proxima_revision")
+      expect(deNutricionista.hay_que_preguntar).toMatch(/qué días entrena.*alergias/)
+    })
+
+    it("si el cliente retira su consentimiento, no enseña ningún dato de salud", async () => {
+      const donde = { where: { usuarioId: cliente } }
+      await http().delete("/consentimiento").set(entorno.como("cliente")).expect(200)
+      try {
+        for (const rol of ["entrenador", "nutricionista"] as const) {
+          const respuesta = await usar("ver_seguimiento", { cliente_id: cliente }, rol)
+          expect(respuesta.consentimiento_de_salud).toMatch(/no se enseña ningún dato de salud/)
+          expect(texto(respuesta)).not.toMatch(/\d ?(kg|cm|pasos|h )/)
+          for (const campo of ["peso", "pasos", "sueno", "medidas", "objetivos"])
+            expect(respuesta).not.toHaveProperty(campo)
+          const dieta = texto(await usar("ver_dieta", { cliente_id: cliente }, rol))
+          expect(dieta).not.toMatch(/peso_kg|altura_cm|gasto_estimado/)
+          const comidas = await usar("ver_adherencia_dieta", { cliente_id: cliente }, rol)
+          expect(comidas.resultado).toMatch(/^No se enseña/)
+        }
+        const previa = await usar("registrar_medida", { cliente_id: cliente, peso_kg: 71 })
+        expect(previa).toMatchObject({
+          medida: ["peso 71 kg"],
+          siguiente_paso: expect.stringContaining("no se podrá"),
+        })
+      } finally {
+        await entorno.prisma.consentimientoSalud.updateMany({
+          ...donde,
+          data: { retiradoEn: null },
+        })
+      }
     })
 
     it("sin consentimiento no apunta nada y dice quién tiene que darlo", async () => {
       const toma = { cliente_id: entorno.ids.pendiente, peso_kg: 80 }
-      expect(await usar("registrar_medida", { ...toma, solo_comprobar: true })).toMatchObject({
+      expect(await usar("registrar_medida", toma)).toMatchObject({
         impedimento: expect.stringContaining("consentimiento"),
       })
       expect(await usar("ver_seguimiento", { cliente_id: entorno.ids.pendiente })).toMatchObject({
         consentimiento_de_salud: expect.stringContaining("nadie puede aceptarlo por ella"),
         cuenta: "pendiente",
-        medidas: "Todavía no hay medidas.",
       })
-      await expect(usar("registrar_medida", toma)).rejects.toThrow(
+      await expect(hacer("registrar_medida", toma)).rejects.toThrow(
         /No se ha guardado nada: pendiente aún no ha dado su consentimiento/,
       )
       await expect(
-        usar("registrar_prueba_fisica", {
+        hacer("registrar_prueba_fisica", {
           cliente_id: entorno.ids.pendiente,
           prueba: "Plancha",
           valor: 60,
@@ -449,14 +579,15 @@ describe("La IA lleva nutrición, seguimiento, leads y citas", () => {
       })
 
       const prueba = { cliente_id: cliente, prueba: "dominadas", valor: 8 }
-      expect(await usar("registrar_prueba_fisica", prueba)).toMatchObject({
+      expect(await hacer("registrar_prueba_fisica", prueba)).toMatchObject({
         guardada: true,
         prueba: "Dominadas: 8 reps",
         pautada: true,
       })
-      expect(
-        await usar("registrar_prueba_fisica", { ...prueba, valor: 10, solo_comprobar: true }),
-      ).toMatchObject({ guardada: false, cambio: "+2" })
+      expect(await usar("registrar_prueba_fisica", { ...prueba, valor: 10 })).toMatchObject({
+        guardada: false,
+        cambio: "+2",
+      })
       await expect(
         usar("registrar_prueba_fisica", { ...prueba, prueba: "Cooper" }),
       ).rejects.toThrow(/en qué unidad/)
@@ -486,12 +617,10 @@ describe("La IA lleva nutrición, seguimiento, leads y citas", () => {
       }
       const solicitudes = () =>
         entorno.prisma.solicitudFotos.count({ where: { clienteId: cliente } })
-      expect(await usar("pedir_fotos", { ...peticion, solo_comprobar: true })).toMatchObject({
-        pedidas: false,
-      })
+      expect(await usar("pedir_fotos", peticion)).toMatchObject({ pedidas: false })
       expect(await solicitudes()).toBe(0)
-      await usar("pedir_fotos", peticion)
-      expect(texto(await usar("pedir_fotos", peticion))).toContain("no se ha duplicado")
+      await hacer("pedir_fotos", peticion)
+      expect(texto(await hacer("pedir_fotos", peticion))).toContain("no se ha duplicado")
       expect(await solicitudes()).toBe(1)
 
       expect(await usar("ver_fotos_pendientes", { cliente_id: cliente })).toMatchObject({
@@ -560,28 +689,29 @@ describe("La IA lleva nutrición, seguimiento, leads y citas", () => {
       expect(abiertos.sin_hacer).toEqual([expect.stringMatching(/^abrir .*09:30: Ya tienes/)])
 
       const cita = { cliente_id: cliente, fecha, hora: "9:00" }
-      expect(await usar("reservar_cita", { ...cita, solo_comprobar: true })).toMatchObject({
+      expect(await usar("reservar_cita", cita)).toMatchObject({
         reservada: false,
         impedimento: expect.stringContaining("No le quedan sesiones"),
       })
-      await expect(usar("reservar_cita", cita)).rejects.toThrow(/No le quedan sesiones/)
+      await expect(hacer("reservar_cita", cita)).rejects.toThrow(/No le quedan sesiones/)
 
       const bono = { cliente_id: cliente, sesiones: 10, motivo: "Bono de 10" }
-      expect(await usar("cambiar_bono", bono)).toMatchObject({
+      expect(await hacer("cambiar_bono", bono)).toMatchObject({
         ahora: { entreno_personal: "10 sesiones disponibles" },
       })
-      await expect(usar("cambiar_bono", bono)).rejects.toThrow(/hace un momento/)
+      await expect(hacer("cambiar_bono", bono)).rejects.toThrow(/hace un momento/)
       await expect(usar("cambiar_bono", { cliente_id: cliente, sesiones: -1 })).rejects.toThrow(
         /motivo/,
       )
       expect(await saldo()).toBe(10)
 
-      expect(await usar("reservar_cita", { ...cita, solo_comprobar: true })).toMatchObject({
+      expect(await usar("reservar_cita", cita)).toMatchObject({
         reservada: false,
+        siguiente_paso: expect.stringContaining("solo_comprobar: false"),
         gasta: "1 sesión",
       })
       expect(await saldo()).toBe(10)
-      expect(await usar("reservar_cita", cita)).toMatchObject({
+      expect(await hacer("reservar_cita", cita)).toMatchObject({
         reservada: true,
         saldo_ahora: { entreno_personal: "9 sesiones disponibles" },
       })
@@ -606,13 +736,13 @@ describe("La IA lleva nutrición, seguimiento, leads y citas", () => {
         usar("marcar_asistencia", { fecha, hora: "09:00", asistio: true }),
       ).rejects.toThrow(/aún no ha llegado/)
       const cancelacion = { fecha, hora: "09:00", devolver_sesion: true }
-      expect(await usar("cancelar_cita", { ...cancelacion, solo_comprobar: true })).toMatchObject({
+      expect(await usar("cancelar_cita", cancelacion)).toMatchObject({
         cancelada: false,
         cliente: "cliente",
         bono: "se le devuelve 1 sesión",
       })
       expect(await saldo()).toBe(9)
-      expect(await usar("cancelar_cita", cancelacion)).toMatchObject({ cancelada: true })
+      expect(await hacer("cancelar_cita", cancelacion)).toMatchObject({ cancelada: true })
       expect(await saldo()).toBe(10)
       await expect(usar("cancelar_cita", cancelacion)).rejects.toThrow(/No hay ninguna cita/)
       expect(await usar("ver_agenda_citas", { ver: "huecos_libres" })).toMatchObject({
@@ -620,7 +750,7 @@ describe("La IA lleva nutrición, seguimiento, leads y citas", () => {
       })
 
       await usar("cambiar_huecos", { abrir: [{ fecha: hoy, horas: ["00:00"] }] })
-      await usar("reservar_cita", { ...cita, fecha: hoy, hora: "00:00" })
+      await hacer("reservar_cita", { ...cita, fecha: hoy, hora: "00:00" })
       expect(
         await usar("marcar_asistencia", { fecha: hoy, hora: "00:00", asistio: false }),
       ).toMatchObject({ cliente: "cliente", asistencia: "no vino" })
@@ -640,11 +770,11 @@ describe("La IA lleva nutrición, seguimiento, leads y citas", () => {
         servicios: ["seguimiento"],
       })
       const cita = { cliente_id: cliente, fecha, hora: "12:00" }
-      await expect(usar("reservar_cita", cita)).rejects.toThrow(/solo vale para seguimiento/)
+      await expect(hacer("reservar_cita", cita)).rejects.toThrow(/solo vale para seguimiento/)
       const deSeguimiento = { ...cita, servicio: "seguimiento" }
-      await expect(usar("reservar_cita", deSeguimiento)).rejects.toThrow(/seguimiento mensual/)
-      await usar("cambiar_bono", { cliente_id: cliente, seguimiento_mensual: true })
-      expect(await usar("reservar_cita", deSeguimiento)).toMatchObject({
+      await expect(hacer("reservar_cita", deSeguimiento)).rejects.toThrow(/seguimiento mensual/)
+      await hacer("cambiar_bono", { cliente_id: cliente, seguimiento_mensual: true })
+      expect(await hacer("reservar_cita", deSeguimiento)).toMatchObject({
         reservada: true,
         gasta: "30 min de seguimiento",
       })

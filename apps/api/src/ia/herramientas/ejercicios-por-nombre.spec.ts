@@ -4,8 +4,10 @@ import type { FilaDeCatalogo } from "@alpha-omega/shared"
 import type { ContextoIa } from "../herramienta.js"
 import {
   encontrarEnLista,
+  nombresParecidos,
   ordenarPorParecido,
   resolverEjercicios,
+  soloParecidos,
 } from "./ejercicios-por-nombre.js"
 
 const fila = (nombre: string, estado: FilaDeCatalogo["estado"] = "publicado"): FilaDeCatalogo => ({
@@ -73,6 +75,24 @@ describe("Ejercicios por su nombre", () => {
       fallo: expect.stringContaining(`«${RUMANO.nombre}»`),
     })
     expect(rutas).toHaveLength(2)
+  })
+
+  it("propone antes lo que ya hace el cliente", async () => {
+    const { contexto } = catalogo({ "Press de banca": [ANCHO, PRESS] })
+    const fallo = async (propios: string[]) =>
+      (await resolverEjercicios(contexto, ["Press de banca"], propios)).get("Press de banca")
+    expect(await fallo([ANCHO.id])).toEqual({
+      fallo: expect.stringContaining(`Parecidos: «${ANCHO.nombre}», «${PRESS.nombre}»`),
+    })
+  })
+
+  it("una errata encuentra lo que se quería decir", () => {
+    const sentadilla = fila("Sentadilla con barra")
+    const todos = [EXTENSION, RUMANO, sentadilla, ANCHO, PRESS]
+    expect(soloParecidos("sentadila", todos)).toEqual([sentadilla])
+    expect(nombresParecidos("press banka", [RUMANO, PRESS])).toBe(
+      `${PRESS.nombre}, ${RUMANO.nombre}`,
+    )
   })
 
   it("pone delante los habituales del entrenador", () => {

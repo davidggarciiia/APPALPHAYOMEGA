@@ -11,10 +11,12 @@ import { ErrorDeHerramienta, herramienta, validar } from "../herramienta.js"
 import { sinVacios } from "./ayuda-seguimiento.js"
 import {
   buscarEnCatalogo,
+  catalogoEntero,
   elegirPorNombre,
   leerHabituales,
   ordenarPorParecido,
   porTandas,
+  soloParecidos,
 } from "./ejercicios-por-nombre.js"
 
 const SOLO_ENTRENADOR = ["entrenador"] as const
@@ -65,6 +67,7 @@ const buscarEjercicios = herramienta({
     if (!textos?.length && !grupo && !material)
       throw new ErrorDeHerramienta("Di qué buscar: textos, grupo o material.")
     const preferidos = await leerHabituales(contexto)
+    let catalogo: Promise<FilaDeCatalogo[]> | undefined
     const busquedas = await porTandas(textos?.length ? textos : [""], async (texto) => {
       const buscar = [texto.trim(), material?.trim()].filter(Boolean).join(" ").slice(0, 120)
       const { ejercicios: filas, total } = await buscarEnCatalogo(contexto, {
@@ -72,16 +75,32 @@ const buscarEjercicios = herramienta({
         grupoPrincipal: grupo,
         limite: 100,
       })
+      if (total === 0) {
+        // Una errata («sentadila») deja la búsqueda vacía: se compara con todo el catálogo.
+        const todos = await (catalogo ??= catalogoEntero(contexto))
+        const parecidos = soloParecidos(
+          buscar,
+          todos.filter((e) => !grupo || e.grupoPrincipal === grupo),
+        )
+        return sinVacios({
+          busqueda: texto || null,
+          parecidos: ordenarPorParecido(buscar, parecidos, preferidos)
+            .slice(0, limite)
+            .map((e) => fila(e.fila)),
+          aviso:
+            parecidos.length > 0
+              ? "Nada con esas palabras exactas. Estos son los que más se parecen."
+              : "Nada con esas palabras. Prueba con menos o con otro nombre.",
+        })
+      }
       const ejercicios = ordenarPorParecido(buscar, filas, preferidos).slice(0, limite)
       return sinVacios({
         busqueda: texto || null,
         ejercicios: ejercicios.map((e) => fila(e.fila)),
         aviso:
-          total === 0
-            ? "Nada con esas palabras. Prueba con menos o con otro nombre."
-            : total > ejercicios.length
-              ? `Hay ${total - ejercicios.length} más. Afina la búsqueda o sube limite.`
-              : null,
+          total > ejercicios.length
+            ? `Hay ${total - ejercicios.length} más. Afina la búsqueda o sube limite.`
+            : null,
       })
     })
     return { busquedas }
@@ -103,7 +122,8 @@ const crearEjercicio = herramienta({
     grupos_secundarios: z.array(GrupoMuscularSchema).default([]).describe("Sin el principal."),
     instrucciones: z.string().describe("Cómo se hace, en un párrafo."),
     pasos: z
-      .array(z.string())
+      .array(z.string().max(200))
+      .max(10)
       .default([])
       .describe("Los pasos, hasta 10 frases cortas (200 caracteres cada una)."),
     evita: z.string().optional().describe("El error más habitual, en una frase."),

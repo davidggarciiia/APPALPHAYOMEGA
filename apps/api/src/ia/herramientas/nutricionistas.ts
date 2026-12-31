@@ -17,6 +17,7 @@ import {
   recortar,
   sinVacios,
 } from "./ayuda-seguimiento.js"
+import { siguientePaso } from "./textos-seguimiento.js"
 
 const misClientes = herramienta({
   nombre: "mis_clientes",
@@ -107,7 +108,7 @@ const asignarNutricionista = herramienta({
   nombre: "asignar_nutricionista",
   titulo: "Dar o quitar un cliente a un nutricionista",
   descripcion:
-    "Da a un nutricionista acceso a un cliente, o se lo quita. Con acceso puede ver su peso, sus medidas y su dieta, y escribirla y publicarla; al quitarlo deja de verlo al momento. Son datos de salud: compruébalo antes con solo_comprobar y espera el visto bueno.",
+    "Da a un nutricionista acceso a un cliente, o se lo quita. Con acceso puede ver su peso, sus medidas y su dieta, y escribirla y publicarla; al quitarlo deja de verlo al momento. Son datos de salud: por defecto solo comprueba; con el visto bueno, repite con solo_comprobar false.",
   tipo: "delicada",
   roles: ["entrenador"],
   entrada: z.strictObject({
@@ -145,6 +146,7 @@ const asignarNutricionista = herramienta({
         : solo_comprobar
           ? `Si se confirma: ${efecto}.`
           : `${efecto}.`,
+      ...(cambia && solo_comprobar && { siguiente_paso: siguientePaso() }),
     }
   },
 })

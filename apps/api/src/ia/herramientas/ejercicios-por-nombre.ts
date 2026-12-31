@@ -40,7 +40,7 @@ export function buscarEnCatalogo(
   return contexto.pedir("GET", `/ejercicios/indice/pagina?${consulta}`)
 }
 
-async function catalogoEntero(contexto: ContextoIa): Promise<FilaDeCatalogo[]> {
+export async function catalogoEntero(contexto: ContextoIa): Promise<FilaDeCatalogo[]> {
   const primera = await buscarEnCatalogo(contexto, { limite: PAGINA })
   const desplazamientos = Array.from(
     { length: Math.max(0, Math.ceil(primera.total / PAGINA) - 1) },
@@ -98,6 +98,19 @@ export function ordenarPorParecido(
     .sort((x, y) => y.puntos - x.puntos)
 }
 
+/** Los de una lista corta (un plan, una sesión), con el que más se parece delante. */
+export const nombresParecidos = (buscado: string, lista: readonly { nombre: string }[]): string =>
+  [...lista]
+    .sort((a, b) => parecido(buscado, b.nombre) - parecido(buscado, a.nombre))
+    .map((e) => e.nombre)
+    .join(", ")
+
+/** Para una errata o un plural, que dejan vacía la búsqueda de la API. */
+export const soloParecidos = (
+  buscado: string,
+  filas: readonly FilaDeCatalogo[],
+): FilaDeCatalogo[] => filas.filter((f) => parecido(buscado, f.nombre) > PARECIDO_MINIMO)
+
 function sugerencias(
   buscado: string,
   filas: readonly FilaDeCatalogo[],
@@ -124,11 +137,13 @@ async function porId(contexto: ContextoIa, id: string): Promise<Resolucion> {
 
 /**
  * Busca cada nombre (o id) en el catálogo. Solo acepta coincidencias claras: ante la duda devuelve
- * los parecidos, porque un ejercicio equivocado le llegaría al cliente.
+ * los parecidos, porque un ejercicio equivocado le llegaría al cliente. `propios`: los que ya hace
+ * el cliente, que se proponen antes.
  */
 export async function resolverEjercicios(
   contexto: ContextoIa,
   buscados: readonly string[],
+  propios: Iterable<string> = [],
 ): Promise<Map<string, Resolucion>> {
   const resueltos = new Map<string, Resolucion>()
   const dudosos: { buscado: string; filas: FilaDeCatalogo[]; retirado: boolean }[] = []
@@ -148,18 +163,18 @@ export async function resolverEjercicios(
   if (dudosos.length === 0) return resueltos
 
   // Un plural o una errata dejan la búsqueda vacía: se compara con todo el catálogo, una vez.
-  const [habituales, todos] = await Promise.all([
+  const [delEntrenador, todos] = await Promise.all([
     leerHabituales(contexto),
     dudosos.some(({ filas }) => filas.length === 0) ? catalogoEntero(contexto) : [],
   ])
+  const habituales = new Set([...delEntrenador, ...propios])
   for (const { buscado, filas, retirado } of dudosos) {
     const elegido = filas.length === 0 ? elegirPorNombre(buscado, todos) : null
     if (elegido) {
       resueltos.set(buscado, { ejercicio: { id: elegido.id, nombre: elegido.nombre } })
       continue
     }
-    const cercanos =
-      filas.length > 0 ? filas : todos.filter((f) => parecido(buscado, f.nombre) > PARECIDO_MINIMO)
+    const cercanos = filas.length > 0 ? filas : soloParecidos(buscado, todos)
     const parecidos = sugerencias(buscado, cercanos, habituales)
     resueltos.set(buscado, {
       fallo:

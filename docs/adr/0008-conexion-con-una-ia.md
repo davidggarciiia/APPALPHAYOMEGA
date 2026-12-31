@@ -38,7 +38,9 @@ OAuth. Había que decidir dónde vive ese servidor, quién autoriza y qué puede
 - Los tokens de refresco de una IA toleran diez minutos de repeticiones, frente a los treinta
   segundos de la app. Sus servidores piden varios canjes a la vez y repiten el anterior si la API
   estaba dormida; con la regla del móvil, la conexión se cortaba sola. Pasado ese margen, un token
-  que reaparece corta la conexión entera, como siempre.
+  que reaparece corta la conexión entera, como siempre. El precio: quien copiara un token y lo
+  usara en ese margen tendría una cadena paralela hasta 90 días, visible solo como la misma
+  conexión. Se corta desconectando la IA o cambiando la contraseña.
 - Los códigos de un solo uso viven en memoria. Con más de una instancia de la API habría que
   pasarlos a la base, igual que los límites de intentos.
 - En un plan que se duerme (Render gratuito) la primera conexión puede fallar: Claude espera diez

@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto"
 import {
+  CalculoDeGastoSchema,
   DocumentoDietaParaGuardarSchema,
   tieneAlgunNumero,
   type Alimento,
@@ -12,6 +13,7 @@ import { z } from "zod"
 
 import { ErrorDeHerramienta, validar } from "../herramienta.js"
 import { DIAS, Hora, horaCompleta, igualar } from "./ayuda-seguimiento.js"
+import { conTilde } from "./textos-seguimiento.js"
 
 /**
  * La dieta como la escribe una persona y su paso al documento estricto de la app. Es la misma
@@ -109,11 +111,18 @@ export const TipoDeDiaDeEntrada = z.strictObject({
 export type TipoDeDiaDeEntrada = z.infer<typeof TipoDeDiaDeEntrada>
 
 const TipoDelDia = z.string().optional().describe("Nombre del tipo de día")
-export const SemanaDeEntrada = z.strictObject(
-  Object.fromEntries(DIAS.map((dia) => [dia, TipoDelDia])) as Record<
-    (typeof DIAS)[number],
-    typeof TipoDelDia
-  >,
+/** Admite «miércoles» y «Sábado», que es como se leen en las respuestas. */
+export const SemanaDeEntrada = z.preprocess(
+  (semana) =>
+    semana && typeof semana === "object"
+      ? Object.fromEntries(Object.entries(semana).map(([dia, tipo]) => [igualar(dia), tipo]))
+      : semana,
+  z.strictObject(
+    Object.fromEntries(DIAS.map((dia) => [dia, TipoDelDia])) as Record<
+      (typeof DIAS)[number],
+      typeof TipoDelDia
+    >,
+  ),
 )
 export type SemanaDeEntrada = z.infer<typeof SemanaDeEntrada>
 
@@ -132,14 +141,17 @@ export const IndicacionesDeEntrada = z
   .max(10)
   .describe("Pautas generales para toda la dieta")
 
+// Con los límites del contrato aquí, un fallo nombra el campo de la herramienta y no el de la API.
+const { pesoKg, grasaPct, factorActividad } = CalculoDeGastoSchema.shape
+
 export const CalculoDeEntrada = z
   .strictObject({
-    peso_kg: z.number(),
-    altura_cm: z.number(),
-    edad: z.number(),
+    peso_kg: pesoKg,
+    altura_cm: z.number().min(100).max(250),
+    edad: z.number().min(10).max(100),
     sexo: z.enum(["hombre", "mujer"]),
-    grasa_pct: z.number().nullable().optional(),
-    factor_actividad: z.number().describe("De 1,2 (sedentario) a 2,2 (muy activo)"),
+    grasa_pct: grasaPct.optional(),
+    factor_actividad: factorActividad.describe("De 1,2 (sedentario) a 2,2 (muy activo)"),
     nota: z.string().nullable().optional().describe("Cómo se llegó al objetivo"),
   })
   .describe(
@@ -324,6 +336,16 @@ export function buscarPorNombre<T extends { id: string; nombre: string }>(
   )
 }
 
+/** La semana elige los tipos de día por su nombre: con dos iguales no se sabría cuál toca. */
+export function sinNombresRepetidos(tipos: { nombre: string }[]): void {
+  const nombres = tipos.map(({ nombre }) => igualar(nombre))
+  const repetido = tipos.find((_, i) => nombres.indexOf(nombres[i]!) < i)
+  if (repetido)
+    throw new ErrorDeHerramienta(
+      `Hay dos tipos de día que se llaman «${repetido.nombre}». Ponles nombres distintos: la semana los elige por su nombre.`,
+    )
+}
+
 /** Los siete días; lo que no llegue se queda como estaba en `anterior`. */
 export function aSemana(
   entrada: SemanaDeEntrada | undefined,
@@ -339,7 +361,7 @@ export function aSemana(
   const faltan = DIAS.filter((_, i) => semana[i] === null)
   if (faltan.length > 0)
     throw new ErrorDeHerramienta(
-      `Falta decir en «semana» qué tipo de día toca: ${faltan.join(", ")}. Hay: ${tipos.map((t) => `«${t.nombre}»`).join(", ")}.`,
+      `Falta decir en «semana» qué tipo de día toca: ${faltan.map(conTilde).join(", ")}. Hay: ${tipos.map((t) => `«${t.nombre}»`).join(", ")}.`,
     )
   return semana as string[]
 }
@@ -379,6 +401,7 @@ export const comprobarDocumento = (documento: DocumentoDieta): DocumentoDieta =>
 
 /** `ids` son los de las dietas que ya tenía: conservarlos mantiene lo que el cliente ha marcado. */
 export function aDocumento(entrada: DietaDeEntrada, ids: Ids): DocumentoDieta {
+  sinNombresRepetidos(entrada.tipos_de_dia)
   const tiposDeDia = entrada.tipos_de_dia.map((tipo) => aTipoDeDia(tipo, ids))
   return comprobarDocumento({
     formato: 1,

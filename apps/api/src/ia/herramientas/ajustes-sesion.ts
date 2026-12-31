@@ -8,25 +8,38 @@ import { z } from "zod"
 
 import { operacionDe } from "./ayuda-seguimiento.js"
 import type { EjercicioElegido } from "./ejercicios-por-nombre.js"
-import { cargaPorNombre } from "./pauta.js"
+import { dudaDeKilos, mayorPeso } from "./kilos.js"
+import { cargaPorNombre, QUEDA_SIN_PESO } from "./pauta.js"
 import { leerRango, numero, pautaEnTexto } from "./texto-entreno.js"
 
 export const CambioEscrito = z.strictObject({
   ejercicio: z
     .union([z.int(), z.string()])
     .describe("Cuál cambia: su nombre en la sesión o su número (n) en ver_sesion."),
-  kg: z.number().optional().describe("Kilos nuevos para todas sus series."),
+  kg: z.number().min(0).max(1000).optional().describe("Kilos nuevos para todas sus series."),
   sumar_kg: z
     .number()
+    .min(-1000)
+    .max(1000)
     .optional()
     .describe("En lugar de kg: cuánto subir (2.5) o bajar (-5) cada serie."),
-  series: z.int().optional().describe("Número de series nuevo."),
+  series: z.int().min(1).max(30).optional().describe("Número de series nuevo, de 1 a 30."),
   reps: z.union([z.int(), z.string()]).optional().describe('Repeticiones: 8 o "8-10".'),
-  segundos: z.int().optional().describe("En lugar de reps, si se mide por tiempo."),
-  metros: z.int().optional().describe("En lugar de reps, si se mide por distancia."),
+  segundos: z
+    .int()
+    .min(1)
+    .max(86400)
+    .optional()
+    .describe("En lugar de reps, si se mide por tiempo."),
+  metros: z
+    .int()
+    .min(1)
+    .max(100_000)
+    .optional()
+    .describe("En lugar de reps, si se mide por distancia."),
   rir: z.union([z.int(), z.string()]).optional().describe('RIR objetivo, de 0 a 5: 2 o "2-3".'),
-  descanso: z.string().optional().describe('"90 s", "2 min".'),
-  nota: z.string().optional().describe("Nota para el cliente. Vacía, la quita."),
+  descanso: z.string().max(30).optional().describe('"90 s", "2 min".'),
+  nota: z.string().max(300).optional().describe("Nota para el cliente. Vacía, la quita."),
   cambiar_por: z
     .string()
     .optional()
@@ -83,7 +96,6 @@ function cambiarEjercicio(
     }
   }
   if (cambio.series !== undefined) {
-    if (cambio.series < 1 || cambio.series > 30) return "las series van de 1 a 30"
     // En una semana de descarga se quitan series en la misma proporción que ya tenía.
     const factor = e.compuesto ? 1 : proporcion(fase, referencia, "factorSeries")
     const cantidad = Math.max(1, Math.round(cambio.series * factor))
@@ -150,9 +162,10 @@ export function aplicarCambios(
   prescripcion: Pick<Prescripcion, "ejercicios" | "fase">,
   cambios: readonly CambioListo[],
   referencia: Fase,
-): { ejercicios: EjercicioPrescrito[]; hecho: string[]; problemas: string[] } {
+): { ejercicios: EjercicioPrescrito[]; hecho: string[]; problemas: string[]; avisos: string[] } {
   const hecho: string[] = []
   const problemas: string[] = []
+  const avisos: string[] = []
   const ejercicios = prescripcion.ejercicios.flatMap((original) => {
     let e = original
     for (const cambio of cambios.filter((c) => c.idPrescrito === original.id)) {
@@ -168,9 +181,25 @@ export function aplicarCambios(
       e = nuevo
     }
     if (JSON.stringify(e) !== JSON.stringify(original)) hecho.push(diferencia(original, e))
+    avisos.push(...avisosDelCambio(original, e))
     return [e]
   })
-  return { ejercicios, hecho, problemas }
+  return { ejercicios, hecho, problemas, avisos }
+}
+
+function avisosDelCambio(antes: EjercicioPrescrito, despues: EjercicioPrescrito): string[] {
+  const kg = mayorPeso(antes.series)
+  if (antes.ejercicioId !== despues.ejercicioId) {
+    const pierdeKilos = antes.tipoCarga !== "sinCarga" && despues.tipoCarga === "sinCarga"
+    const duda = pierdeKilos ? QUEDA_SIN_PESO : dudaDeKilos(despues.series)
+    return duda ? [`${despues.nombre}: ${duda}.`] : []
+  }
+  if (mayorPeso(despues.series) === kg) return []
+  const referencia = kg
+    ? { kg, margen: 0.2, texto: `los ${numero(kg)} kg que tiene pautados` }
+    : undefined
+  const duda = dudaDeKilos(despues.series, referencia)
+  return duda ? [`${despues.nombre}: ${duda}. Confírmalo antes de seguir.`] : []
 }
 
 function diferencia(antes: EjercicioPrescrito, despues: EjercicioPrescrito): string {

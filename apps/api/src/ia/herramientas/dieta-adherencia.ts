@@ -1,6 +1,7 @@
 import type { Comida, ComidaRegistrada, DocumentoDieta } from "@alpha-omega/shared"
 
 import { diaDe, indiceDelDia, nombreDelDia, sinVacios } from "./ayuda-seguimiento.js"
+import { conTilde } from "./textos-seguimiento.js"
 
 /** Una dieta y el tiempo que estuvo en vigor. */
 export type DietaVigente = {
@@ -15,10 +16,14 @@ type DiaDeComidas = { fecha: string; tipo: string; tomas: Toma[] }
 type Recuento = { marcadas: number; previstas: number }
 
 export type Adherencia = {
+  /** El primer día con algo marcado: antes no se sabe si no cumplía o si aún no marcaba. */
+  desde: string | undefined
+  /** Días cerrados con menú que quedan antes de `desde` y no se cuentan. */
+  sinContar: number
   /** Días ya cerrados: el de hoy va aparte porque aún quedan comidas. */
   total: Recuento & { dias_completos: number; dias_con_menu: number }
   hoy: Record<string, unknown> | undefined
-  dias: Record<string, unknown>[]
+  dias: (Record<string, unknown> & { fecha: string })[]
   porComida: (Recuento & { comida: string })[]
 }
 
@@ -64,19 +69,21 @@ function tomasDe(
   }
 }
 
-const leerDia = ({ fecha, tipo, tomas }: DiaDeComidas): Record<string, unknown> =>
-  sinVacios({
-    fecha,
-    dia: nombreDelDia(fecha),
+const leerDia = ({ fecha, tipo, tomas }: DiaDeComidas): Adherencia["dias"][number] => ({
+  fecha,
+  ...sinVacios({
+    dia: conTilde(nombreDelDia(fecha)),
     tipo_de_dia: tipo,
     marcadas: `${marcadasDe(tomas)} de ${tomas.length}`,
     eligio: tomas.flatMap((t) => (t.plato ? [`${t.nombre}: ${t.plato}`] : [])),
     sin_marcar: tomas.filter((t) => !t.marcada).map((t) => t.nombre),
-  })
+  }),
+})
 
 /**
- * Comidas marcadas frente a las que tocaban, con la dieta que el cliente tenía cada día. El día
- * en que se cambió de dieta cuenta la que más siguió: las comidas de la mañana son de la anterior.
+ * Comidas marcadas frente a las que tocaban, con la dieta que el cliente tenía cada día y desde el
+ * primero en que marcó algo. El día en que se cambió de dieta cuenta la que más siguió: las
+ * comidas de la mañana son de la anterior.
  */
 export function calcularAdherencia(
   dietas: DietaVigente[],
@@ -90,11 +97,15 @@ export function calcularAdherencia(
       .sort((a, b) => marcadasDe(b.tomas) - marcadasDe(a.tomas))
     return mejor?.tomas.length ? [mejor] : []
   })
-  const cerrados = dias.filter(({ fecha }) => fecha < hoy)
+  const desde = dias.find((dia) => marcadasDe(dia.tomas) > 0)?.fecha
+  const pasados = dias.filter(({ fecha }) => fecha < hoy)
+  const cerrados = pasados.filter(({ fecha }) => desde !== undefined && fecha >= desde)
   const deHoy = dias.find(({ fecha }) => fecha === hoy)
   const tomas = cerrados.flatMap((dia) => dia.tomas)
   const nombres = [...new Set(tomas.map((toma) => toma.nombre))]
   return {
+    desde,
+    sinContar: pasados.length - cerrados.length,
     total: {
       marcadas: marcadasDe(tomas),
       previstas: tomas.length,

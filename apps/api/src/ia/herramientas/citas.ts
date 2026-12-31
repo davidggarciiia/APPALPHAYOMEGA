@@ -33,6 +33,7 @@ import {
   sinVacios,
 } from "./ayuda-seguimiento.js"
 import { leerSaldo, sesiones } from "./bonos.js"
+import { conTilde, siguientePaso } from "./textos-seguimiento.js"
 
 /**
  * Las citas se nombran por su día y su hora, no por un identificador: es lo que la persona lee
@@ -47,7 +48,7 @@ const leerServicio = (servicio: Reserva["servicio"]): NombreDeServicio =>
   SERVICIOS.find((nombre) => SERVICIO[nombre] === servicio)!
 
 const cuando = ({ fecha, horaInicio }: { fecha: string; horaInicio: string }): string =>
-  `${nombreDelDia(fecha)} ${fecha} a las ${horaInicio}`
+  `${conTilde(nombreDelDia(fecha))} ${fecha} a las ${horaInicio}`
 
 const FechaDeCita = Fecha.describe("Día de la cita")
 const HoraDeCita = Hora.describe("Hora de inicio HH:MM, de Madrid")
@@ -79,7 +80,7 @@ async function buscarCita(contexto: ContextoIa, fecha: string, hora: string): Pr
   const cita = confirmadas.find((r) => r.horaInicio === horaCompleta(hora))
   if (cita) return cita
   throw new ErrorDeHerramienta(
-    `No hay ninguna cita el ${nombreDelDia(fecha)} ${fecha} a las ${hora}. ` +
+    `No hay ninguna cita el ${cuando({ fecha, horaInicio: hora })}. ` +
       (confirmadas.length
         ? `Ese día hay citas a las ${confirmadas.map((r) => r.horaInicio).join(", ")}.`
         : "Ese día no hay ninguna cita."),
@@ -297,7 +298,7 @@ const reservarCita = herramienta({
   nombre: "reservar_cita",
   titulo: "Reservar una cita a un cliente",
   descripcion:
-    "Asigna a un cliente un hueco libre de la agenda. Le llega un aviso y se le descuenta del bono: una sesión si es entreno personal, o los minutos si es seguimiento. El hueco tiene que existir (ver_agenda_citas, cambiar_huecos) y el cliente tener saldo (ver_bono). Compruébalo antes con solo_comprobar y espera el visto bueno.",
+    "Asigna a un cliente un hueco libre de la agenda. Le llega un aviso y se le descuenta del bono: una sesión si es entreno personal, o los minutos si es seguimiento. El hueco tiene que existir (ver_agenda_citas, cambiar_huecos) y el cliente tener saldo (ver_bono). Por defecto solo comprueba; con el visto bueno, repite con solo_comprobar false.",
   tipo: "delicada",
   roles: SOLO_ENTRENADOR,
   entrada: z.strictObject({
@@ -350,7 +351,13 @@ const reservarCita = herramienta({
       gasta: esEntreno ? sesiones(1) : `${hueco.duracionMinutos} min de seguimiento`,
     }
     if (solo_comprobar)
-      return sinVacios({ reservada: false, ...resumen, saldo_ahora: leerSaldo(saldo), impedimento })
+      return sinVacios({
+        reservada: false,
+        ...resumen,
+        saldo_ahora: leerSaldo(saldo),
+        impedimento,
+        siguiente_paso: siguientePaso(impedimento),
+      })
     if (impedimento) throw new ErrorDeHerramienta(`No se ha reservado. ${impedimento}`)
     await contexto.pedir(
       "POST",
@@ -377,7 +384,7 @@ const cancelarCita = herramienta({
   nombre: "cancelar_cita",
   titulo: "Cancelar una cita",
   descripcion:
-    "Cancela una cita confirmada. Le llega un aviso al cliente y el hueco vuelve a quedar libre. Hay que decidir si se le devuelve la sesión: si la persona no lo ha dicho, pregúntalo, porque después no se puede cambiar. Compruébalo antes con solo_comprobar para ver de quién es la cita.",
+    "Cancela una cita confirmada. Le llega un aviso al cliente y el hueco vuelve a quedar libre. Hay que decidir si se le devuelve la sesión: si la persona no lo ha dicho, pregúntalo, porque después no se puede cambiar. Por defecto solo comprueba y dice de quién es la cita; con el visto bueno, repite con solo_comprobar false.",
   tipo: "delicada",
   roles: SOLO_ENTRENADOR,
   entrada: z.strictObject({
@@ -403,6 +410,7 @@ const cancelarCita = herramienta({
       bono: `${devolver_sesion ? "se le devuelve" : "pierde"} ${cita.servicio === "entrenoPersonal" ? sesiones(cita.cantidadConsumida) : `${cita.cantidadConsumida} min de seguimiento`}`,
       conviene_revisar:
         cita.asistio === true ? "Esta cita consta como hecha: el cliente vino." : null,
+      siguiente_paso: solo_comprobar ? siguientePaso() : null,
     })
   },
 })

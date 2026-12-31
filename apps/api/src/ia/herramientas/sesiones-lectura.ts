@@ -13,17 +13,23 @@ import { fechaConDia } from "./texto-entreno.js"
 export function estadoDeSesion(
   { agenda, enviadoEn }: Pick<ResumenSesion, "agenda" | "enviadoEn">,
   hoy: string,
-): "enviado" | "sin enviar" | "pendiente" {
+  empezada: boolean,
+): "enviado" | "empezado, sin enviar" | "sin enviar" | "pendiente" {
   if (enviadoEn) return "enviado"
+  if (empezada) return "empezado, sin enviar"
   return agenda.fechaActual < hoy ? "sin enviar" : "pendiente"
 }
 
-export function sesionDeAgenda(sesion: ResumenSesion, hoy: string): Record<string, unknown> {
+export function sesionDeAgenda(
+  sesion: ResumenSesion,
+  hoy: string,
+  empezadas: ReadonlySet<string>,
+): Record<string, unknown> {
   return {
     fecha: fechaConDia(sesion.agenda.fechaActual),
     sesion: sesion.nombre,
     sesion_id: sesion.agenda.id,
-    estado: estadoDeSesion(sesion, hoy),
+    estado: estadoDeSesion(sesion, hoy, empezadas.has(sesion.agenda.id)),
   }
 }
 

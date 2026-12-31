@@ -20,6 +20,7 @@ import {
   recortar,
   sinVacios,
 } from "./ayuda-seguimiento.js"
+import { siguientePaso } from "./textos-seguimiento.js"
 
 /** Aquí nunca sale una foto ni nada que permita abrirla: solo si hay, de qué vista y desde cuándo. */
 
@@ -127,7 +128,7 @@ const pedirFotos = herramienta({
   nombre: "pedir_fotos",
   titulo: "Pedir fotos de evolución a un cliente",
   descripcion:
-    "Pide a un cliente que suba fotos de evolución desde su app, con fecha límite y un mensaje breve si se quiere. Le llega un aviso y no se puede retirar la petición: compruébalo antes con solo_comprobar y espera el visto bueno. Lo habitual es frente, espalda y un perfil.",
+    "Pide a un cliente que suba fotos de evolución desde su app, con fecha límite y un mensaje breve si se quiere. Le llega un aviso y no se puede retirar la petición: por defecto solo comprueba; con el visto bueno, repite con solo_comprobar false. Lo habitual es frente, espalda y un perfil.",
   tipo: "delicada",
   roles: SOLO_ENTRENADOR,
   entrada: z.strictObject({
@@ -178,6 +179,7 @@ const pedirFotos = herramienta({
         ya_tiene_abiertas: abiertas.map(leerSolicitud),
         conviene_revisar:
           consentimiento && `Podrá recibir la petición, pero no subir las fotos: ${consentimiento}`,
+        siguiente_paso: siguientePaso(),
       })
     }
     const creada = await contexto.pedir<SolicitudFotos>("POST", ruta(cliente_id), datos)

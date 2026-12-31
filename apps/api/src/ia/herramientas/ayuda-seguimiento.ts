@@ -11,6 +11,7 @@ import { z } from "zod"
 
 import { fechaSql } from "../../agenda/fechas.js"
 import { ErrorDeHerramienta, ErrorDeLaApi, type ContextoIa } from "../herramienta.js"
+import { siNoExiste } from "./lecturas-entreno.js"
 
 // ─── Campos de entrada que se repiten ───
 
@@ -20,19 +21,27 @@ export const IdCliente = z
     "Id del cliente. El entrenador lo saca de buscar_clientes; el nutricionista, de mis_clientes. No te lo inventes.",
   )
 
-export const Fecha = z.iso.date("Escribe la fecha como AAAA-MM-DD")
+export const Fecha = z.iso.date({
+  error: ({ input }) =>
+    /^\d{4}-\d{2}-\d{2}$/.test(String(input))
+      ? "Esa fecha no existe en el calendario"
+      : "Escribe la fecha como AAAA-MM-DD",
+})
 
 export const Hora = z
   .string()
   .regex(/^([01]?\d|2[0-3]):[0-5]\d$/, "Escribe la hora como HH:MM, por ejemplo 08:30")
 
-/** Toda herramienta delicada la lleva: enseñar primero, escribir después. */
+/** Toda herramienta delicada la lleva: si a la IA se le olvida, enseña en vez de escribir. */
 export const SoloComprobar = z
   .boolean()
-  .default(false)
+  .default(true)
   .describe(
-    "true: no escribe nada, solo devuelve lo que pasaría. Úsalo antes para enseñárselo a la persona y repite con false cuando lo apruebe.",
+    "Por defecto true: no escribe nada, solo devuelve lo que pasaría para enseñárselo a la persona. Repite con false cuando lo apruebe.",
   )
+
+export const SOLO_COMPROBADO =
+  "Nada todavía: es una comprobación. Si la persona lo aprueba, repite con solo_comprobar: false."
 
 export const horaCompleta = (hora: string): string => hora.padStart(5, "0")
 
@@ -126,7 +135,10 @@ export async function leerCliente(contexto: ContextoIa, clienteId: string): Prom
       )
     return persona(asignado)
   }
-  const ficha = await contexto.pedir<FichaDeUsuario>("GET", `/usuarios/${clienteId}`)
+  const ficha = await siNoExiste(
+    contexto.pedir<FichaDeUsuario>("GET", `/usuarios/${clienteId}`),
+    "No hay ningún cliente con ese id. Búscalo con buscar_clientes.",
+  )
   if (ficha.rol !== "cliente")
     throw new ErrorDeHerramienta(
       `${persona(ficha).nombre} no es un cliente (es ${ficha.rol}). Revisa el id.`,

@@ -2,9 +2,12 @@ import {
   AsignarPlanSchema,
   CambiarBloqueSchema,
   faseDeSemana,
+  type AjustesDeFase,
   type AsignarPlan,
   type CoincidenciasDePlan,
+  type EjercicioEnRutina,
   type FaseDeBloque,
+  type ListadoSesiones,
   type PlanAsignado,
   type PlanConPatron,
   type PlanVigente,
@@ -20,12 +23,15 @@ import {
   leerCliente,
   operacionDe,
   sinVacios,
+  SOLO_COMPROBADO,
   SoloComprobar,
   type Persona,
 } from "./ayuda-seguimiento.js"
 import { ajustarFases, cambiarDias, leerBase, ponerCargas } from "./base-de-plan.js"
-import { fichasDeEjercicios } from "./ejercicios-por-nombre.js"
+import { fichasDeEjercicios, porTandas } from "./ejercicios-por-nombre.js"
 import { conIdsPropios } from "./identificadores.js"
+import { avisosDeKilos, leerMarcas, marca, mayorPeso } from "./kilos.js"
+import { leerPlan, leerSesion, siNoExiste } from "./lecturas-entreno.js"
 import {
   BloqueEscrito,
   escribirBloque,
@@ -39,14 +45,84 @@ import { contar, DIAS, fechaConDia, numero, pautaEnTexto, rango } from "./texto-
 const SOLO_ENTRENADOR = ["entrenador"] as const
 type Coincidente = CoincidenciasDePlan["planes"][number]
 
-const finDe = (plan: Pick<PlanVigente, "semanaInicial" | "semanas">): string =>
+export const finDe = (plan: Pick<PlanVigente, "semanaInicial" | "semanas">): string =>
   sumarDias(plan.semanaInicial, plan.semanas * 7 - 1)
+
+/** Los planes con entrenos sin empezar desde mañana. Uno sustituido ya no está aquí. */
+export async function leerPendientes(
+  contexto: ContextoIa,
+  clienteId: string,
+): Promise<Coincidente[]> {
+  const { planes } = await contexto.pedir<CoincidenciasDePlan>(
+    "GET",
+    `/entrenamiento/clientes/${clienteId}/coincidencias?semana=${lunesDeSemana(contexto.hoy)}&semanas=52`,
+  )
+  return planes
+}
+
+export function loQueQueda(planId: string, pendientes: readonly Coincidente[]): string {
+  const plan = pendientes.find((p) => p.id === planId)
+  return plan
+    ? `${contar(plan.sesiones, "entreno")} sin empezar desde mañana, hasta el ${plan.hasta}`
+    : "ningún entreno sin empezar desde mañana"
+}
+
+/**
+ * La semana tipo guarda los kilos del primer día. Aquí van los del próximo entreno, que pueden
+ * haber subido con ajustar_sesion, y su marca reciente: de ahí parte el bloque siguiente.
+ */
+async function kilosAhora(
+  contexto: ContextoIa,
+  { clienteId, patron }: PlanConPatron,
+  nombreDe: (ejercicioId: string) => string,
+): Promise<string[]> {
+  const lunes = lunesDeSemana(contexto.hoy)
+  const [marcas, ...listados] = await Promise.all([
+    leerMarcas(contexto, clienteId),
+    ...[lunes, sumarDias(lunes, 7)].map((semana) =>
+      contexto.pedir<ListadoSesiones>(
+        "GET",
+        `/entrenamiento/clientes/${clienteId}/sesiones?semana=${semana}`,
+      ),
+    ),
+  ])
+  const proximas = await porTandas(
+    listados
+      .flatMap((l) => l.sesiones)
+      .filter((s) => !s.enviadoEn && s.agenda.fechaActual >= contexto.hoy),
+    (s) => leerSesion(contexto, s.agenda.id),
+  )
+  return patron.sesiones.flatMap((sesion) =>
+    sesion.ejercicios.flatMap((e) => {
+      if (e.tipoCarga === "sinCarga" || e.seccion === "calentamiento") return []
+      const inicio = mayorPeso(e.series)
+      const reciente = marcas.get(e.ejercicioId)
+      // Cada semana conserva los identificadores de la semana tipo.
+      const proxima = proximas.find((s) => s.prescripcion.ejercicios.some((x) => x.id === e.id))
+      const pautado = proxima?.prescripcion.ejercicios.find((x) => x.id === e.id)
+      const kilos = pautado ? mayorPeso(pautado.series) : null
+      if (!reciente && (kilos === null || kilos === inicio)) return []
+      const fase = proxima?.prescripcion.fase
+      return [
+        [
+          `${sesion.nombre} · ${nombreDe(e.ejercicioId)}: empezó ${inicio === null ? "sin kilos fijados" : `con ${numero(inicio)} kg`}`,
+          proxima &&
+            kilos !== null &&
+            `pautado el ${proxima.agenda.fechaActual}${fase ? ` (${fase.nombre})` : ""}: ${numero(kilos)} kg`,
+          reciente && `mejor marca reciente, de cualquier día: ${marca(reciente)}`,
+        ]
+          .filter(Boolean)
+          .join("; "),
+      ]
+    }),
+  )
+}
 
 const verPlan = herramienta({
   nombre: "ver_plan",
   titulo: "Ver el plan de un cliente",
   descripcion:
-    "El plan de entrenamiento de un cliente: fechas, bloque (objetivos, fases, notas) y la semana tipo completa. Las sesiones vienen escritas igual que las pide publicar_plan, así que para preparar el siguiente bloque puedes copiarlas, cambiar lo que haga falta y enviarlas. No incluye los ajustes hechos a sesiones sueltas: esos se ven con ver_sesion.",
+    "El plan de entrenamiento de un cliente: fechas, bloque (objetivos, fases, notas) y la semana tipo completa. Las sesiones vienen escritas igual que las pide publicar_plan, así que para preparar el siguiente bloque puedes copiarlas, cambiar lo que haga falta y enviarlas. Sus kilos son los del primer día del plan: para el bloque siguiente parte de kilos_ahora, que trae los del próximo entreno y su mejor marca reciente. Los demás ajustes hechos a sesiones sueltas se ven con ver_sesion.",
   tipo: "lectura",
   roles: SOLO_ENTRENADOR,
   entrada: z.strictObject({
@@ -62,9 +138,12 @@ const verPlan = herramienta({
       if (!cliente_id) throw new ErrorDeHerramienta("Indica cliente_id o plan_id.")
       const lunes = lunesDeSemana(fecha ?? contexto.hoy)
       for (const semana of fecha ? [lunes] : [lunes, sumarDias(lunes, 7)]) {
-        const { plan } = await contexto.pedir<PlanVigenteRespuesta>(
-          "GET",
-          `/entrenamiento/clientes/${cliente_id}/plan?semana=${semana}`,
+        const { plan } = await siNoExiste(
+          contexto.pedir<PlanVigenteRespuesta>(
+            "GET",
+            `/entrenamiento/clientes/${cliente_id}/plan?semana=${semana}`,
+          ),
+          "No hay ningún cliente con ese id. El cliente_id sale de buscar_clientes.",
         )
         if ((id = plan?.id)) break
       }
@@ -73,14 +152,16 @@ const verPlan = herramienta({
         return { cliente: nombre, plan: "No tiene ningún plan en esas fechas." }
       }
     }
-    const plan = await contexto.pedir<PlanConPatron>("GET", `/entrenamiento/planes/${id}`)
-    const [cliente, fichas] = await Promise.all([
+    const plan = await leerPlan(contexto, id)
+    const [cliente, fichas, pendientes] = await Promise.all([
       leerCliente(contexto, plan.clienteId),
       fichasDeEjercicios(
         contexto,
         plan.patron.sesiones.flatMap((s) => s.ejercicios.map((e) => e.ejercicioId)),
       ),
+      leerPendientes(contexto, plan.clienteId),
     ])
+    const nombreDe = (e: string): string => fichas.get(e)?.nombre ?? e
     const semana =
       (Date.parse(lunesDeSemana(contexto.hoy)) - Date.parse(plan.semanaInicial)) / 604_800_000 + 1
     return sinVacios({
@@ -91,9 +172,11 @@ const verPlan = herramienta({
       fechas: `del ${plan.semanaInicial} al ${finDe(plan)}`,
       semanas: plan.semanas,
       semana_actual: semana >= 1 && semana <= plan.semanas ? semana : null,
+      quedan: loQueQueda(plan.id, pendientes),
       fase_actual: faseDeSemana(plan.bloque?.fases ?? [], semana)?.nombre,
       bloque: plan.bloque && escribirBloque(plan.bloque),
-      sesiones: escribirSesiones(plan.patron, (e) => fichas.get(e)?.nombre ?? e),
+      kilos_ahora: await kilosAhora(contexto, plan, nombreDe),
+      sesiones: escribirSesiones(plan.patron, nombreDe),
     })
   },
 })
@@ -105,13 +188,47 @@ async function yaPublicado(
   solicitud: Pick<AsignarPlan, "patron">,
 ): Promise<Coincidente | undefined> {
   for (const plan of planes) {
-    const { patron } = await contexto.pedir<PlanConPatron>(
-      "GET",
-      `/entrenamiento/planes/${plan.id}`,
-    )
+    const { patron } = await leerPlan(contexto, plan.id)
     if (patron.sesiones[0]!.id === solicitud.patron.sesiones[0]!.id) return plan
   }
   return undefined
+}
+
+/** Lo que una fase no va a cambiar, que es lo que nadie espera de una descarga. */
+function avisosDeFases(
+  { patron, bloque }: AsignarPlan,
+  nombres: ReadonlyMap<string, string>,
+): string[] {
+  const fases = (cambia: (a: AjustesDeFase) => boolean): string =>
+    [
+      ...new Set(
+        bloque?.fases.flatMap((f) => (f.ajustes && cambia(f.ajustes) ? `«${f.nombre}»` : [])),
+      ),
+    ].join(" y ")
+  const cuales = (elegir: (e: EjercicioEnRutina) => boolean | undefined): string =>
+    [
+      ...new Set(
+        patron.sesiones.flatMap((s) =>
+          s.ejercicios.filter(elegir).map((e) => nombres.get(e.ejercicioId)),
+        ),
+      ),
+    ].join(", ")
+  const deKilos = fases((a) => (a.factorCarga ?? 1) !== 1)
+  const deSeries = fases((a) => (a.factorSeries ?? 1) < 1)
+  const sinKilos = cuales((e) => e.tipoCarga === "conCargaExterna" && mayorPeso(e.series) === null)
+  const basicos = cuales((e) => e.compuesto)
+  return [
+    ...(deKilos && sinKilos
+      ? [
+          `${deKilos} no cambiará los kilos de: ${sinKilos}. No los tienen fijados, así que no hay de dónde bajar o subir. Ponles kg (mira ver_progresion) o explícalo en el detalle de la fase.`,
+        ]
+      : []),
+    ...(deSeries && basicos
+      ? [
+          `${deSeries} solo quita series a los accesorios. Conservan todas las suyas: ${basicos}. Para quitárselas también, no los marques como compuesto (irán con el RIR de los accesorios) o, ya publicado, usa ajustar_sesion en los entrenos de esa fase.`,
+        ]
+      : []),
+  ]
 }
 
 function avisosDelPlan(solicitud: AsignarPlan, cliente: Persona, hoy: string): string[] {
@@ -149,20 +266,21 @@ function faseEnTexto({ desde, hasta, nombre, ajustes: a }: FaseDeBloque): string
   return `${semanas}: ${nombre}${cambios.length > 0 ? ` (${cambios.join(", ")})` : ""}`
 }
 
-const describirCoincidente = (p: Coincidente): string =>
+export const describirCoincidente = (p: Coincidente): string =>
   `«${p.nombre}» (${contar(p.sesiones, "sesión", "sesiones")} sin empezar, hasta el ${p.hasta})`
 
 const publicarPlan = herramienta({
   nombre: "publicar_plan",
   titulo: "Publicar un plan a un cliente",
   descripcion:
-    "Crea las sesiones de un cliente durante varias semanas a partir de una semana tipo y le llega un aviso a la app. Las sesiones se escriben aquí (sesiones), salen de una rutina guardada (rutina_id) o repiten otro plan (plan_id). Antes: mira la ficha con ver_cliente y busca los ejercicios con buscar_ejercicios. Llámala primero con solo_comprobar: true, enseña el resumen al entrenador y publica cuando lo apruebe. Si algún ejercicio no se reconoce, no publica nada y dice los parecidos. Si el cliente ya tiene entrenos sin empezar en esas fechas, pide que el entrenador decida si se sustituyen.",
+    "Crea las sesiones de un cliente durante varias semanas a partir de una semana tipo y le llega un aviso a la app. Las sesiones se escriben aquí (sesiones), salen de una rutina guardada (rutina_id) o repiten otro plan (plan_id). Antes: mira la ficha con ver_cliente y busca los ejercicios con buscar_ejercicios. Por defecto solo comprueba: enseña el resumen al entrenador, con sus avisos, y publica cuando lo apruebe. Si algún ejercicio no se reconoce, no publica nada y dice los parecidos. Si el cliente ya tiene entrenos sin empezar en esas fechas, pide que el entrenador decida si se sustituyen.",
   tipo: "delicada",
   roles: SOLO_ENTRENADOR,
   entrada: z.strictObject({
     cliente_id: IdCliente,
     nombre: z
       .string()
+      .max(120)
       .optional()
       .describe("Nombre del plan que verá el cliente. Obligatorio si escribes las sesiones."),
     empieza: Fecha.optional().describe(
@@ -170,6 +288,8 @@ const publicarPlan = herramienta({
     ),
     semanas: z
       .int()
+      .min(1)
+      .max(52)
       .optional()
       .describe("Cuántas semanas dura, de 1 a 52. Solo es opcional al repetir un plan."),
     sesiones: SesionesEscritas.optional().describe(
@@ -185,6 +305,7 @@ const publicarPlan = herramienta({
       .describe("En lugar de sesiones: repetir la semana tipo y el bloque de otro plan."),
     dias: z
       .array(z.union([z.int(), z.string()]))
+      .max(14)
       .optional()
       .describe(
         'Con rutina_id o plan_id: cambia los días, uno por sesión y en su orden: ["martes", "jueves"].',
@@ -193,9 +314,10 @@ const publicarPlan = herramienta({
       .array(
         z.strictObject({
           ejercicio: z.string().describe("Su nombre en la rutina o el plan."),
-          kg: z.number().describe("Kilos de cada serie."),
+          kg: z.number().min(0).max(1000).describe("Kilos de cada serie."),
         }),
       )
+      .max(100)
       .optional()
       .describe(
         "Con rutina_id o plan_id: kilos de cada ejercicio para este cliente. Solo los que te digan o salgan de ver_progresion.",
@@ -224,7 +346,8 @@ const publicarPlan = herramienta({
         `La semana del ${semanaInicial} ya ha pasado (hoy es ${contexto.hoy}).`,
       )
 
-    const base = await leerBase(contexto, e)
+    const marcas = await leerMarcas(contexto, cliente.id)
+    const base = await leerBase(contexto, e, marcas.keys())
     const nombre = e.nombre ?? base.nombre
     const semanas = e.semanas ?? base.semanas
     if (!nombre || !semanas)
@@ -294,15 +417,18 @@ const publicarPlan = herramienta({
       })),
       fases: bloque?.fases.map(faseEnTexto),
       planes_que_ya_tiene: decision,
-      avisos: [...avisosDelPlan(solicitud, cliente, contexto.hoy), ...base.avisos],
+      avisos: [
+        ...avisosDelPlan(solicitud, cliente, contexto.hoy),
+        ...avisosDeKilos(
+          solicitud.patron.sesiones.flatMap((s) => s.ejercicios),
+          base.nombres,
+          marcas,
+        ),
+        ...avisosDeFases(solicitud, base.nombres),
+        ...base.avisos,
+      ],
     }
-    if (e.solo_comprobar)
-      return sinVacios({
-        ...resumen,
-        ...detalle,
-        hecho:
-          "Nada todavía: es una comprobación. Enséñaselo al entrenador y repite con solo_comprobar: false cuando lo apruebe.",
-      })
+    if (e.solo_comprobar) return sinVacios({ hecho: SOLO_COMPROBADO, ...resumen, ...detalle })
     if (planes.length > 0 && e.si_ya_tiene_plan === "preguntar")
       throw new ErrorDeHerramienta(`No se ha publicado nada. ${cliente.nombre}: ${decision}`)
 
@@ -344,7 +470,7 @@ const editarBloque = herramienta({
   async hacer(contexto, { plan_id, cambios, solo_comprobar }) {
     if (Object.keys(cambios).length === 0)
       throw new ErrorDeHerramienta("No has dicho qué cambiar del bloque.")
-    const plan = await contexto.pedir<PlanConPatron>("GET", `/entrenamiento/planes/${plan_id}`)
+    const plan = await leerPlan(contexto, plan_id)
     const cliente = await leerCliente(contexto, plan.clienteId)
     const datos = validar(CambiarBloqueSchema, {
       version: plan.version,
@@ -355,9 +481,7 @@ const editarBloque = herramienta({
     if (!solo_comprobar)
       await contexto.pedir("PATCH", `/entrenamiento/planes/${plan_id}/bloque`, datos)
     return {
-      hecho: solo_comprobar
-        ? "Nada todavía: es una comprobación. Así quedaría."
-        : "Bloque guardado. El cliente ya lo ve así.",
+      hecho: solo_comprobar ? SOLO_COMPROBADO : "Bloque guardado. El cliente ya lo ve así.",
       cliente: cliente.nombre,
       plan: plan.nombre,
       bloque: escribirBloque(datos.bloque),

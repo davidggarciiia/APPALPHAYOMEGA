@@ -59,6 +59,24 @@ describe("Cambios sobre una sesión", () => {
     expect(ejercicios[0]!.series.every((s) => s.pesoKg === null)).toBe(true)
   })
 
+  it("avisa de unos kilos que no cuadran con los pautados", () => {
+    expect(aplicar([cambio({ kg: 65 })]).avisos).toEqual([])
+    expect(aplicar([cambio({ rir: 1 })]).avisos).toEqual([])
+    expect(aplicar([cambio({ kg: 900 })]).avisos).toEqual([
+      expect.stringContaining("900 kg es mucho más que los 60 kg que tiene pautados"),
+    ])
+    expect(aplicar([cambio({ sumar_kg: -20 })]).avisos).toEqual([
+      expect.stringContaining("40 kg es mucho menos"),
+    ])
+    const sustituto = { id: "catalogo-gemelos", nombre: "Elevación de gemelos de pie" }
+    expect(aplicar([cambio({ sustituto })]).avisos).toEqual([
+      expect.stringContaining("queda como peso corporal"),
+    ])
+    expect(aplicar([cambio({ sustituto, kg: 900 })]).avisos).toEqual([
+      expect.stringContaining("no parece posible"),
+    ])
+  })
+
   it("quita, y avisa de lo que no se puede hacer", () => {
     expect(aplicar([cambio({ quitar: true })])).toMatchObject({
       ejercicios: [],

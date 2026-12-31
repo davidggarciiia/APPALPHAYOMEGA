@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto"
 import {
   GuardarConfiguracionSeguimientoSchema,
   GuardarProximaRevisionSchema,
+  PesoCorporalSchema,
   RegistrarMedidaSchema,
   RegistrarPruebaSchema,
   type BloqueValoracion,
@@ -34,7 +35,17 @@ import {
   sinVacios,
   unDecimal,
 } from "./ayuda-seguimiento.js"
-import { horas, resumirHabito, resumirPeso, resumirSerie } from "./seguimiento-calculos.js"
+import {
+  esPeso,
+  horas,
+  pesosDe,
+  quienPeso,
+  resumirHabito,
+  resumirPeso,
+  resumirSerie,
+  saltoDePeso,
+} from "./seguimiento-calculos.js"
+import { conTilde, siguientePaso } from "./textos-seguimiento.js"
 
 const AMBOS = ["entrenador", "nutricionista"] as const
 const SOLO_ENTRENADOR = ["entrenador"] as const
@@ -57,7 +68,7 @@ function leerConfiguracion(c: ConfiguracionSeguimiento): Record<string, unknown>
       : "sin fijar",
     se_le_pide_apuntar: c.registrosSolicitados.map(
       ({ indicador, diaSemana }) =>
-        `${NOMBRE_DATO[indicador]}, ${diaSemana === null ? "cada día" : `cada ${DIAS[diaSemana - 1]}`}`,
+        `${NOMBRE_DATO[indicador]}, ${diaSemana === null ? "cada día" : `cada ${conTilde(DIAS[diaSemana - 1]!)}`}`,
     ),
     pruebas_pautadas: c.pruebasPrescritas.map(({ nombre, unidad }) => `${nombre} (${unidad})`),
     ve_en_su_progreso: c.indicadores,
@@ -79,7 +90,7 @@ const verSeguimiento = herramienta({
   nombre: "ver_seguimiento",
   titulo: "Ver el seguimiento de un cliente",
   descripcion:
-    "Resumen de cómo va un cliente en una sola llamada: tendencia de peso, pasos, sueño y creatina que apunta cada día, medidas corporales con su cambio desde la primera toma, objetivo de peso y si ha dado el consentimiento de salud. El entrenador recibe además las pruebas físicas, la próxima revisión y si hay fotos pendientes. Empieza por aquí para preparar una revisión o ajustar una dieta. Solo hay lo que se ha apuntado: si falta algo, dilo, no lo supongas.",
+    "Resumen de cómo va un cliente en una sola llamada: su peso con quién apuntó cada dato y las medias semanales de lo que apunta el cliente, pasos, sueño y creatina de cada día, medidas corporales con su cambio desde la primera toma, objetivo de peso y si ha dado el consentimiento de salud. Sin ese consentimiento no enseña ningún dato de salud. El entrenador recibe además las pruebas físicas, la próxima revisión y si hay fotos pendientes. Empieza por aquí para preparar una revisión o ajustar una dieta. Solo hay lo que se ha apuntado: si falta algo, dilo, no lo supongas. No dice qué días entrena ni si tiene alergias o intolerancias.",
   tipo: "lectura",
   roles: AMBOS,
   entrada: z.strictObject({
@@ -98,30 +109,46 @@ const verSeguimiento = herramienta({
     const pedir = <T>(resto: string) => contexto.pedir<T>("GET", ruta(cliente_id, resto))
     const delEntrenador = <T>(resto: string) =>
       usuario.rol === "entrenador" ? pedir<T>(resto) : undefined
+    const [sinConsentimiento, revision, fotos] = await Promise.all([
+      faltaConsentimiento(contexto, cliente),
+      delEntrenador<ProximaRevision>("proxima-revision"),
+      delEntrenador<ListadoSolicitudesFotos>("solicitudes-fotos"),
+    ])
+    const abiertas = fotos?.solicitudes.filter((s) => s.estado !== "revisada") ?? []
+    const general = {
+      cliente: cliente.nombre,
+      cuenta: cliente.estado === "activo" ? null : cliente.estado,
+      consentimiento_de_salud: sinConsentimiento
+        ? `${sinConsentimiento} Mientras tanto no se enseña ningún dato de salud suyo.`
+        : "dado",
+      proxima_revision: revision && leerRevision(revision, hoy),
+      fotos: abiertas.map((s) =>
+        s.estado === "recibida" ? "por revisar en la app" : "pedidas, sin subir",
+      ),
+      hay_que_preguntar:
+        usuario.rol === "nutricionista"
+          ? "La app no te enseña qué días entrena ni guarda alergias o intolerancias."
+          : null,
+    }
+    if (sinConsentimiento) return sinVacios(general)
+
     const desde = sumarDias(hoy, 1 - cuantos)
-    const [{ dias }, { series }, configuracion, consentimiento, revision, fotos] =
-      await Promise.all([
-        pedir<ListadoDias>(`dias${consulta({ desde, hasta: hoy })}`),
-        pedir<Evolucion>("evolucion"),
-        pedir<ConfiguracionSeguimiento>("configuracion"),
-        faltaConsentimiento(contexto, cliente),
-        delEntrenador<ProximaRevision>("proxima-revision"),
-        delEntrenador<ListadoSolicitudesFotos>("solicitudes-fotos"),
-      ])
-    // El peso diario ya va resumido por semanas.
-    const conDatos = series.filter((s) => s.puntos.length > 0 && s.clave !== "h:dia:pesoKg")
+    const [{ dias }, { series }, configuracion] = await Promise.all([
+      pedir<ListadoDias>(`dias${consulta({ desde, hasta: hoy })}`),
+      pedir<Evolucion>("evolucion"),
+      pedir<ConfiguracionSeguimiento>("configuracion"),
+    ])
+    // El peso se cuenta aparte, junto, venga de donde venga.
+    const conDatos = series.filter((s) => s.puntos.length > 0 && !esPeso(s))
     const esPrueba = ({ bloque, clave }: (typeof series)[number]) =>
       bloque === "pruebas" || clave.startsWith("h:prueba")
     const medidas = recortar(conDatos.filter((s) => !esPrueba(s)).map(resumirSerie), 25)
     const pruebas = recortar(conDatos.filter(esPrueba).map(resumirSerie), 15)
     const creatina = dias.filter((dia) => dia.creatina !== null)
-    const abiertas = fotos?.solicitudes.filter((s) => s.estado !== "revisada") ?? []
     return sinVacios({
-      cliente: cliente.nombre,
-      cuenta: cliente.estado === "activo" ? null : cliente.estado,
-      consentimiento_de_salud: consentimiento ?? "dado",
+      ...general,
       registro_diario: `Del ${desde} al ${hoy}: ${dias.length} de ${cuantos} días con algo apuntado.`,
-      peso: resumirPeso(dias, hoy) ?? "Sin peso apuntado en este periodo.",
+      peso: resumirPeso(pesosDe(series), desde, hoy) ?? "Todavía no hay ningún peso.",
       pasos: resumirHabito(
         dias,
         (dia) => dia.pasos,
@@ -132,30 +159,26 @@ const verSeguimiento = herramienta({
       creatina: creatina.length
         ? `tomada ${creatina.filter((dia) => dia.creatina).length} de ${creatina.length} días apuntados`
         : null,
-      medidas: medidas.visibles.length ? medidas.visibles : "Todavía no hay medidas.",
+      medidas: medidas.visibles.length ? medidas.visibles : "Todavía no hay otras medidas.",
       aviso_medidas: medidas.aviso,
       pruebas_fisicas: pruebas.visibles,
       aviso_pruebas: pruebas.aviso,
       objetivos: leerConfiguracion(configuracion),
-      proxima_revision: revision && leerRevision(revision, hoy),
-      fotos: abiertas.length
-        ? abiertas.map((s) =>
-            s.estado === "recibida" ? "por revisar en la app" : "pedidas, sin subir",
-          )
-        : null,
     })
   },
 })
 
+// Con los límites del contrato aquí, un fallo nombra el campo de la herramienta y no el de la API.
+const { pesoKg, cinturaCm, grasaPct, alturaCm } = RegistrarMedidaSchema.shape
 const CIFRAS = {
-  peso_kg: z.number().optional().describe("Peso en kg, con un decimal como máximo"),
-  cintura_cm: z.number().optional().describe("Perímetro de cintura en cm, un decimal"),
-  grasa_pct: z.number().optional().describe("Grasa corporal en %, un decimal"),
-  altura_cm: z.number().optional().describe("Altura en cm"),
+  peso_kg: pesoKg.unwrap().optional().describe("Peso en kg, con un decimal como máximo"),
+  cintura_cm: cinturaCm.unwrap().optional().describe("Perímetro de cintura en cm, un decimal"),
+  grasa_pct: grasaPct.unwrap().optional().describe("Grasa corporal en %, un decimal"),
+  altura_cm: alturaCm.unwrap().optional().describe("Altura en cm"),
 }
 
 /** Un dedazo típico es 62 por 82. No impide guardar: lo decide la persona. */
-const CAMBIO_RARO = { pesoKg: 5, cinturaCm: 8, grasaPct: 6, alturaCm: 2 } as const
+const CAMBIO_RARO = { cinturaCm: 8, grasaPct: 6, alturaCm: 2 } as const
 const CAMPOS = [
   ["pesoKg", "peso", "kg"],
   ["cinturaCm", "cintura", "cm"],
@@ -167,7 +190,7 @@ const registrarMedida = herramienta({
   nombre: "registrar_medida",
   titulo: "Apuntar peso o medidas de un cliente",
   descripcion:
-    "Apunta en la ficha de un cliente una toma hecha por su equipo: peso, cintura, grasa o altura. No se puede corregir ni borrar después, así que llámala primero con solo_comprobar, enseña los datos frente a la última toma y espera el visto bueno. Necesita que el cliente haya dado su consentimiento de salud. No sirve para lo que el propio cliente apunta cada día ni para una valoración completa con pliegues, que se hace en la app.",
+    "Apunta en la ficha de un cliente una toma hecha por su equipo: peso, cintura, grasa o altura. No se puede corregir ni borrar después: por defecto solo comprueba. Enseña los datos frente a los últimos conocidos y, con el visto bueno, repite con solo_comprobar false. Necesita que el cliente haya dado su consentimiento de salud. No sirve para lo que el propio cliente apunta cada día ni para una valoración completa con pliegues, que se hace en la app.",
   tipo: "delicada",
   roles: AMBOS,
   entrada: z.strictObject({
@@ -193,19 +216,39 @@ const registrarMedida = herramienta({
       fecha,
       ...valores,
     })
-    const { medidas } = await contexto.pedir<PaginaMedidas>(
-      "GET",
-      ruta(cliente_id, "medidas/pagina?limite=100"),
-    )
+    const impedimento = solo_comprobar ? await faltaConsentimiento(contexto, cliente) : undefined
+    // Sin consentimiento tampoco se enseña lo que ya había.
+    const [medidas, pesos] = impedimento
+      ? [[], []]
+      : await Promise.all([
+          contexto
+            .pedir<PaginaMedidas>("GET", ruta(cliente_id, "medidas/pagina?limite=100"))
+            .then((pagina) => pagina.medidas),
+          contexto
+            .pedir<Evolucion>("GET", ruta(cliente_id, `evolucion${consulta({ hasta: fecha })}`))
+            .then(({ series }) => pesosDe(series)),
+        ])
     const comparadas = CAMPOS.flatMap(([campo, nombre, unidad]) => {
       const valor = datos[campo]
       if (valor === null) return []
+      const texto = `${nombre} ${valor} ${unidad}`
+      if (campo === "pesoKg") {
+        const previo = pesos.at(-1)
+        if (!previo) return [{ texto, raro: false }]
+        return [
+          {
+            texto: `${texto} (antes ${previo.valor}, el ${previo.fecha}, ${quienPeso(previo)})`,
+            raro: saltoDePeso(previo, { fecha, valor }).raro,
+          },
+        ]
+      }
       const previa = medidas.find((m) => m[campo] !== null && m.fecha <= fecha)
       const antes = previa?.[campo] ?? null
+      if (antes === null) return [{ texto, raro: false }]
       return [
         {
-          texto: `${nombre} ${valor} ${unidad}${antes === null ? "" : ` (antes ${antes}, el ${previa!.fecha})`}`,
-          raro: antes !== null && Math.abs(valor - antes) > CAMBIO_RARO[campo],
+          texto: `${texto} (antes ${antes}, el ${previa!.fecha})`,
+          raro: Math.abs(valor - antes) > CAMBIO_RARO[campo],
         },
       ]
     })
@@ -221,7 +264,8 @@ const registrarMedida = herramienta({
         conviene_revisar: comparadas
           .filter(({ raro }) => raro)
           .map(({ texto }) => `Mucho cambio, comprueba la cifra: ${texto}.`),
-        impedimento: await faltaConsentimiento(contexto, cliente),
+        impedimento,
+        siguiente_paso: siguientePaso(impedimento),
       })
     const guardada = await explicando(
       cliente,
@@ -241,7 +285,7 @@ const registrarPrueba = herramienta({
   nombre: "registrar_prueba_fisica",
   titulo: "Apuntar una prueba física",
   descripcion:
-    "Apunta el resultado de una prueba física de un cliente: dominadas, plancha, test de Cooper… Si coincide con una prueba pautada en su seguimiento, la enlaza y usa su unidad. No se puede corregir ni borrar después: llámala primero con solo_comprobar y espera el visto bueno. Necesita el consentimiento de salud del cliente. Los pesos y repeticiones de un entreno no van aquí.",
+    "Apunta el resultado de una prueba física de un cliente: dominadas, plancha, test de Cooper… Si coincide con una prueba pautada en su seguimiento, la enlaza y usa su unidad. No se puede corregir ni borrar después: por defecto solo comprueba; con el visto bueno, repite con solo_comprobar false. Necesita el consentimiento de salud del cliente. Los pesos y repeticiones de un entreno no van aquí.",
   tipo: "delicada",
   roles: SOLO_ENTRENADOR,
   entrada: z.strictObject({
@@ -281,9 +325,13 @@ const registrarPrueba = herramienta({
     })
     const nombre = pautada?.nombre ?? prueba
     const medida = pautada?.unidad ?? unidad
-    const previa = pruebas.find(
-      (p) => p.fecha <= fecha && p.unidad === medida && igualar(p.nombre) === igualar(nombre),
-    )
+    const impedimento = solo_comprobar ? await faltaConsentimiento(contexto, cliente) : undefined
+    // Sin consentimiento tampoco se enseña lo que ya había.
+    const previa = impedimento
+      ? undefined
+      : pruebas.find(
+          (p) => p.fecha <= fecha && p.unidad === medida && igualar(p.nombre) === igualar(nombre),
+        )
     const resumen = sinVacios({
       cliente: cliente.nombre,
       fecha,
@@ -296,7 +344,8 @@ const registrarPrueba = herramienta({
       return sinVacios({
         guardada: false,
         ...resumen,
-        impedimento: await faltaConsentimiento(contexto, cliente),
+        impedimento,
+        siguiente_paso: siguientePaso(impedimento),
       })
     const guardada = await explicando(
       cliente,
@@ -327,8 +376,8 @@ const configurarSeguimiento = herramienta({
     objetivo_peso: z
       .strictObject({
         direccion: z.enum(["bajar", "mantener", "subir"]),
-        minimo_kg: z.number().optional().describe("Rango deseado: va junto a maximo_kg"),
-        maximo_kg: z.number().optional(),
+        minimo_kg: PesoCorporalSchema.optional().describe("Rango deseado: va junto a maximo_kg"),
+        maximo_kg: PesoCorporalSchema.optional(),
       })
       .nullable()
       .optional()
@@ -337,7 +386,12 @@ const configurarSeguimiento = herramienta({
       .array(
         z.strictObject({
           dato: z.enum(DATOS),
-          cada: z.enum(["dia", ...DIAS]).describe("«dia» o el día de la semana en que toca"),
+          cada: z
+            .preprocess(
+              (cada) => (typeof cada === "string" ? igualar(cada) : cada),
+              z.enum(["dia", ...DIAS]),
+            )
+            .describe("«dia» o el día de la semana en que toca"),
         }),
       )
       .max(4)

@@ -9,7 +9,15 @@ import {
 import { z } from "zod"
 
 import { ErrorDeHerramienta, herramienta, validar, type Herramienta } from "../herramienta.js"
-import { IdCliente, leerCliente, momentoDe, recortar, sinVacios } from "./ayuda-seguimiento.js"
+import {
+  IdCliente,
+  leerCliente,
+  momentoDe,
+  operacionDe,
+  recortar,
+  sinVacios,
+  SoloComprobar,
+} from "./ayuda-seguimiento.js"
 
 const SOLO_ENTRENADOR = ["entrenador"] as const
 
@@ -18,8 +26,11 @@ const ruta = (clienteId: string, resto = ""): string => `/bonos/clientes/${clien
 export const sesiones = (cuantas: number): string =>
   `${cuantas} ${Math.abs(cuantas) === 1 ? "sesión" : "sesiones"}`
 
+const disponibles = (cuantas: number): string =>
+  `${sesiones(cuantas)} ${Math.abs(cuantas) === 1 ? "disponible" : "disponibles"}`
+
 export const leerSaldo = ({ saldos, seguimiento }: SaldoBonos): Record<string, unknown> => ({
-  entreno_personal: `${sesiones(saldos[0]?.creditos ?? 0)} disponibles`,
+  entreno_personal: disponibles(saldos[0]?.creditos ?? 0),
   seguimiento_mensual: seguimiento.activo
     ? `activo: quedan ${seguimiento.minutosDisponibles} de 120 min en ${seguimiento.mes}`
     : "no lo tiene activo",
@@ -78,7 +89,7 @@ const cambiarBono = herramienta({
   titulo: "Añadir sesiones o corregir un bono",
   descripcion:
     "Añade sesiones de entreno personal al bono de un cliente, corrige el saldo restando, o activa y desactiva su seguimiento mensual de 120 minutos. No cobra nada: solo apunta las sesiones. Las que se gastan en citas se descuentan solas al reservar, no las restes aquí. Un movimiento no se borra; se compensa con otro.",
-  tipo: "escritura",
+  tipo: "delicada",
   roles: SOLO_ENTRENADOR,
   entrada: z.strictObject({
     cliente_id: IdCliente,
@@ -98,6 +109,7 @@ const cambiarBono = herramienta({
       .boolean()
       .default(false)
       .describe("true solo si de verdad se quiere apuntar otra vez lo mismo que hace un momento"),
+    solo_comprobar: SoloComprobar,
   }),
   async hacer(contexto, { cliente_id, motivo, seguimiento_mensual, repetir, ...entrada }) {
     const cantidad = entrada.sesiones ?? 0
@@ -106,6 +118,21 @@ const cambiarBono = herramienta({
     if (cantidad < 0 && !motivo?.trim())
       throw new ErrorDeHerramienta("Restar sesiones necesita un motivo: pregúntalo.")
     const cliente = await leerCliente(contexto, cliente_id)
+    const cambios = {
+      cliente: cliente.nombre,
+      ...(cantidad !== 0 && { movimiento: `${cantidad > 0 ? "+" : ""}${sesiones(cantidad)}` }),
+      ...(motivo && { motivo }),
+      ...(seguimiento_mensual !== undefined && {
+        seguimiento_mensual: seguimiento_mensual ? "se activa" : "se desactiva",
+      }),
+    }
+    if (entrada.solo_comprobar)
+      return {
+        guardado: false,
+        ...cambios,
+        ahora_tiene: leerSaldo(await contexto.pedir<SaldoBonos>("GET", ruta(cliente_id))),
+        siguiente_paso: "Si la persona lo aprueba, repite con solo_comprobar: false.",
+      }
     if (cantidad !== 0) {
       const { movimientos } = await contexto.pedir<ListadoMovimientosBono>(
         "GET",
@@ -121,7 +148,11 @@ const cambiarBono = herramienta({
         throw new ErrorDeHerramienta(
           `No se ha apuntado nada: hace un momento ya se le apuntó lo mismo a ${cliente.nombre} (${leerMovimiento(igual)}). Si es otro movimiento distinto, repite con repetir true.`,
         )
-      const comun = { operacionId: randomUUID(), servicio: "entrenoPersonal", creditos: cantidad }
+      // Dos llamadas iguales a la vez ven el mismo último movimiento: la API apunta solo una.
+      const operacionId = repetir
+        ? randomUUID()
+        : operacionDe("bono", cliente_id, cantidad, motivo ?? null, movimientos[0]?.id ?? null)
+      const comun = { operacionId, servicio: "entrenoPersonal", creditos: cantidad }
       if (cantidad > 0)
         await contexto.pedir(
           "POST",
@@ -141,8 +172,7 @@ const cambiarBono = herramienta({
       })
     return {
       guardado: true,
-      cliente: cliente.nombre,
-      ...(cantidad !== 0 && { movimiento: `${cantidad > 0 ? "+" : ""}${sesiones(cantidad)}` }),
+      ...cambios,
       ahora: leerSaldo(await contexto.pedir<SaldoBonos>("GET", ruta(cliente_id))),
     }
   },

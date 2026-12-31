@@ -3,7 +3,7 @@ import { DocumentoDietaParaGuardarSchema, type DocumentoDieta } from "@alpha-ome
 import { ErrorDeHerramienta } from "../herramienta.js"
 import { calcularAdherencia, type DietaVigente } from "./dieta-adherencia.js"
 import { DietaDeEntrada, aDocumento, idsDe, separarCantidad } from "./dieta-entrada.js"
-import { avisosDe, cambiosEntre, leerDocumento } from "./dieta-lectura.js"
+import { avisosDe, cambiosEntre, dietaEntera, leerDocumento } from "./dieta-lectura.js"
 
 const entrada = (cambios: Record<string, unknown> = {}): DietaDeEntrada =>
   DietaDeEntrada.parse({
@@ -112,7 +112,7 @@ describe("Una dieta escrita con sencillez", () => {
   })
 
   it.each([
-    ["un día sin tipo", { semana: { lunes: "Descanso" } }, /martes, miercoles/],
+    ["un día sin tipo", { semana: { lunes: "Descanso" } }, /martes, miércoles/],
     [
       "un tipo que no existe",
       { semana: { ...entrada().semana, lunes: "Partido" } },
@@ -122,6 +122,11 @@ describe("Una dieta escrita con sencillez", () => {
       "una comida sin forma",
       { tipos_de_dia: [{ nombre: "Todos", comidas: [{ nombre: "Cena" }] }] },
       /«Cena» de «Todos».*opciones/,
+    ],
+    [
+      "dos tipos de día iguales",
+      { tipos_de_dia: ["Entreno", "entreno"].map((nombre) => ({ nombre, objetivo: { kcal: 1 } })) },
+      /dos tipos de día que se llaman «entreno»/,
     ],
     ["un tipo de día vacío", { tipos_de_dia: [{ nombre: "Todos" }] }, /ni objetivo/],
     ["creatina dos veces", { suplementos: ["Creatina", "Creatina HCl"] }, /repetidos/],
@@ -160,13 +165,145 @@ describe("Una dieta escrita con sencillez", () => {
       ],
       suplementos: [],
     })
-    const cambios = cambiosEntre(antes, ahora).join("\n")
-    expect(cambios).toContain("«Déficit suave» a «Déficit · fase 2»")
-    expect(cambios).toMatch(/objetivo de 1850 kcal.* a 2500 kcal/)
-    expect(cambios).toMatch(/se añade «Cena»; cambia «Desayuno»; se quita «Comida»/)
-    expect(cambios).toContain("Suplementos: antes Creatina monohidrato; ahora ninguno")
+    expect(cambiosEntre(antes, ahora)).toEqual([
+      "Toda la dieta · el título: antes «Déficit suave»; ahora «Déficit · fase 2»",
+      "Toda la dieta · se quita el suplemento «Creatina monohidrato»: 3 g al día",
+      "«Día de entreno» · el objetivo: antes 1850 kcal (±100), 125 g de proteína, 190 g de hidratos, 65 g de grasa; ahora 2500 kcal (±100), 125 g de proteína, 190 g de hidratos, 65 g de grasa",
+      "«Día de entreno» · «Desayuno»: la hora: antes 08:30; ahora 09:00",
+      "«Día de entreno» · se añade «Cena», un plato a elegir | «Ensalada»: Lechuga",
+      "«Día de entreno» · se quita «Comida», tabla de intercambio, un alimento de cada columna | «Proteína»: Pollo · 130 g / Merluza · 170 g | «Hidratos»: Arroz (en crudo) · 70 g",
+    ])
     expect(avisosDe(antes)).toEqual([])
     expect(avisosDe(ahora)).toEqual([expect.stringContaining("2500 kcal, pero sus macros suman")])
+  })
+})
+
+describe("Lo que se enseña antes de publicar", () => {
+  /** La dieta de partida con cambios en su primer tipo de día. */
+  const con = (desayuno: Record<string, unknown>, comida: Record<string, unknown>, resto = {}) => {
+    const [entreno, descanso] = entrada().tipos_de_dia
+    const comidas = [
+      { ...entreno!.comidas[0]!, ...desayuno },
+      { ...entreno!.comidas[1]!, ...comida },
+    ]
+    return documento({ tipos_de_dia: [{ ...entreno!, comidas }, descanso], ...resto })
+  }
+
+  it("dice qué alimento, cantidad, texto y día cambian, antes y ahora", () => {
+    const cambios = cambiosEntre(
+      documento(),
+      con(
+        {
+          opciones: [
+            { titulo: "Tostadas", grupo: "Saladas", alimentos: ["Pan integral · 80 g", "Pavo"] },
+            { titulo: "Yogur", grupo: "Dulces", alimentos: ["Yogur griego · 150 g"] },
+          ],
+        },
+        {
+          indicacion: "Come despacio",
+          intercambio: undefined,
+          opciones: [{ titulo: "Lentejas", alimentos: ["Lentejas · 80 g"], macros: { kcal: 300 } }],
+        },
+        {
+          indicaciones: [{ titulo: "Agua", texto: "Tres litros al día." }],
+          semana: { ...entrada().semana, sabado: "Día de entreno" },
+        },
+      ),
+    )
+    expect(cambios).toEqual([
+      "Toda la dieta · la indicación «Agua»: antes “Dos litros al día.”; ahora “Tres litros al día.”",
+      "«Día de entreno» · «Desayuno»: la opción «Tostadas»: antes Pan integral · 60 g + Pavo (grupo «Saladas»); ahora Pan integral · 80 g + Pavo (grupo «Saladas») | se quita la opción «Tortilla»: Huevo · 2 ud (grupo «Saladas»)",
+      "«Día de entreno» · «Comida»: se añade la indicación: “Come despacio” | la forma: antes tabla de intercambio, un alimento de cada columna; ahora un plato a elegir | se añade la opción «Lentejas»: Lentejas · 80 g (300 kcal) | se quita la columna «Proteína»: Pollo · 130 g / Merluza · 170 g | se quita la columna «Hidratos»: Arroz (en crudo) · 70 g",
+      "Semana: sábado pasa de «Descanso» a «Día de entreno»",
+    ])
+  })
+
+  it("no calla una comida añadida ni una opción repetida que se parecen a otra", () => {
+    const antes = con({}, {})
+    const [desayuno, comida] = antes.tiposDeDia[0]!.comidas
+    const conComidas = (...comidas: DocumentoDieta["tiposDeDia"][number]["comidas"]) => ({
+      ...antes,
+      tiposDeDia: [{ ...antes.tiposDeDia[0]!, comidas }, antes.tiposDeDia[1]!],
+    })
+    // El desayuno pasa a llamarse «Brunch» y se añade otro «Desayuno» igual que el que había.
+    const copia = { ...desayuno!, id: "otro" }
+    expect(
+      cambiosEntre(antes, conComidas({ ...desayuno!, nombre: "Brunch" }, copia, comida!)),
+    ).toEqual([
+      "«Día de entreno» · «Brunch»: antes se llamaba «Desayuno»",
+      expect.stringContaining("se añade «Desayuno» (08:30)"),
+    ])
+    expect(cambiosEntre(antes, conComidas(comida!, desayuno!))).toEqual([
+      "«Día de entreno» · cambia el orden de las comidas",
+    ])
+    const dosIguales = con(
+      { opciones: ["Pan", "Avena"].map((a) => ({ titulo: "Igual", alimentos: [a] })) },
+      {},
+    )
+    expect(dietaEntera(dosIguales).join()).toContain("«Igual»: Pan | «Igual»: Avena")
+    expect(cambiosEntre(antes, dosIguales).join()).toContain("la opción «Igual» (2): Avena")
+  })
+
+  it("la primera dieta se enseña entera, y lo que se repite entre días, una vez", () => {
+    const [entreno] = entrada().tipos_de_dia
+    const lineas = dietaEntera(
+      documento({
+        tipos_de_dia: [entreno, { ...entreno!, nombre: "Descanso", objetivo: { kcal: 1650 } }],
+      }),
+    )
+    expect(lineas).toEqual([
+      "Toda la dieta · el título: «Déficit suave»",
+      "Toda la dieta · la indicación «Agua»: “Dos litros al día.”",
+      "Toda la dieta · el suplemento «Creatina monohidrato»: 3 g al día",
+      "Toda la dieta · marcar sus comidas como hechas: puede",
+      "«Día de entreno» · objetivo: 1850 kcal (±100), 125 g de proteína, 190 g de hidratos, 65 g de grasa",
+      "«Día de entreno», «Descanso» · «Desayuno» (08:30), un plato a elegir | «Tostadas»: Pan integral · 60 g + Pavo (grupo «Saladas») | «Tortilla»: Huevo · 2 ud (grupo «Saladas») | «Yogur»: Yogur griego · 150 g (grupo «Dulces»)",
+      "«Día de entreno», «Descanso» · «Comida», tabla de intercambio, un alimento de cada columna | «Proteína»: Pollo · 130 g / Merluza · 170 g | «Hidratos»: Arroz (en crudo) · 70 g",
+      "«Descanso» · objetivo: 1650 kcal (±100)",
+      "Semana: lunes «Día de entreno», martes «Descanso», miércoles «Día de entreno», jueves «Descanso», viernes «Día de entreno», sábado «Descanso», domingo «Descanso»",
+    ])
+  })
+
+  it("avisa de un menú lejos del objetivo, de opciones que no cuadran y de un objetivo de 0", () => {
+    const opcion = (titulo: string, kcal: number, proteina_g = 0) => ({
+      titulo,
+      alimentos: ["Algo"],
+      macros: { kcal, proteina_g, hidratos_g: 0, grasa_g: 0 },
+    })
+    const dia = (objetivo: object, ...opciones: object[]) =>
+      avisosDe(
+        documento({
+          semana: undefined,
+          tipos_de_dia: [
+            {
+              nombre: "Todos",
+              objetivo,
+              comidas: opciones.map((o, i) => ({ nombre: `C${i}`, opciones: [o] })),
+            },
+          ],
+        }),
+      )
+    expect(dia({ kcal: 2000 }, opcion("A", 1000, 250), opcion("B", 1140, 285))).toEqual([])
+    expect(dia({ kcal: 2000 }, opcion("A", 1000, 250), opcion("B", 1160, 290))).toEqual([
+      "«Todos»: con la primera opción de cada comida suma 2160 kcal (objetivo 2000): más de un 7 % de diferencia.",
+    ])
+    // Con una comida sin cifras no hay total que comparar.
+    expect(
+      dia({ kcal: 2000 }, opcion("A", 400, 100), { titulo: "B", alimentos: ["Algo"] }),
+    ).toEqual([])
+    expect(dia({ kcal: 0 }, opcion("A", 600, 100))).toEqual([
+      "«Todos»: el objetivo es de 0 kcal.",
+      "Opciones que no cuadran: «A» de «C0» dice 600 kcal y sus macros suman 400.",
+    ])
+  })
+
+  it("la semana admite los días con tilde", () => {
+    const { miercoles, sabado, ...resto } = entrada().semana!
+    const semana = { ...resto, miércoles: miercoles, Sábado: sabado }
+    expect(leerDocumento(documento({ semana }))).toEqual({
+      ...leerDocumento(documento()),
+      tipos_de_dia: expect.anything(),
+    })
   })
 })
 
@@ -211,5 +348,22 @@ describe("La adherencia", () => {
     ])
     expect(dias.map((dia) => dia.marcadas)).toEqual(["1 de 2", "2 de 2"])
     expect(hoy).toMatchObject({ dia: "viernes", marcadas: "1 de 2", sin_marcar: ["Comida"] })
+  })
+
+  it("cuenta desde el primer día marcado, no desde que se pregunta", () => {
+    const una = dieta(documento(), {})
+    // Entrena lunes, miércoles y viernes: hay menú el 2, 4, 7, 9 y 11.
+    const marcas = [marcar("2026-12-07", una, 0), marcar("2026-12-09", una, 1)]
+    const desde = (dia: number) =>
+      calcularAdherencia(
+        [una],
+        marcas,
+        Array.from({ length: 13 - dia }, (_, i) => `2026-12-${String(dia + i).padStart(2, "0")}`),
+        "2026-12-12",
+      )
+    expect(desde(1)).toMatchObject({ desde: "2026-12-07", sinContar: 2 })
+    expect(desde(1).total).toMatchObject({ marcadas: 2, previstas: 6 })
+    expect(desde(5)).toMatchObject({ sinContar: 0, total: desde(1).total })
+    expect(desde(10)).toMatchObject({ desde: undefined, sinContar: 1, total: { previstas: 0 } })
   })
 })

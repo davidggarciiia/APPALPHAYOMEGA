@@ -11,6 +11,8 @@ import { consulta, recortar, sinVacios } from "./ayuda-seguimiento.js"
 import { leerBase } from "./base-de-plan.js"
 import { fichasDeEjercicios } from "./ejercicios-por-nombre.js"
 import { conIdsPropios } from "./identificadores.js"
+import { avisosDeKilos } from "./kilos.js"
+import { leerRutina } from "./lecturas-entreno.js"
 import { escribirSesiones, SesionesEscritas } from "./pauta.js"
 import { DIAS, contar, plegar } from "./texto-entreno.js"
 
@@ -30,10 +32,7 @@ const verRutinas = herramienta({
   }),
   async hacer(contexto, { rutina_id, buscar, desde }) {
     if (rutina_id) {
-      const rutina = await contexto.pedir<RutinaGuardada>(
-        "GET",
-        `/entrenamiento/rutinas/${rutina_id}`,
-      )
+      const rutina = await leerRutina(contexto, rutina_id)
       const fichas = await fichasDeEjercicios(
         contexto,
         rutina.patron.sesiones.flatMap((s) => s.ejercicios.map((e) => e.ejercicioId)),
@@ -73,7 +72,7 @@ const guardarRutina = herramienta({
   tipo: "escritura",
   roles: SOLO_ENTRENADOR,
   entrada: z.strictObject({
-    nombre: z.string().optional().describe('Obligatorio al crear: "Fuerza · 3 días".'),
+    nombre: z.string().max(120).optional().describe('Obligatorio al crear: "Fuerza · 3 días".'),
     sesiones: SesionesEscritas.optional().describe("Una entrada por sesión de la semana."),
     plan_id: z
       .uuid()
@@ -88,9 +87,7 @@ const guardarRutina = herramienta({
   async hacer(contexto, { nombre, sesiones, plan_id, rutina_id, revision }) {
     if (rutina_id && revision === undefined)
       throw new ErrorDeHerramienta("Lee antes la rutina con ver_rutinas y envía su revision.")
-    const anterior = rutina_id
-      ? await contexto.pedir<RutinaGuardada>("GET", `/entrenamiento/rutinas/${rutina_id}`)
-      : null
+    const anterior = rutina_id ? await leerRutina(contexto, rutina_id) : null
     if (anterior && anterior.revision !== revision)
       throw new ErrorDeHerramienta(
         `«${anterior.nombre}» ha cambiado desde que la leíste (revisión ${anterior.revision}). Puede que tu cambio ya esté hecho: vuelve a leerla con ver_rutinas.`,
@@ -148,7 +145,13 @@ const guardarRutina = herramienta({
         (s) =>
           `${DIAS[s.diaSemana - 1]}: ${s.nombre} (${contar(s.ejercicios.length, "ejercicio")})`,
       ),
-      avisos: base?.avisos,
+      avisos: base && [
+        ...avisosDeKilos(
+          patron.sesiones.flatMap((s) => s.ejercicios),
+          base.nombres,
+        ),
+        ...base.avisos,
+      ],
     })
   },
 })

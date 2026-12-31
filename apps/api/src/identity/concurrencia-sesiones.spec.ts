@@ -1,4 +1,4 @@
-import { createHash } from "node:crypto"
+import { createHash, randomUUID } from "node:crypto"
 import { UnauthorizedException } from "@nestjs/common"
 import type { JwtService } from "@nestjs/jwt"
 import type { PrismaService } from "../prisma/prisma.service.js"
@@ -84,7 +84,7 @@ function baseEnMemoria(passwordHash: string) {
         return fila ? { ...fila } : null
       },
       create: async ({ data }: { data: Omit<Token, "id" | "revocadoEn" | "motivoRevocacion"> }) => {
-        const fila = { ...data, id: `t-${filas.length}`, revocadoEn: null, motivoRevocacion: null }
+        const fila = { ...data, id: randomUUID(), revocadoEn: null, motivoRevocacion: null }
         filas.push(fila)
         return { ...fila }
       },

@@ -7,6 +7,7 @@ import {
   type CoincidenciasDePlan,
   type ComparacionRevision,
   type EjercicioPrescrito,
+  type EstadoConsentimiento,
   type ListadoComentarios,
   type ListadoMolestias,
   type ListadoResultados,
@@ -14,6 +15,7 @@ import {
   type Molestia,
   type Prescripcion,
   type ResultadoEntrenamiento,
+  type ResumenSemanal,
   type SesionEntrenador,
   type SesionProgramada,
 } from "@alpha-omega/shared"
@@ -23,6 +25,7 @@ import { lunesDeSemana, sumarDias } from "../../agenda/fechas.js"
 import { ErrorDeHerramienta, herramienta, validar, type ContextoIa } from "../herramienta.js"
 import { aplicarCambios, CambioEscrito, type CambioListo } from "./ajustes-sesion.js"
 import {
+  faltaConsentimiento,
   Fecha,
   IdCliente,
   leerCliente,
@@ -30,6 +33,7 @@ import {
   operacionDe,
   recortar,
   sinVacios,
+  SOLO_COMPROBADO,
   SoloComprobar,
 } from "./ayuda-seguimiento.js"
 import { encontrarEnLista, porTandas, resolverEjercicios } from "./ejercicios-por-nombre.js"
@@ -39,6 +43,8 @@ import {
   exigirSinProblemas,
   type Hallazgos,
 } from "./pauta.js"
+import { avisosDeKilos } from "./kilos.js"
+import { leerEmpezadas, leerSesion, siNoExiste } from "./lecturas-entreno.js"
 import {
   cumplimiento,
   estadoDeSesion,
@@ -52,14 +58,11 @@ const SOLO_ENTRENADOR = ["entrenador"] as const
 const IdSesion = z.uuid().describe("Id de la sesión. Sale de ver_sesiones o ver_cliente.")
 const MAX_SEMANAS = 8
 
-const leerSesion = (contexto: ContextoIa, id: string): Promise<SesionEntrenador> =>
-  contexto.pedir("GET", `/entrenamiento/sesiones/${id}?identificar=1`)
-
 const verSesiones = herramienta({
   nombre: "ver_sesiones",
   titulo: "Entrenos de un cliente por fechas",
   descripcion:
-    "Los entrenos de un cliente entre dos fechas, pasados y futuros, con su id y su estado (enviado, sin enviar, pendiente). De los enviados da además series hechas, esfuerzo y la nota que dejó. Úsala para saber qué hizo el mes pasado, qué se saltó o qué le toca, y para conseguir el sesion_id que piden ver_sesion, ajustar_sesion, mover_sesion y comentar_sesion.",
+    "Los entrenos de un cliente entre dos fechas, pasados y futuros, con su id y su estado (enviado, empezado, sin enviar, pendiente). De los enviados da además series hechas, esfuerzo y la nota que dejó. Úsala para saber qué hizo el mes pasado, qué se saltó o qué le toca, y para conseguir el sesion_id que piden ver_sesion, ajustar_sesion, mover_sesion y comentar_sesion.",
   tipo: "lectura",
   roles: SOLO_ENTRENADOR,
   entrada: z.strictObject({
@@ -87,6 +90,7 @@ const verSesiones = herramienta({
     ])
     const enviados = new Map(resultados.map((r) => [r.agenda.id, resumenDeResultado(r)]))
     const sesiones = listados.flatMap((l) => l.sesiones)
+    const empezadas = await leerEmpezadas(contexto, sesiones)
     const hechos = sesiones.filter((s) => s.enviadoEn).length
     return sinVacios({
       cliente: cliente.nombre,
@@ -96,7 +100,7 @@ const verSesiones = herramienta({
           ? "No tiene entrenos en esas fechas."
           : `${hechos} enviados de ${sesiones.length}`,
       sesiones: sesiones.map((s) => ({
-        ...sesionDeAgenda(s, contexto.hoy),
+        ...sesionDeAgenda(s, contexto.hoy, empezadas),
         ...enviados.get(s.agenda.id),
       })),
     })
@@ -152,7 +156,7 @@ const verSesion = herramienta({
     if (!sesion.enviadoEn)
       return sinVacios({
         ...cabecera,
-        estado: estadoDeSesion(sesion, contexto.hoy),
+        estado: estadoDeSesion(sesion, contexto.hoy, !sesion.permiteAjuste),
         se_puede_ajustar: sesion.permiteAjuste
           ? "sí"
           : "no: el cliente ya la ha empezado y su pauta se conserva",
@@ -163,13 +167,17 @@ const verSesion = herramienta({
       })
 
     const base = `/entrenamiento/sesiones/${id}`
-    const [resultado, comparacion, { comentarios }, { molestias }] = await Promise.all([
+    const [resultado, comparacion, { comentarios }, { molestias }, salud] = await Promise.all([
       contexto.pedir<ResultadoEntrenamiento>("GET", `${base}/resultado`),
       contexto.pedir<ComparacionRevision>("GET", `${base}/comparacion`),
       contexto.pedir<ListadoComentarios>("GET", `${base}/comentarios`),
       contexto.pedir<ListadoMolestias>(
         "GET",
         `/entrenamiento/clientes/${agenda.clienteId}/molestias?limite=100`,
+      ),
+      contexto.pedir<EstadoConsentimiento>(
+        "GET",
+        `/seguimiento/clientes/${agenda.clienteId}/consentimiento`,
       ),
     ])
     const series = new Map(resultado.series.map((s) => [s.serieId, s]))
@@ -192,7 +200,9 @@ const verSesion = herramienta({
           evolucion: comparados.get(e.ejercicioId),
         })
       }),
-      molestias: molestias.filter((m) => m.sesionId === id).map(molestiaLeida),
+      molestias: salud.vigente
+        ? molestias.filter((m) => m.sesionId === id).map(molestiaLeida)
+        : "No se enseñan sin su consentimiento de datos de salud.",
       comentarios: comentarios.map((c) =>
         sinVacios({
           cuando: momentoDe(c.creadoEn),
@@ -206,7 +216,7 @@ const verSesion = herramienta({
   },
 })
 
-type Objetivo = { sesion: SesionEntrenador; hecho: string[]; cuerpo: unknown }
+type Objetivo = { sesion: SesionEntrenador; hecho: string[]; avisos: string[]; cuerpo: unknown }
 
 /**
  * Las sesiones pendientes que salen de la misma sesión de la semana tipo. Se reconocen porque
@@ -246,7 +256,7 @@ const ajustarSesion = herramienta({
   nombre: "ajustar_sesion",
   titulo: "Ajustar la pauta de un entreno",
   descripcion:
-    "Cambia un entreno que el cliente aún no ha empezado: kilos, series, repeticiones, RIR, descanso, notas, sustituir o quitar un ejercicio y añadir otros. Con alcance esta_y_siguientes aplica lo mismo a esa sesión en el resto del plan (en una descarga mantiene la proporción de kilos y series). Lee antes ver_sesion y envía su revision. Compruébalo con solo_comprobar: true y enseña el antes y el después. El cliente recibe un aviso.",
+    "Cambia un entreno que el cliente aún no ha empezado: kilos, series, repeticiones, RIR, descanso, notas, sustituir o quitar un ejercicio y añadir otros. Con alcance esta_y_siguientes aplica lo mismo a esa sesión en el resto del plan (en una descarga mantiene la proporción de kilos y series). Lee antes ver_sesion y envía su revision. Por defecto solo comprueba: enseña el antes y el después, con sus avisos. El cliente recibe un aviso cuando se guarda.",
   tipo: "delicada",
   roles: SOLO_ENTRENADOR,
   entrada: z.strictObject({
@@ -266,9 +276,10 @@ const ajustarSesion = herramienta({
       .max(20)
       .default([])
       .describe("Ejercicios nuevos; van al final de su sección."),
-    nombre: z.string().optional().describe("Nombre nuevo de la sesión."),
+    nombre: z.string().max(120).optional().describe("Nombre nuevo de la sesión."),
     nota_de_la_sesion: z
       .string()
+      .max(300)
       .optional()
       .describe("Nota para el cliente sobre toda la sesión. Vacía, la quita."),
     solo_comprobar: SoloComprobar,
@@ -359,7 +370,7 @@ const ajustarSesion = herramienta({
         revisionPrescripcion: actual.revisionPrescripcion,
         ejercicios: insertar(aplicado.ejercicios, anadidos).map(({ nombre: _, ...x }) => x),
       })
-      return { sesion: actual, hecho, cuerpo }
+      return { sesion: actual, hecho, avisos: aplicado.avisos, cuerpo }
     }
 
     const primera = preparar(sesion)
@@ -385,6 +396,8 @@ const ajustarSesion = herramienta({
       sesion: sesion.prescripcion.nombre,
       avisos: [
         ...hallazgos.avisos,
+        ...primera.avisos,
+        ...avisosDeKilos(anadidos, new Map(anadidos.map((a) => [a.ejercicioId, a.nombre]))),
         ...empezadas.map(
           (s) => `La del ${s.agenda.fechaActual} ya está empezada y se queda como estaba.`,
         ),
@@ -393,7 +406,7 @@ const ajustarSesion = herramienta({
     if (e.solo_comprobar)
       return sinVacios({
         ...comun,
-        hecho: "Nada todavía: es una comprobación.",
+        hecho: SOLO_COMPROBADO,
         cambiarian: objetivos.map(enLista),
       })
 
@@ -487,7 +500,7 @@ const moverSesion = herramienta({
       )
     return sinVacios({
       ...comun,
-      hecho: solo_comprobar ? "Nada todavía: es una comprobación." : "Entreno movido.",
+      hecho: solo_comprobar ? SOLO_COMPROBADO : "Entreno movido.",
       avisos,
     })
   },
@@ -502,14 +515,19 @@ const comentarSesion = herramienta({
   roles: SOLO_ENTRENADOR,
   entrada: z.strictObject({
     sesion_id: IdSesion,
-    texto: z.string().optional().describe("Lo que leerá el cliente, con la voz del entrenador."),
+    texto: z
+      .string()
+      .max(2000)
+      .optional()
+      .describe("Lo que leerá el cliente, con la voz del entrenador."),
     ejercicio: z
       .string()
       .optional()
       .describe("Nombre del ejercicio de la sesión, si el comentario es sobre uno."),
     marcar_revisada: z.boolean().default(false).describe("Marca además la sesión como revisada."),
+    solo_comprobar: SoloComprobar,
   }),
-  async hacer(contexto, { sesion_id, texto, ejercicio, marcar_revisada }) {
+  async hacer(contexto, { sesion_id, texto, ejercicio, marcar_revisada, solo_comprobar }) {
     if (!texto?.trim() && !marcar_revisada)
       throw new ErrorDeHerramienta("Escribe un texto o pide marcar la sesión como revisada.")
     const { prescripcion, nombreCliente, enviadoEn, agenda } = await leerSesion(contexto, sesion_id)
@@ -518,6 +536,7 @@ const comentarSesion = herramienta({
         `${nombreCliente} aún no ha enviado «${prescripcion.nombre}» del ${agenda.fechaActual}. Solo se comentan entrenos enviados.`,
       )
     const hecho: string[] = []
+    const sesion = `${prescripcion.nombre}, ${fechaConDia(agenda.fechaActual)}`
     if (texto?.trim()) {
       const sobre = ejercicio ? encontrarEnLista(ejercicio, prescripcion.ejercicios) : null
       if (ejercicio && !sobre)
@@ -529,16 +548,26 @@ const comentarSesion = herramienta({
         ejercicioPrescritoId: sobre?.id ?? null,
         texto,
       })
+      if (solo_comprobar)
+        return {
+          hecho: SOLO_COMPROBADO,
+          cliente: nombreCliente,
+          sesion,
+          leera: comentario.texto,
+          sobre: sobre?.nombre ?? "toda la sesión",
+          ...(marcar_revisada && { ademas: "Se marcará como revisada." }),
+        }
       await contexto.pedir("POST", `/entrenamiento/sesiones/${sesion_id}/comentarios`, comentario)
       hecho.push(`Comentario enviado${sobre ? ` sobre ${sobre.nombre}` : ""}`)
     }
+    // Marcarla como revisada no le llega a nadie: no espera al sí.
     if (marcar_revisada) {
       await contexto.pedir("PUT", `/entrenamiento/sesiones/${sesion_id}/revision`)
       hecho.push("Sesión marcada como revisada")
     }
     return {
       cliente: nombreCliente,
-      sesion: `${prescripcion.nombre}, ${fechaConDia(agenda.fechaActual)}`,
+      sesion,
       hecho: `${hecho.join(". ")}.`,
     }
   },
@@ -548,7 +577,7 @@ const verMolestias = herramienta({
   nombre: "ver_molestias",
   titulo: "Molestias de un cliente",
   descripcion:
-    "Las molestias que un cliente ha avisado entrenando: zona, intensidad, síntomas, ejercicio y su nota. Por defecto, solo las abiertas. Con todas sirve para ver si una zona se repite antes de elegir ejercicios.",
+    'Las molestias que un cliente ha avisado entrenando: zona, intensidad, síntomas, ejercicio y su nota. Por defecto, solo las abiertas. Con cuales: "todas" incluye las atendidas, para ver si una zona se repite antes de elegir ejercicios.',
   tipo: "lectura",
   roles: SOLO_ENTRENADOR,
   entrada: z.strictObject({
@@ -560,6 +589,8 @@ const verMolestias = herramienta({
   }),
   async hacer(contexto, { cliente_id, cuales }) {
     const cliente = await leerCliente(contexto, cliente_id)
+    const falta = await faltaConsentimiento(contexto, cliente)
+    if (falta) return { cliente: cliente.nombre, molestias: `No se enseñan: ${falta}` }
     const { molestias, total } = await contexto.pedir<ListadoMolestias>(
       "GET",
       `/entrenamiento/clientes/${cliente_id}/molestias?estado=${cuales === "abiertas" ? "abierta" : "todas"}&limite=30`,
@@ -575,6 +606,32 @@ const verMolestias = herramienta({
   },
 })
 
+/**
+ * La API no lee una molestia suelta. El resumen de la semana trae las abiertas de todos los
+ * clientes activos: dice de quién es, y su ficha, qué contó.
+ */
+async function buscarMolestia(contexto: ContextoIa, id: string): Promise<Record<string, unknown>> {
+  const { clientes } = await contexto.pedir<ResumenSemanal>(
+    "GET",
+    `/entrenamiento/resumen-semanal?semana=${lunesDeSemana(contexto.hoy)}`,
+  )
+  const de = clientes.find((c) => c.molestiasAbiertas.some((m) => m.id === id))
+  if (!de)
+    return {
+      aviso:
+        "No está entre las molestias abiertas: puede que ya esté atendida o que el cliente esté de baja. Compruébalo con ver_molestias.",
+    }
+  const cliente = await leerCliente(contexto, de.clienteId)
+  const falta = await faltaConsentimiento(contexto, cliente)
+  if (falta) return { cliente: cliente.nombre, molestia: `No se enseña: ${falta}` }
+  const { molestias } = await contexto.pedir<ListadoMolestias>(
+    "GET",
+    `/entrenamiento/clientes/${cliente.id}/molestias?estado=abierta&limite=100`,
+  )
+  const molestia = molestias.find((m) => m.id === id)
+  return { cliente: cliente.nombre, ...(molestia && { molestia: molestiaLeida(molestia) }) }
+}
+
 const atenderMolestia = herramienta({
   nombre: "atender_molestia",
   titulo: "Responder a una molestia",
@@ -584,13 +641,20 @@ const atenderMolestia = herramienta({
   roles: SOLO_ENTRENADOR,
   entrada: z.strictObject({
     molestia_id: z.uuid().describe("Sale de ver_cliente, ver_molestias o ver_sesion."),
-    respuesta: z.string().describe("Lo que leerá el cliente, hasta 1000 caracteres."),
+    respuesta: z.string().max(1000).describe("Lo que leerá el cliente, hasta 1000 caracteres."),
+    solo_comprobar: SoloComprobar,
   }),
-  async hacer(contexto, { molestia_id, respuesta }) {
-    const atendida = await contexto.pedir<Molestia>(
-      "POST",
-      `/entrenamiento/molestias/${molestia_id}/atender`,
-      validar(AtenderMolestiaSchema, { respuesta }),
+  async hacer(contexto, { molestia_id, respuesta, solo_comprobar }) {
+    const datos = validar(AtenderMolestiaSchema, { respuesta })
+    if (solo_comprobar)
+      return {
+        hecho: SOLO_COMPROBADO,
+        ...(await buscarMolestia(contexto, molestia_id)),
+        leera: datos.respuesta,
+      }
+    const atendida = await siNoExiste(
+      contexto.pedir<Molestia>("POST", `/entrenamiento/molestias/${molestia_id}/atender`, datos),
+      "No hay ninguna molestia con ese id. El molestia_id sale de ver_molestias, ver_cliente o ver_sesion.",
     )
     const cliente = await leerCliente(contexto, atendida.clienteId)
     return {

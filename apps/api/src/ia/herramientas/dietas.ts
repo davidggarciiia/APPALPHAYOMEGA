@@ -18,6 +18,7 @@ import { z } from "zod"
 import { sumarDias } from "../../agenda/fechas.js"
 import {
   ErrorDeHerramienta,
+  ErrorDeLaApi,
   herramienta,
   validar,
   type ContextoIa,
@@ -34,6 +35,7 @@ import {
   igualar,
   leerCliente,
   momentoDe,
+  operacionDe,
   recortar,
   sinVacios,
   type Persona,
@@ -58,8 +60,11 @@ import {
   buscarPorNombre,
   comprobarDocumento,
   idsDe,
+  sinNombresRepetidos,
 } from "./dieta-entrada.js"
-import { avisosDe, cambiosEntre, leerDocumento, leerGasto } from "./dieta-lectura.js"
+import { avisosDe, cambiosEntre, dietaEntera, leerDocumento, leerGasto } from "./dieta-lectura.js"
+import { contar } from "./texto-entreno.js"
+import { siguientePaso } from "./textos-seguimiento.js"
 
 const AMBOS = ["entrenador", "nutricionista"] as const
 
@@ -84,12 +89,36 @@ async function leerSituacion(contexto: ContextoIa, clienteId: string): Promise<S
   return { cliente, borrador, vigente: dieta, deNutricionista }
 }
 
+const describirBorrador = ({ documento, actualizadoEn, revision }: BorradorDieta): string =>
+  `«${documento.nombre}», cambiado por última vez el ${momentoDe(actualizadoEn)}, revisión ${revision}`
+
+/**
+ * Lo que aprueba la persona es este contenido y nada más. La revisión no basta: empieza en 1 en
+ * cada borrador, así que un sí antiguo valdría para otro que nadie ha visto.
+ */
+const codigoDe = (accion: "publicar" | "descartar", { id, revision, documento }: BorradorDieta) =>
+  operacionDe(accion, id, revision, JSON.stringify(documento)).slice(0, 8)
+
+const CodigoDeAprobacion = z
+  .string()
+  .optional()
+  .describe(
+    "El que devuelve esta misma herramienta al comprobar. Obligatorio con solo_comprobar false. Solo vale para lo que la persona acaba de ver: si el borrador cambia o es otro, deja de servir",
+  )
+
+function comprobarCodigo(codigo: string | undefined, bueno: string, que: string): void {
+  if (codigo !== bueno)
+    throw new ErrorDeHerramienta(
+      `No se ha ${que} nada. ${codigo === undefined ? "Falta el código de aprobación." : "Ese código no es del borrador que hay ahora: ha cambiado o es otro."} Llama otra vez con solo_comprobar true, enseña a la persona lo que sale y, si lo aprueba, repite con el código nuevo.`,
+    )
+}
+
 const BORRADOR_CAMBIADO =
   "El borrador ha cambiado desde que lo leíste: léelo otra vez con ver_dieta y repite el cambio sobre lo que hay ahora."
 
 async function guardar(
   contexto: ContextoIa,
-  { cliente, borrador, vigente }: Situacion,
+  { cliente, borrador }: Situacion,
   documento: DocumentoDieta,
 ): Promise<Record<string, unknown>> {
   const guardado = await explicando(
@@ -104,9 +133,8 @@ async function guardar(
   return sinVacios({
     guardado: `Borrador «${guardado.documento.nombre}» de ${cliente.nombre}`,
     revision: guardado.revision,
-    frente_a_la_publicada: cambiosEntre(vigente?.documento ?? null, guardado.documento),
     conviene_revisar: avisosDe(guardado.documento),
-    siguiente_paso: `${cliente.nombre} todavía no ve nada de esto. Resúmeselo a la persona y, cuando lo apruebe, usa publicar_dieta con revision ${guardado.revision}.`,
+    siguiente_paso: `${cliente.nombre} todavía no ve nada de esto. Cuando esté lista, llama a publicar_dieta: primero enseña lo que leerá el cliente y da el código para publicarla.`,
   })
 }
 
@@ -115,7 +143,11 @@ function baseParaCambiar({ cliente, borrador, vigente }: Situacion): {
   documento: DocumentoDieta
   origen: string
 } {
-  if (borrador) return { documento: borrador.documento, origen: "el borrador que ya había" }
+  if (borrador)
+    return {
+      documento: borrador.documento,
+      origen: `el borrador que ya había: ${describirBorrador(borrador)}. La app no guarda quién lo dejó: si no es de esta conversación, puede ser de otra persona; díselo a quien te habla antes de seguir.`,
+    }
   if (vigente) return { documento: vigente.documento, origen: "una copia de la dieta publicada" }
   throw new ErrorDeHerramienta(
     `${cliente.nombre} no tiene dieta ni borrador que cambiar. Créala entera con guardar_borrador_dieta.`,
@@ -130,6 +162,14 @@ function comprobarRevision({ borrador }: Situacion, revision: number | undefined
         ? `${BORRADOR_CAMBIADO} Ahora va por la revisión ${borrador.revision}.`
         : "Ese borrador ya no existe: se publicó o se descartó. Omite «revision» para empezar otro.",
     )
+}
+
+/** Peso, altura y grasa del cálculo son datos de salud: sin consentimiento no salen hacia la IA. */
+function sinDatosCorporales(documento: DocumentoDieta, falta: string | undefined): DocumentoDieta {
+  if (!falta) return documento
+  const copia = { ...documento }
+  delete copia.calculo
+  return copia
 }
 
 const verDieta = herramienta({
@@ -153,17 +193,23 @@ const verDieta = herramienta({
   async hacer(contexto, { cliente_id, cual, dieta_id }) {
     if (dieta_id !== undefined) {
       const cliente = await leerCliente(contexto, cliente_id)
-      const dieta = await contexto.pedir<DietaDelHistorico>(
-        "GET",
-        ruta(cliente_id, `dietas/${dieta_id}`),
-      )
+      const falta = await faltaConsentimiento(contexto, cliente)
+      const dieta = await contexto
+        .pedir<DietaDelHistorico>("GET", ruta(cliente_id, `dietas/${dieta_id}`))
+        .catch((error: unknown) => {
+          if (!(error instanceof ErrorDeLaApi) || error.estado !== 404) throw error
+          throw new ErrorDeHerramienta(
+            `${cliente.nombre} no tiene ninguna dieta con ese id. Los que valen salen en «anteriores» al llamar a ver_dieta sin «dieta_id».`,
+          )
+        })
       return sinVacios({
         cliente: cliente.nombre,
         estado: dieta.estado,
         publicada: diaDe(dieta.publicadaEn),
         archivada: dieta.archivadaEn && diaDe(dieta.archivadaEn),
         publicada_por: dieta.publicadaPor.nombre,
-        dieta: leerDocumento(dieta.documento),
+        dieta: leerDocumento(sinDatosCorporales(dieta.documento, falta)),
+        aviso: falta,
       })
     }
     // Primero la situación: comprueba de quién es la ficha y explica por qué no se puede ver.
@@ -171,6 +217,7 @@ const verDieta = herramienta({
       contexto,
       cliente_id,
     )
+    const falta = await faltaConsentimiento(contexto, cliente)
     const historico = await contexto.pedir<ListadoDietas>(
       "GET",
       ruta(cliente_id, "historico?limite=10"),
@@ -186,22 +233,23 @@ const verDieta = herramienta({
             ? sinVacios({
                 desde: diaDe(vigente.publicadaEn),
                 publicada_por: deNutricionista ? "nutricionista" : "entrenador",
-                dieta: leerDocumento(vigente.documento),
-                gasto_estimado: leerGasto(vigente.documento),
+                dieta: leerDocumento(sinDatosCorporales(vigente.documento, falta)),
+                gasto_estimado: falta ? undefined : leerGasto(vigente.documento),
               })
             : "No tiene ninguna dieta publicada: el cliente no ve nada en Nutrición.",
       borrador:
         cual === "publicada"
           ? borrador
-            ? `Hay un borrador sin publicar («${borrador.documento.nombre}», revisión ${borrador.revision}).`
+            ? `Hay un borrador sin publicar: ${describirBorrador(borrador)}.`
             : undefined
           : borrador
             ? sinVacios({
                 revision: borrador.revision,
                 ultimo_cambio: momentoDe(borrador.actualizadoEn),
-                frente_a_la_publicada: cambiosEntre(vigente?.documento ?? null, borrador.documento),
-                dieta: leerDocumento(borrador.documento),
-                gasto_estimado: leerGasto(borrador.documento),
+                frente_a_la_publicada:
+                  vigente && cambiosEntre(vigente.documento, borrador.documento),
+                dieta: leerDocumento(sinDatosCorporales(borrador.documento, falta)),
+                gasto_estimado: falta ? undefined : leerGasto(borrador.documento),
                 conviene_revisar: avisosDe(borrador.documento),
               })
             : "No hay ningún borrador a medias.",
@@ -211,6 +259,7 @@ const verDieta = herramienta({
         periodo: `${diaDe(dieta.publicadaEn)} a ${dieta.archivadaEn ? diaDe(dieta.archivadaEn) : "?"}`,
       })),
       aviso_anteriores: recortar(anteriores, anteriores.length, totalAnteriores).aviso,
+      aviso: falta,
     })
   },
 })
@@ -219,7 +268,7 @@ const guardarBorradorDieta = herramienta({
   nombre: "guardar_borrador_dieta",
   titulo: "Escribir la dieta de un cliente en borrador",
   descripcion:
-    "Escribe la dieta completa de un cliente como borrador: tipos de día con objetivo y comidas, qué tipo toca cada día de la semana, suplementos e indicaciones. El cliente NO la ve hasta que se use publicar_dieta. Sirve para crear una dieta nueva o rehacerla entera; para retocar una parte usa cambiar_comida_dieta o cambiar_pauta_dieta, que no obligan a repetirlo todo. Si ya hay un borrador, léelo antes con ver_dieta y envía su «revision»: se sustituye entero. También vale una dieta solo con objetivos de kcal y macros, sin comidas. No inventes datos del cliente: si falta algo importante (alergias, horarios, objetivo), pregúntalo.",
+    "Escribe la dieta completa de un cliente como borrador: tipos de día con objetivo y comidas, qué tipo toca cada día de la semana, suplementos e indicaciones. El cliente NO la ve hasta que se use publicar_dieta. Sirve para crear una dieta nueva o rehacerla entera; para retocar una parte usa cambiar_comida_dieta o cambiar_pauta_dieta, que no obligan a repetirlo todo. Si ya hay un borrador, léelo antes con ver_dieta y envía su «revision»: se sustituye entero. También vale una dieta solo con objetivos de kcal y macros, sin comidas. No inventes datos del cliente. La app no guarda alergias ni intolerancias, y a un nutricionista no le enseña qué días entrena el cliente: pregúntalo antes de escribir el menú o de repartir días de entreno y de descanso.",
   tipo: "escritura",
   roles: AMBOS,
   entrada: z.strictObject({
@@ -228,7 +277,11 @@ const guardarBorradorDieta = herramienta({
     revision: Revision.optional().describe(
       "Solo si ya hay un borrador: la revisión que te dio ver_dieta. Confirma que quieres sustituir justo ese",
     ),
-    solo_comprobar: SoloComprobar,
+    // No es SoloComprobar: un borrador no le llega a nadie, así que por defecto se guarda.
+    solo_comprobar: z
+      .boolean()
+      .default(false)
+      .describe("true: no guarda nada, solo enseña cómo quedaría. Por defecto guarda el borrador"),
   }),
   async hacer(contexto, { cliente_id, revision, solo_comprobar, ...entrada }) {
     const situacion = await leerSituacion(contexto, cliente_id)
@@ -238,17 +291,17 @@ const guardarBorradorDieta = herramienta({
       idsDe(...(borrador?.documento.tiposDeDia ?? []), ...(vigente?.documento.tiposDeDia ?? [])),
     )
     const queHay =
-      borrador &&
-      `Ya hay un borrador de ${cliente.nombre}: «${borrador.documento.nombre}», cambiado el ${momentoDe(borrador.actualizadoEn)}, revisión ${borrador.revision}.`
+      borrador && `Ya hay un borrador de ${cliente.nombre}: ${describirBorrador(borrador)}.`
     if (solo_comprobar)
       return sinVacios({
         guardado: false,
         cliente: cliente.nombre,
         asi_quedaria: leerDocumento(documento),
         gasto_estimado: leerGasto(documento),
-        frente_a_la_publicada: cambiosEntre(vigente?.documento ?? null, documento),
+        frente_a_la_publicada: vigente && cambiosEntre(vigente.documento, documento),
         conviene_revisar: avisosDe(documento),
         sustituiria: queHay,
+        siguiente_paso: "No se ha guardado nada. Para guardarla, repite sin solo_comprobar.",
       })
     if (borrador && revision === undefined)
       throw new ErrorDeHerramienta(
@@ -361,12 +414,22 @@ const cambiarPautaDieta = herramienta({
   nombre: "cambiar_pauta_dieta",
   titulo: "Cambiar objetivos, semana o suplementos de la dieta",
   descripcion:
-    "Cambia partes de la dieta de un cliente que no son una comida suelta: calorías y macros, qué tipo de día toca cada día, título, nota, indicaciones, suplementos, o añadir, rehacer y quitar un tipo de día entero. Solo cambia lo que envíes. Trabaja sobre el borrador; si no hay, lo crea copiando la dieta publicada. El cliente no ve el cambio hasta publicar_dieta. Lee antes la dieta con ver_dieta.",
+    "Cambia partes de la dieta de un cliente que no son una comida suelta: calorías y macros, qué tipo de día toca cada día, título, nota, indicaciones, suplementos, o añadir, renombrar, rehacer y quitar un tipo de día entero. Solo cambia lo que envíes. Trabaja sobre el borrador; si no hay, lo crea copiando la dieta publicada. El cliente no ve el cambio hasta publicar_dieta. Lee antes la dieta con ver_dieta.",
   tipo: "escritura",
   roles: AMBOS,
   entrada: z.strictObject({
     cliente_id: IdCliente,
     nombre: z.string().optional().describe("Nuevo título de la dieta"),
+    renombrar_tipos_de_dia: z
+      .array(
+        z.strictObject({
+          tipo_de_dia: z.string().describe("Nombre actual"),
+          nombre: z.string().describe("Nombre nuevo"),
+        }),
+      )
+      .max(7)
+      .optional()
+      .describe("Se hace lo primero: en el resto de la llamada usa ya los nombres nuevos"),
     objetivos: z
       .array(
         z.strictObject({
@@ -423,7 +486,18 @@ const cambiarPautaDieta = herramienta({
     comprobarRevision(situacion, revision)
     const { documento, origen } = baseParaCambiar(situacion)
 
-    let tipos = documento.tiposDeDia
+    const nombres = new Map(
+      (cambios.renombrar_tipos_de_dia ?? []).map(({ tipo_de_dia, nombre }) => [
+        buscarPorNombre(documento.tiposDeDia, tipo_de_dia, "tipos de día"),
+        nombre,
+      ]),
+    )
+    let tipos = documento.tiposDeDia.map((tipo) => ({
+      ...tipo,
+      nombre: nombres.get(tipo) ?? tipo.nombre,
+    }))
+    if (nombres.size > 0) sinNombresRepetidos(tipos)
+    sinNombresRepetidos(cambios.poner_tipos_de_dia ?? [])
     for (const entrada of cambios.poner_tipos_de_dia ?? []) {
       const previo = tipos.find(({ nombre }) => igualar(nombre) === igualar(entrada.nombre))
       const puesto = aTipoDeDia({ ...entrada, id: previo?.id }, previo ? idsDe(previo) : idsDe())
@@ -474,17 +548,15 @@ const publicarDieta = herramienta({
   nombre: "publicar_dieta",
   titulo: "Publicar la dieta para el cliente",
   descripcion:
-    "Publica el borrador: el cliente pasa a ver esa dieta en su app al momento y recibe un aviso; la anterior queda archivada. No se puede despublicar, solo publicar otra. Llámala primero con solo_comprobar para enseñar qué cambia, espera a que la persona lo apruebe y repite con la «revision» que ha aprobado.",
+    "Publica el borrador: el cliente pasa a ver esa dieta en su app al momento y recibe un aviso; la anterior queda archivada. No se puede despublicar, solo publicar otra. La primera llamada solo comprueba: devuelve lo que leerá el cliente, lo que conviene revisar y un código. Enséñaselo a la persona y, cuando lo apruebe, repite con solo_comprobar false y ese código.",
   tipo: "delicada",
   roles: AMBOS,
   entrada: z.strictObject({
     cliente_id: IdCliente,
-    revision: Revision.optional().describe(
-      "La revisión del borrador que la persona ha visto y aprobado. Obligatoria para publicar de verdad: si alguien lo ha cambiado después, no se publica",
-    ),
+    codigo: CodigoDeAprobacion,
     solo_comprobar: SoloComprobar,
   }),
-  async hacer(contexto, { cliente_id, revision, solo_comprobar }) {
+  async hacer(contexto, { cliente_id, codigo, solo_comprobar }) {
     const { cliente, borrador, vigente } = await leerSituacion(contexto, cliente_id)
     if (!borrador)
       throw new ErrorDeHerramienta(
@@ -493,28 +565,30 @@ const publicarDieta = herramienta({
             ? ` La dieta que ve ahora es «${vigente.documento.nombre}», publicada el ${momentoDe(vigente.publicadaEn)}.`
             : " Escríbelo antes con guardar_borrador_dieta."),
       )
-    const { documento } = borrador
-    const cambios = cambiosEntre(vigente?.documento ?? null, documento)
-    if (solo_comprobar)
+    const { documento, revision } = borrador
+    const aprobacion = codigoDe("publicar", borrador)
+    if (solo_comprobar) {
+      // El peso y la edad del cálculo son datos de salud: la API no los publica sin permiso.
+      const impedimento = documento.calculo && (await faltaConsentimiento(contexto, cliente))
       return sinVacios({
         publicada: false,
         cliente: cliente.nombre,
-        dieta: documento.nombre,
-        revision: borrador.revision,
-        cambios_para_el_cliente: cambios,
-        sustituiria_a: vigente?.documento.nombre,
+        borrador: describirBorrador(borrador),
+        ...(vigente
+          ? {
+              sustituiria_a: vigente.documento.nombre,
+              cambios_para_el_cliente: cambiosEntre(vigente.documento, documento),
+            }
+          : { es_su_primera_dieta: dietaEntera(documento) }),
         conviene_revisar: avisosDe(documento),
-        // El peso y la edad del cálculo son datos de salud: la API no los publica sin permiso.
-        impedimento:
-          documento.calculo === undefined
-            ? undefined
-            : await faltaConsentimiento(contexto, cliente),
-        siguiente_paso: `Si la persona lo aprueba, repite con solo_comprobar false y revision ${borrador.revision}.`,
+        impedimento,
+        codigo: impedimento ? null : aprobacion,
+        siguiente_paso: impedimento
+          ? siguientePaso(impedimento)
+          : `No se ha publicado nada. Enséñale a la persona todo lo anterior y, si lo aprueba, repite con solo_comprobar false y codigo ${aprobacion}.`,
       })
-    if (revision !== borrador.revision)
-      throw new ErrorDeHerramienta(
-        `No se ha publicado nada. ${revision === undefined ? "Falta la revisión que ha aprobado la persona." : "El borrador ha cambiado desde que se aprobó."} Ahora es «${documento.nombre}», revisión ${borrador.revision}: enséñale lo que cambia (${cambios.join("; ")}) y repite con esa revisión.`,
-      )
+    }
+    comprobarCodigo(codigo, aprobacion, "publicado")
     const publicada = await explicando(
       cliente,
       contexto.pedir<DietaPublicada>(
@@ -529,7 +603,6 @@ const publicarDieta = herramienta({
       cliente: cliente.nombre,
       dieta: publicada.documento.nombre,
       cuando: momentoDe(publicada.publicadaEn),
-      cambios_para_el_cliente: cambios,
       aviso:
         cliente.estado === "pendiente"
           ? "Aún no ha activado su cuenta: la verá cuando entre por primera vez."
@@ -542,50 +615,53 @@ const descartarBorradorDieta = herramienta({
   nombre: "descartar_borrador_dieta",
   titulo: "Descartar el borrador de la dieta",
   descripcion:
-    "Tira el borrador de la dieta de un cliente. La dieta publicada no se toca. No se puede deshacer en la app, por eso devuelve lo que contenía: si fue un error, se vuelve a escribir con guardar_borrador_dieta. Para corregir un borrador no hace falta descartarlo.",
+    "Tira el borrador de la dieta de un cliente. La dieta publicada no se toca. No se puede deshacer en la app, por eso devuelve lo que contenía: si fue un error, se vuelve a escribir con guardar_borrador_dieta. Para corregir un borrador no hace falta descartarlo. La primera llamada solo comprueba y da un código; cuando la persona lo apruebe, repite con solo_comprobar false y ese código.",
   tipo: "delicada",
   roles: AMBOS,
   entrada: z.strictObject({
     cliente_id: IdCliente,
-    revision: Revision.optional().describe(
-      "La revisión del borrador, de ver_dieta. Obligatoria para descartarlo de verdad",
-    ),
+    codigo: CodigoDeAprobacion,
     solo_comprobar: SoloComprobar,
   }),
-  async hacer(contexto, { cliente_id, revision, solo_comprobar }) {
+  async hacer(contexto, { cliente_id, codigo, solo_comprobar }) {
     const { cliente, borrador, vigente } = await leerSituacion(contexto, cliente_id)
     if (!borrador)
       throw new ErrorDeHerramienta(`${cliente.nombre} no tiene ningún borrador que descartar.`)
-    const queEs = `«${borrador.documento.nombre}» de ${cliente.nombre}, cambiado el ${momentoDe(borrador.actualizadoEn)}, revisión ${borrador.revision}`
+    const aprobacion = codigoDe("descartar", borrador)
     if (!solo_comprobar) {
-      if (revision !== borrador.revision)
-        throw new ErrorDeHerramienta(
-          `No se ha descartado nada. Confirma con la persona que quiere tirar ${queEs}, y repite con esa revisión.`,
-        )
+      comprobarCodigo(codigo, aprobacion, "descartado")
       await explicando(
         cliente,
-        contexto.pedir("POST", ruta(cliente_id, "borrador/descartar"), { revision }),
+        contexto.pedir("POST", ruta(cliente_id, "borrador/descartar"), {
+          revision: borrador.revision,
+        }),
         BORRADOR_CAMBIADO,
       )
     }
     return {
       descartado: !solo_comprobar,
-      borrador: queEs,
+      cliente: cliente.nombre,
+      borrador: describirBorrador(borrador),
       se_queda_con: vigente
         ? `la dieta publicada «${vigente.documento.nombre}»`
         : "ninguna dieta: no hay otra publicada",
       contenido: leerDocumento(borrador.documento),
+      ...(solo_comprobar && {
+        codigo: aprobacion,
+        siguiente_paso: `No se ha descartado nada. Confirma con la persona que quiere tirarlo y repite con solo_comprobar false y codigo ${aprobacion}.`,
+      }),
     }
   },
 })
 
 const MAX_DIAS_ADHERENCIA = 90
+const DIAS_CON_DETALLE = 14
 
 const verAdherenciaDieta = herramienta({
   nombre: "ver_adherencia_dieta",
   titulo: "Ver cómo sigue la dieta",
   descripcion:
-    "Dice cuántas comidas ha marcado como hechas el cliente frente a las que tocaban, día a día y por comida, y qué opción eligió. Úsala para preparar una revisión o decidir qué ajustar. Cuenta lo que el cliente marca en la app: una comida sin marcar puede haberse hecho igual, así que no lo des por incumplido.",
+    "Dice cuántas comidas ha marcado como hechas el cliente frente a las que tocaban, día a día y por comida, y qué opción eligió. Úsala para preparar una revisión o decidir qué ajustar. Cuenta lo que el cliente marca en la app, desde el primer día del periodo en que marcó algo: una comida sin marcar puede haberse hecho igual, así que no lo des por incumplido.",
   tipo: "lectura",
   roles: AMBOS,
   entrada: z.strictObject({
@@ -605,10 +681,15 @@ const verAdherenciaDieta = herramienta({
       )
     const fechas = Array.from({ length: dias }, (_, i) => sumarDias(desde, i))
     const cliente = await leerCliente(contexto, cliente_id)
+    const falta = await faltaConsentimiento(contexto, cliente)
+    if (falta) return { cliente: cliente.nombre, resultado: `No se enseña: ${falta}` }
     const [{ comidas }, historico] = await Promise.all([
       contexto.pedir<ListadoComidasRegistradas>(
         "GET",
-        ruta(cliente_id, `comidas${consulta({ desde, hasta })}`),
+        ruta(
+          cliente_id,
+          `comidas${consulta({ desde: sumarDias(desde, -MAX_DIAS_ADHERENCIA), hasta })}`,
+        ),
       ),
       contexto.pedir<ListadoDietas>("GET", ruta(cliente_id, "historico?limite=50")),
     ])
@@ -631,24 +712,38 @@ const verAdherenciaDieta = herramienta({
       }),
     )
     const {
+      desde: primero,
+      sinContar,
       total,
       hoy: deHoy,
       dias: cerrados,
       porComida,
     } = calcularAdherencia(dietas, comidas, fechas, hoy)
-    const { visibles, aviso } = recortar([...cerrados].reverse(), 14)
+    const antes = comidas.some(({ fecha }) => fecha < desde)
+      ? "Antes de este periodo ya marcaba comidas."
+      : `No hay ninguna marca en los ${MAX_DIAS_ADHERENCIA} días anteriores al periodo.`
+    const ocultos = cerrados.slice(0, -DIAS_CON_DETALLE)
     return sinVacios({
       cliente: cliente.nombre,
       periodo: `${desde} a ${hasta}`,
       dietas: dietas.map((dieta) => dieta.documento.nombre),
+      se_cuenta: primero
+        ? `Desde el ${primero}, el primer día del periodo con algo marcado.${sinContar ? ` No se ${sinContar === 1 ? "cuenta" : "cuentan"} ${contar(sinContar, "día")} de antes con menú y sin ninguna marca.` : ""} ${antes}`
+        : sinContar
+          ? antes
+          : null,
       resultado:
         total.previstas === 0
-          ? "Sin días cerrados con menú que contar: la dieta solo tiene objetivos, no pide marcar comidas o se acaba de publicar."
+          ? sinContar && !primero
+            ? `No marcó ninguna comida en el periodo, con ${contar(sinContar, "día")} de menú: no se sabe si siguió la dieta.`
+            : "Sin días cerrados que contar: la dieta solo tiene objetivos, no pide marcar comidas, se acaba de publicar o ha empezado a marcar hoy."
           : `${total.marcadas} de ${total.previstas} comidas marcadas (${Math.round((total.marcadas / total.previstas) * 100)} %); ${total.dias_completos} de ${total.dias_con_menu} días completos. Hoy no cuenta.`,
       por_comida: porComida.map((c) => `${c.comida}: ${c.marcadas} de ${c.previstas}`),
       hoy_hasta_ahora: deHoy,
-      dias: visibles,
-      aviso_dias: aviso,
+      dias: cerrados.slice(-DIAS_CON_DETALLE).reverse(),
+      aviso_dias: ocultos.length
+        ? `${contar(ocultos.length, "día")} más sin enseñar: para verlos, pide desde ${ocultos[0]!.fecha} hasta ${ocultos.at(-1)!.fecha}.`
+        : null,
     })
   },
 })

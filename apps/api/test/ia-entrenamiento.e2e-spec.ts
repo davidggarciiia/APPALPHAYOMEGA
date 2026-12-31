@@ -86,6 +86,7 @@ describe("Herramientas de entrenamiento para la IA", () => {
     empieza: lunes,
     semanas: 3,
     sesiones,
+    solo_comprobar: false,
     bloque: {
       objetivos: ["Ganar fuerza"],
       fases: [
@@ -99,7 +100,11 @@ describe("Herramientas de entrenamiento para la IA", () => {
     entorno.prisma.planEntrenamiento.count({ where: { clienteId: id } })
 
   /** El cliente envía la sesión con todas sus series hechas como se pautaron. */
-  async function enviar(sesionId: string, nota: string | null = null): Promise<void> {
+  async function enviar(
+    sesionId: string,
+    nota: string | null = null,
+    revisionBorrador = 0,
+  ): Promise<void> {
     const http = entorno.app.getHttpServer()
     const { body } = await request(http)
       .get(`/entrenamiento/sesiones/${sesionId}`)
@@ -112,7 +117,7 @@ describe("Herramientas de entrenamiento para la IA", () => {
       .send({
         operacionId: randomUUID(),
         revisionPrescripcion,
-        revisionBorrador: 0,
+        revisionBorrador,
         registro: {
           notas: nota,
           series: prescripcion.ejercicios.flatMap((e) =>
@@ -129,6 +134,20 @@ describe("Herramientas de entrenamiento para la IA", () => {
             })),
           ),
         },
+      })
+      .expect(200)
+  }
+
+  /** El cliente abre la sesión y guarda, sin enviarla. */
+  async function empezar(sesionId: string): Promise<void> {
+    await request(entorno.app.getHttpServer())
+      .put(`/entrenamiento/sesiones/${sesionId}/borrador`)
+      .set(entorno.como("cliente"))
+      .send({
+        operacionId: randomUUID(),
+        revisionPrescripcion: (await verSesion(sesionId)).revision,
+        revisionBorrador: 0,
+        registro: { notas: "Empiezo", series: [] },
       })
       .expect(200)
   }
@@ -152,15 +171,58 @@ describe("Herramientas de entrenamiento para la IA", () => {
     expect(await planes()).toBe(0)
   })
 
+  it("sin decir nada, solo comprueba", async () => {
+    const nada = expect.stringMatching(/^Nada todavía/)
+    const alta = { nombre: "Nuria", correo: CORREO }
+    expect(await entorno.usar("crear_cliente", alta)).toMatchObject({
+      hecho: nada,
+      correo_de_activacion: `Se enviará a ${CORREO}`,
+    })
+    expect(await entorno.prisma.usuario.count({ where: { email: CORREO } })).toBe(0)
+
+    expect(
+      await entorno.usar("publicar_plan", encargo({ solo_comprobar: undefined })),
+    ).toMatchObject({ hecho: nada })
+    expect(await planes()).toBe(0)
+  })
+
+  it("los límites de la entrada dicen qué campo falla", () => {
+    const { entrada } = HERRAMIENTAS_DE_ENTRENAMIENTO.find((h) => h.nombre === "publicar_plan")!
+    const { error } = entrada.safeParse(encargo({ semanas: 200 }))
+    expect(error?.issues.map((i) => i.path)).toEqual([["semanas"]])
+  })
+
+  it("un id que no existe dice de dónde sale uno bueno", async () => {
+    const id = randomUUID()
+    const casos: [string, Fila, string][] = [
+      ["ver_plan", { plan_id: id }, "ver_cliente"],
+      ["ver_sesion", { sesion_id: id }, "ver_sesiones"],
+      ["ver_rutinas", { rutina_id: id }, "ver_rutinas"],
+      [
+        "atender_molestia",
+        { molestia_id: id, respuesta: "Para", solo_comprobar: false },
+        "ver_molestias",
+      ],
+    ]
+    for (const [nombre, entrada, pista] of casos)
+      await expect(entorno.usar(nombre, entrada)).rejects.toThrow(pista)
+  })
+
   it("da de alta, corrige, da de baja y reactiva a un cliente", async () => {
     const alta = await entorno.usar<{ cliente_id: string; correo_de_activacion: string }>(
       "crear_cliente",
-      { nombre: "Nuria", apellidos: "Prueba", correo: CORREO, telefono: "600 000 000" },
+      {
+        nombre: "Nuria",
+        apellidos: "Prueba",
+        correo: CORREO,
+        telefono: "600 000 000",
+        solo_comprobar: false,
+      },
     )
     expect(alta.correo_de_activacion).toMatch(/NO ha salido|Enviado a/)
     await expect(
       entorno.usar("crear_cliente", { nombre: "Nuria", correo: CORREO }),
-    ).rejects.toThrow()
+    ).rejects.toThrow("ya es de Nuria Prueba")
     await expect(
       entorno.usar("crear_cliente", { nombre: "Nuria", correo: "sin-arroba" }),
     ).rejects.toThrow("email")
@@ -169,19 +231,35 @@ describe("Herramientas de entrenamiento para la IA", () => {
     expect(lista.clientes).toEqual([
       expect.objectContaining({ cliente_id: alta.cliente_id, estado: "pendiente" }),
     ])
-    await entorno.usar("editar_cliente", { cliente_id: alta.cliente_id, sexo: "mujer" })
+    // Un correo corregido deja sin valor el enlace anterior; al reenviarlo se ve a dónde irá.
+    const corregido = `nuria@${PREFIJO}.test`
+    expect(
+      await entorno.usar("editar_cliente", {
+        cliente_id: alta.cliente_id,
+        sexo: "mujer",
+        correo: corregido,
+      }),
+    ).toMatchObject({ correo: corregido, aviso: expect.stringContaining("reenviar_activacion") })
+    expect(
+      await entorno.usar("cambiar_acceso_cliente", {
+        cliente_id: alta.cliente_id,
+        accion: "reenviar_activacion",
+      }),
+    ).toMatchObject({ pasaria: expect.stringContaining(`un enlace nuevo a ${corregido}`) })
     const ficha = await entorno.usar<Fila>("ver_cliente", { cliente_id: alta.cliente_id })
     expect(ficha).toMatchObject({
       cliente: "Nuria Prueba",
       telefono: "600 000 000",
       sexo: "mujer",
       plan_actual: "no tiene",
+      no_consta: expect.stringContaining("sus objetivos"),
     })
 
     const acceso = (accion: string) =>
       entorno.usar<{ estado: string }>("cambiar_acceso_cliente", {
         cliente_id: alta.cliente_id,
         accion,
+        solo_comprobar: false,
       })
     expect((await acceso("desactivar")).estado).toMatch(/^desactivado/)
     await expect(
@@ -196,6 +274,12 @@ describe("Herramientas de entrenamiento para la IA", () => {
       { textos: [`${PREFIJO} press`, `${PREFIJO} polea`] },
     )
     expect(busquedas.map((b) => b.ejercicios?.map((e) => e.nombre))).toEqual([[PRESS], [REMO]])
+    const errata = await entorno.usar<{ busquedas: { parecidos: Fila[]; aviso: string }[] }>(
+      "buscar_ejercicios",
+      { textos: [`${PREFIJO} pres banka`] },
+    )
+    expect(errata.busquedas[0]!.parecidos[0]).toMatchObject({ nombre: PRESS })
+    expect(errata.busquedas[0]!.aviso).toContain("más se parecen")
     await expect(
       entorno.usar("crear_ejercicio", {
         nombre: `${PREFIJO} press de banca con barra`,
@@ -287,7 +371,26 @@ describe("Herramientas de entrenamiento para la IA", () => {
       `${PRESS}: 3 × 6-8 · 60 kg · RIR 2 · descanso 2 min`,
       `${REMO}: 3 × 10 · por calibrar`,
     ])
-    expect(previo.avisos).toEqual([expect.stringContaining(`${REMO}: sin kilos`)])
+    const deLaDescarga = expect.stringContaining(`«Descarga» no cambiará los kilos de: ${REMO}`)
+    expect(previo.avisos).toEqual([deLaDescarga, expect.stringContaining(`${REMO}: sin kilos`)])
+    const raro = await entorno.usar<Publicado>(
+      "publicar_plan",
+      encargo({
+        solo_comprobar: true,
+        sesiones: [
+          {
+            dia: 1,
+            nombre: "A",
+            ejercicios: [{ ejercicio: PRESS, series: 3, reps: 5, kg: 900, compuesto: true }],
+          },
+        ],
+        bloque: { fases: [{ desde: 3, hasta: 3, nombre: "Descarga", series_porcentaje: 60 }] },
+      }),
+    )
+    expect(raro.avisos).toEqual([
+      expect.stringContaining("900 kg no parece posible"),
+      expect.stringContaining(`Conservan todas las suyas: ${PRESS}`),
+    ])
     expect(await planes()).toBe(0)
 
     const plan = await entorno.usar<Publicado>("publicar_plan", encargo())
@@ -313,6 +416,17 @@ describe("Herramientas de entrenamiento para la IA", () => {
     )
     expect(new Set([plan.plan_id, nuevo.plan_id, vuelta.plan_id]).size).toBe(3)
 
+    // El sustituido ya no aparece por ningún lado: solo queda el último.
+    const ficha = await entorno.usar<Fila>("ver_cliente", { cliente_id: clienteId })
+    expect(ficha).toMatchObject({
+      plan_actual: "no tiene",
+      plan_siguiente: {
+        plan_id: vuelta.plan_id,
+        quedan: `6 entrenos sin empezar desde mañana, hasta el ${sumarDias(lunes, 17)}`,
+      },
+    })
+    expect(ficha.otros_planes).toBeUndefined()
+
     const leido = await entorno.usar<{ sesiones: Fila[]; plan_id: string }>("ver_plan", {
       cliente_id: clienteId,
     })
@@ -330,6 +444,7 @@ describe("Herramientas de entrenamiento para la IA", () => {
 
     const bloque = await entorno.usar<{ bloque: Fila }>("editar_bloque", {
       plan_id: vuelta.plan_id,
+      solo_comprobar: false,
       cambios: { pasos_diarios: 9000 },
     })
     expect(bloque.bloque).toMatchObject({ objetivos: ["Ganar fuerza"], pasos_diarios: 9000 })
@@ -340,7 +455,14 @@ describe("Herramientas de entrenamiento para la IA", () => {
       cliente_id: clienteId,
     })
     const otro = entorno.ids.otro!
-    const copia = { cliente_id: otro, plan_id, nombre: "Copia", semanas: 2, empieza: lunes }
+    const copia = {
+      cliente_id: otro,
+      plan_id,
+      nombre: "Copia",
+      semanas: 2,
+      empieza: lunes,
+      solo_comprobar: false,
+    }
     // Dos a la vez, como cuando la IA reintenta sin esperar la respuesta.
     const [una, dos] = await Promise.all([
       entorno.usar<Publicado>("publicar_plan", copia),
@@ -385,11 +507,19 @@ describe("Herramientas de entrenamiento para la IA", () => {
   it("ajusta una sesión y las siguientes guardando la proporción de la descarga", async () => {
     const [primera] = await idsDe(lunes)
     const [descarga] = await idsDe(sumarDias(lunes, 14))
+    expect(
+      await entorno.usar("ajustar_sesion", {
+        sesion_id: primera,
+        revision: (await verSesion(primera!)).revision,
+        cambios: [{ ejercicio: "press", kg: 900 }],
+      }),
+    ).toMatchObject({ avisos: [expect.stringContaining("900 kg es mucho más que los 60 kg")] })
     expect((await verSesion(descarga!)).ejercicios[1]!.pauta).toContain("54 kg")
     const { revision } = await verSesion(primera!)
     const ajuste = {
       sesion_id: primera,
       revision,
+      solo_comprobar: false,
       alcance: "esta_y_siguientes",
       cambios: [
         { ejercicio: "press", kg: 70 },
@@ -414,6 +544,15 @@ describe("Herramientas de entrenamiento para la IA", () => {
     expect((await verSesion(descarga!)).ejercicios[1]!.pauta).toContain("63 kg")
     // Repetir la misma llamada no vuelve a aplicarla.
     await expect(entorno.usar("ajustar_sesion", ajuste)).rejects.toThrow("vuelve a leerla")
+
+    // El plan sigue escrito con los kilos del primer día: se dice, con los que tocan ahora.
+    const plan = await entorno.usar<{ kilos_ahora: string[] }>("ver_plan", {
+      cliente_id: clienteId,
+    })
+    expect(plan.kilos_ahora).toEqual([
+      `Torso · ${PRESS}: empezó con 60 kg; pautado el ${lunes}: 70 kg`,
+      `Torso · ${REMO}: empezó sin kilos fijados; pautado el ${lunes}: 40 kg`,
+    ])
   })
 
   it("mueve un entreno dentro de su semana y no fuera de ella", async () => {
@@ -434,6 +573,13 @@ describe("Herramientas de entrenamiento para la IA", () => {
     await expect(
       entorno.usar("comentar_sesion", { sesion_id: primera, texto: "Bien" }),
     ).rejects.toThrow("aún no ha enviado")
+    await empezar(segunda!)
+    const agenda = await entorno.usar<{ sesiones: Fila[] }>("ver_sesiones", {
+      cliente_id: clienteId,
+      desde: lunes,
+    })
+    expect(agenda.sesiones.map((s) => s.estado)).toEqual(["pendiente", "empezado, sin enviar"])
+    expect(await verSesion(segunda!)).toMatchObject({ estado: "empezado, sin enviar" })
     await enviar(primera!, "Me costó el remo")
     await request(entorno.app.getHttpServer())
       .post(`/entrenamiento/sesiones/${primera}/molestias`)
@@ -471,18 +617,28 @@ describe("Herramientas de entrenamiento para la IA", () => {
       texto: "Muy buen press",
       ejercicio: "press",
       marcar_revisada: true,
+      solo_comprobar: false,
     }
     await entorno.usar("comentar_sesion", comentario)
     await entorno.usar("comentar_sesion", comentario)
     expect(await entorno.prisma.comentarioSesion.count({ where: { sesionId: primera } })).toBe(1)
 
     const { molestia_id } = vista.molestias[0]!
-    await entorno.usar("atender_molestia", { molestia_id, respuesta: "Baja el peso el jueves." })
+    const respuesta = { molestia_id, respuesta: "Baja el peso el jueves." }
+    expect(await entorno.usar("atender_molestia", respuesta)).toMatchObject({
+      hecho: expect.stringMatching(/^Nada todavía/),
+      molestia: { zona: "Hombro", nota_del_cliente: "Al bajar" },
+      leera: respuesta.respuesta,
+    })
+    expect(await entorno.prisma.molestia.findUnique({ where: { id: molestia_id } })).toMatchObject({
+      estado: "abierta",
+    })
+    await entorno.usar("atender_molestia", { ...respuesta, solo_comprobar: false })
     expect(await entorno.usar("ver_molestias", { cliente_id: clienteId })).toMatchObject({
       resumen: "No tiene molestias abiertas.",
     })
 
-    await enviar(segunda!)
+    await enviar(segunda!, null, 1)
     const cartera = await entorno.usar<{ ejercicios: Fila[] }>("ver_progresion", {
       cliente_id: clienteId,
     })
@@ -493,11 +649,72 @@ describe("Herramientas de entrenamiento para la IA", () => {
     })
     expect(press.ultimas_sesiones).toHaveLength(2)
     expect(press.ultimas_sesiones[1]).toMatchObject({ fecha: lunes, sesion_id: primera })
+
+    // Copiar el plan del primer día haría retroceder: se compara con lo que ya mueve (70 kg).
+    const siguiente = await entorno.usar<Publicado>("publicar_plan", {
+      cliente_id: clienteId,
+      plan_id: (await entorno.usar<Publicado>("ver_plan", { cliente_id: clienteId })).plan_id,
+      nombre: "Siguiente",
+      cargas: [
+        { ejercicio: "press", kg: 40 },
+        { ejercicio: "remo", kg: 45 },
+      ],
+    })
+    expect(siguiente.avisos).toEqual([
+      expect.stringContaining("40 kg es mucho menos que su mejor marca reciente, 70 kg × 6"),
+    ])
+  })
+
+  it("en la semana en curso separa lo que ya tocaba, y dice qué plan se ha sustituido", async () => {
+    const { hoy } = entorno.contexto()
+    const otro = entorno.ids.otro!
+    const actual = encargo({
+      cliente_id: otro,
+      nombre: "Actual",
+      empieza: hoy,
+      sesiones: [
+        { ...sesiones[1], dia: "lunes" },
+        { ...sesiones[1], dia: "domingo" },
+      ],
+      si_ya_tiene_plan: "mantener_los_dos",
+    })
+    await entorno.usar("publicar_plan", actual)
+    const resumen = await entorno.usar<{ necesitan_atencion?: Fila[]; van_bien?: Fila[] }>(
+      "resumen_semanal",
+    )
+    const fila = [...(resumen.necesitan_atencion ?? []), ...(resumen.van_bien ?? [])].find(
+      (f) => f.cliente_id === otro,
+    )
+    const tocaban = hoy === lunesDeSemana(hoy) ? 0 : 1
+    expect(fila?.entrenos).toBe(`0 enviados de ${tocaban} hasta hoy, ${2 - tocaban} por hacer`)
+
+    await entorno.usar("publicar_plan", {
+      ...actual,
+      nombre: "Nuevo",
+      empieza: lunes,
+      si_ya_tiene_plan: "sustituir",
+    })
+    expect(await entorno.usar("ver_cliente", { cliente_id: otro })).toMatchObject({
+      plan_actual: { nombre: "Actual", sustituido: `por «Nuevo» desde el ${lunes}` },
+      plan_siguiente: { nombre: "Nuevo" },
+    })
   })
 
   it("resume la semana y marca solo las notificaciones ya vistas", async () => {
-    const semana = await entorno.usar<Fila>("resumen_semanal", { fecha: lunes })
-    expect(JSON.stringify(semana)).toContain(clienteId)
+    // Todavía no ha empezado: cuenta quién tiene entrenos, no quién va bien o mal.
+    type Futura = { con_entrenos: Fila[]; sin_entrenos: Fila[] }
+    const futura = await entorno.usar<Futura>("resumen_semanal", { fecha: lunes })
+    expect(futura).not.toHaveProperty("van_bien")
+    expect(futura.con_entrenos).toContainEqual(
+      expect.objectContaining({ cliente_id: clienteId, entrenos: 2 }),
+    )
+    const despues = await entorno.usar<Futura>("resumen_semanal", { fecha: sumarDias(lunes, 28) })
+    expect(despues.sin_entrenos).toContainEqual(
+      expect.objectContaining({
+        cliente_id: clienteId,
+        motivo: expect.stringContaining("necesita un plan"),
+      }),
+    )
 
     type Novedades = { consultado_en: string; clientes?: { cliente_id: string }[] }
     const antes = await entorno.usar<Novedades>("ver_novedades")
