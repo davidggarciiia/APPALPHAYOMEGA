@@ -85,8 +85,8 @@ describe("Las herramientas de seguimiento", () => {
         media_7_dias_anteriores_kg: 70.5,
         cambio_semanal: "-1 kg",
         media_por_semana: [
-          "semana del 2026-12-07: 70.5 kg (2 días)",
-          "semana del 2026-12-14: 69.5 kg (2 días)",
+          "semana del 2026-12-07: 70,5 kg (2 días)",
+          "semana del 2026-12-14: 69,5 kg (2 días)",
         ],
       })
     })
@@ -100,10 +100,10 @@ describe("Las herramientas de seguimiento", () => {
         diario({ "2026-12-18": 66.6, "2026-12-19": 66.7 }),
       ])
       expect(resumirPeso(pesos, "2026-11-23", hoy)).toMatchObject({
-        ultimo: "66.7 kg el 2026-12-19, apuntado por el cliente",
-        cambio_desde_el_primero: "+0.1 kg frente a 66.6 kg el 2026-12-18, apuntado por el cliente",
-        ultimo_de_la_otra_fuente: "62.4 kg el 2026-12-17, tomado por el equipo",
-        no_cuadran: expect.stringContaining("4.3 kg"),
+        ultimo: "66,7 kg el 2026-12-19, apuntado por el cliente",
+        cambio_desde_el_primero: "+0,1 kg frente a 66,6 kg el 2026-12-18, apuntado por el cliente",
+        ultimo_de_la_otra_fuente: "62,4 kg el 2026-12-17, tomado por el equipo",
+        no_cuadran: expect.stringContaining("4,3 kg"),
       })
     })
 

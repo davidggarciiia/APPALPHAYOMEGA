@@ -458,7 +458,7 @@ describe("La IA lleva nutrición, seguimiento, leads y citas", () => {
       const previa = await usar("registrar_medida", toma, "nutricionista")
       expect(previa).toMatchObject({
         guardada: false,
-        medida: [`peso 69.4 kg ${conElDelCliente}`, "cintura 78.5 cm"],
+        medida: [`peso 69,4 kg ${conElDelCliente}`, "cintura 78,5 cm"],
         siguiente_paso: expect.stringContaining("solo_comprobar: false"),
       })
       expect(previa).not.toHaveProperty("conviene_revisar")
@@ -485,16 +485,16 @@ describe("La IA lleva nutrición, seguimiento, leads y citas", () => {
       expect(deNutricionista).toMatchObject({
         consentimiento_de_salud: "dado",
         peso: {
-          ultimo: `69.4 kg el ${hoy}, tomado por el equipo`,
+          ultimo: `69,4 kg el ${hoy}, tomado por el equipo`,
           ultimo_de_la_otra_fuente: `69 kg el ${hoy}, apuntado por el cliente`,
           media_ultimos_7_dias_kg: 69,
           media_7_dias_anteriores_kg: 70,
           cambio_semanal: "-1 kg",
         },
         pasos: { media: "8000 pasos", dias_apuntados: 5 },
-        sueno: { media: "7 h 30 min" },
+        sueño: { media: "7 h 30 min" },
       })
-      expect(texto(deNutricionista.medidas)).toContain("78.5 cm")
+      expect(texto(deNutricionista.medidas)).toContain("78,5 cm")
       expect(texto(deNutricionista.medidas)).not.toMatch(/peso/i)
       expect(deNutricionista).not.toHaveProperty("proxima_revision")
       expect(deNutricionista.hay_que_preguntar).toMatch(/qué días entrena.*alergias/)
@@ -508,7 +508,7 @@ describe("La IA lleva nutrición, seguimiento, leads y citas", () => {
           const respuesta = await usar("ver_seguimiento", { cliente_id: cliente }, rol)
           expect(respuesta.consentimiento_de_salud).toMatch(/no se enseña ningún dato de salud/)
           expect(texto(respuesta)).not.toMatch(/\d ?(kg|cm|pasos|h )/)
-          for (const campo of ["peso", "pasos", "sueno", "medidas", "objetivos"])
+          for (const campo of ["peso", "pasos", "sueño", "medidas", "objetivos"])
             expect(respuesta).not.toHaveProperty(campo)
           const dieta = texto(await usar("ver_dieta", { cliente_id: cliente }, rol))
           expect(dieta).not.toMatch(/peso_kg|altura_cm|gasto_estimado/)

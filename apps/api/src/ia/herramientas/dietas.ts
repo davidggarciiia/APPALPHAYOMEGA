@@ -736,7 +736,9 @@ const verAdherenciaDieta = herramienta({
         total.previstas === 0
           ? sinContar && !primero
             ? `No marcó ninguna comida en el periodo, con ${contar(sinContar, "día")} de menú: no se sabe si siguió la dieta.`
-            : "Sin días cerrados que contar: la dieta solo tiene objetivos, no pide marcar comidas, se acaba de publicar o ha empezado a marcar hoy."
+            : dietas.every((dieta) => dieta.documento.registroComidas === false)
+              ? "No hay datos: su dieta no le pide marcar las comidas (registrar_comidas: false)."
+              : "Sin días cerrados que contar: la dieta solo tiene objetivos, se acaba de publicar o ha empezado a marcar hoy."
           : `${total.marcadas} de ${total.previstas} comidas marcadas (${Math.round((total.marcadas / total.previstas) * 100)} %); ${total.dias_completos} de ${total.dias_con_menu} días completos. Hoy no cuenta.`,
       por_comida: porComida.map((c) => `${c.comida}: ${c.marcadas} de ${c.previstas}`),
       hoy_hasta_ahora: deHoy,

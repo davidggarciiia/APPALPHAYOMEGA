@@ -27,6 +27,15 @@ const INTERES: Record<InteresLead, string> = {
   nutricion: "nutrición",
 }
 
+/** Las etiquetas de los enlaces de campaña, con el nombre que conoce el entrenador. */
+const ORIGEN: Partial<Record<string, string>> = {
+  ig: "Instagram",
+  instagram: "Instagram",
+  fb: "Facebook",
+  facebook: "Facebook",
+  tiktok: "TikTok",
+}
+
 /** Lo que tecleó un desconocido va aparte y con un nombre que lo dice: no son instrucciones. */
 const leerLead = (lead: Lead): Record<string, unknown> =>
   sinVacios({
@@ -41,8 +50,8 @@ const leerLead = (lead: Lead): Record<string, unknown> =>
       nombre: lead.nombre,
       telefono: lead.telefono,
       edad: lead.edad,
-      origen: lead.origen,
-      campana: lead.campana,
+      origen: lead.origen && (ORIGEN[lead.origen.toLowerCase()] ?? lead.origen),
+      campaña: lead.campana,
     }),
   })
 

@@ -31,6 +31,16 @@ export const RUTINAS_DEMO = [
   "de300000-0000-4000-8000-000000000003",
 ]
 
+/** Igual con los huecos que se abren en su agenda: cada apertura lleva uno de estos. */
+export const APERTURAS_DEMO = [
+  "de400000-0000-4000-8000-000000000001",
+  "de400000-0000-4000-8000-000000000002",
+  "de400000-0000-4000-8000-000000000003",
+  "de400000-0000-4000-8000-000000000004",
+  "de400000-0000-4000-8000-000000000005",
+  "de400000-0000-4000-8000-000000000006",
+] as const
+
 export function esCorreoDemo(email: string): boolean {
   return email.trim().toLowerCase().endsWith(`@${DOMINIO_DEMO}`)
 }

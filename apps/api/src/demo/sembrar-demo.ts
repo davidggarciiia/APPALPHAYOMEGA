@@ -15,6 +15,7 @@ import { ALMACEN_OBJETOS, type AlmacenObjetos } from "../medios/almacen-objetos.
 import { PrismaService } from "../prisma/prisma.service.js"
 import { ApiDemo } from "./api-demo.js"
 import { Azar } from "./azar.js"
+import { sembrarCitas } from "./citas-demo.js"
 import type { ContextoDemo } from "./contexto-demo.js"
 import { ejerciciosNecesarios, sembrarEntrenamiento } from "./entrenamiento-demo.js"
 import { sembrarLeads } from "./leads-demo.js"
@@ -96,6 +97,7 @@ async function sembrar(app: NestExpressApplication, base: string, clave: string)
   await sembrarNutricion(ctx)
   await sembrarSeguimiento(ctx)
   console.log("Nutrición, seguimiento y fotos: hecho.")
+  console.log(`Citas: ${await sembrarCitas(ctx)}.`)
   console.log(`Leads: ${await sembrarLeads(ctx)}.`)
   await fecharCuentas(prisma, cuentas, hoy)
   console.log(`Listo, con fecha de hoy ${hoy}. Las cuentas están en docs/DEMO.md.`)

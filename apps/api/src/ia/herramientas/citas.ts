@@ -319,6 +319,8 @@ const reservarCita = herramienta({
       ),
       contexto.pedir<SaldoBonos>("GET", `/bonos/clientes/${cliente_id}`),
     ])
+    const esEntreno = servicio === "entreno_personal"
+    const creditos = saldo.saldos[0]?.creditos ?? 0
     const abiertos = huecos.filter((h) => h.estado !== "cerrado")
     const hueco = abiertos.find((h) => h.horaInicio === horaCompleta(hora))
     const libres = abiertos.filter((h) => h.estado === "libre").map((h) => h.horaInicio)
@@ -327,10 +329,11 @@ const reservarCita = herramienta({
         `${hueco ? "Ese hueco ya tiene una cita" : `No hay ningún hueco abierto el ${fecha} a las ${hora}`}. ` +
           (libres.length
             ? `Ese día quedan libres: ${libres.join(", ")}.`
-            : "Ese día no queda ninguno libre; se abren con cambiar_huecos."),
+            : "Ese día no queda ninguno libre; se abren con cambiar_huecos.") +
+          (esEntreno && creditos < 1
+            ? " Además, no le quedan sesiones en el bono: se añaden con cambiar_bono."
+            : ""),
       )
-    const esEntreno = servicio === "entreno_personal"
-    const creditos = saldo.saldos[0]?.creditos ?? 0
     const delMes = saldo.seguimiento.mes === fecha.slice(0, 7)
     const impedimento = !hueco.servicios.includes(SERVICIO[servicio])
       ? `Ese hueco solo vale para ${hueco.servicios.map(leerServicio).join(" o ")}.`

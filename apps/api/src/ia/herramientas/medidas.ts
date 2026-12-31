@@ -45,6 +45,7 @@ import {
   resumirSerie,
   saltoDePeso,
 } from "./seguimiento-calculos.js"
+import { numero } from "./texto-entreno.js"
 import { conTilde, siguientePaso } from "./textos-seguimiento.js"
 
 const AMBOS = ["entrenador", "nutricionista"] as const
@@ -64,7 +65,7 @@ function leerConfiguracion(c: ConfiguracionSeguimiento): Record<string, unknown>
   const rango = objetivoPeso?.rangoKg
   return sinVacios({
     objetivo_de_peso: objetivoPeso
-      ? `${objetivoPeso.direccion}${rango ? `, entre ${rango.minimo} y ${rango.maximo} kg` : ""}`
+      ? `${objetivoPeso.direccion}${rango ? `, entre ${numero(rango.minimo)} y ${numero(rango.maximo)} kg` : ""}`
       : "sin fijar",
     se_le_pide_apuntar: c.registrosSolicitados.map(
       ({ indicador, diaSemana }) =>
@@ -155,7 +156,7 @@ const verSeguimiento = herramienta({
         (valor) => `${Math.round(valor)} pasos`,
         hoy,
       ),
-      sueno: resumirHabito(dias, (dia) => dia.suenoMin, horas, hoy),
+      sueño: resumirHabito(dias, (dia) => dia.suenoMin, horas, hoy),
       creatina: creatina.length
         ? `tomada ${creatina.filter((dia) => dia.creatina).length} de ${creatina.length} días apuntados`
         : null,
@@ -231,13 +232,13 @@ const registrarMedida = herramienta({
     const comparadas = CAMPOS.flatMap(([campo, nombre, unidad]) => {
       const valor = datos[campo]
       if (valor === null) return []
-      const texto = `${nombre} ${valor} ${unidad}`
+      const texto = `${nombre} ${numero(valor)} ${unidad}`
       if (campo === "pesoKg") {
         const previo = pesos.at(-1)
         if (!previo) return [{ texto, raro: false }]
         return [
           {
-            texto: `${texto} (antes ${previo.valor}, el ${previo.fecha}, ${quienPeso(previo)})`,
+            texto: `${texto} (antes ${numero(previo.valor)}, el ${previo.fecha}, ${quienPeso(previo)})`,
             raro: saltoDePeso(previo, { fecha, valor }).raro,
           },
         ]
@@ -247,7 +248,7 @@ const registrarMedida = herramienta({
       if (antes === null) return [{ texto, raro: false }]
       return [
         {
-          texto: `${texto} (antes ${antes}, el ${previa!.fecha})`,
+          texto: `${texto} (antes ${numero(antes)}, el ${previa!.fecha})`,
           raro: Math.abs(valor - antes) > CAMBIO_RARO[campo],
         },
       ]
@@ -336,7 +337,7 @@ const registrarPrueba = herramienta({
       cliente: cliente.nombre,
       fecha,
       prueba: `${nombre}: ${valor} ${medida}`,
-      anterior: previa && `${previa.valor} ${previa.unidad} el ${previa.fecha}`,
+      anterior: previa && `${numero(previa.valor)} ${previa.unidad} el ${previa.fecha}`,
       cambio: previa && `${valor >= previa.valor ? "+" : ""}${unDecimal(valor - previa.valor)}`,
       pautada: pautada !== undefined,
     })

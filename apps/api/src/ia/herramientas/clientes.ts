@@ -43,7 +43,14 @@ import { porTandas } from "./ejercicios-por-nombre.js"
 import { leerEmpezadas } from "./lecturas-entreno.js"
 import { describirCoincidente, finDe, leerPendientes, loQueQueda } from "./planes.js"
 import { molestiaLeida, resumenDeResultado, sesionDeAgenda } from "./sesiones-lectura.js"
-import { DIAS, fechaConDia, nombreCompleto, numero } from "./texto-entreno.js"
+import {
+  contar,
+  DIAS,
+  fechaConDia,
+  NIVEL_DE_MOLESTIA,
+  nombreCompleto,
+  numero,
+} from "./texto-entreno.js"
 
 const SOLO_ENTRENADOR = ["entrenador"] as const
 const EXPLICACION: Record<EstadoUsuario, string> = {
@@ -91,8 +98,8 @@ async function completar(
 
 function entrenosDe(c: Pick<DelResumen, "sesionesPrevistas" | "sesionesEnviadas" | "porHacer">) {
   if (c.sesionesPrevistas === 0) return "no tiene"
-  if (c.porHacer === 0) return `${c.sesionesEnviadas} enviados de ${c.sesionesPrevistas}`
-  return `${c.sesionesEnviadas} enviados de ${c.sesionesPrevistas - c.porHacer} hasta hoy, ${c.porHacer} por hacer`
+  if (c.porHacer === 0) return `${contar(c.sesionesEnviadas, "enviado")} de ${c.sesionesPrevistas}`
+  return `${contar(c.sesionesEnviadas, "enviado")} de ${c.sesionesPrevistas - c.porHacer} hasta hoy, ${c.porHacer} por hacer`
 }
 
 /** Los mismos motivos que la pantalla de inicio del entrenador. */
@@ -102,7 +109,7 @@ function motivosDe(c: DelResumen, semana: string, hoy: string) {
   const urgentes: string[] = c.molestiasAbiertas.map((m) =>
     c.sinConsentimiento
       ? "Molestia abierta, que no se enseña sin su consentimiento de datos de salud"
-      : `Molestia abierta: ${ETIQUETA_DE_ZONA[m.zona]}, ${m.intensidad}/10 (${m.nivel})`,
+      : `Molestia abierta: ${ETIQUETA_DE_ZONA[m.zona]}, ${m.intensidad}/10 (${NIVEL_DE_MOLESTIA[m.nivel]})`,
   )
   if (actual && c.sesionesPrevistas === 0 && c.sesionesEnviadas === 0)
     urgentes.push("No tiene entrenos esta semana")

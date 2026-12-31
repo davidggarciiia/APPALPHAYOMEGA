@@ -9,6 +9,7 @@ import { urlDeConexion } from "../config/postgres.js"
 import { crearAlmacen } from "../medios/almacen-configurado.js"
 import { claveTemporalFoto, type AlmacenObjetos } from "../medios/almacen-objetos.js"
 import {
+  APERTURAS_DEMO,
   CUENTAS_DEMO,
   destinoDemo,
   LEADS_DEMO,
@@ -112,7 +113,7 @@ export async function limpiarDemo(
     prisma.valoracion.deleteMany({ where: { clienteId, siguientes: { none: {} } } }),
   )
 
-  // Reservas y bonos: la demo no los siembra, pero alguien puede probarlos con estas cuentas.
+  // Reservas y bonos. Los huecos que abrió el entrenador se quedan, otra vez libres.
   const reserva = { clienteId }
   const reservadas = await prisma.reserva.findMany({
     where: { ...reserva, estado: "confirmada" },
@@ -127,6 +128,13 @@ export async function limpiarDemo(
     prisma.huecoDisponibilidad.updateMany({
       where: { id: { in: reservadas.map((r) => r.huecoId) }, estado: "reservado" },
       data: { estado: "libre" },
+    }),
+    // Un hueco de la demostración que él haya dado a un cliente real ya es suyo.
+    prisma.huecoDisponibilidad.deleteMany({
+      where: { apertura: { operacionId: { in: [...APERTURAS_DEMO] } }, reservas: { none: {} } },
+    }),
+    prisma.aperturaDisponibilidad.deleteMany({
+      where: { operacionId: { in: [...APERTURAS_DEMO] }, huecos: { none: {} } },
     }),
     prisma.movimientoBono.deleteMany({ where: { clienteId } }),
     prisma.seguimientoBonos.deleteMany({ where: { clienteId } }),

@@ -16,6 +16,7 @@ import {
   type Prescripcion,
   type ResultadoEntrenamiento,
   type ResumenSemanal,
+  type ResumenSesion,
   type SesionEntrenador,
   type SesionProgramada,
 } from "@alpha-omega/shared"
@@ -58,11 +59,14 @@ const SOLO_ENTRENADOR = ["entrenador"] as const
 const IdSesion = z.uuid().describe("Id de la sesión. Sale de ver_sesiones o ver_cliente.")
 const MAX_SEMANAS = 8
 
+const porEnviar = ({ enviadoEn, agenda }: ResumenSesion, hoy: string): boolean =>
+  !enviadoEn && agenda.fechaActual >= hoy
+
 const verSesiones = herramienta({
   nombre: "ver_sesiones",
   titulo: "Entrenos de un cliente por fechas",
   descripcion:
-    "Los entrenos de un cliente entre dos fechas, pasados y futuros, con su id y su estado (enviado, empezado, sin enviar, pendiente). De los enviados da además series hechas, esfuerzo y la nota que dejó. Úsala para saber qué hizo el mes pasado, qué se saltó o qué le toca, y para conseguir el sesion_id que piden ver_sesion, ajustar_sesion, mover_sesion y comentar_sesion.",
+    "Los entrenos de un cliente por semanas enteras, pasados y futuros, con su id y su estado (enviado, empezado, sin enviar, pendiente). De los enviados da además series hechas, esfuerzo y la nota que dejó. Úsala para saber qué hizo el mes pasado, qué se saltó o qué le toca, y para conseguir el sesion_id que piden ver_sesion, ajustar_sesion, mover_sesion y comentar_sesion.",
   tipo: "lectura",
   roles: SOLO_ENTRENADOR,
   entrada: z.strictObject({
@@ -92,13 +96,14 @@ const verSesiones = herramienta({
     const sesiones = listados.flatMap((l) => l.sesiones)
     const empezadas = await leerEmpezadas(contexto, sesiones)
     const hechos = sesiones.filter((s) => s.enviadoEn).length
+    const porHacer = sesiones.filter((s) => porEnviar(s, contexto.hoy)).length
     return sinVacios({
       cliente: cliente.nombre,
       fechas: `del ${lunes} al ${sumarDias(lunes, semanas * 7 - 1)}`,
       resumen:
         sesiones.length === 0
           ? "No tiene entrenos en esas fechas."
-          : `${hechos} enviados de ${sesiones.length}`,
+          : `${contar(hechos, "enviado")} de ${sesiones.length - porHacer}${porHacer ? ` hasta hoy, ${porHacer} por hacer` : ""}`,
       sesiones: sesiones.map((s) => ({
         ...sesionDeAgenda(s, contexto.hoy, empezadas),
         ...enviados.get(s.agenda.id),
@@ -610,6 +615,37 @@ const verMolestias = herramienta({
  * La API no lee una molestia suelta. El resumen de la semana trae las abiertas de todos los
  * clientes activos: dice de quién es, y su ficha, qué contó.
  */
+/** Contestar no cambia el plan: lo que viene, para ver si lo dicho obliga a ajustarlo. */
+async function proximosEntrenos(
+  contexto: ContextoIa,
+  clienteId: string,
+): Promise<Record<string, unknown>> {
+  const lunes = lunesDeSemana(contexto.hoy)
+  const listados = await Promise.all(
+    [lunes, sumarDias(lunes, 7)].map((semana) =>
+      contexto.pedir<ListadoSesiones>(
+        "GET",
+        `/entrenamiento/clientes/${clienteId}/sesiones?semana=${semana}`,
+      ),
+    ),
+  )
+  const pendientes = listados
+    .flatMap((l) => l.sesiones)
+    .filter((s) => porEnviar(s, contexto.hoy))
+    .slice(0, 4)
+  if (pendientes.length === 0) return {}
+  const leidas = await porTandas(pendientes, (s) => leerSesion(contexto, s.agenda.id))
+  return {
+    sus_proximos_entrenos: leidas.map(({ agenda, prescripcion }) => ({
+      fecha: fechaConDia(agenda.fechaActual),
+      sesion: prescripcion.nombre,
+      sesion_id: agenda.id,
+      ejercicios: prescripcion.ejercicios.map((e) => e.nombre),
+    })),
+    ojo: "La respuesta no cambia el plan. Si le dices que quite un ejercicio o baje la carga y sigue en estos entrenos, avisa al entrenador y ofrécele cambiarlos con ajustar_sesion.",
+  }
+}
+
 async function buscarMolestia(contexto: ContextoIa, id: string): Promise<Record<string, unknown>> {
   const { clientes } = await contexto.pedir<ResumenSemanal>(
     "GET",
@@ -629,7 +665,11 @@ async function buscarMolestia(contexto: ContextoIa, id: string): Promise<Record<
     `/entrenamiento/clientes/${cliente.id}/molestias?estado=abierta&limite=100`,
   )
   const molestia = molestias.find((m) => m.id === id)
-  return { cliente: cliente.nombre, ...(molestia && { molestia: molestiaLeida(molestia) }) }
+  return {
+    cliente: cliente.nombre,
+    ...(molestia && { molestia: molestiaLeida(molestia) }),
+    ...(await proximosEntrenos(contexto, cliente.id)),
+  }
 }
 
 const atenderMolestia = herramienta({
@@ -661,6 +701,7 @@ const atenderMolestia = herramienta({
       hecho: "Respuesta enviada y molestia atendida.",
       cliente: cliente.nombre,
       molestia: molestiaLeida(atendida),
+      ...(await proximosEntrenos(contexto, cliente.id)),
     }
   },
 })

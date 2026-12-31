@@ -2,6 +2,7 @@ import type { DiaDeSeguimiento, SerieEvolucion } from "@alpha-omega/shared"
 
 import { lunesDeSemana, sumarDias } from "../../agenda/fechas.js"
 import { igualar, media, sinVacios, unDecimal } from "./ayuda-seguimiento.js"
+import { numero } from "./texto-entreno.js"
 
 /** Resúmenes del registro diario: medias que digan algo, no una lista de números. */
 
@@ -19,7 +20,7 @@ const apuntes = (
 const mediaEntre = (lista: Apunte[], desde: string, hasta: string): number | null =>
   media(lista.filter((a) => a.fecha >= desde && a.fecha <= hasta).map((a) => a.valor))
 
-const signo = (valor: number): string => `${valor > 0 ? "+" : ""}${unDecimal(valor)}`
+const signo = (valor: number): string => `${valor > 0 ? "+" : ""}${numero(unDecimal(valor))}`
 
 // ─── Peso ───
 
@@ -67,7 +68,7 @@ export function resumirPeso(
   const primero = comparables[0]!
   const otro = todos.filter((peso) => peso.delCliente !== ultimo.delCliente).at(-1)
   const salto = otro && saltoDePeso(ultimo, otro)
-  const toma = (peso: Peso) => `${peso.valor} kg el ${peso.fecha}, ${quienPeso(peso)}`
+  const toma = (peso: Peso) => `${numero(peso.valor)} kg el ${peso.fecha}, ${quienPeso(peso)}`
   const pesos = todos.filter((peso) => peso.delCliente && peso.fecha >= desde)
   const estaSemana = mediaEntre(pesos, sumarDias(hoy, -6), hoy)
   const anterior = mediaEntre(pesos, sumarDias(hoy, -13), sumarDias(hoy, -7))
@@ -81,7 +82,7 @@ export function resumirPeso(
     ultimo_de_la_otra_fuente: otro && toma(otro),
     no_cuadran:
       salto?.cerca && salto.raro
-        ? `Hay ${salto.kg} kg entre lo que apunta el cliente y lo que toma el equipo en fechas cercanas: pregunta cuál vale antes de usarlo.`
+        ? `Hay ${numero(salto.kg)} kg entre lo que apunta el cliente y lo que toma el equipo en fechas cercanas: pregunta cuál vale antes de usarlo.`
         : null,
     media_ultimos_7_dias_kg: estaSemana === null ? null : unDecimal(estaSemana),
     media_7_dias_anteriores_kg: anterior === null ? null : unDecimal(anterior),
@@ -90,7 +91,7 @@ export function resumirPeso(
     media_por_semana: semanas.map((lunes) => {
       const suyos = pesos.filter(({ fecha }) => lunesDeSemana(fecha) === lunes)
       const veces = suyos.length === 1 ? "1 día" : `${suyos.length} días`
-      return `semana del ${lunes}: ${unDecimal(media(suyos.map((p) => p.valor))!)} kg (${veces})`
+      return `semana del ${lunes}: ${numero(unDecimal(media(suyos.map((p) => p.valor))!))} kg (${veces})`
     }),
   })
 }
@@ -131,7 +132,7 @@ export function resumirSerie({
   const primero = puntos[0]!
   const ultimo = puntos.at(-1)!
   const unidades = unidad === "indice" ? "" : ` ${unidad}`
-  const toma = (punto: typeof primero) => `${punto.valor}${unidades} el ${punto.fecha}`
+  const toma = (punto: typeof primero) => `${numero(punto.valor)}${unidades} el ${punto.fecha}`
   return sinVacios({
     que: nombre,
     metodo,

@@ -100,6 +100,27 @@ async function prescripcionesAsignadas(datos: AsignarPlan): Promise<Prescripcion
   return prescripciones
 }
 
+it("el esfuerzo de la fase no llega al calentamiento ni al cardio que no lo llevan", () => {
+  const ejercicio = (datos: object) => ({ id, ejercicioId: id, indicaciones: null, ...datos })
+  const repeticiones = [
+    { id, tipoMedicion: "repeticiones" as const, pesoKg: null, repeticiones: 8 },
+  ]
+  const segundos = [{ id, tipoMedicion: "tiempo" as const, pesoKg: null, segundos: 480 }]
+  const { ejercicios } = aplicarAjustesDeFase(
+    {
+      ejercicios: [
+        ejercicio({ seccion: "calentamiento", series: segundos }),
+        ejercicio({ seccion: "calentamiento", series: repeticiones }),
+        ejercicio({ seccion: "principal", series: repeticiones }),
+        ejercicio({ seccion: "principal", series: segundos, rir: { min: 2, max: 2 } }),
+        ejercicio({ seccion: "final", series: segundos }),
+      ] as Prescripcion["ejercicios"],
+    },
+    { rirAccesorios: { min: 4, max: 4 } },
+  )
+  expect(ejercicios.map((e) => e.rir?.min)).toEqual([undefined, undefined, 4, 4, undefined])
+})
+
 it("asigna el estímulo, la descarga y la vuelta según la semana, sin alterar el patrón", async () => {
   const datos = datosDelPlan()
   const patron = structuredClone(datos.patron)

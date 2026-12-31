@@ -230,6 +230,11 @@ export function redondearCarga(pesoKg: number, subidaKg = 0.5): number {
   return Number((pasos * subidaKg).toFixed(6))
 }
 
+/** El esfuerzo de la fase no va con el calentamiento ni con el cardio, salvo que ya lleven el suyo. */
+const llevaEsfuerzo = ({ rir, seccion, series }: EjercicioEnRutina): boolean =>
+  rir !== undefined ||
+  (seccion !== "calentamiento" && series.some((serie) => serie.tipoMedicion === "repeticiones"))
+
 /** La misma prescripción en API y vista previa; nunca modifica el patrón base. */
 export function aplicarAjustesDeFase<T extends { ejercicios: EjercicioEnRutina[] }>(
   prescripcion: T,
@@ -245,7 +250,7 @@ export function aplicarAjustesDeFase<T extends { ejercicios: EjercicioEnRutina[]
         : Math.max(1, Math.round(ejercicio.series.length * (ajustes.factorSeries ?? 1)))
       return {
         ...ejercicio,
-        ...(rir && { rir: { ...rir } }),
+        ...(rir && llevaEsfuerzo(ejercicio) && { rir: { ...rir } }),
         series: ejercicio.series.slice(0, cantidad).map((serie) => ({
           ...serie,
           pesoKg:

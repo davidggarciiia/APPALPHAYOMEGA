@@ -8,7 +8,7 @@ import {
 } from "@alpha-omega/shared"
 
 import { momentoDe, sinVacios } from "./ayuda-seguimiento.js"
-import { fechaConDia } from "./texto-entreno.js"
+import { fechaConDia, NIVEL_DE_MOLESTIA } from "./texto-entreno.js"
 
 export function estadoDeSesion(
   { agenda, enviadoEn }: Pick<ResumenSesion, "agenda" | "enviadoEn">,
@@ -56,7 +56,7 @@ export function molestiaLeida(m: Molestia): Record<string, unknown> {
     molestia_id: m.id,
     zona: ETIQUETA_DE_ZONA[m.zona],
     intensidad: `${m.intensidad}/10`,
-    nivel: m.nivel,
+    nivel: NIVEL_DE_MOLESTIA[m.nivel],
     sintomas: m.sintomas.map((s) => ETIQUETA_DE_SINTOMA[s]),
     ejercicio: m.ejercicio,
     serie: m.serie,

@@ -78,6 +78,8 @@ export function contar(cantidad: number, singular: string, plural = `${singular}
   return `${cantidad} ${cantidad === 1 ? singular : plural}`
 }
 
+export const NIVEL_DE_MOLESTIA = { verde: "verde", ambar: "ámbar", rojo: "rojo" } as const
+
 export function nombreCompleto(persona: { nombre: string; apellidos: string | null }): string {
   return [persona.nombre, persona.apellidos].filter(Boolean).join(" ")
 }
@@ -102,11 +104,14 @@ function objetivo(serie: SeriePrescrita): string {
     case "repeticiones":
       return rango(serie.repeticiones, serie.repeticionesMax)
     case "tiempo":
-      return `${serie.segundos} s`
+      return tiempo(serie.segundos)
     case "distancia":
       return `${serie.metros} m`
   }
 }
+
+const tiempo = (segundos: number): string =>
+  segundos >= 120 && segundos % 60 === 0 ? `${segundos / 60} min` : `${segundos} s`
 
 type Pautado = Pick<
   EjercicioEnRutina,
@@ -144,7 +149,7 @@ export function hechoEnTexto(valores: ValoresEjecutados): string {
     valores.tipoMedicion === "repeticiones"
       ? String(valores.repeticiones)
       : valores.tipoMedicion === "tiempo"
-        ? `${valores.segundos} s`
+        ? tiempo(valores.segundos)
         : `${valores.metros} m`
   const peso = valores.pesoKg === null ? "" : `${numero(valores.pesoKg)} kg × `
   const rir = valores.rir === undefined || valores.rir === null ? "" : ` (RIR ${valores.rir})`
