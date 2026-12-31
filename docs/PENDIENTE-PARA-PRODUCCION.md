@@ -119,6 +119,13 @@ confirmar si hace falta un aviso de privacidad aparte (responsable, base
 jurídica, plazos y derecho a reclamar ante la AEPD). Ese aviso no está
 redactado.
 
+**Conexión con una IA (31-12-2026, ADR 0008).** Lo que el entrenador o el
+nutricionista le pregunten a Claude o a ChatGPT sobre un cliente sale hacia
+Anthropic u OpenAI, y puede incluir peso, molestias o dieta. El texto actual no lo
+dice. Antes de usarla con clientes reales, la revisión legal tiene que recogerlo
+en el consentimiento y confirmar qué contrato de encargado hace falta con cada
+proveedor y qué plan lo ofrece. Hasta entonces, solo con datos de demostración.
+
 ### 5. Dónde vive el servidor y quién lo paga
 
 **Decidido el 2026-09-17: lo asume el entrenador.** El servidor, la base de datos

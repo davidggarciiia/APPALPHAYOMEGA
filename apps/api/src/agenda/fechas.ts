@@ -1,5 +1,10 @@
-import { SesionProgramadaSchema, type SesionProgramada } from "@alpha-omega/shared"
+import { SesionProgramadaSchema, ZONA_AGENDA, type SesionProgramada } from "@alpha-omega/shared"
 import type { SesionProgramada as FilaAgenda } from "@prisma/client"
+
+/** `AAAA-MM-DD` de hoy según el reloj de Madrid. */
+export function hoyEnMadrid(): string {
+  return new Intl.DateTimeFormat("en-CA", { timeZone: ZONA_AGENDA }).format(new Date())
+}
 
 export function fechaSql(fecha: string): Date {
   return new Date(`${fecha}T00:00:00.000Z`)

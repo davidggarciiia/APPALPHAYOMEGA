@@ -1,5 +1,6 @@
 import { createHash, randomBytes, randomUUID, timingSafeEqual } from "node:crypto"
 
+import type { ConexionIa, Ia } from "@alpha-omega/shared"
 import { Injectable, Logger, UnauthorizedException } from "@nestjs/common"
 
 import { leerVariableOpcional } from "../config/entorno.js"
@@ -9,6 +10,11 @@ const DIAS_POR_DEFECTO = 30
 const VIDA_MAXIMA_DIAS_POR_DEFECTO = 90
 const BYTES_DE_SECRETO = 32
 const GRACIA_SEGUNDOS = 30
+/**
+ * Los servidores de las IA piden varios canjes a la vez y repiten el token anterior si la
+ * respuesta se pierde mientras la API despierta. Con la gracia del móvil, la conexión se cortaba.
+ */
+const GRACIA_IA_SEGUNDOS = 600
 
 /**
  * Lo minimo que necesita este servicio para escribir: o el cliente de siempre, o
@@ -29,6 +35,20 @@ type ResultadoDeCanje =
   | { tipo: "sesion"; sesion: { usuarioId: string; nuevo: SesionEmitida } }
   | { tipo: "reuso" }
   | { tipo: "rechazo" }
+
+type CadenaRefresco = {
+  usuarioId: string
+  familiaId: string
+  familiaCreadaEn: Date
+  /** IA a la que se le entregó. Nulo: la propia app. */
+  conexion: Ia | null
+}
+
+type FilaRefresco = CadenaRefresco & {
+  id: string
+  revocadoEn: Date | null
+  motivoRevocacion: "rotacion" | "cierre" | "reuso" | "reintento" | null
+}
 
 export type SesionEmitida = {
   /** Lo que se entrega al cliente: `<id>.<secreto>`. */
@@ -57,8 +77,15 @@ export class TokensRefrescoService {
   constructor(private readonly prisma: PrismaService) {}
 
   /** Abre una familia nueva. Se usa al iniciar sesion con credenciales. */
-  async emitir(usuarioId: string, cliente: ClientePrisma = this.prisma): Promise<SesionEmitida> {
-    return this.crearFila(usuarioId, randomUUID(), new Date(), cliente)
+  async emitir(
+    usuarioId: string,
+    cliente: ClientePrisma = this.prisma,
+    conexion: Ia | null = null,
+  ): Promise<SesionEmitida> {
+    return this.crearFila(
+      { usuarioId, familiaId: randomUUID(), familiaCreadaEn: new Date(), conexion },
+      cliente,
+    )
   }
 
   /**
@@ -73,9 +100,16 @@ export class TokensRefrescoService {
    * distinguen por el reloj. Dentro de unos segundos es una respuesta que se
    * perdio y el movil reintenta. Mas tarde es una copia robada, y entonces se
    * corta la familia entera porque no se sabe quien tiene el token legitimo.
+   *
+   * `ias` dice de qué IA puede ser. El token de una IA no abre la app ni al revés.
    */
-  async canjear(token: string): Promise<{ usuarioId: string; nuevo: SesionEmitida }> {
+  async canjear(
+    token: string,
+    ias: readonly Ia[] | null = null,
+  ): Promise<{ usuarioId: string; nuevo: SesionEmitida }> {
     const fila = await this.buscarFila(token)
+    const suyo = fila.conexion === null ? ias === null : (ias?.includes(fila.conexion) ?? false)
+    if (!suyo) throw new UnauthorizedException("Sesion no valida")
 
     const resultado = await this.prisma.$transaction(async (tx) => {
       await tx.usuario.updateMany({
@@ -119,14 +153,7 @@ export class TokensRefrescoService {
    * emitido y treinta dias por delante.
    */
   private async canjearDentroDeLaTransaccion(
-    fila: {
-      id: string
-      usuarioId: string
-      familiaId: string
-      familiaCreadaEn: Date
-      revocadoEn: Date | null
-      motivoRevocacion: "rotacion" | "cierre" | "reuso" | "reintento" | null
-    },
+    fila: FilaRefresco,
     tx: ClientePrisma & Pick<PrismaService, "usuario">,
   ): Promise<ResultadoDeCanje> {
     const { count } = await tx.tokenRefresco.updateMany({
@@ -135,6 +162,16 @@ export class TokensRefrescoService {
     })
 
     if (count !== 1) {
+      // Aquí conviven varios sucesores a propósito: la IA puede quedarse con cualquiera.
+      if (
+        fila.conexion !== null &&
+        fila.motivoRevocacion === "rotacion" &&
+        this.dentroDeLaVentanaDeGracia(fila.revocadoEn, GRACIA_IA_SEGUNDOS)
+      )
+        return {
+          tipo: "sesion",
+          sesion: { usuarioId: fila.usuarioId, nuevo: await this.crearFila(fila, tx) },
+        }
       if (fila.motivoRevocacion === "reintento" && this.dentroDeLaVentanaDeGracia(fila.revocadoEn))
         return { tipo: "rechazo" }
       // El token ya estaba revocado. Hay dos explicaciones muy distintas.
@@ -178,10 +215,7 @@ export class TokensRefrescoService {
 
         return {
           tipo: "sesion",
-          sesion: {
-            usuarioId: fila.usuarioId,
-            nuevo: await this.crearFila(fila.usuarioId, fila.familiaId, fila.familiaCreadaEn, tx),
-          },
+          sesion: { usuarioId: fila.usuarioId, nuevo: await this.crearFila(fila, tx) },
         }
       }
 
@@ -190,10 +224,7 @@ export class TokensRefrescoService {
 
     return {
       tipo: "sesion",
-      sesion: {
-        usuarioId: fila.usuarioId,
-        nuevo: await this.crearFila(fila.usuarioId, fila.familiaId, fila.familiaCreadaEn, tx),
-      },
+      sesion: { usuarioId: fila.usuarioId, nuevo: await this.crearFila(fila, tx) },
     }
   }
 
@@ -230,28 +261,63 @@ export class TokensRefrescoService {
     })
   }
 
+  /** Una fila por IA conectada, aunque haya rotado muchas veces. */
+  async conexionesDe(usuarioId: string): Promise<ConexionIa[]> {
+    const filas = await this.prisma.tokenRefresco.findMany({
+      where: { usuarioId, conexion: { not: null }, revocadoEn: null, expiraEn: { gt: new Date() } },
+      select: { familiaId: true, familiaCreadaEn: true, creadoEn: true, conexion: true },
+      orderBy: { creadoEn: "asc" },
+    })
+    const porFamilia = new Map<string, ConexionIa>()
+    for (const fila of filas)
+      if (!this.superaLaVidaMaxima(fila.familiaCreadaEn))
+        porFamilia.set(fila.familiaId, {
+          id: fila.familiaId,
+          ia: fila.conexion as Ia,
+          conectadaEn: fila.familiaCreadaEn.toISOString(),
+          usadaEn: fila.creadoEn.toISOString(),
+        })
+    return [...porFamilia.values()].reverse()
+  }
+
+  /** Corta una IA. Devuelve `false` si esa conexión no es de la persona o ya no existe. */
+  async desconectar(usuarioId: string, familiaId: string): Promise<boolean> {
+    return this.prisma.$transaction(async (tx) => {
+      await tx.usuario.updateMany({ where: { id: usuarioId }, data: { actualizadoEn: new Date() } })
+      const suya = await tx.tokenRefresco.count({
+        where: { usuarioId, familiaId, conexion: { not: null }, revocadoEn: null },
+      })
+      if (suya > 0) await this.revocarFamilia(familiaId, "cierre", tx)
+      return suya > 0
+    })
+  }
+
   /**
    * Comprueba que la sesion a la que pertenece un token de acceso sigue viva.
    *
    * La usa el guard de autenticacion en cada peticion. Sin esto, un token de
    * acceso firmado sobrevive al cierre de sesion y a la desactivacion de la
    * cuenta hasta que caduca solo.
+   *
+   * Una IA renueva a mitad de una tarea larga y sigue usando el acceso anterior: en su caso
+   * cuenta la familia, que solo se queda sin filas vivas al desconectarla o expulsar a la cuenta.
    */
   async sesionSigueViva(id: string): Promise<boolean> {
     const fila = await this.prisma.tokenRefresco.findUnique({
       where: { id },
-      select: { revocadoEn: true, familiaCreadaEn: true },
+      select: { revocadoEn: true, familiaCreadaEn: true, familiaId: true, conexion: true },
     })
-
-    return (
-      fila !== null && fila.revocadoEn === null && !this.superaLaVidaMaxima(fila.familiaCreadaEn)
-    )
+    if (fila === null || this.superaLaVidaMaxima(fila.familiaCreadaEn)) return false
+    if (fila.revocadoEn === null) return true
+    if (fila.conexion === null) return false
+    const vivas = await this.prisma.tokenRefresco.count({
+      where: { familiaId: fila.familiaId, revocadoEn: null },
+    })
+    return vivas > 0
   }
 
   private async crearFila(
-    usuarioId: string,
-    familiaId: string,
-    familiaCreadaEn: Date,
+    { usuarioId, familiaId, familiaCreadaEn, conexion }: CadenaRefresco,
     cliente: ClientePrisma = this.prisma,
   ): Promise<SesionEmitida> {
     const secreto = randomBytes(BYTES_DE_SECRETO).toString("base64url")
@@ -262,6 +328,7 @@ export class TokensRefrescoService {
         hash: hashDe(secreto),
         familiaId,
         familiaCreadaEn,
+        conexion,
         expiraEn: new Date(Date.now() + this.duracionEnMilisegundos()),
       },
     })
@@ -272,14 +339,7 @@ export class TokensRefrescoService {
   private async buscarFila(
     token: string,
     cliente: ClientePrisma = this.prisma,
-  ): Promise<{
-    id: string
-    usuarioId: string
-    familiaId: string
-    familiaCreadaEn: Date
-    revocadoEn: Date | null
-    motivoRevocacion: "rotacion" | "cierre" | "reuso" | "reintento" | null
-  }> {
+  ): Promise<FilaRefresco> {
     const separador = token.indexOf(".")
     if (separador === -1) {
       throw new UnauthorizedException("Sesion no valida")
@@ -313,6 +373,7 @@ export class TokensRefrescoService {
       familiaCreadaEn: fila.familiaCreadaEn,
       revocadoEn: fila.revocadoEn,
       motivoRevocacion: fila.motivoRevocacion,
+      conexion: fila.conexion as Ia | null,
     }
   }
 
@@ -323,14 +384,13 @@ export class TokensRefrescoService {
    * una respuesta, no el que tarda un atacante en usar un token copiado. Alargarla
    * abriria una ventana real en la que dos personas comparten sesion.
    */
-  private dentroDeLaVentanaDeGracia(revocadoEn: Date | null): boolean {
+  private dentroDeLaVentanaDeGracia(revocadoEn: Date | null, fija?: number): boolean {
     if (revocadoEn === null) {
       return false
     }
 
-    const segundos = Number(
-      leerVariableOpcional("REFRESCO_GRACIA_SEGUNDOS", String(GRACIA_SEGUNDOS)),
-    )
+    const segundos =
+      fija ?? Number(leerVariableOpcional("REFRESCO_GRACIA_SEGUNDOS", String(GRACIA_SEGUNDOS)))
     const tope = Number.isFinite(segundos) && segundos >= 0 ? segundos : GRACIA_SEGUNDOS
 
     return Date.now() - revocadoEn.getTime() <= tope * 1000

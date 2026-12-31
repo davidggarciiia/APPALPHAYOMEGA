@@ -287,6 +287,9 @@ model TokenRefresco {
   revocadoEn DateTime?
   creadoEn   DateTime  @default(now())
 
+  /// Aplicación de IA que abrió la sesión (`IAS` en los contratos). Nulo: la propia app.
+  conexion String? @db.VarChar(20)
+
   /// Por que se revoco. No es documentacion: decide si un token que reaparece
   /// merece indulgencia. Una rotacion cuya respuesta se perdio si; un cierre de
   /// sesion o una expulsion, jamas.

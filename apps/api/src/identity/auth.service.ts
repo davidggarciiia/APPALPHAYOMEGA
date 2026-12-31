@@ -1,6 +1,7 @@
 import { Injectable, UnauthorizedException } from "@nestjs/common"
 import { JwtService } from "@nestjs/jwt"
 import type { Credenciales, Sesion } from "@alpha-omega/shared"
+import type { Usuario } from "@prisma/client"
 
 import { PrismaService } from "../prisma/prisma.service.js"
 
@@ -21,6 +22,8 @@ import { TokensRefrescoService, type SesionEmitida } from "./tokens-refresco.ser
 const HASH_SENUELO =
   "$argon2id$v=19$m=19456,t=2,p=1$LY2ttgePXzuNaAMRea2jcQ$CtwkHO+tCBGQS+FjrtoUzDm6AULWPkd0lUnZrRIuxAE"
 
+type TransaccionPrisma = Parameters<Parameters<PrismaService["$transaction"]>[0]>[0]
+
 @Injectable()
 export class AuthService {
   constructor(
@@ -39,6 +42,27 @@ export class AuthService {
    * clientes del entrenador.
    */
   async iniciarSesion(credenciales: Credenciales, origen: string): Promise<Sesion> {
+    const { usuario, refresco } = await this.identificar(
+      credenciales,
+      origen,
+      async (persona, tx) => ({
+        usuario: persona,
+        refresco: await this.refrescos.emitir(persona.id, tx),
+      }),
+    )
+    return this.componerSesion(usuario, refresco)
+  }
+
+  /** Comprueba unas credenciales sin abrir sesion, con el mismo limite de intentos. */
+  async comprobarCredenciales(credenciales: Credenciales, origen: string): Promise<Usuario> {
+    return this.identificar(credenciales, origen, (persona) => Promise.resolve(persona))
+  }
+
+  private async identificar<T>(
+    credenciales: Credenciales,
+    origen: string,
+    alEntrar: (usuario: Usuario, tx: TransaccionPrisma) => Promise<T>,
+  ): Promise<T> {
     // Dos contadores, porque son dos ataques distintos.
     //
     // El de correo mas origen frena a quien insiste con una cuenta concreta. No
@@ -71,7 +95,7 @@ export class AuthService {
                 usuario.estado !== "activo"
               )
                 return null
-              return { usuario, refresco: await this.refrescos.emitir(usuario.id, tx) }
+              return { dato: await alEntrar(usuario, tx) }
             })
 
       if (resultado === null) {
@@ -79,7 +103,7 @@ export class AuthService {
         throw new UnauthorizedException("Credenciales incorrectas")
       }
       claves.forEach((clave) => this.limitador.registrarExito(clave))
-      return await this.componerSesion(resultado.usuario, resultado.refresco)
+      return resultado.dato
     } finally {
       liberar()
     }

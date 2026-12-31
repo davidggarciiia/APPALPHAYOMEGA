@@ -1,0 +1,443 @@
+import { randomUUID } from "node:crypto"
+import {
+  AbrirHuecosSchema,
+  AsignarReservaSchema,
+  type HuecoDisponibilidad,
+  type ListadoHuecos,
+  type ListadoReservas,
+  type Reserva,
+  type SaldoBonos,
+} from "@alpha-omega/shared"
+import { z } from "zod"
+
+import { sumarDias } from "../../agenda/fechas.js"
+import {
+  ErrorDeHerramienta,
+  herramienta,
+  validar,
+  type ContextoIa,
+  type Herramienta,
+} from "../herramienta.js"
+import {
+  Fecha,
+  Hora,
+  IdCliente,
+  SoloComprobar,
+  consulta,
+  horaCompleta,
+  leerCliente,
+  leerPersonas,
+  momentoDe,
+  nombreDelDia,
+  recortar,
+  sinVacios,
+} from "./ayuda-seguimiento.js"
+import { leerSaldo, sesiones } from "./bonos.js"
+
+/**
+ * Las citas se nombran por su día y su hora, no por un identificador: es lo que la persona lee
+ * antes de confirmar. Nunca hay dos a la vez, porque la API no admite huecos que se pisen.
+ */
+
+const SOLO_ENTRENADOR = ["entrenador"] as const
+const SERVICIO = { entreno_personal: "entrenoPersonal", seguimiento: "seguimiento" } as const
+type NombreDeServicio = keyof typeof SERVICIO
+const SERVICIOS = Object.keys(SERVICIO) as [NombreDeServicio, ...NombreDeServicio[]]
+const leerServicio = (servicio: Reserva["servicio"]): NombreDeServicio =>
+  SERVICIOS.find((nombre) => SERVICIO[nombre] === servicio)!
+
+const cuando = ({ fecha, horaInicio }: { fecha: string; horaInicio: string }): string =>
+  `${nombreDelDia(fecha)} ${fecha} a las ${horaInicio}`
+
+const FechaDeCita = Fecha.describe("Día de la cita")
+const HoraDeCita = Hora.describe("Hora de inicio HH:MM, de Madrid")
+
+async function todas<T, C extends "huecos" | "reservas">(
+  contexto: ContextoIa,
+  ruta: string,
+  campo: C,
+  desde: string,
+  hasta: string,
+): Promise<T[]> {
+  const filas: T[] = []
+  for (;;) {
+    const pagina = await contexto.pedir<{ total: number } & Record<C, T[]>>(
+      "GET",
+      `${ruta}${consulta({ desde, hasta, limite: 100, desplazamiento: filas.length })}`,
+    )
+    filas.push(...pagina[campo])
+    if (pagina[campo].length === 0 || filas.length >= pagina.total) return filas
+  }
+}
+
+async function buscarCita(contexto: ContextoIa, fecha: string, hora: string): Promise<Reserva> {
+  const { reservas } = await contexto.pedir<ListadoReservas>(
+    "GET",
+    `/reservas${consulta({ desde: fecha, hasta: fecha })}`,
+  )
+  const confirmadas = reservas.filter((r) => r.estado === "confirmada")
+  const cita = confirmadas.find((r) => r.horaInicio === horaCompleta(hora))
+  if (cita) return cita
+  throw new ErrorDeHerramienta(
+    `No hay ninguna cita el ${nombreDelDia(fecha)} ${fecha} a las ${hora}. ` +
+      (confirmadas.length
+        ? `Ese día hay citas a las ${confirmadas.map((r) => r.horaInicio).join(", ")}.`
+        : "Ese día no hay ninguna cita."),
+  )
+}
+
+// ─── Herramientas ───
+
+const MAX_FILAS = 80
+
+const verAgendaCitas = herramienta({
+  nombre: "ver_agenda_citas",
+  titulo: "Ver citas y huecos",
+  descripcion:
+    "La agenda de citas presenciales del entrenador: citas confirmadas con su cliente y huecos libres que se pueden reservar, por día y hora. Con un cliente, solo sus citas, también las canceladas. No son los entrenos que el cliente hace por su cuenta.",
+  tipo: "lectura",
+  roles: SOLO_ENTRENADOR,
+  entrada: z.strictObject({
+    desde: Fecha.optional().describe("Si se omite, hoy"),
+    hasta: Fecha.optional().describe("Si se omite, seis días después: una semana"),
+    cliente_id: IdCliente.optional(),
+    ver: z.enum(["todo", "citas", "huecos_libres"]).default("todo"),
+  }),
+  async hacer(contexto, { cliente_id, ver, ...rango }) {
+    const desde = rango.desde ?? contexto.hoy
+    const hasta = rango.hasta ?? sumarDias(desde, 6)
+    if (hasta < desde || sumarDias(desde, 92) < hasta)
+      throw new ErrorDeHerramienta("Elige un periodo en orden y de tres meses como mucho.")
+    const periodo = `${desde} a ${hasta}`
+    if (cliente_id !== undefined) {
+      const cliente = await leerCliente(contexto, cliente_id)
+      const suyas = await todas<Reserva, "reservas">(
+        contexto,
+        `/reservas/clientes/${cliente_id}`,
+        "reservas",
+        desde,
+        hasta,
+      )
+      const { visibles, aviso } = recortar(suyas, MAX_FILAS)
+      return sinVacios({
+        cliente: cliente.nombre,
+        periodo,
+        citas: visibles.length
+          ? visibles.map((r) => leerCita(r, contexto.hoy))
+          : "No tiene citas en ese periodo.",
+        aviso,
+      })
+    }
+    const [huecos, reservas, clientes] = await Promise.all([
+      ver === "citas"
+        ? []
+        : todas<HuecoDisponibilidad, "huecos">(
+            contexto,
+            "/disponibilidad/huecos",
+            "huecos",
+            desde,
+            hasta,
+          ),
+      ver === "huecos_libres"
+        ? []
+        : todas<Reserva, "reservas">(contexto, "/reservas", "reservas", desde, hasta),
+      ver === "huecos_libres" ? undefined : leerPersonas(contexto, "cliente"),
+    ])
+    const citas = recortar(
+      reservas.filter((r) => r.estado === "confirmada"),
+      MAX_FILAS,
+    )
+    const libres = recortar(
+      huecos.filter((h) => h.estado === "libre"),
+      MAX_FILAS,
+    )
+    return sinVacios({
+      periodo,
+      citas:
+        ver === "huecos_libres"
+          ? null
+          : citas.visibles.length
+            ? citas.visibles.map((r) => ({
+                cliente: clientes?.get(r.clienteId)?.nombre ?? "cliente",
+                cliente_id: r.clienteId,
+                ...leerCita(r, contexto.hoy),
+              }))
+            : "No hay citas.",
+      aviso_citas: citas.aviso,
+      huecos_libres:
+        ver === "citas"
+          ? null
+          : libres.visibles.length
+            ? libres.visibles.map(
+                (h) =>
+                  `${cuando(h)}, ${h.duracionMinutos} min, para ${h.servicios.map(leerServicio).join(" o ")}`,
+              )
+            : "No hay huecos libres. Se abren con cambiar_huecos.",
+      aviso_huecos: libres.aviso,
+    })
+  },
+})
+
+function leerCita(r: Reserva, hoy: string): Record<string, unknown> {
+  return sinVacios({
+    cuando: cuando(r),
+    minutos: r.duracionMinutos,
+    servicio: leerServicio(r.servicio),
+    estado:
+      r.estado === "cancelada"
+        ? `cancelada${r.devuelto ? ", con la sesión devuelta" : ", sin devolver la sesión"}`
+        : r.asistio === null
+          ? r.fecha < hoy
+            ? "pasada, sin marcar si vino"
+            : "confirmada"
+          : r.asistio
+            ? "vino"
+            : "no vino",
+  })
+}
+
+const cambiarHuecos = herramienta({
+  nombre: "cambiar_huecos",
+  titulo: "Abrir o cerrar huecos en la agenda",
+  descripcion:
+    "Abre huecos libres en la agenda de citas del entrenador, sueltos o repetidos cada semana, y cierra los que sobren. Los clientes no los ven: sirven para luego asignar una cita con reservar_cita. No admite huecos que se pisen, ni cierra uno con cita: antes hay que cancelarla.",
+  tipo: "escritura",
+  roles: SOLO_ENTRENADOR,
+  entrada: z.strictObject({
+    abrir: z
+      .array(
+        z.strictObject({
+          fecha: Fecha.describe("Primer día del hueco"),
+          horas: z
+            .array(Hora)
+            .min(1)
+            .max(16)
+            .describe("Horas de inicio de Madrid: [«09:00», «10:00»]"),
+        }),
+      )
+      .max(14)
+      .optional(),
+    duracion_minutos: z.number().int().min(1).max(480).default(60).describe("De los que se abren"),
+    semanas: z
+      .number()
+      .int()
+      .min(1)
+      .max(52)
+      .default(1)
+      .describe("Cuántas semanas seguidas se repite cada hueco. 1: solo ese día"),
+    servicios: z
+      .array(z.enum(SERVICIOS))
+      .min(1)
+      .max(2)
+      .default(["entreno_personal"])
+      .describe("Para qué valen: entreno_personal gasta una sesión del bono; seguimiento, minutos"),
+    cerrar: z
+      .array(z.strictObject({ fecha: Fecha, hora: Hora }))
+      .max(40)
+      .optional()
+      .describe("Huecos libres que se cierran, por su día y su hora de inicio"),
+  }),
+  async hacer(contexto, { abrir = [], cerrar = [], duracion_minutos, semanas, servicios }) {
+    const nuevos = abrir.flatMap(({ fecha, horas }) =>
+      horas.map((hora) => ({ fecha, horaInicio: horaCompleta(hora) })),
+    )
+    if (nuevos.length + cerrar.length === 0)
+      throw new ErrorDeHerramienta("Di qué huecos se abren o se cierran.")
+    if (nuevos.length > 60)
+      throw new ErrorDeHerramienta("Son demasiados huecos de una vez: ábrelos en varias tandas.")
+    if (nuevos.some(({ fecha }) => fecha < contexto.hoy))
+      throw new ErrorDeHerramienta(`No se abren huecos en días pasados: hoy es ${contexto.hoy}.`)
+
+    const hecho: string[] = []
+    const sinHacer: string[] = []
+    // Uno a uno: la API abre cada hueco por separado y uno que falle no debe frenar a los demás.
+    const intentar = async (que: string, accion: () => Promise<unknown>): Promise<void> => {
+      try {
+        await accion()
+        hecho.push(que)
+      } catch (error) {
+        if (!(error instanceof ErrorDeHerramienta)) throw error
+        sinHacer.push(`${que}: ${error.message}`)
+      }
+    }
+    for (const { fecha, hora } of cerrar) {
+      const horaInicio = horaCompleta(hora)
+      await intentar(`cerrar ${cuando({ fecha, horaInicio })}`, async () => {
+        const { huecos } = await contexto.pedir<ListadoHuecos>(
+          "GET",
+          `/disponibilidad/huecos${consulta({ desde: fecha, hasta: fecha })}`,
+        )
+        const hueco = huecos.find((h) => h.horaInicio === horaInicio && h.estado !== "cerrado")
+        if (!hueco) throw new ErrorDeHerramienta("no hay ningún hueco abierto a esa hora")
+        await contexto.pedir("PATCH", `/disponibilidad/huecos/${hueco.id}/cerrar`, {})
+      })
+    }
+    for (const { fecha, horaInicio } of nuevos)
+      await intentar(
+        `abrir ${cuando({ fecha, horaInicio })}${semanas > 1 ? `, ${semanas} semanas seguidas` : ""}`,
+        () =>
+          contexto.pedir(
+            "POST",
+            "/disponibilidad/huecos",
+            validar(AbrirHuecosSchema, {
+              operacionId: randomUUID(),
+              fecha,
+              horaInicio,
+              duracionMinutos: duracion_minutos,
+              semanas,
+              servicios: [...new Set(servicios)].map((servicio) => SERVICIO[servicio]),
+            }),
+          ),
+      )
+    return sinVacios({ hecho: hecho.length ? hecho : "nada", sin_hacer: sinHacer })
+  },
+})
+
+const reservarCita = herramienta({
+  nombre: "reservar_cita",
+  titulo: "Reservar una cita a un cliente",
+  descripcion:
+    "Asigna a un cliente un hueco libre de la agenda. Le llega un aviso y se le descuenta del bono: una sesión si es entreno personal, o los minutos si es seguimiento. El hueco tiene que existir (ver_agenda_citas, cambiar_huecos) y el cliente tener saldo (ver_bono). Compruébalo antes con solo_comprobar y espera el visto bueno.",
+  tipo: "delicada",
+  roles: SOLO_ENTRENADOR,
+  entrada: z.strictObject({
+    cliente_id: IdCliente,
+    fecha: FechaDeCita,
+    hora: HoraDeCita,
+    servicio: z.enum(SERVICIOS).default("entreno_personal"),
+    solo_comprobar: SoloComprobar,
+  }),
+  async hacer(contexto, { cliente_id, fecha, hora, servicio, solo_comprobar }) {
+    if (fecha < contexto.hoy)
+      throw new ErrorDeHerramienta(`Ese día ya ha pasado: hoy es ${contexto.hoy}.`)
+    const cliente = await leerCliente(contexto, cliente_id)
+    const [{ huecos }, saldo] = await Promise.all([
+      contexto.pedir<ListadoHuecos>(
+        "GET",
+        `/disponibilidad/huecos${consulta({ desde: fecha, hasta: fecha })}`,
+      ),
+      contexto.pedir<SaldoBonos>("GET", `/bonos/clientes/${cliente_id}`),
+    ])
+    const abiertos = huecos.filter((h) => h.estado !== "cerrado")
+    const hueco = abiertos.find((h) => h.horaInicio === horaCompleta(hora))
+    const libres = abiertos.filter((h) => h.estado === "libre").map((h) => h.horaInicio)
+    if (!hueco || hueco.estado !== "libre")
+      throw new ErrorDeHerramienta(
+        `${hueco ? "Ese hueco ya tiene una cita" : `No hay ningún hueco abierto el ${fecha} a las ${hora}`}. ` +
+          (libres.length
+            ? `Ese día quedan libres: ${libres.join(", ")}.`
+            : "Ese día no queda ninguno libre; se abren con cambiar_huecos."),
+      )
+    const esEntreno = servicio === "entreno_personal"
+    const creditos = saldo.saldos[0]?.creditos ?? 0
+    const delMes = saldo.seguimiento.mes === fecha.slice(0, 7)
+    const impedimento = !hueco.servicios.includes(SERVICIO[servicio])
+      ? `Ese hueco solo vale para ${hueco.servicios.map(leerServicio).join(" o ")}.`
+      : cliente.estado === "desactivado"
+        ? "El cliente está dado de baja."
+        : esEntreno && creditos < 1
+          ? "No le quedan sesiones en el bono. Se añaden con cambiar_bono."
+          : !esEntreno && !saldo.seguimiento.activo
+            ? "No tiene activo el seguimiento mensual. Se activa con cambiar_bono."
+            : !esEntreno && delMes && saldo.seguimiento.minutosDisponibles < hueco.duracionMinutos
+              ? "No le quedan minutos de seguimiento este mes."
+              : undefined
+    const resumen = {
+      cliente: cliente.nombre,
+      cuando: cuando(hueco),
+      minutos: hueco.duracionMinutos,
+      servicio,
+      gasta: esEntreno ? sesiones(1) : `${hueco.duracionMinutos} min de seguimiento`,
+    }
+    if (solo_comprobar)
+      return sinVacios({ reservada: false, ...resumen, saldo_ahora: leerSaldo(saldo), impedimento })
+    if (impedimento) throw new ErrorDeHerramienta(`No se ha reservado. ${impedimento}`)
+    await contexto.pedir(
+      "POST",
+      "/reservas",
+      validar(AsignarReservaSchema, {
+        operacionId: randomUUID(),
+        huecoId: hueco.id,
+        clienteId: cliente_id,
+        servicio: SERVICIO[servicio],
+      }),
+    )
+    return {
+      reservada: true,
+      ...resumen,
+      saldo_ahora: leerSaldo(
+        await contexto.pedir<SaldoBonos>("GET", `/bonos/clientes/${cliente_id}`),
+      ),
+      aviso: "El cliente ha recibido el aviso en su app.",
+    }
+  },
+})
+
+const cancelarCita = herramienta({
+  nombre: "cancelar_cita",
+  titulo: "Cancelar una cita",
+  descripcion:
+    "Cancela una cita confirmada. Le llega un aviso al cliente y el hueco vuelve a quedar libre. Hay que decidir si se le devuelve la sesión: si la persona no lo ha dicho, pregúntalo, porque después no se puede cambiar. Compruébalo antes con solo_comprobar para ver de quién es la cita.",
+  tipo: "delicada",
+  roles: SOLO_ENTRENADOR,
+  entrada: z.strictObject({
+    fecha: FechaDeCita,
+    hora: HoraDeCita,
+    devolver_sesion: z
+      .boolean()
+      .describe("true: recupera la sesión o los minutos. false: los pierde"),
+    solo_comprobar: SoloComprobar,
+  }),
+  async hacer(contexto, { fecha, hora, devolver_sesion, solo_comprobar }) {
+    const cita = await buscarCita(contexto, fecha, hora)
+    const cliente = await leerCliente(contexto, cita.clienteId)
+    if (!solo_comprobar)
+      await contexto.pedir("PATCH", `/reservas/${cita.id}/cancelacion`, {
+        devolver: devolver_sesion,
+      })
+    return sinVacios({
+      cancelada: !solo_comprobar,
+      cliente: cliente.nombre,
+      cuando: cuando(cita),
+      reservada_el: momentoDe(cita.creadaEn),
+      bono: `${devolver_sesion ? "se le devuelve" : "pierde"} ${cita.servicio === "entrenoPersonal" ? sesiones(cita.cantidadConsumida) : `${cita.cantidadConsumida} min de seguimiento`}`,
+      conviene_revisar:
+        cita.asistio === true ? "Esta cita consta como hecha: el cliente vino." : null,
+    })
+  },
+})
+
+const marcarAsistencia = herramienta({
+  nombre: "marcar_asistencia",
+  titulo: "Marcar si el cliente vino a la cita",
+  descripcion:
+    "Apunta si el cliente vino o no a una cita de hoy o de días pasados. Se puede volver a cambiar. No toca el bono: la sesión ya se gastó al reservar; para devolverla hay que cancelar la cita.",
+  tipo: "escritura",
+  roles: SOLO_ENTRENADOR,
+  entrada: z.strictObject({
+    fecha: FechaDeCita,
+    hora: HoraDeCita,
+    asistio: z.boolean().describe("true: vino. false: no vino"),
+  }),
+  async hacer(contexto, { fecha, hora, asistio }) {
+    if (fecha > contexto.hoy)
+      throw new ErrorDeHerramienta(`Esa cita aún no ha llegado: hoy es ${contexto.hoy}.`)
+    const cita = await buscarCita(contexto, fecha, hora)
+    const cliente = await leerCliente(contexto, cita.clienteId)
+    await contexto.pedir("PATCH", `/reservas/${cita.id}/asistencia`, { asistio })
+    return {
+      guardado: true,
+      cliente: cliente.nombre,
+      cuando: cuando(cita),
+      asistencia: asistio ? "vino" : "no vino",
+    }
+  },
+})
+
+export const HERRAMIENTAS_DE_CITAS: Herramienta[] = [
+  verAgendaCitas,
+  cambiarHuecos,
+  reservarCita,
+  cancelarCita,
+  marcarAsistencia,
+]

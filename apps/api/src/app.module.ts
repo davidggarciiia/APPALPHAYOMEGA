@@ -6,6 +6,7 @@ import { DisponibilidadModule } from "./disponibilidad/disponibilidad.module.js"
 import { CatalogoEjerciciosModule } from "./catalogo-ejercicios/catalogo-ejercicios.module.js"
 import { EntrenamientoModule } from "./entrenamiento/entrenamiento.module.js"
 import { CorreoModule } from "./correo/correo.module.js"
+import { IaModule } from "./ia/ia.module.js"
 import { IdentityModule } from "./identity/identity.module.js"
 import { LeadsModule } from "./leads/leads.module.js"
 import { MediosModule } from "./medios/medios.module.js"
@@ -34,6 +35,7 @@ import { SeguimientoModule } from "./seguimiento/seguimiento.module.js"
     ReservasModule,
     DisponibilidadModule,
     LeadsModule,
+    IaModule,
   ],
 })
 export class AppModule {}

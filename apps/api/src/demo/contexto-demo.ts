@@ -1,5 +1,3 @@
-import { ZONA_AGENDA } from "@alpha-omega/shared"
-
 import { fechaSql, sumarDias } from "../agenda/fechas.js"
 import { inicioEnMadrid } from "../disponibilidad/horario.js"
 import type { PrismaService } from "../prisma/prisma.service.js"
@@ -35,11 +33,6 @@ export type ContextoDemo = {
   ids: Record<ClaveCliente, string>
   /** Ejercicios publicados del catálogo por nombre normalizado. */
   ejercicios: Map<string, string>
-}
-
-/** `AAAA-MM-DD` de hoy según el reloj de Madrid. */
-export function hoyEnMadrid(): string {
-  return new Intl.DateTimeFormat("en-CA", { timeZone: ZONA_AGENDA }).format(new Date())
 }
 
 /** El instante en que el reloj de Madrid marca esa hora de ese día. */
