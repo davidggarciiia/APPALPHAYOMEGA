@@ -91,9 +91,9 @@ export default function Recuperar(): React.JSX.Element {
         )}
       />
       {error !== "" && <AvisoDeError mensaje={error} />}
-      <BotonPrincipal flecha texto="ENVIARME EL ENLACE" onPress={enviar} ocupado={isSubmitting} />
+      <BotonPrincipal flecha texto="Enviarme el enlace" onPress={enviar} ocupado={isSubmitting} />
       <BotonEnlace
-        texto="VOLVER"
+        texto="Volver"
         deshabilitado={isSubmitting}
         onPress={() => (router.canGoBack() ? router.back() : router.replace("/login"))}
       />

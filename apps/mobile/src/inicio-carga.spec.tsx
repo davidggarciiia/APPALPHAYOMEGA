@@ -1,6 +1,6 @@
 import { fireEvent, render, screen } from "@testing-library/react-native"
 
-import Inicio from "../app/index"
+import Inicio from "../app/(secciones)/index"
 import { useSesion } from "./sesion"
 import { useEntrenamiento } from "./entrenamiento/use-entrenamiento"
 

@@ -94,9 +94,9 @@ export function SalidaCuenta({
   const entrar = () =>
     router.replace(correo ? { pathname: "/login", params: { email: correo } } : "/login")
   return exito ? (
-    <BotonPrincipal texto="ENTRAR" flecha onPress={entrar} />
+    <BotonPrincipal texto="Entrar" flecha onPress={entrar} />
   ) : (
-    <BotonEnlace texto="VOLVER A ENTRAR" deshabilitado={bloqueada} onPress={entrar} />
+    <BotonEnlace texto="Volver a entrar" deshabilitado={bloqueada} onPress={entrar} />
   )
 }
 

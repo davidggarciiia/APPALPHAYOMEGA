@@ -1,19 +1,19 @@
-import { useAbrirDetalle } from "../src/componentes/abrir-detalle"
+import { useAbrirDetalle } from "../../src/componentes/abrir-detalle"
 import { useState } from "react"
 import type { Bloque } from "@alpha-omega/shared"
 import { Platform, ActivityIndicator, Pressable, StyleSheet, Text, View } from "react-native"
-import { PantallaDeFormulario } from "../src/componentes/formulario"
-import { ClientesInicio } from "../src/nutricion/clientes-inicio"
-import { SemanaEntrenamiento } from "../src/entrenamiento/semana"
-import { useEntrenamiento } from "../src/entrenamiento/use-entrenamiento"
-import { fechaLegible, hoyAgenda } from "../src/entrenamiento/fechas"
-import { HoyInicio } from "../src/nutricion/hoy-inicio"
-import { useNutricion } from "../src/nutricion/api"
-import { useSeguimiento } from "../src/seguimiento/use-seguimiento"
-import { InicioEntrenador } from "../src/inicio-entrenador/inicio-entrenador"
-import { useAgendaPersonal } from "../src/reservas/cliente"
-import { useSesion } from "../src/sesion"
-import { crearEstilos, useTema } from "../src/tema"
+import { PantallaDeFormulario } from "../../src/componentes/formulario"
+import { ClientesInicio } from "../../src/nutricion/clientes-inicio"
+import { SemanaEntrenamiento } from "../../src/entrenamiento/semana"
+import { useEntrenamiento } from "../../src/entrenamiento/use-entrenamiento"
+import { fechaLegible, hoyAgenda } from "../../src/entrenamiento/fechas"
+import { HoyInicio } from "../../src/nutricion/hoy-inicio"
+import { useNutricion } from "../../src/nutricion/api"
+import { useSeguimiento } from "../../src/seguimiento/use-seguimiento"
+import { InicioEntrenador } from "../../src/inicio-entrenador/inicio-entrenador"
+import { useAgendaPersonal } from "../../src/reservas/cliente"
+import { useSesion } from "../../src/sesion"
+import { crearEstilos, useTema } from "../../src/tema"
 
 export default function Inicio(): React.JSX.Element {
   const { tema } = useTema()
@@ -40,7 +40,7 @@ export default function Inicio(): React.JSX.Element {
     )
   const { usuario } = estado
   return (
-    <PantallaDeFormulario sinTarjeta>
+    <PantallaDeFormulario sinTarjeta refrescable>
       {usuario.rol === "cliente" ? (
         <View style={s.cliente}>
           <View style={s.saludo}>
@@ -55,6 +55,8 @@ export default function Inicio(): React.JSX.Element {
             clienteId={usuario.id}
             api={api}
             copiaLocal
+            precargar
+            recuperar
             resumenHoy
             recibirBloque={setBloque}
             deportes={bloque?.deportes}

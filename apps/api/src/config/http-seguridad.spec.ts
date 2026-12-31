@@ -1,4 +1,4 @@
-import { Controller, Get, Module } from "@nestjs/common"
+import { Controller, Get, Header, Module, StreamableFile } from "@nestjs/common"
 import { NestFactory } from "@nestjs/core"
 import type { NestExpressApplication } from "@nestjs/platform-express"
 import request from "supertest"
@@ -9,6 +9,15 @@ class ControladorDePrueba {
   @Get()
   leer(): { estado: string } {
     return { estado: "ok" }
+  }
+  @Get("agenda")
+  agenda(): { sesiones: { nombre: string }[] } {
+    return { sesiones: Array.from({ length: 200 }, () => ({ nombre: "Sesión de fuerza" })) }
+  }
+  @Get("foto")
+  @Header("Content-Type", "image/jpeg")
+  foto(): StreamableFile {
+    return new StreamableFile(Buffer.alloc(4096, 7))
   }
 }
 @Module({ controllers: [ControladorDePrueba] })
@@ -53,5 +62,28 @@ describe("cabeceras HTTP sin base de datos ni proveedores", () => {
   it("emite HSTS tras HTTPS indicado por un proxy confiable", async () => {
     const respuesta = await request(app.getHttpServer()).get("/").set("X-Forwarded-Proto", "https")
     expect(respuesta.headers["strict-transport-security"]).toBe("max-age=31536000")
+  })
+
+  it("comprime las respuestas largas sin perder cabeceras ni contenido", async () => {
+    const respuesta = await request(app.getHttpServer())
+      .get("/agenda")
+      .set("Accept-Encoding", "gzip")
+    expect(respuesta.headers["content-encoding"]).toBe("gzip")
+    expect(respuesta.headers.vary).toContain("Accept-Encoding")
+    expect(respuesta.headers["cache-control"]).toBe("no-store")
+    expect((respuesta.body as { sesiones: unknown[] }).sesiones).toHaveLength(200)
+  })
+
+  it("no comprime lo breve, las fotos ni a quien no lo admite", async () => {
+    const servidor = app.getHttpServer()
+    const respuestas = [
+      await request(servidor).get("/").set("Accept-Encoding", "gzip"),
+      await request(servidor).get("/foto").set("Accept-Encoding", "gzip"),
+      await request(servidor).get("/agenda").set("Accept-Encoding", "identity"),
+    ]
+    for (const respuesta of respuestas) {
+      expect(respuesta.status).toBe(200)
+      expect(respuesta.headers["content-encoding"]).toBeUndefined()
+    }
   })
 })

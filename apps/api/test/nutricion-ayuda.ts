@@ -46,6 +46,7 @@ export async function entornoNutricion(nombre: string): Promise<{
       prisma.consentimientoSalud.deleteMany({ where: { usuarioId: { in: ids } } }),
       prisma.comidaRegistrada.deleteMany({ where: { clienteId: { in: ids } } }),
       prisma.dieta.deleteMany({ where: { clienteId: { in: ids } } }),
+      prisma.lecturaAvisoSeguimiento.deleteMany({ where: { usuarioId: { in: ids } } }),
       prisma.usuario.deleteMany({ where: { id: { in: ids } } }),
     ])
   }

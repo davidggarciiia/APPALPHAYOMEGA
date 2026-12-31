@@ -1,7 +1,8 @@
+import { randomUUID } from "node:crypto"
 import { Controller, Get, Param, UseGuards, type INestApplication } from "@nestjs/common"
 import { Test } from "@nestjs/testing"
 import type { Rol } from "@alpha-omega/shared"
-import { ROLES } from "@alpha-omega/shared"
+import { ListadoAsignadosSchema, ROLES } from "@alpha-omega/shared"
 import request from "supertest"
 
 import { AppModule } from "../src/app.module.js"
@@ -247,6 +248,45 @@ describe("Asignacion de clientes al nutricionista", () => {
 
       expect(mios.body.usuarios).toHaveLength(0)
     })
+  })
+
+  it("la lista dice en qué estado está la dieta de cada cliente, sin su contenido", async () => {
+    await asignar("elena", "ana").expect(204)
+    const lista = async () =>
+      ListadoAsignadosSchema.parse(
+        (
+          await request(app.getHttpServer())
+            .get("/mis-clientes")
+            .set("Authorization", como("elena"))
+            .expect(200)
+        ).body,
+      ).usuarios.find((u) => u.id === id("ana"))
+    expect((await lista())?.dieta).toEqual({ publicadaEn: null, borrador: false })
+    const base = {
+      clienteId: id("ana"),
+      documento: { nombre: "Sintética" },
+      creadaPorId: id("elena"),
+    }
+    try {
+      await prisma.dieta.create({ data: { ...base, estado: "borrador" } })
+      expect((await lista())?.dieta).toEqual({ publicadaEn: null, borrador: true })
+      const publicadaEn = new Date("2026-12-01T10:00:00.000Z")
+      await prisma.dieta.create({
+        data: {
+          ...base,
+          estado: "publicada",
+          publicadaEn,
+          publicadaPorId: id("elena"),
+          operacionPublicacion: randomUUID(),
+          hashPublicacion: "0".repeat(64),
+        },
+      })
+      const ana = await lista()
+      expect(ana?.dieta).toEqual({ publicadaEn: publicadaEn.toISOString(), borrador: true })
+      expect(ana).not.toHaveProperty("dietas")
+    } finally {
+      await prisma.dieta.deleteMany({ where: { clienteId: id("ana") } })
+    }
   })
 
   describe("a quien se puede asignar", () => {

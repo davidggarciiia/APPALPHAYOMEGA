@@ -293,6 +293,8 @@ export const AsignarPlanSchema = z
     semanas: z.number().int().min(1).max(52),
     patron: PatronRutinaSchema,
     bloque: BloqueSchema.optional(),
+    /** Elección expresa del entrenador: retira lo que siga sin empezar de los planes que coinciden. */
+    sustituir: z.literal(true).optional(),
   })
   .refine(fasesDentro, "Las fases deben caber en las semanas del plan")
   .refine(
@@ -320,6 +322,32 @@ export const PlanVigenteSchema = z.strictObject({
 export type PlanVigente = z.infer<typeof PlanVigenteSchema>
 export const PlanVigenteRespuestaSchema = z.strictObject({ plan: PlanVigenteSchema.nullable() })
 export type PlanVigenteRespuesta = z.infer<typeof PlanVigenteRespuestaSchema>
+
+/** El plan con su semana tipo, para partir de él al preparar el siguiente. */
+export const PlanConPatronSchema = PlanVigenteSchema.extend({
+  clienteId: z.uuid(),
+  patron: PatronRutinaSchema,
+})
+export type PlanConPatron = z.infer<typeof PlanConPatronSchema>
+
+export const ConsultarCoincidenciasSchema = z.strictObject({
+  semana: SemanaSchema,
+  semanas: z.coerce.number().int().min(1).max(52),
+})
+export type ConsultarCoincidencias = z.infer<typeof ConsultarCoincidenciasSchema>
+/** Planes con sesiones sin empezar en las semanas consultadas. Cada recuento llega hasta el
+ * final de ese plan: es lo que se retira si el entrenador elige sustituirlo. */
+export const CoincidenciasDePlanSchema = z.strictObject({
+  planes: z.array(
+    z.strictObject({
+      id: z.uuid(),
+      nombre: NombreSchema,
+      sesiones: z.number().int().positive(),
+      hasta: FechaAgendaSchema,
+    }),
+  ),
+})
+export type CoincidenciasDePlan = z.infer<typeof CoincidenciasDePlanSchema>
 
 export const CambiarBloqueSchema = z.strictObject({
   version: z.number().int().positive(),
@@ -890,6 +918,8 @@ export const TiposNovedadEntrenamientoSchema = z.enum([
   "molestia",
   "molestia_atendida",
   "fecha_cambiada",
+  "plan_publicado",
+  "sesion_ajustada",
 ])
 export type TipoNovedadEntrenamiento = z.infer<typeof TiposNovedadEntrenamientoSchema>
 

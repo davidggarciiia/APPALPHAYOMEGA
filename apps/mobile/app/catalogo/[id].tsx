@@ -18,7 +18,7 @@ export default function EditarEjercicio(): React.JSX.Element {
   )
     return <Redirect href="/" />
   const volver = (): void => {
-    router.replace("/catalogo")
+    router.dismissTo("/catalogo")
   }
   return (
     <FormularioDeEjercicio

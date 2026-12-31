@@ -12,6 +12,7 @@ import {
   Image,
   KeyboardAvoidingView,
   Platform,
+  RefreshControl,
   ScrollView,
   StyleSheet,
   Text,
@@ -26,6 +27,9 @@ import { SafeAreaView } from "react-native-safe-area-context"
 import { alto, radio, crearEstilos, useTema } from "../tema"
 import { cierreAlDesplazar } from "./cierre-teclado"
 import { Aviso } from "./aviso"
+import { useMovimientoReducido } from "./movimiento"
+import { RefrescoDePantalla, useListaDeRefresco } from "./refresco-pantalla"
+import { useSubirPestana } from "./subir-pestana"
 
 // Los botones viven en su archivo; se reexportan para no tocar los imports de las pantallas.
 export { BotonDestructivo, BotonEnlace, BotonPrincipal, BotonSecundario, vibrar } from "./botones"
@@ -46,9 +50,15 @@ export function PantallaDeFormulario({
   children,
   acceso = false,
   sinTarjeta = false,
+  refrescable = false,
   pie,
 }: {
   children: ReactNode
+  /**
+   * Tirar hacia abajo repite lo que apunten sus tarjetas con `useRefrescoDePantalla`. Se fija
+   * al montar: en Android el control envuelve la lista y cambiarlo después la remontaría.
+   */
+  refrescable?: boolean
   pie?: ReactNode
   acceso?: boolean
   sinTarjeta?: boolean
@@ -56,6 +66,9 @@ export function PantallaDeFormulario({
   const { tema } = useTema()
   const estilos = useEstilos()
   const scroll = useRef<ScrollViewInstance>(null)
+  const { apuntar, refrescando, refrescar } = useListaDeRefresco()
+  const reducido = useMovimientoReducido()
+  useSubirPestana(() => scroll.current?.scrollTo({ y: 0, animated: !reducido }))
   return (
     <SafeAreaView
       edges={acceso ? undefined : ["left", "right"]}
@@ -70,6 +83,17 @@ export function PantallaDeFormulario({
           contentContainerStyle={[estilos.contenido, acceso && estilos.contenidoAcceso]}
           keyboardShouldPersistTaps="handled"
           keyboardDismissMode={cierreAlDesplazar}
+          refreshControl={
+            refrescable ? (
+              <RefreshControl
+                refreshing={refrescando}
+                onRefresh={() => void refrescar()}
+                tintColor={tema.acento}
+                colors={[tema.acento]}
+                progressBackgroundColor={tema.superficie}
+              />
+            ) : undefined
+          }
         >
           {acceso && (
             <View style={estilos.identidad}>
@@ -88,7 +112,9 @@ export function PantallaDeFormulario({
             <SubirFormulario.Provider
               value={() => scroll.current?.scrollTo({ y: 0, animated: false })}
             >
-              {children}
+              <RefrescoDePantalla.Provider value={refrescable ? apuntar : null}>
+                {children}
+              </RefrescoDePantalla.Provider>
             </SubirFormulario.Provider>
           </View>
         </ScrollView>

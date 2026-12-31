@@ -386,6 +386,8 @@ export function ValoracionesProfesional({
         }),
       )
     }, "No se pudo guardar la plantilla.")
+  // La valoración guiada es el camino recomendado: si está, es el único botón principal.
+  const Basicas = nueva ? BotonSecundario : BotonPrincipal
 
   return (
     <View style={s.grupo}>
@@ -422,9 +424,11 @@ export function ValoracionesProfesional({
             <BotonPrincipal texto="Valoración inicial · 5 pasos" onPress={() => setGuia(true)} />
           )}
           <Text style={s.tenue}>
-            Para empezar, añade a la plantilla de este cliente lo que vas a medir.
+            {nueva
+              ? "O elige tú qué medir y guárdalo en la plantilla de este cliente."
+              : "Para empezar, añade a la plantilla de este cliente lo que vas a medir."}
           </Text>
-          <BotonPrincipal
+          <Basicas
             texto="Añadir peso y altura a la plantilla"
             ocupado={ocupado}
             onPress={() => void anadirBasicas()}

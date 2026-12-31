@@ -1,9 +1,12 @@
 import {
   SesionEnRutinaSchema,
+  type Bloque,
   type GrupoMuscular,
+  type PlanVigente,
   type SeccionDeSesion,
   type SesionEnRutina,
 } from "@alpha-omega/shared"
+import { semanaDelBloque } from "../../entrenamiento/plan/modelo"
 import type { SerieConDistancia, SesionConDistancia, TipoMedicion } from "../editor-modelo"
 
 /**
@@ -161,6 +164,32 @@ export function duplicarDia(
     partes: { ...dia.partes },
     circuito: { ...dia.circuito },
     ejercicios: dia.ejercicios.map((e) => duplicarEjercicio(e, nuevoId)),
+  }
+}
+
+/**
+ * Lo que queda del plan desde ese lunes, con sus fases recolocadas. Si ya ha terminado,
+ * se repite entero: es la base del bloque siguiente.
+ */
+export function continuarPlan(
+  plan: Pick<PlanVigente, "semanaInicial" | "semanas" | "bloque">,
+  lunes: string,
+): { semanas: number; bloque: Bloque | null; transcurridas: number } {
+  const hechas = semanaDelBloque(plan, lunes) - 1
+  const transcurridas = hechas > 0 && hechas < plan.semanas ? hechas : 0
+  return {
+    transcurridas,
+    semanas: plan.semanas - transcurridas,
+    bloque: plan.bloque && {
+      ...plan.bloque,
+      fases: plan.bloque.fases
+        .filter((fase) => fase.hasta > transcurridas)
+        .map((fase) => ({
+          ...fase,
+          desde: Math.max(1, fase.desde - transcurridas),
+          hasta: fase.hasta - transcurridas,
+        })),
+    },
   }
 }
 

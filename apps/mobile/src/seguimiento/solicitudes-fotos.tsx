@@ -9,12 +9,7 @@ import type {
   VistaFoto,
 } from "@alpha-omega/shared"
 
-import {
-  AvisoDeError,
-  BotonPrincipal,
-  BotonSecundario,
-  BotonEnlace,
-} from "../componentes/formulario"
+import { AvisoDeError, BotonSecundario, BotonEnlace } from "../componentes/formulario"
 import guiaFotos from "../../assets/guia-fotos.webp"
 import { useSalidaProtegida } from "../componentes/salida-protegida"
 import { fechaLegible, hoyAgenda } from "../entrenamiento/fechas"
@@ -612,7 +607,7 @@ export function SolicitudesFotos({
           />
         ) : (
           !resumen && (
-            <BotonPrincipal
+            <BotonSecundario
               sinMargen
               texto="Pedir fotos al cliente"
               onPress={() => setPidiendo(true)}

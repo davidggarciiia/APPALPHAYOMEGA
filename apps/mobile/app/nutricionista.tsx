@@ -1,15 +1,17 @@
 import { useFocusEffect, useRouter } from "expo-router"
 import { useCallback, useRef, useState } from "react"
-import { ActivityIndicator, FlatList, StyleSheet, Switch, Text, View } from "react-native"
+import { FlatList, StyleSheet, Switch, Text, View } from "react-native"
 import { SafeAreaView } from "react-native-safe-area-context"
 import type { ResumenUsuario } from "@alpha-omega/shared"
 
-import { BotonEnlace, BotonSecundario } from "../src/componentes/formulario"
+import { Esqueleto, GrupoEsqueletos } from "../src/componentes/esqueleto"
+import { EstadoVacio } from "../src/componentes/estado-vacio"
+import { AvisoDeError, BotonSecundario } from "../src/componentes/formulario"
 import { InsigniaDeEstado } from "../src/componentes/insignia-estado"
 import { asignarCliente, leerAsignaciones, listarUsuarios, retirarCliente } from "../src/lib/api"
 import { faltaDe, type Falta } from "../src/lib/errores"
 import { useSesion } from "../src/sesion"
-import { crearEstilos, useTema } from "../src/tema"
+import { crearEstilos, radio, useTema } from "../src/tema"
 
 const LIMITE = 100
 
@@ -32,12 +34,6 @@ export default function Nutricionista(): React.JSX.Element {
   const estilos = useEstilos()
   const { estado: sesion, pedir } = useSesion()
   const router = useRouter()
-
-  // Si se llegó por un enlace no hay historial al que volver: se va al inicio.
-  const volver = (): void => {
-    if (router.canGoBack()) router.back()
-    else router.replace("/")
-  }
 
   const [fase, setFase] = useState<Fase>("cargando")
   const [nutri, setNutri] = useState<ResumenUsuario | null>(null)
@@ -149,74 +145,59 @@ export default function Nutricionista(): React.JSX.Element {
 
   if (fase === "cargando") {
     return (
-      <View style={estilos.centrado}>
-        <ActivityIndicator
-          color={tema.acento}
-          size="large"
-          accessibilityLabel="Cargando el reparto"
-        />
+      <View
+        style={estilos.lista}
+        accessible
+        accessibilityRole="progressbar"
+        accessibilityLabel="Cargando el reparto"
+        accessibilityState={{ busy: true }}
+      >
+        <GrupoEsqueletos>
+          <Esqueleto alto={112} radio={radio.tarjeta} />
+          {[0, 1, 2, 3].map((n) => (
+            <Esqueleto key={n} alto={60} radio={radio.tarjeta} />
+          ))}
+        </GrupoEsqueletos>
       </View>
     )
   }
 
   if (fase === "error") {
     return (
-      <View style={estilos.centrado}>
-        <Text style={estilos.aviso} accessibilityRole="alert">
-          {falta.texto}
-        </Text>
+      <View style={estilos.lista}>
+        <AvisoDeError mensaje={falta.texto} />
         {falta.reintentable && (
           <BotonSecundario
-            texto="REINTENTAR"
+            texto="Reintentar"
             onPress={() => {
               setFase("cargando")
               setIntento((n) => n + 1)
             }}
           />
         )}
-        <BotonSecundario
-          texto="VOLVER"
-          onPress={() => {
-            volver()
-          }}
-        />
       </View>
     )
   }
 
   if (fase === "sin-nutricionista") {
     return (
-      <View style={estilos.centrado}>
-        <Text style={estilos.aviso}>Todavía no tienes ningún nutricionista.</Text>
-        <Text style={estilos.detalle}>
-          Créale su perfil y después decide a qué clientes ve. Sin que lo decidas tú, no verá nada
-          de nadie.
-        </Text>
-        <BotonSecundario
-          texto="CREAR SU PERFIL"
-          onPress={() => {
-            router.push({ pathname: "/cliente/nuevo", params: { rol: "nutricionista" } })
-          }}
-        />
-        <BotonSecundario
-          texto="VOLVER"
-          onPress={() => {
-            volver()
-          }}
-        />
-      </View>
+      <EstadoVacio
+        icono="nutricion"
+        titulo="Aún sin nutricionista"
+        texto="Crea su perfil y decide después a qué clientes ve. Hasta que tú lo decidas no verá nada de nadie."
+        accion={{
+          texto: "Crear su perfil",
+          pulsar: () =>
+            router.push({ pathname: "/cliente/nuevo", params: { rol: "nutricionista" } }),
+        }}
+      />
     )
   }
 
   const nombreNutri = [nutri?.nombre, nutri?.apellidos].filter(Boolean).join(" ")
 
   return (
-    <SafeAreaView style={estilos.pantalla}>
-      <View style={estilos.cabecera}>
-        <Text style={estilos.titulo}>NUTRICIONISTA</Text>
-        <BotonEnlace texto="VOLVER" onPress={volver} />
-      </View>
-
+    <SafeAreaView edges={["bottom", "left", "right"]} style={estilos.pantalla}>
       <View style={estilos.ficha}>
         <Text style={estilos.nombreNutri}>{nombreNutri}</Text>
         <Text style={estilos.correo}>{nutri?.email}</Text>
@@ -225,11 +206,7 @@ export default function Nutricionista(): React.JSX.Element {
         </Text>
       </View>
 
-      {falta.texto !== "" && (
-        <Text style={estilos.error} accessibilityRole="alert">
-          {falta.texto}
-        </Text>
-      )}
+      {falta.texto !== "" && <AvisoDeError mensaje={falta.texto} />}
 
       <FlatList
         data={clientes}
@@ -282,62 +259,30 @@ function conCambio(previos: Set<string>, id: string, dentro: boolean): Set<strin
   return siguiente
 }
 
-const useEstilos = crearEstilos(({ tema }) =>
+const useEstilos = crearEstilos(({ tema, tipo }) =>
   StyleSheet.create({
-    pantalla: { flex: 1, backgroundColor: tema.fondo },
-    centrado: {
-      flex: 1,
-      alignItems: "center",
-      justifyContent: "center",
-      backgroundColor: tema.fondo,
-      padding: 24,
-    },
-    cabecera: {
-      flexDirection: "row",
-      alignItems: "center",
-      justifyContent: "space-between",
-      paddingHorizontal: 20,
-      paddingTop: 12,
-      paddingBottom: 8,
-    },
-    titulo: { fontFamily: tema.fuenteBoton, color: tema.acento, fontSize: 16, letterSpacing: 3 },
+    pantalla: { flex: 1 },
     ficha: {
       marginHorizontal: 20,
       marginTop: 4,
       padding: 16,
       backgroundColor: tema.superficie,
-      borderColor: tema.borde,
-      borderWidth: 1,
-      borderRadius: 10,
+      borderRadius: radio.tarjeta,
       gap: 4,
     },
-    nombreNutri: { fontFamily: tema.fuenteSemi, color: tema.texto, fontSize: 18 },
-    correo: { fontFamily: tema.fuenteTexto, color: tema.textoTenue, fontSize: 12 },
-    detalle: {
-      fontFamily: tema.fuenteTexto,
-      color: tema.textoTenue,
-      fontSize: 12,
-      marginTop: 8,
-      lineHeight: 17,
-    },
-    aviso: { fontFamily: tema.fuenteTexto, color: tema.texto, fontSize: 15, textAlign: "center" },
-    error: {
-      fontFamily: tema.fuenteTexto,
-      color: tema.error,
-      fontSize: 13,
-      textAlign: "center",
-      marginTop: 12,
-    },
+    nombreNutri: { ...tipo.titulo, color: tema.texto },
+    correo: { ...tipo.secundario, color: tema.textoTenue },
+    detalle: { ...tipo.secundario, color: tema.textoTenue, marginTop: 8 },
     lista: { padding: 20, gap: 10 },
     fila: {
       flexDirection: "row",
       alignItems: "center",
       justifyContent: "space-between",
       backgroundColor: tema.superficie,
-      borderColor: tema.borde,
-      borderWidth: 1,
-      borderRadius: 10,
-      padding: 14,
+      borderRadius: radio.tarjeta,
+      paddingVertical: 8,
+      paddingHorizontal: 16,
+      minHeight: 60,
       gap: 12,
     },
     datos: { flex: 1, flexDirection: "row", alignItems: "center", gap: 10 },

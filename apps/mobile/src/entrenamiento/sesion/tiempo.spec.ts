@@ -2,6 +2,9 @@ import { desdePrescripcion } from "../registro-modelo"
 import { PrescripcionSchema } from "@alpha-omega/shared"
 import {
   ajustarDescanso,
+  elegirDescanso,
+  empezarDescanso,
+  SIN_DESCANSO,
   segundosRestantes,
   iniciarTramo,
   pausarTramo,
@@ -89,6 +92,7 @@ describe("reloj de descanso por hora absoluta", () => {
     descansoHasta: new Date(ahora + 90_000).toISOString(),
     descansoTotal: 90,
     descansoSerieId: "origen",
+    descansoDesde: null,
   }
 
   it("se agota al llegar a la hora, sin perder el último medio segundo", () => {
@@ -108,9 +112,23 @@ describe("reloj de descanso por hora absoluta", () => {
   })
 
   it("restar más de lo que queda o intentar extender uno caducado lo retira", () => {
-    const sin = { descansoHasta: null, descansoTotal: null, descansoSerieId: null }
+    const sin = SIN_DESCANSO
     expect(ajustarDescanso(descanso, -15, ahora + 84_900)).toEqual(sin)
     expect(ajustarDescanso(descanso, 15, ahora + 91_800)).toEqual(sin)
     expect(ajustarDescanso(sin, 15, ahora)).toEqual(sin)
+  })
+
+  it("sin pauta cuenta desde que acabó la serie, y elegir una duración descuenta lo descansado", () => {
+    const libre = empezarDescanso(null, "origen", ahora)
+    expect(libre).toEqual({
+      descansoHasta: null,
+      descansoTotal: null,
+      descansoSerieId: "origen",
+      descansoDesde: new Date(ahora).toISOString(),
+    })
+    const elegido = elegirDescanso(libre, 90)
+    expect(elegido).toEqual(descanso)
+    expect(segundosRestantes(elegido.descansoHasta!, ahora + 30_000)).toBe(60)
+    expect(elegirDescanso(SIN_DESCANSO, 90)).toEqual(SIN_DESCANSO)
   })
 })

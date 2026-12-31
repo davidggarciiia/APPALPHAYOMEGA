@@ -1,8 +1,8 @@
 import { Redirect, useFocusEffect, useRouter } from "expo-router"
 import { useCallback, useRef, useState } from "react"
-import { Catalogo } from "../../src/catalogo-ejercicios/catalogo"
-import { useCatalogo } from "../../src/catalogo-ejercicios/use-catalogo"
-import { useSesion } from "../../src/sesion"
+import { Catalogo } from "../../../src/catalogo-ejercicios/catalogo"
+import { useCatalogo } from "../../../src/catalogo-ejercicios/use-catalogo"
+import { useSesion } from "../../../src/sesion"
 
 export default function RutaCatalogo(): React.JSX.Element {
   const api = useCatalogo()

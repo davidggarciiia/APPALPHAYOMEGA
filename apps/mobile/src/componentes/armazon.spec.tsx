@@ -1,7 +1,7 @@
 import { useAccionHoy } from "./accion-hoy"
 import { useState } from "react"
-import { fireEvent, render, screen } from "@testing-library/react-native"
-import { TextInput } from "react-native"
+import { act, fireEvent, render, screen } from "@testing-library/react-native"
+import { BackHandler, Platform, TextInput } from "react-native"
 import { useCanGoBack, usePathname } from "expo-router"
 
 import { useSesion } from "../sesion"
@@ -10,6 +10,7 @@ import { Armazon } from "./armazon"
 const mockRouter = {
   push: jest.fn(),
   replace: jest.fn(),
+  dismissTo: jest.fn(),
   back: jest.fn(),
   canGoBack: jest.fn(() => true),
 }
@@ -45,6 +46,31 @@ function AccionPrueba() {
   useAccionHoy("sesion-3", "Continuar Torso")
   return null
 }
+function SinSesion() {
+  useAccionHoy(undefined, "")
+  return null
+}
+it("el botón central abre la sesión de hoy desde cualquier pestaña hasta que deja de haberla", async () => {
+  jest.mocked(useSesion).mockReturnValue({
+    estado: { fase: "dentro", usuario: { id: "cliente", rol: "cliente", nombre: "Alex" } },
+  } as ReturnType<typeof useSesion>)
+  const en = (ruta: string, contenido: React.JSX.Element) => {
+    jest.mocked(usePathname).mockReturnValue(ruta)
+    return <Armazon>{contenido}</Armazon>
+  }
+  const vista = await render(en("/", <AccionPrueba />))
+  await vista.rerender(en("/progreso", <Borrador />))
+  await fireEvent.press(screen.getByRole("button", { name: "Continuar Torso" }))
+  expect(mockRouter.push).toHaveBeenCalledWith({
+    pathname: "/entrenamiento/[id]",
+    params: { id: "sesion-3" },
+  })
+  await vista.rerender(en("/", <SinSesion />))
+  await vista.rerender(en("/progreso", <Borrador />))
+  expect(screen.queryByRole("button", { name: "Continuar Torso" })).toBeNull()
+  await fireEvent.press(screen.getByRole("button", { name: "Ir al entrenamiento de hoy" }))
+  expect(mockRouter.replace).toHaveBeenCalledWith("/")
+})
 it("el rayo lleva a la sesión prioritaria y ofrece citas cuando no hay sesión", async () => {
   jest.mocked(usePathname).mockReturnValue("/")
   jest.mocked(useSesion).mockReturnValue({
@@ -153,19 +179,73 @@ it("reserva la cabecera de Notificaciones para volver y su título en móvil", a
 
 it("actualiza Volver con el historial sin consultar navegación imperativa durante el render", async () => {
   jest.mocked(usePathname).mockReturnValue("/notificaciones")
-  jest.mocked(useCanGoBack).mockReturnValue(false)
-  await render(<Pantalla />)
-  expect(screen.queryByRole("button", { name: "Volver" })).toBeNull()
-
   jest.mocked(useCanGoBack).mockReturnValue(true)
+  await render(<Pantalla />)
+  await fireEvent.press(screen.getByRole("button", { name: "Volver" }))
+  expect(mockRouter.back).toHaveBeenCalledTimes(1)
+  expect(mockRouter.replace).not.toHaveBeenCalled()
+
+  jest.mocked(useCanGoBack).mockReturnValue(false)
   await screen.rerender(<Pantalla />)
   await fireEvent.press(screen.getByRole("button", { name: "Volver" }))
   expect(mockRouter.back).toHaveBeenCalledTimes(1)
-
-  jest.mocked(useCanGoBack).mockReturnValue(false)
-  await screen.rerender(<Pantalla />)
-  expect(screen.queryByRole("button", { name: "Volver" })).toBeNull()
+  expect(mockRouter.dismissTo).toHaveBeenCalledWith("/")
   expect(mockRouter.canGoBack).not.toHaveBeenCalled()
+})
+
+it.each([
+  ["/rutinas/nueva", "/rutinas"],
+  ["/catalogo/press", "/catalogo"],
+  ["/cliente/nuevo", "/cartera"],
+  ["/nutricionista", "/"],
+])("sin historial, la flecha de %s sube a %s", async (ruta, destino) => {
+  jest.mocked(usePathname).mockReturnValue(ruta)
+  jest.mocked(useCanGoBack).mockReturnValue(false)
+  await render(<Pantalla />)
+  await fireEvent.press(screen.getByRole("button", { name: "Volver" }))
+  expect(mockRouter.dismissTo).toHaveBeenCalledWith(destino)
+})
+
+describe("botón atrás de Android en las pestañas", () => {
+  const plataforma = Platform.OS
+  let pulsar: Parameters<typeof BackHandler.addEventListener>[1] | null = null
+  const retirar = jest.fn(() => {
+    pulsar = null
+  })
+  beforeEach(() => {
+    pulsar = null
+    Platform.OS = "android"
+    jest.spyOn(BackHandler, "addEventListener").mockImplementation((_evento, accion) => {
+      pulsar = accion
+      return { remove: retirar }
+    })
+  })
+  afterEach(() => {
+    Platform.OS = plataforma
+    jest.restoreAllMocks()
+  })
+
+  it("vuelve a Inicio desde otra pestaña y desde Inicio deja salir", async () => {
+    jest.mocked(usePathname).mockReturnValue("/cartera")
+    jest.mocked(useCanGoBack).mockReturnValue(false)
+    await render(<Pantalla />)
+    await act(() => {
+      expect(pulsar?.({} as never)).toBe(true)
+    })
+    expect(mockRouter.replace).toHaveBeenCalledWith("/")
+
+    jest.mocked(usePathname).mockReturnValue("/")
+    await screen.rerender(<Pantalla />)
+    expect(retirar).toHaveBeenCalled()
+    expect(pulsar).toBeNull()
+  })
+
+  it("no se adelanta al historial cuando la pestaña se abrió desde otra pantalla", async () => {
+    jest.mocked(usePathname).mockReturnValue("/progreso")
+    jest.mocked(useCanGoBack).mockReturnValue(true)
+    await render(<Pantalla />)
+    expect(pulsar).toBeNull()
+  })
 })
 
 it.each([
@@ -241,8 +321,9 @@ it.each([
     expect(screen.queryByRole("header", { name: titulo })).toBeNull()
     expect(screen.getByRole("tab", { name: "Clientes" })).toBeSelected()
     expect(screen.getByRole("button", { name: "Mi cuenta" })).toBeOnTheScreen()
+    // Desde una ficha se vuelve a la cartera que sigue debajo, sin montar otra.
     await fireEvent.press(screen.getByRole("tab", { name: "Clientes" }))
-    expect(mockRouter.replace).toHaveBeenCalledWith("/cartera")
+    expect(mockRouter.dismissTo).toHaveBeenCalledWith("/cartera")
   },
 )
 
@@ -283,12 +364,22 @@ it.each(["/entrenador/fotos", "/entrenador/cliente/abc/fotos"])(
     expect(fotos).toBeSelected()
     expect(screen.queryByRole("button", { name: "Volver" })).toBeNull()
     expect(screen.queryByRole("header", { name: "Fotos de progreso" })).toBeNull()
-    mockRouter.replace.mockClear()
+    mockRouter.dismissTo.mockClear()
     await fireEvent.press(fotos)
-    if (ruta === "/entrenador/fotos") expect(mockRouter.replace).not.toHaveBeenCalled()
-    else expect(mockRouter.replace).toHaveBeenCalledWith("/entrenador/fotos")
+    if (ruta === "/entrenador/fotos") expect(mockRouter.dismissTo).not.toHaveBeenCalled()
+    else expect(mockRouter.dismissTo).toHaveBeenCalledWith("/entrenador/fotos")
   },
 )
+
+it("Fotos se apila sobre las pestañas para no desmontarlas", async () => {
+  mockAncho = 1440
+  mockRouter.replace.mockClear()
+  jest.mocked(usePathname).mockReturnValue("/cartera")
+  await render(<Pantalla />)
+  await fireEvent.press(screen.getByRole("tab", { name: "Fotos" }))
+  expect(mockRouter.push).toHaveBeenCalledWith("/entrenador/fotos")
+  expect(mockRouter.replace).not.toHaveBeenCalled()
+})
 
 it.each([390, 1200])(
   "conserva la búsqueda del catálogo si se pulsa dos veces la pestaña en %i",

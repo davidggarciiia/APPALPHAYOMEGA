@@ -15,7 +15,9 @@ import { SafeAreaView } from "react-native-safe-area-context"
 import hierro from "../../assets/color/hierro.jpg"
 import { Buscador } from "../componentes/buscador"
 import { FotoPortada } from "../componentes/foto-portada"
+import { useMovimientoReducido } from "../componentes/movimiento"
 import { Pulsable } from "../componentes/pulsable"
+import { useSubirPestana } from "../componentes/subir-pestana"
 import { faltaDe, type Falta } from "../lib/errores"
 import { crearEstilos, useTema } from "../tema"
 
@@ -34,6 +36,8 @@ export { ETIQUETA_DE_GRUPO }
  * sigue pidiendo páginas al llegar al final, con un botón por si el gesto no basta.
  */
 const POR_PAGINA = 50
+/** Lo más que admite la API de una vez. */
+const MAXIMO_POR_PAGINA = 100
 
 type Fase = "cargando" | "listo" | "error"
 
@@ -62,6 +66,10 @@ export function Catalogo({
   const sinCabecera = Platform.OS !== "web" && escribiendo && height < 820
   const compacta = height < 620 || width < 360
   const { abierta, alternar, cerrarTecnica, alMedir, listaTecnica } = useFilaTecnica()
+  const reducido = useMovimientoReducido()
+  useSubirPestana(() =>
+    listaTecnica.ref.current?.scrollToOffset({ offset: 0, animated: !reducido }),
+  )
   const { texto, consulta: busqueda, cambiar, confirmar, esperando } = useBusqueda()
   const [filtro, setFiltro] = useState<FiltroMuscular>(null)
   const grupo = filtro?.grupoPrincipal ?? filtro?.grupo ?? null
@@ -76,6 +84,7 @@ export function Catalogo({
   const [total, setTotal] = useState(0)
   const [cargandoMas, setCargandoMas] = useState(false)
   const [errorMas, setErrorMas] = useState(false)
+  const cargados = useRef({ origen: "", cuantos: 0 })
   /** Cuenta las consultas: una página tardía de una búsqueda anterior no se añade. */
   const consulta = useRef(0)
   const paginaPendiente = useRef<AbortController | null>(null)
@@ -105,23 +114,37 @@ export function Catalogo({
     if (esperando) return
 
     const control = new AbortController()
-    paginaDelCatalogo(
-      api,
-      {
-        buscar: busqueda || undefined,
-        ...filtro,
-        estado: verRetirados ? "retirado" : "publicado",
-        limite: POR_PAGINA,
-      },
-      control.signal,
+    const nuevoOrigen = JSON.stringify([busqueda, filtro, verRetirados])
+    // Al volver se renueva todo lo que ya estaba a la vista: pedir solo el primer tramo
+    // encogería la lista y movería a quien la dejó a la mitad.
+    const vistos = cargados.current.origen === nuevoOrigen ? cargados.current.cuantos : 0
+    const limite = vistos > POR_PAGINA ? MAXIMO_POR_PAGINA : POR_PAGINA
+    Promise.all(
+      Array.from({ length: Math.max(1, Math.ceil(vistos / limite)) }, (_, tramo) =>
+        paginaDelCatalogo(
+          api,
+          {
+            buscar: busqueda || undefined,
+            ...filtro,
+            estado: verRetirados ? "retirado" : "publicado",
+            limite,
+            ...(tramo > 0 && { desplazamiento: tramo * limite }),
+          },
+          control.signal,
+        ),
+      ),
     )
-      .then((listado) => {
+      .then((tramos) => {
         if (!vigente) return
 
+        const lista = [
+          ...new Map(tramos.flatMap((t) => t.ejercicios).map((fila) => [fila.id, fila])).values(),
+        ]
+        cargados.current = { origen: nuevoOrigen, cuantos: lista.length }
         // Solo una consulta distinta vuelve arriba. Actualizar una ficha conserva la posición.
-        setOrigen(JSON.stringify([busqueda, filtro, verRetirados]))
-        setEjercicios(listado.ejercicios)
-        setTotal(listado.total)
+        setOrigen(nuevoOrigen)
+        setEjercicios(lista)
+        setTotal(tramos[0]!.total)
         setFase("listo")
         setActualizando(false)
         setRefrescando(false)
@@ -174,6 +197,7 @@ export function Catalogo({
         paginaPendiente.current = null
         const vistos = new Set(ejercicios.map((fila) => fila.id))
         const nuevos = listado.ejercicios.filter((fila) => !vistos.has(fila.id))
+        cargados.current.cuantos = ejercicios.length + nuevos.length
         setEjercicios([...ejercicios, ...nuevos])
         // Si el servidor no da nada nuevo, no se insiste: así no hay bucle si el total miente.
         setTotal(nuevos.length === 0 ? ejercicios.length : listado.total)

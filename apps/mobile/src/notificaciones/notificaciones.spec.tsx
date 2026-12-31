@@ -382,8 +382,15 @@ it("los avisos de fotos y valoraciones abren la parte de Progreso a la que se re
         tipo: "valoracionPublicada",
         autor: { id: "e", nombre: "Carlos Gil" },
       },
+      {
+        ...base,
+        id: "dieta",
+        tipo: "dietaPublicada",
+        destino: { tipo: "dieta", dietaId: "d" },
+        autor: { id: "e", nombre: "Carlos Gil" },
+      },
     ],
-    sinLeer: 2,
+    sinLeer: 3,
   } satisfies ListadoAvisosSeguimiento
   mockSeguimiento.avisos.mockResolvedValue(listado)
   mockSeguimiento.leerAvisos.mockResolvedValue(listado)
@@ -392,6 +399,8 @@ it("los avisos de fotos y valoraciones abren la parte de Progreso a la que se re
   await waitFor(() => expect(mockPush).toHaveBeenCalledWith("/progreso?abrir=fotos"))
   await fireEvent.press(screen.getByRole("button", { name: /publicó tu valoración/ }))
   await waitFor(() => expect(mockPush).toHaveBeenCalledWith("/progreso?abrir=valoraciones"))
+  await fireEvent.press(screen.getByRole("button", { name: /publicó tu dieta/ }))
+  await waitFor(() => expect(mockPush).toHaveBeenCalledWith("/nutricion"))
 })
 
 it("marca todo como leído por lotes y vuelve a pedir el estado real", async () => {

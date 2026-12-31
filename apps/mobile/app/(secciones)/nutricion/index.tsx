@@ -1,12 +1,12 @@
 import { useRouter } from "expo-router"
 import { Text } from "react-native"
-import { PantallaDeFormulario } from "../../src/componentes/formulario"
-import { almacenDispositivo } from "../../src/entrenamiento/almacen-dispositivo"
-import { useNutricion } from "../../src/nutricion/api"
-import { VistaDieta } from "../../src/nutricion/vista-dieta"
-import { useSeguimiento } from "../../src/seguimiento/use-seguimiento"
-import { useSesion } from "../../src/sesion"
-import { useTema } from "../../src/tema"
+import { PantallaDeFormulario } from "../../../src/componentes/formulario"
+import { almacenDispositivo } from "../../../src/entrenamiento/almacen-dispositivo"
+import { useNutricion } from "../../../src/nutricion/api"
+import { VistaDieta } from "../../../src/nutricion/vista-dieta"
+import { useSeguimiento } from "../../../src/seguimiento/use-seguimiento"
+import { useSesion } from "../../../src/sesion"
+import { useTema } from "../../../src/tema"
 
 /** La dieta del cliente. También sin conexión, con la última copia descargada. */
 export default function MiDieta(): React.JSX.Element {
@@ -24,8 +24,8 @@ export default function MiDieta(): React.JSX.Element {
           api={api}
           almacen={almacenDispositivo}
           seguimiento={seguimiento}
-          abrirComida={(comida) =>
-            router.push({ pathname: "/nutricion/comida", params: { id: comida.id } })
+          abrirComida={(comida, fecha) =>
+            router.push({ pathname: "/nutricion/comida", params: { id: comida.id, fecha } })
           }
         />
       ) : (

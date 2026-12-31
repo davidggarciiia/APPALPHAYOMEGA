@@ -30,6 +30,13 @@ export type ApiConsentimiento = {
   retirar: () => Promise<EstadoConsentimiento>
 }
 
+/** Lo que este dispositivo recuerda de la versión vigente, para no esperar a la red al abrir. */
+export type MemoriaConsentimiento = {
+  leer: () => Promise<{ aceptadoEn: string | null } | null>
+  guardar: (aceptadoEn: string | null) => Promise<void>
+  olvidar: () => Promise<void>
+}
+
 export function crearApiConsentimiento(pedir: PeticionAutenticada): ApiConsentimiento {
   return {
     estado: () => pedir("/consentimiento", EstadoConsentimientoSchema),
@@ -130,13 +137,18 @@ export function PantallaConsentimiento({
  * conexión no se bloquea: el servidor lo exige igualmente al guardar. Cualquier
  * otro fallo (un 500, una sesión caducada, una respuesta inválida) sí bloquea y
  * ofrece reintentar: abrir la puerta ahí dejaba usar la app sin haber consentido.
+ *
+ * Quien ya aceptó esta misma versión en este dispositivo entra sin esperar a la red.
+ * La comprobación sigue en segundo plano y cierra la puerta si lo retiró en otro sitio.
  */
 export function PuertaConsentimiento({
   api,
+  memoria,
   salir,
   children,
 }: {
   api: ApiConsentimiento
+  memoria?: MemoriaConsentimiento
   salir: () => void
   children: ReactNode
 }): React.JSX.Element {
@@ -147,22 +159,44 @@ export function PuertaConsentimiento({
   )
   const [intento, setIntento] = useState(0)
   const [aceptadoEn, setAceptadoEn] = useState<string | null>(null)
+  // Con la app ya abierta se puede aceptar o retirar antes de que acabe la comprobación:
+  // lo decidido aquí manda sobre esa respuesta, que ya es antigua.
+  const anularComprobacion = useRef<() => void>(() => undefined)
   useEffect(() => {
     let vigente = true
+    anularComprobacion.current = () => {
+      vigente = false
+    }
+    let respondido = false
+    // Al reintentar tras un fallo manda el servidor: lo recordado no vuelve a abrir la puerta.
+    if (intento === 0)
+      memoria
+        ?.leer()
+        .then((recuerdo) => {
+          if (!vigente || respondido || !recuerdo) return
+          setAceptadoEn(recuerdo.aceptadoEn)
+          setEstado("listo")
+        })
+        .catch(() => undefined)
     api
       .estado()
       .then((respuesta) => {
+        respondido = true
         if (!vigente) return
         setAceptadoEn(respuesta.vigente ? respuesta.aceptadoEn : null)
         setEstado(respuesta.vigente ? "listo" : "pendiente")
+        void (
+          respuesta.vigente ? memoria?.guardar(respuesta.aceptadoEn) : memoria?.olvidar()
+        )?.catch(() => undefined)
       })
       .catch((fallo: unknown) => {
+        respondido = true
         if (vigente) setEstado(fallo instanceof ErrorDeRed ? "listo" : "error")
       })
     return () => {
       vigente = false
     }
-  }, [api, intento])
+  }, [api, memoria, intento])
   if (estado === "comprobando")
     return (
       <View style={[s.vacio, s.centrado]}>
@@ -198,8 +232,10 @@ export function PuertaConsentimiento({
         aceptar={async () => {
           const respuesta = await api.aceptar()
           if (!respuesta.vigente) return
+          anularComprobacion.current()
           setAceptadoEn(respuesta.aceptadoEn)
           setEstado("listo")
+          void memoria?.guardar(respuesta.aceptadoEn).catch(() => undefined)
         }}
       />
     )
@@ -207,7 +243,10 @@ export function PuertaConsentimiento({
     aceptadoEn,
     retirar: async () => {
       const respuesta = await api.retirar()
-      if (!respuesta.vigente) setEstado("pendiente")
+      if (respuesta.vigente) return
+      anularComprobacion.current()
+      setEstado("pendiente")
+      void memoria?.olvidar().catch(() => undefined)
     },
   }
   return <ContextoConsentimiento.Provider value={valor}>{children}</ContextoConsentimiento.Provider>

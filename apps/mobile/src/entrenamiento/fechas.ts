@@ -13,10 +13,14 @@ const formatoFecha = new Intl.DateTimeFormat("es-ES", {
   month: "short",
   timeZone: "UTC",
 })
-export function hoyAgenda(): string {
-  const partes = formatoHoy.formatToParts(new Date())
+/** El día de la agenda, en Madrid, al que pertenece un instante. */
+export function diaDeAgenda(instante: Date): string {
+  const partes = formatoHoy.formatToParts(instante)
   const parte = (tipo: string): string => partes.find((p) => p.type === tipo)!.value
   return `${parte("year")}-${parte("month")}-${parte("day")}`
+}
+export function hoyAgenda(): string {
+  return diaDeAgenda(new Date())
 }
 export function sumarDias(fecha: string, dias: number): string {
   const calendario = new Date(`${fecha}T00:00:00Z`)

@@ -14,11 +14,17 @@ import { Hoja } from "../../componentes/hoja"
 import { cierreAlDesplazar } from "../../componentes/cierre-teclado"
 import { RirRegistro } from "./rir-registro"
 import { crearEstilos } from "../../tema"
-import type { DeshacerSerie, FocoSerie, RecordPersonal } from "../tabla-series"
+import {
+  cantidadObjetivo,
+  type DeshacerSerie,
+  type FocoSerie,
+  type RecordPersonal,
+} from "../tabla-series"
 import { completarSerie, decimal, modoDeRir, type SerieReal } from "./campos-serie"
 import { alturaRegistro } from "./altura-registro"
 import { SelectorDeSerie } from "./selector-de-serie"
 import { ControlDeValor, ReferenciasDeSerie } from "./controles-serie"
+import { CronometroDeSerie } from "./cronometro-serie"
 import { marcaDeSerie, proximoEjercicio, registroEnDosColumnas, serieGuiada } from "./guia-series"
 import { PortadaEjercicio } from "./identidad-ejercicio"
 import { detalleDeCircuito, type Seccion } from "./modelo"
@@ -46,6 +52,7 @@ type Props = {
   enfocar: (nuevo: FocoSerie | null) => void
   avisar: (aviso: DeshacerSerie) => void
   terminar: () => void
+  quitarDescanso?: () => void
   verTecnica: () => void
   verMolestia?: () => void
   textoFinal?: string
@@ -124,6 +131,7 @@ export function RegistroGuiado({
   enfocar,
   avisar,
   terminar,
+  quitarDescanso,
   verTecnica,
   verMolestia,
   textoFinal = "Terminar y enviar",
@@ -369,6 +377,16 @@ export function RegistroGuiado({
               escribir={() => enfocar({ serieId: real.serieId, celda: "cantidad" })}
             />
           </View>
+          {prescrita.tipoMedicion === "tiempo" && !resuelta && !foco && (
+            <CronometroDeSerie
+              key={real.serieId}
+              segundos={cantidadObjetivo(prescrita)}
+              contexto={`${ejercicio.nombre}, serie ${numero}`}
+              bloqueado={bloqueado}
+              empezar={quitarDescanso}
+              anotar={(segundos) => ajustar({ valor: String(segundos) })}
+            />
+          )}
         </>
       )}
       {paraRir && (

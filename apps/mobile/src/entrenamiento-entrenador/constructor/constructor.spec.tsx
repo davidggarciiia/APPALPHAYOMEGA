@@ -5,13 +5,16 @@ import {
   AsignarPlanSchema,
   SeriePrescritaDistanciaSchema,
   type AsignarPlan,
+  type CoincidenciasDePlan,
+  type PatronRutina,
+  type PlanVigente,
 } from "@alpha-omega/shared"
 
 import { crearApiEntrenamiento } from "../../entrenamiento/api"
 import type { AlmacenLocal } from "../../entrenamiento/almacen-local"
 import type { ApiRutinas } from "../api-rutinas"
 import { crearPeticionAutenticada } from "../../lib/peticion-autenticada"
-import { ErrorDePeticion } from "../../lib/http"
+import { ErrorDePeticion, ErrorDeRed } from "../../lib/http"
 import * as movimiento from "../../componentes/movimiento"
 import {
   catalogoEnMemoria,
@@ -69,13 +72,49 @@ jest.mock("expo-router/react-navigation", () => ({
 
 const { randomUUID } = jest.requireActual<typeof import("node:crypto")>("node:crypto")
 
+const CLIENTE = "20000000-0000-4000-8000-000000000000"
+const PATRON: PatronRutina = {
+  sesiones: [
+    {
+      id: "50000000-0000-4000-8000-000000000000",
+      nombre: "Torso",
+      diaSemana: 2,
+      ejercicios: [
+        {
+          id: "50000000-0000-4000-8000-000000000001",
+          ejercicioId: "10000000-0000-4000-8000-000000000001",
+          indicaciones: null,
+          series: [
+            {
+              id: "50000000-0000-4000-8000-000000000002",
+              tipoMedicion: "repeticiones",
+              pesoKg: 40,
+              repeticiones: 8,
+            },
+          ],
+        },
+      ],
+    },
+  ],
+}
+
 async function prepararConstructor(
   almacen: AlmacenLocal = almacenEnMemoria(),
   rutinas: ApiRutinas = { listar: jest.fn(), leer: jest.fn(), crear: jest.fn(), editar: jest.fn() },
   nombreCliente = "Cliente",
+  {
+    publicado = null,
+    planes = [],
+  }: { publicado?: PlanVigente | null; planes?: CoincidenciasDePlan["planes"] } = {},
 ) {
   const api = crearApiEntrenamiento(crearPeticionAutenticada(() => "token"))
   const asignar = jest.spyOn(api, "asignar").mockRejectedValue(Error("Respuesta perdida"))
+  api.plan = jest.fn().mockResolvedValue({ plan: publicado })
+  api.coincidencias = jest.fn().mockResolvedValue({ planes })
+  api.leerPlan = jest.fn().mockImplementation(async () => {
+    if (!publicado) throw Error("Sin plan")
+    return { ...publicado, clienteId: CLIENTE, patron: PATRON }
+  })
   const vista = await render(
     <ConstructorPlan
       clienteId="20000000-0000-4000-8000-000000000000"
@@ -93,7 +132,7 @@ async function prepararConstructor(
       volver={jest.fn()}
     />,
   )
-  return { asignar, vista }
+  return { asignar, vista, api }
 }
 
 async function completarDia(): Promise<void> {
@@ -1987,4 +2026,89 @@ it("prueba técnica, kilos y RIR en memoria, vuelve al mismo día y no cambia la
     screen.getByRole("button", { name: /Carga inicial de Press banca: calibrar/ }),
   ).toBeOnTheScreen()
   expect(asignar).not.toHaveBeenCalled()
+})
+
+describe("Cuando el cliente ya tiene un plan", () => {
+  const lunes = sumarDias(lunesDeSemana(), 7)
+  const fase = (desde: number, hasta: number, nombre: string) => ({
+    desde,
+    hasta,
+    nombre,
+    detalle: null,
+  })
+  // Empezó hace dos semanas: el lunes que viene es su cuarta semana.
+  const publicado: PlanVigente = {
+    id: "60000000-0000-4000-8000-000000000000",
+    nombre: "Fuerza A",
+    semanaInicial: sumarDias(lunes, -21),
+    semanas: 8,
+    version: 1,
+    bloque: {
+      objetivos: ["Ganar fuerza"],
+      fases: [fase(1, 2, "Calibrar"), fase(3, 6, "Progresar"), fase(7, 8, "Descarga")],
+      deportes: [],
+      notas: [],
+    },
+  }
+  const planes = [{ id: publicado.id, nombre: "Fuerza A", sesiones: 5, hasta: "2027-02-14" }]
+  const preparar = (opciones: Parameters<typeof prepararConstructor>[3]) =>
+    prepararConstructor(undefined, undefined, "Lola", opciones)
+
+  it("parte del plan publicado desde la semana que toca y propone sustituir lo que falta", async () => {
+    const { asignar } = await preparar({ publicado, planes })
+    await fireEvent.press(await screen.findByRole("button", { name: "Partir del plan Fuerza A" }))
+    expect(await screen.findByDisplayValue("Torso")).toBeOnTheScreen()
+    expect(screen.getByText(/desde su semana 4/)).toBeOnTheScreen()
+    expect(screen.queryByRole("button", { name: "Partir del plan Fuerza A" })).toBeNull()
+
+    await fireEvent.press(screen.getByRole("button", { name: "Publicar" }))
+    expect(await screen.findByText(/Fuerza A: 5 sesiones, hasta el 14 feb/)).toBeOnTheScreen()
+    expect(screen.getByRole("radio", { name: /Sustituir lo que falta/ })).toBeChecked()
+    await fireEvent.press(screen.getByRole("button", { name: "Publicar plan" }))
+    const solicitud = asignar.mock.calls[0]![1]
+    expect(solicitud).toMatchObject({
+      nombre: "Fuerza A",
+      semanaInicial: lunes,
+      semanas: 5,
+      sustituir: true,
+    })
+    expect(solicitud.bloque?.fases).toEqual([fase(1, 3, "Progresar"), fase(4, 5, "Descarga")])
+    expect(solicitud.patron.sesiones[0]).toMatchObject({ nombre: "Torso", diaSemana: 2 })
+  })
+
+  it("con un plan hecho desde cero obliga a elegir y permite dejar los dos", async () => {
+    const { asignar } = await preparar({ planes })
+    await completarDia()
+    await fireEvent.press(screen.getByRole("button", { name: "Publicar" }))
+    await screen.findByText("Ya tiene sesiones sin empezar")
+    const confirmar = screen.getByRole("button", { name: "Publicar plan" })
+    expect(confirmar).toBeDisabled()
+    await fireEvent.press(screen.getByRole("radio", { name: /Dejar los dos/ }))
+    await fireEvent.press(screen.getByRole("button", { name: "Publicar plan" }))
+    expect(asignar).toHaveBeenCalledTimes(1)
+    expect(asignar.mock.calls[0]![1]).not.toHaveProperty("sustituir")
+  })
+
+  it("si no se puede comprobar lo dice y nunca sustituye", async () => {
+    const { asignar, api } = await preparar({})
+    jest.mocked(api.coincidencias!).mockRejectedValue(new ErrorDeRed("Sin conexión"))
+    await completarDia()
+    await fireEvent.press(screen.getByRole("button", { name: "Publicar" }))
+    expect(await screen.findByText(/No se ha podido comprobar/)).toBeOnTheScreen()
+    await fireEvent.press(screen.getByRole("button", { name: "Publicar plan" }))
+    expect(asignar.mock.calls[0]![1]).not.toHaveProperty("sustituir")
+  })
+
+  it("cancelar mientras comprueba no reabre el diálogo ni conserva el resultado", async () => {
+    const { api } = await preparar({})
+    let resolver: (valor: CoincidenciasDePlan) => void = () => undefined
+    jest.mocked(api.coincidencias!).mockReturnValue(new Promise((listo) => (resolver = listo)))
+    await completarDia()
+    await fireEvent.press(screen.getByRole("button", { name: "Publicar" }))
+    expect(screen.getByText(/Comprobando si ya tiene sesiones/)).toBeOnTheScreen()
+    expect(screen.getByRole("button", { name: "Publicar plan" })).toBeDisabled()
+    await fireEvent.press(screen.getByRole("button", { name: "Cancelar" }))
+    await act(async () => resolver({ planes }))
+    expect(screen.queryByText("Ya tiene sesiones sin empezar")).toBeNull()
+  })
 })

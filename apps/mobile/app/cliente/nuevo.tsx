@@ -222,7 +222,7 @@ function Alta({
         {errorGeneral !== null && <AvisoDeError mensaje={errorGeneral} />}
 
         {rol === "cliente" && errorGeneral === DUPLICADO && (
-          <BotonEnlace texto="Buscar en clientes" onPress={() => router.replace("/cartera")} />
+          <BotonEnlace texto="Buscar en clientes" onPress={() => router.dismissTo("/cartera")} />
         )}
         <BotonPrincipal
           flecha

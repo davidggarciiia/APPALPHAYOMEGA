@@ -13,7 +13,7 @@ import Animated, {
 import Svg, { Path } from "react-native-svg"
 
 import emblema from "../../assets/emblema.png"
-import { alto, crearEstilos, useTema } from "../tema"
+import { alto, crearEstilos, topeDeLetra, useTema } from "../tema"
 import { vibrar } from "./botones"
 import { Icono, type NombreIcono } from "./iconos"
 import { ANGULO, CURVA, INDICADOR, useMovimientoReducido } from "./movimiento"
@@ -105,7 +105,12 @@ export function BarraPestanas({
                     accessible={false}
                   />
                 </View>
-                <Text style={[s.etiqueta, s.etiquetaAccion]}>{accion.etiqueta}</Text>
+                <Text
+                  style={[s.etiqueta, s.etiquetaAccion]}
+                  maxFontSizeMultiplier={topeDeLetra.pestana}
+                >
+                  {accion.etiqueta}
+                </Text>
               </Pressable>
             </View>
           )}
@@ -190,7 +195,9 @@ function Pestana({
           </Animated.View>
         </View>
       )}
-      <Animated.Text style={[s.etiqueta, texto]}>{destino.nombre}</Animated.Text>
+      <Animated.Text style={[s.etiqueta, texto]} maxFontSizeMultiplier={topeDeLetra.pestana}>
+        {destino.nombre}
+      </Animated.Text>
     </Pressable>
   )
 }

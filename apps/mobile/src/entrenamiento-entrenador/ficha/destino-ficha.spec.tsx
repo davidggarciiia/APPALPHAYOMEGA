@@ -8,6 +8,7 @@ import { useDatosFicha } from "./use-datos-ficha"
 
 const mockPush = jest.fn()
 const mockReplace = jest.fn()
+const mockDismissTo = jest.fn()
 let mockRol = "entrenador"
 let mockDatos = {
   ficha: { nombre: "David", apellidos: "García", fechaNacimiento: "1990-01-01" },
@@ -19,6 +20,7 @@ jest.mock("expo-router", () => ({
   useRouter: () => ({
     push: mockPush,
     replace: mockReplace,
+    dismissTo: mockDismissTo,
     canGoBack: () => false,
     back: jest.fn(),
   }),
@@ -232,6 +234,6 @@ it.each([Sesiones, Progreso, Valoraciones])(
     expect(screen.queryByRole("button", { name: "Reintentar" })).toBeNull()
     expect(screen.queryByRole("button", { name: "Volver a la ficha" })).toBeNull()
     await fireEvent.press(screen.getByRole("button", { name: "Volver a clientes" }))
-    expect(mockReplace).toHaveBeenCalledWith("/cartera")
+    expect(mockDismissTo).toHaveBeenCalledWith("/cartera")
   },
 )

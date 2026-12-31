@@ -65,12 +65,17 @@ export class ResumenSemanalService {
     const hasta = sumarDias(semana, 7)
     const fin = fechaSql(hasta)
     const anterior = sumarDias(semana, -7)
-    const [enviadas, previstas, molestias] = await Promise.all([
+    const [enviadas, previstas, ultimas, molestias] = await Promise.all([
       this.marcas.leer(this.prisma, clienteId.in, hasta),
       this.prisma.sesionEntrenamiento.groupBy({
         by: ["clienteId"],
         where: { clienteId, agenda: { fechaActual: { gte: inicio, lt: fin } } },
         _count: { _all: true },
+      }),
+      this.prisma.sesionProgramada.groupBy({
+        by: ["clienteId"],
+        where: { clienteId, fechaActual: { gte: inicio }, entrenamiento: { isNot: null } },
+        _max: { fechaActual: true },
       }),
       this.prisma.molestia.findMany({
         where: { clienteId, estado: "abierta", creadaEn: { lt: fin } },
@@ -113,6 +118,12 @@ export class ResumenSemanalService {
       historiales.set(enviada.clienteId, historial)
     }
     const previstasPorCliente = new Map(previstas.map((fila) => [fila.clienteId, fila._count._all]))
+    const planHasta = new Map(
+      ultimas.map((fila) => [
+        fila.clienteId,
+        fila._max.fechaActual?.toISOString().slice(0, 10) ?? null,
+      ]),
+    )
     const molestiasPorCliente = new Map<
       string,
       ResumenSemanal["clientes"][number]["molestiasAbiertas"]
@@ -166,6 +177,7 @@ export class ResumenSemanalService {
           sesionesPrevistas: previstasPorCliente.get(cliente.id) ?? 0,
           sesionesEnviadas: enviadasPorCliente.get(cliente.id) ?? 0,
           ultimaFechaEnviada: ultimaFechaPorCliente.get(cliente.id) ?? null,
+          planHasta: planHasta.get(cliente.id) ?? null,
           ejercicios,
           molestiasAbiertas: molestiasPorCliente.get(cliente.id) ?? [],
         }

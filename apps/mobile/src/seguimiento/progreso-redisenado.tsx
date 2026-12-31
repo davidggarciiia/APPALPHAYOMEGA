@@ -2,7 +2,9 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { randomUUID } from "expo-crypto"
 import { useFocusEffect } from "expo-router"
 import { Platform, Pressable, ScrollView, SectionList, StyleSheet, Text, View } from "react-native"
+import { useMovimientoReducido } from "../componentes/movimiento"
 import { Pulsable } from "../componentes/pulsable"
+import { useSubirPestana } from "../componentes/subir-pestana"
 import { Modal } from "../componentes/modal"
 import { SafeAreaView } from "react-native-safe-area-context"
 import salida from "../../assets/salida.webp"
@@ -21,7 +23,9 @@ import {
   seccionesProgreso,
   textoObjetivo,
   type Detalle,
+  type Fila,
   type RegistroBorrable,
+  type Seccion,
 } from "./secciones-progreso"
 import { MarcasFuerza } from "./marcas-fuerza"
 import { miles } from "./modelo"
@@ -87,6 +91,11 @@ function ProgresoPorCuenta({
   const confirmar = (texto: string): void =>
     setConfirmacion((anterior) => ({ texto, id: (anterior?.id ?? 0) + 1 }))
   const consumido = useRef<string | undefined>(undefined)
+  const lista = useRef<SectionList<Fila, Seccion>>(null)
+  const reducido = useMovimientoReducido()
+  useSubirPestana(() =>
+    lista.current?.getScrollResponder()?.scrollTo({ y: 0, animated: !reducido }),
+  )
   const [solicitudesMontadas, setSolicitudesMontadas] = useState(false)
   // Tras la primera carga, volver a la pantalla recarga en silencio: sin vaciar nada.
   const borrandoAhora = useRef(false)
@@ -393,6 +402,7 @@ function ProgresoPorCuenta({
       )}
       {datos && (
         <SectionList
+          ref={lista}
           sections={secciones}
           initialNumToRender={30}
           keyExtractor={(fila) => fila.clave}
@@ -718,12 +728,12 @@ const useEstilos = crearEstilos(({ tema, tipo }) =>
       borderRadius: 20,
       overflow: "hidden",
       backgroundColor: "#101113",
-      marginHorizontal: 20,
+      marginTop: 16,
     },
     mensajeInicial: { padding: 20, gap: 8, backgroundColor: "rgba(0,0,0,0.42)" },
     primera: { ...tipo.tituloPantalla, color: "#fff" },
     instruccion: { ...tipo.cuerpo, color: "#fff" },
-    aviso: { gap: 8, padding: 20 },
+    aviso: { gap: 8, paddingVertical: 20 },
     esqueleto: { gap: 12, padding: 20 },
     esqueletoTitulo: { marginTop: 12 },
     confirmacion: {

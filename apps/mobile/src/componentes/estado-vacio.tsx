@@ -1,20 +1,24 @@
 import { StyleSheet, Text, View } from "react-native"
 
 import { crearEstilos, useTema } from "../tema"
+import { BotonPrincipal } from "./botones"
 import { Icono, type NombreIcono } from "./iconos"
 
 /**
  * Pantalla a la que aún no ha llegado contenido: un icono, qué falta y por qué,
  * centrados en el espacio libre en lugar de una frase suelta arriba del todo.
+ * Si quien la ve puede llenarla, `accion` ofrece ese primer paso ahí mismo.
  */
 export function EstadoVacio({
   icono,
   titulo,
   texto,
+  accion,
 }: {
   icono: NombreIcono
   titulo: string
   texto: string
+  accion?: { texto: string; pulsar: () => void }
 }): React.JSX.Element {
   const { tema } = useTema()
   const s = useEstilos()
@@ -27,6 +31,7 @@ export function EstadoVacio({
         {titulo}
       </Text>
       <Text style={s.texto}>{texto}</Text>
+      {accion && <BotonPrincipal texto={accion.texto} onPress={accion.pulsar} />}
     </View>
   )
 }

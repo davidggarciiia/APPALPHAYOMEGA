@@ -28,6 +28,10 @@ export function descripcionNovedad(novedad: NovedadEntrenamiento, agrupada = fal
       return sujeto(`respondió a una molestia en ${sesion}`)
     case "fecha_cambiada":
       return sujeto(`cambió el día de ${sesion}`)
+    case "plan_publicado":
+      return sujeto(`publicó tu plan. La primera sesión es ${sesion}`)
+    case "sesion_ajustada":
+      return sujeto(`ajustó ${sesion}`)
   }
 }
 

@@ -36,7 +36,8 @@ async function arrancar(): Promise<void> {
     .filter((origen) => origen !== "")
 
   if (origenes.length > 0) {
-    app.enableCors({ origin: origenes })
+    // Sin `maxAge` el navegador repite la consulta previa a los pocos segundos.
+    app.enableCors({ origin: origenes, maxAge: 3600 })
     registro.log(`CORS permitido para: ${origenes.join(", ")}`)
   }
 

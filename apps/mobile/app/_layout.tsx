@@ -34,10 +34,17 @@ import {
   tomarDestino,
 } from "../src/componentes/destino-tras-login"
 import { crearApiConsentimiento, PuertaConsentimiento } from "../src/consentimiento"
+import { memoriaDeConsentimiento } from "../src/memoria-consentimiento"
 
 /** Un enlace de cuenta también puede abrirse mientras otra cuenta sigue iniciada. */
 const RUTAS_DE_CUENTA = ["activar", "recuperar", "restablecer"]
 const RUTAS_PUBLICAS = ["login", ...RUTAS_DE_CUENTA]
+
+/** Los de la dirección: `(secciones)` agrupa archivos y no aparece en ella. */
+function useSegmentosVisibles(): string[] {
+  const segmentos = useSegments()
+  return useMemo(() => segmentos.filter((s) => !s.startsWith("(")), [segmentos])
+}
 
 /** Si una pantalla falla al pintarse, se ve esto en lugar de una pantalla en blanco. */
 export function ErrorBoundary({ retry }: ErrorBoundaryProps): React.JSX.Element {
@@ -52,7 +59,7 @@ export function ErrorBoundary({ retry }: ErrorBoundaryProps): React.JSX.Element 
  */
 function RedireccionDeSesion(): null {
   const { estado, sesionCaducada } = useSesion()
-  const segmentos = useSegments()
+  const segmentos = useSegmentosVisibles()
   const ruta = usePathname()
   const router = useRouter()
 
@@ -117,9 +124,14 @@ function Enrutador(): React.JSX.Element {
     }),
     [claro, tema],
   )
-  const segmentos = useSegments()
+  const segmentos = useSegmentosVisibles()
   const enlaceDeCuenta = RUTAS_DE_CUENTA.includes(segmentos[0] ?? "")
   const consentimiento = useMemo(() => crearApiConsentimiento(pedir), [pedir])
+  const cuenta = estado.fase === "dentro" ? estado.usuario.id : null
+  const recuerdo = useMemo(
+    () => (cuenta === null ? undefined : memoriaDeConsentimiento(cuenta)),
+    [cuenta],
+  )
 
   if (estado.fase === "comprobando") {
     return (
@@ -146,7 +158,7 @@ function Enrutador(): React.JSX.Element {
           onPress={reintentar}
           accessibilityRole="button"
         >
-          <Text style={estilos.textoBoton}>REINTENTAR</Text>
+          <Text style={estilos.textoBoton}>Reintentar</Text>
         </Pressable>
       </View>
     )
@@ -180,6 +192,7 @@ function Enrutador(): React.JSX.Element {
         <PuertaConsentimiento
           key={estado.usuario.id}
           api={consentimiento}
+          memoria={recuerdo}
           salir={() => void salir()}
         >
           {pila}

@@ -56,6 +56,10 @@ import {
   type MarcarNovedadesLeidas,
   type NovedadesLeidas,
   PlanVigenteSchema,
+  PlanConPatronSchema,
+  type PlanConPatron,
+  CoincidenciasDePlanSchema,
+  type CoincidenciasDePlan,
   CambiarBloqueSchema,
   type CambiarBloque,
   type PlanVigente,
@@ -112,6 +116,15 @@ export type ApiEntrenamiento = {
   atenderMolestia: (id: string, respuesta: string) => Promise<Molestia>
   /** El plan que cubre la semana (su bloque, fases y notas), o null. */
   plan: (clienteId: string, semana: string, signal?: AbortSignal) => Promise<PlanVigenteRespuesta>
+  /** El plan publicado con su semana tipo, para partir de él. */
+  leerPlan?: (planId: string, signal?: AbortSignal) => Promise<PlanConPatron>
+  /** Planes con sesiones sin empezar en las semanas de uno nuevo. */
+  coincidencias?: (
+    clienteId: string,
+    semana: string,
+    semanas: number,
+    signal?: AbortSignal,
+  ) => Promise<CoincidenciasDePlan>
   pautaSemanal?: (clienteId: string, semana: string, signal?: AbortSignal) => Promise<LecturaPauta>
   cambiarBloque: (planId: string, datos: CambiarBloque) => Promise<PlanVigente>
   progresionEjercicio?: (
@@ -297,6 +310,16 @@ export function crearApiEntrenamiento(pedir: PeticionAutenticada): ApiEntrenamie
       pedir(
         `/entrenamiento/clientes/${encodeURIComponent(clienteId)}/plan?semana=${encodeURIComponent(semana)}`,
         PlanVigenteRespuestaSchema,
+        { signal },
+      ),
+    leerPlan: (planId, signal) =>
+      pedir(`/entrenamiento/planes/${encodeURIComponent(planId)}`, PlanConPatronSchema, {
+        signal,
+      }),
+    coincidencias: (clienteId, semana, semanas, signal) =>
+      pedir(
+        `/entrenamiento/clientes/${encodeURIComponent(clienteId)}/coincidencias?semana=${encodeURIComponent(semana)}&semanas=${semanas}`,
+        CoincidenciasDePlanSchema,
         { signal },
       ),
     cambiarBloque: (planId, datos) =>

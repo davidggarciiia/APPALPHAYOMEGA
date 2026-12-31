@@ -24,6 +24,8 @@ export const ResumenSemanalSchema = z.strictObject({
       sesionesPrevistas: z.number().int().nonnegative(),
       sesionesEnviadas: z.number().int().nonnegative(),
       ultimaFechaEnviada: FechaAgendaSchema.nullable().optional(),
+      /** Última sesión programada desde esta semana; null si no queda ninguna. */
+      planHasta: FechaAgendaSchema.nullable().optional(),
       ejercicios: z.array(
         z.strictObject({
           ejercicioId: z.uuid(),

@@ -830,11 +830,12 @@ export const TipoAvisoSeguimientoSchema = z.enum([
   "valoracionCorregida",
   "fotosSolicitadas",
   "fotosRecibidas",
+  "dietaPublicada",
 ])
 export type TipoAvisoSeguimiento = z.infer<typeof TipoAvisoSeguimientoSchema>
 
 export const AvisoSeguimientoSchema = z.strictObject({
-  /** Id de la publicación o de la solicitud de la que nace. */
+  /** Id de la publicación, de la solicitud o de la dieta de la que nace. */
   id: z.uuid(),
   tipo: TipoAvisoSeguimientoSchema,
   clienteId: z.uuid(),
@@ -843,6 +844,7 @@ export const AvisoSeguimientoSchema = z.strictObject({
   destino: z.discriminatedUnion("tipo", [
     z.strictObject({ tipo: z.literal("valoracion"), valoracionId: z.uuid() }),
     z.strictObject({ tipo: z.literal("solicitud"), solicitudId: z.uuid() }),
+    z.strictObject({ tipo: z.literal("dieta"), dietaId: z.uuid() }),
   ]),
   /** `false` si la publicación ya se sustituyó o la solicitud ya no pide nada. */
   vigente: z.boolean(),

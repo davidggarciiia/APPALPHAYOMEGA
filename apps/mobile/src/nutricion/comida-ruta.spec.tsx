@@ -33,7 +33,7 @@ const mockUsuario = { id: CLIENTE, rol: "cliente" }
 
 jest.mock("expo-router", () => ({
   useLocalSearchParams: () => ({ id: "00000000-0000-4000-8000-000000000002" }),
-  useRouter: () => ({ back: jest.fn(), replace: mockReemplazar, canGoBack: () => true }),
+  useRouter: () => ({ back: jest.fn(), dismissTo: mockReemplazar, canGoBack: () => true }),
   useFocusEffect: (efecto: () => void) =>
     jest.requireActual<typeof import("react")>("react").useEffect(efecto, [efecto]),
 }))

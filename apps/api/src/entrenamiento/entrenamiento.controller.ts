@@ -19,6 +19,10 @@ import {
   CambiarBloqueSchema,
   type CambiarBloque,
   type PlanVigente,
+  type PlanConPatron,
+  type CoincidenciasDePlan,
+  ConsultarCoincidenciasSchema,
+  type ConsultarCoincidencias,
   type ProgresionFuerza,
   type DetalleProgresion,
   ConsultarResultadosSchema,
@@ -227,6 +231,27 @@ export class EntrenamientoController {
     @Body(new EntradaApiPipe(AsignarPlanSchema)) datos: AsignarPlan,
   ): Promise<PlanAsignado> {
     return this.planes.asignar(this.actor(peticion), clienteId, datos)
+  }
+
+  @Roles("entrenador")
+  @Get("clientes/:clienteId/coincidencias")
+  @Header("Cache-Control", "private, no-store")
+  coincidencias(
+    @Req() peticion: PeticionAutenticada,
+    @Param("clienteId", new EntradaApiPipe(z.uuid())) clienteId: string,
+    @Query(new EntradaApiPipe(ConsultarCoincidenciasSchema)) consulta: ConsultarCoincidencias,
+  ): Promise<CoincidenciasDePlan> {
+    return this.planes.coincidencias(this.actor(peticion), clienteId, consulta)
+  }
+
+  @Roles("entrenador")
+  @Get("planes/:id")
+  @Header("Cache-Control", "private, no-store")
+  leerPlan(
+    @Req() peticion: PeticionAutenticada,
+    @Param("id", new EntradaApiPipe(z.uuid())) id: string,
+  ): Promise<PlanConPatron> {
+    return this.planes.leer(this.actor(peticion), id)
   }
 
   @Roles("cliente", "entrenador")

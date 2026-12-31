@@ -8,7 +8,7 @@ import {
   type RegistrarMedida,
 } from "@alpha-omega/shared"
 
-import { hoyAgenda } from "../entrenamiento/fechas"
+import { fechaLegible, hoyAgenda, sumarDias } from "../entrenamiento/fechas"
 import { ErrorDePermiso, ErrorDeRed, ErrorDeSesion, ErrorDelServidor } from "../lib/http"
 import type { ApiSeguimiento } from "../seguimiento/api"
 import type { ApiNutricion } from "./api"
@@ -361,6 +361,7 @@ it("solo ofrece los indicadores visibles y solicitados por el entrenador, en su 
   expect(screen.getAllByRole("button").map((boton) => boton.props.accessibilityLabel)).toEqual([
     "Sueño: sin apuntar. Cambiar",
     "Pasos: sin apuntar. Cambiar",
+    "Apuntar un día anterior",
   ])
 })
 
@@ -1080,5 +1081,51 @@ describe("edición rápida desde Inicio", () => {
     await pulsar("Restar 100 pasos")
     await pulsar("Guardar")
     expect(api.cambiarDia).toHaveBeenCalledWith(CLIENTE, hoyAgenda(), { pasos: 99850 })
+  })
+})
+
+describe("apuntar un día anterior", () => {
+  const montar = async () => {
+    const { nutricion, seguimiento } = apis(null)
+    await render(
+      <HoyInicio
+        clienteId={CLIENTE}
+        nutricion={nutricion}
+        seguimiento={seguimiento}
+        objetivoPasos={null}
+      />,
+    )
+    await screen.findByRole("button", { name: /^Peso:/ })
+    return seguimiento
+  }
+  const ayer = sumarDias(hoyAgenda(), -1)
+
+  it("guarda el peso de ayer en ayer, lo dice en el panel y permite volver a hoy", async () => {
+    const seguimiento = await montar()
+    await fireEvent.press(screen.getByRole("button", { name: "Apuntar un día anterior" }))
+    expect(
+      await screen.findByRole("header", { name: `Registro del ${fechaLegible(ayer)}` }),
+    ).toBeOnTheScreen()
+    await fireEvent.press(await screen.findByRole("button", { name: /^Peso:/ }))
+    expect(screen.getByText(`Peso en ayunas · ${fechaLegible(ayer)}`)).toBeOnTheScreen()
+    await fireEvent.changeText(screen.getByLabelText("Peso (kg)"), "80")
+    await fireEvent.press(screen.getByRole("button", { name: "Guardar" }))
+    await waitFor(() =>
+      expect(seguimiento.cambiarDia).toHaveBeenCalledWith(CLIENTE, ayer, { pesoKg: 80 }),
+    )
+    await fireEvent.press(screen.getByRole("button", { name: "Volver a hoy" }))
+    expect(await screen.findByRole("header", { name: "Registro diario" })).toBeOnTheScreen()
+  })
+
+  it("no retrocede más de siete días", async () => {
+    const seguimiento = await montar()
+    await fireEvent.press(screen.getByRole("button", { name: "Apuntar un día anterior" }))
+    for (let n = 1; n < 7; n++)
+      await fireEvent.press(screen.getByRole("button", { name: "Día anterior" }))
+    const limite = sumarDias(hoyAgenda(), -7)
+    await waitFor(() =>
+      expect(seguimiento.dias).toHaveBeenLastCalledWith(CLIENTE, limite, limite, expect.anything()),
+    )
+    expect(screen.queryByRole("button", { name: "Día anterior" })).toBeNull()
   })
 })

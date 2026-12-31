@@ -1,5 +1,5 @@
 import { BadRequestException, Injectable, Logger, NotFoundException } from "@nestjs/common"
-import type { AsignacionesDeNutricionista, ListadoUsuarios } from "@alpha-omega/shared"
+import type { AsignacionesDeNutricionista, ListadoAsignados } from "@alpha-omega/shared"
 
 import { PrismaService } from "../prisma/prisma.service.js"
 
@@ -79,8 +79,8 @@ export class AsignacionesService {
    * No reutiliza el listado del entrenador a proposito: aquel es la cartera
    * entera y basta con equivocarse de decorador una vez para enseñarsela.
    */
-  async misClientes(nutricionistaId: string): Promise<ListadoUsuarios> {
-    const usuarios = await this.prisma.usuario.findMany({
+  async misClientes(nutricionistaId: string): Promise<ListadoAsignados> {
+    const filas = await this.prisma.usuario.findMany({
       where: {
         nutricionistasAsignados: { some: { nutricionistaId } },
         // Un cliente dado de baja desaparece de la lista del nutricionista
@@ -97,8 +97,21 @@ export class AsignacionesService {
         email: true,
         rol: true,
         estado: true,
+        // Como mucho una publicada y un borrador por cliente. Solo su estado: el documento no.
+        dietas: {
+          where: { estado: { in: ["publicada", "borrador"] } },
+          select: { estado: true, publicadaEn: true },
+        },
       },
     })
+    const usuarios = filas.map(({ dietas, ...usuario }) => ({
+      ...usuario,
+      dieta: {
+        publicadaEn:
+          dietas.find((d) => d.estado === "publicada")?.publicadaEn?.toISOString() ?? null,
+        borrador: dietas.some((d) => d.estado === "borrador"),
+      },
+    }))
 
     return { usuarios, total: usuarios.length }
   }

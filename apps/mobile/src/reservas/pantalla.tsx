@@ -1,5 +1,13 @@
 import { useCallback, useRef, useState } from "react"
-import { AppState, Platform, ScrollView, Text, View, type ScrollViewInstance } from "react-native"
+import {
+  AppState,
+  Platform,
+  ScrollView,
+  Text,
+  useWindowDimensions,
+  View,
+  type ScrollViewInstance,
+} from "react-native"
 import { useFocusEffect } from "expo-router"
 import { fechaLegible, hoyAgenda, sumarDias } from "../entrenamiento/fechas"
 import { BotonAtras } from "../entrenamiento/sesion/controles"
@@ -40,6 +48,9 @@ type Props = {
   volver: () => void
 }
 
+/** Siete botones de 44 px y los márgenes de la pantalla. Por debajo, la cinta usa parte de ellos. */
+const SIETE_DIAS = 7 * 44 + 40
+
 function SelectorSemana({
   fecha,
   cambiar,
@@ -51,6 +62,7 @@ function SelectorSemana({
 }) {
   const s = useEstilos()
   const { tema } = useTema()
+  const { width } = useWindowDimensions()
   const { desde } = semanaDe(fecha)
   const cinta = useRef<ScrollViewInstance>(null)
   return (
@@ -75,6 +87,7 @@ function SelectorSemana({
       <ScrollView
         horizontal
         ref={cinta}
+        style={width < SIETE_DIAS && s.aSangre}
         contentContainerStyle={s.dias}
         showsHorizontalScrollIndicator={false}
         onContentSizeChange={() => {

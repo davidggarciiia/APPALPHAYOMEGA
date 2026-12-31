@@ -20,7 +20,10 @@ import { AvisoDeError, BotonSecundario } from "../componentes/formulario"
 import { faltaDe } from "../lib/errores"
 import { ErrorDePermiso, ErrorDeSesion, ErrorDeRed } from "../lib/http"
 import { Aviso } from "../componentes/aviso"
+import { useRefrescoDePantalla } from "../componentes/refresco-pantalla"
 import { exigirAcceso, fechasDeInicio, iniciosSinResumen } from "./inicios-agenda"
+import { precargarSesiones } from "./precargar-sesiones"
+import { useRezagada } from "./use-rezagada"
 
 async function empezadasLocales(
   clienteId: string,
@@ -60,6 +63,8 @@ export function SemanaEntrenamiento({
   agendaCliente,
   resumenHoy = false,
   detectarEmpezadas = false,
+  precargar = false,
+  recuperar = false,
   mostrarSelector = true,
   recibirBloque,
   deportes,
@@ -73,6 +78,10 @@ export function SemanaEntrenamiento({
   agendaCliente?: AgendaPersonal
   resumenHoy?: boolean
   detectarEmpezadas?: boolean
+  /** Deja en el dispositivo las próximas sesiones para abrirlas al momento y sin cobertura. */
+  precargar?: boolean
+  /** Ofrece también lo que quedó pendiente la semana pasada. */
+  recuperar?: boolean
   mostrarSelector?: boolean
   recibirBloque?: (bloque: Bloque | null) => void
   deportes?: DeporteDelPlan[]
@@ -114,6 +123,7 @@ export function SemanaEntrenamiento({
     },
     [api, clienteId, verInicios],
   )
+  const rezagada = useRezagada(consultarSemana, recuperar && semana === lunesDeSemana())
   const presentar = useCallback(
     (datos: ListadoSesiones): void => {
       const contenido = JSON.stringify(datos)
@@ -173,6 +183,7 @@ export function SemanaEntrenamiento({
       let contenidoLocal: string | null = null
       let copiaLeida = false
       let accesoRechazado = false
+      let precargando = false
       const cancelacion = new AbortController()
       setError("")
       setReintentable(true)
@@ -261,6 +272,15 @@ export function SemanaEntrenamiento({
             }
             if (vigente) actualizarEmpezadas({ ...remotas, ...locales })
           }
+          if (precargar && semana === actual && vigente && !precargando) {
+            precargando = true
+            // Es una comodidad: si falla, abrir la sesión la pedirá como siempre.
+            void precargarSesiones(clienteId, api, datos.sesiones, cancelacion.signal)
+              .catch(() => undefined)
+              .finally(() => {
+                precargando = false
+              })
+          }
         } catch (error) {
           if (!vigente) return
           if (error instanceof ErrorDeSesion || error instanceof ErrorDePermiso) {
@@ -299,6 +319,7 @@ export function SemanaEntrenamiento({
       copiaLocal,
       resumenHoy,
       detectarEmpezadas,
+      precargar,
       consultarSemana,
       guardarCopia,
       conservarRevisiones,
@@ -310,16 +331,23 @@ export function SemanaEntrenamiento({
   // En Inicio la misma lectura aporta deportes, pasos y la distinción entre
   // descanso y ausencia de plan. Otras vistas solo consultan si faltan sesiones.
   const consultarPlan = resumenHoy && (recibirBloque !== undefined || listado?.total === 0)
+  const planLeido = useRef<string | null>(null)
+  const [refresco, setRefresco] = useState(0)
   useFocusEffect(
     useCallback(() => {
       if (!consultarPlan) return
-      setTienePlan(undefined)
-      recibirBloque?.(null)
+      // Al volver a Inicio se conserva lo ya leído de esta semana: borrarlo quitaba y
+      // volvía a poner los deportes y el objetivo de pasos, y la pantalla daba un salto.
+      if (planLeido.current !== clave) {
+        setTienePlan(undefined)
+        recibirBloque?.(null)
+      }
       let vigente = true
       const consultar = async (): Promise<void> => {
         try {
           const { plan } = await api.plan(clienteId, semana)
           if (vigente) {
+            planLeido.current = clave
             setTienePlan(plan !== null)
             recibirBloque?.(plan?.bloque ?? null)
           }
@@ -331,7 +359,7 @@ export function SemanaEntrenamiento({
       return () => {
         vigente = false
       }
-    }, [api, clienteId, semana, consultarPlan, recibirBloque, intento]),
+    }, [api, clienteId, semana, clave, consultarPlan, recibirBloque, intento, refresco]),
   )
   const actualizar = async (agenda?: SesionProgramada): Promise<void> => {
     if (agenda && listado) {
@@ -353,6 +381,17 @@ export function SemanaEntrenamiento({
     presentar(datos)
     await guardarCopia(datos)
   }
+  useRefrescoDePantalla(async () => {
+    setRefresco((n) => n + 1)
+    try {
+      await actualizar()
+      setError("")
+      setSinConexion(false)
+    } catch {
+      // La carga normal clasifica el fallo y pinta su aviso.
+      setIntento((n) => n + 1)
+    }
+  })
   const cargarMes = useCallback(
     async (mes: string, signal?: AbortSignal): Promise<ResultadoMes> => {
       const inicio = `${mes}-01`
@@ -459,6 +498,7 @@ export function SemanaEntrenamiento({
         empezadas={empezadas}
         api={api}
         actualizado={actualizar}
+        rezagada={rezagada}
         cambiarSemana={mostrarSelector ? (dias) => setSemana(sumarDias(semana, dias)) : undefined}
       />
     </View>

@@ -30,6 +30,12 @@ export function actividadSemanal(
     // En otra semana puede que todavía no fuera cliente.
     const sinPlan = actual && cliente.sesionesPrevistas === 0 && cliente.sesionesEnviadas === 0
     const sinEnvios = cliente.sesionesPrevistas > 0 && cliente.sesionesEnviadas === 0
+    // Última semana con sesiones: el lunes se quedaría sin plan.
+    const planAcaba =
+      actual &&
+      cliente.sesionesPrevistas > 0 &&
+      !!cliente.planHasta &&
+      cliente.planHasta < sumarDias(semana, 7)
     const conMolestias = cliente.molestiasAbiertas.length > 0
     // Se usa el estado del servicio. Una bajada aislada de carga no basta.
     const descenso = cliente.ejercicios.find((e) => e.estado === "Baja")
@@ -39,9 +45,11 @@ export function actividadSemanal(
       busqueda: normalizar(nombre),
       sinPlan,
       sinEnvios,
+      planAcaba,
       conMolestias,
       descenso,
-      atencion: sinPlan || conMolestias || !!descenso || (sinEnvios && desdeMiercoles),
+      atencion:
+        sinPlan || conMolestias || !!descenso || ((sinEnvios || planAcaba) && desdeMiercoles),
     }
   })
   todos.sort(
@@ -52,6 +60,7 @@ export function actividadSemanal(
     avisos: todos.filter((f) => f.atencion),
     pendientes: todos.filter(({ cliente }) => cliente.sesionesEnviadas < cliente.sesionesPrevistas),
     plan: todos.filter((f) => f.sinPlan),
+    acaban: todos.filter((f) => f.planAcaba),
     envios: todos.filter((f) => f.sinEnvios),
     molestias: todos.filter((f) => f.conMolestias),
     descensos: todos.filter((f) => f.descenso),
@@ -60,7 +69,7 @@ export function actividadSemanal(
 }
 
 export type GrupoActividad =
-  "todos" | "avisos" | "pendientes" | "plan" | "envios" | "molestias" | "descensos"
+  "todos" | "avisos" | "pendientes" | "plan" | "acaban" | "envios" | "molestias" | "descensos"
 
 export type ActividadCliente = {
   cliente: Cliente
@@ -68,6 +77,7 @@ export type ActividadCliente = {
   busqueda: string
   sinPlan: boolean
   sinEnvios: boolean
+  planAcaba: boolean
   conMolestias: boolean
   descenso: Cliente["ejercicios"][number] | undefined
   atencion: boolean

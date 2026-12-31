@@ -1,12 +1,17 @@
 import { act, render, screen } from "@testing-library/react-native"
 import { AccessibilityInfo } from "react-native"
-import { cancelAnimation, withRepeat } from "react-native-reanimated"
+import { cancelAnimation, withDelay, withRepeat } from "react-native-reanimated"
 
 import { Esqueleto, GrupoEsqueletos } from "./esqueleto"
 
 jest.mock("react-native-reanimated", () => {
   const base = jest.requireActual("react-native-reanimated/mock")
-  return { ...base, withRepeat: jest.fn(base.withRepeat), cancelAnimation: jest.fn() }
+  return {
+    ...base,
+    withDelay: jest.fn(base.withDelay),
+    withRepeat: jest.fn(base.withRepeat),
+    cancelAnimation: jest.fn(),
+  }
 })
 
 const oyentes = new Set<(valor: boolean) => void>()
@@ -34,6 +39,11 @@ it("barre con un brillo neutro diagonal y cancela el bucle cuando cambia el ajus
   await act(() => reducir(true))
   expect(screen.queryByTestId("esqueleto-brillo", decorativo)).toBeNull()
   expect(cancelAnimation).toHaveBeenCalled()
+})
+
+it("espera un instante antes de enseñar los bloques, para que una carga corta no parpadee", async () => {
+  await render(<Esqueleto />)
+  expect(withDelay).toHaveBeenCalledWith(200, expect.anything())
 })
 
 it("si movimiento reducido ya estaba activado no inicia el bucle", async () => {

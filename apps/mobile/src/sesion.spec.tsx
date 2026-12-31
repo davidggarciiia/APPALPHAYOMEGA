@@ -7,6 +7,7 @@ import { borrarTokenRefresco, guardarTokenRefresco, leerTokenRefresco } from "./
 import { leerIdentidadLocal, leerLimpieza } from "./lib/sesion-local"
 import { hayCambiosLocales } from "./entrenamiento/documento-local"
 import { almacenDispositivo } from "./entrenamiento/almacen-dispositivo"
+import { olvidarPrecargas } from "./entrenamiento/precargar-sesiones"
 
 jest.mock("./lib/direccion-api", () => ({ direccionDeLaApi: () => "http://localhost:3000" }))
 jest.mock("./lib/api", () => ({
@@ -33,6 +34,8 @@ jest.mock("./entrenamiento/documento-local", () => ({ hayCambiosLocales: jest.fn
 jest.mock("./entrenamiento/almacen-dispositivo", () => ({
   almacenDispositivo: { habilitar: jest.fn(), limpiar: jest.fn(async () => undefined) },
 }))
+
+jest.mock("./entrenamiento/precargar-sesiones", () => ({ olvidarPrecargas: jest.fn() }))
 
 const local = {
   id: "10000000-0000-4000-8000-000000000000",
@@ -120,6 +123,8 @@ it("un 401 confirmado no concede acceso local", async () => {
   await screen.findByText("fuera")
   expect(borrarTokenRefresco).toHaveBeenCalled()
   expect(almacenDispositivo.limpiar).toHaveBeenCalledWith(local.id)
+  // Sin esto, al volver a entrar no se prepararían las sesiones que se acaban de borrar.
+  expect(olvidarPrecargas).toHaveBeenCalled()
 })
 it("permite cancelar la salida con cambios pendientes y limpia la cuenta al confirmar", async () => {
   jest.mocked(refrescarSesion).mockResolvedValue({

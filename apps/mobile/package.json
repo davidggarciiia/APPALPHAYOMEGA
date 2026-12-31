@@ -58,10 +58,11 @@
       "/node_modules/@react-native/babel-preset/"
     ],
     "testMatch": [
-      "<rootDir>/src/**/*.spec.ts",
-      "<rootDir>/src/**/*.spec.tsx"
+      "**/src/**/*.spec.ts",
+      "**/src/**/*.spec.tsx"
     ],
     "clearMocks": true,
+    "passWithNoTests": false,
     "maxWorkers": "50%"
   },
   "devDependencies": {

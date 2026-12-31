@@ -227,7 +227,7 @@ function ElegirClave({ proposito, token, correo }: Enlace & { token: string }): 
       {error !== "" && <AvisoDeError mensaje={error} />}
       <BotonPrincipal
         flecha
-        texto={activar ? "ACTIVAR MI CUENTA" : "CAMBIAR MI CONTRASEÑA"}
+        texto={activar ? "Activar mi cuenta" : "Cambiar mi contraseña"}
         ocupado={isSubmitting}
         onPress={enviar}
       />

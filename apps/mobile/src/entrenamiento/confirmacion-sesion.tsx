@@ -4,7 +4,7 @@ import { BotonEnlace, BotonPrincipal } from "../componentes/botones"
 import { useEstadoMovimiento } from "../componentes/movimiento"
 import { NumeroGiro } from "../componentes/numero-giro"
 import { TrazoLogo } from "../componentes/trazo-logo"
-import { espacio, crearEstilos } from "../tema"
+import { espacio, crearEstilos, topeDeLetra } from "../tema"
 
 export type PropsConfirmacionSesion = {
   estado: "enviado" | "guardado"
@@ -59,7 +59,11 @@ export function ConfirmacionSesion({
   return (
     <View style={estilos.raiz}>
       {estado === "enviado" && celebrar && <TrazoLogo tamano={80} />}
-      <Text accessibilityRole="header" style={estilos.titulo}>
+      <Text
+        accessibilityRole="header"
+        maxFontSizeMultiplier={topeDeLetra.titular}
+        style={estilos.titulo}
+      >
         {estado === "enviado" ? "ENVIADO" : "GUARDADO"}
       </Text>
       {sesion !== "" && <Text style={estilos.sesion}>{sesion}</Text>}

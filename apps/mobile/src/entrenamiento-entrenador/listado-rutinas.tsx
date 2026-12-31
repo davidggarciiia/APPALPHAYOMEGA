@@ -22,6 +22,7 @@ import { faltaDe } from "../lib/errores"
 import type { ApiDeCatalogo } from "../catalogo-ejercicios/api"
 import { fichasDelPatron } from "./cargar-rutina"
 import { BotonExportarRutina } from "./pdf/boton"
+import { EstadoVacio } from "../componentes/estado-vacio"
 import { TarjetaRutina } from "./tarjeta-rutina"
 import { useBiblioteca, POR_PAGINA } from "./use-biblioteca"
 
@@ -152,29 +153,33 @@ export function ListadoDeRutinas({ api, elegir, modo, catalogo, crear }: Props):
     }
   }
   const bloquear = actualizando || !!fallo || leyendo !== null || duplicando !== null
+  // Sin ninguna rutina no hay qué buscar: queda un solo botón, el que crea la primera.
+  const sinRutinas = datos?.total === 0 && !actualizando && !fallo && !texto.trim()
   return (
     <View style={s.lista}>
-      <View style={crear && enLinea ? s.barra : s.lista}>
-        <Buscador
-          etiqueta="Buscar rutina"
-          placeholder="Buscar rutina"
-          texto={texto}
-          cambiar={buscar}
-          confirmar={confirmar}
-          maximo={120}
-          enFila={!!crear && enLinea}
-          actualizando={actualizando}
-        />
-        {crear && (
-          <BotonPrincipal
-            texto="+ Nueva"
-            etiquetaAccesible="+ Nueva rutina"
-            onPress={crear}
-            compacto
-            sinMargen
+      {!(sinRutinas && crear) && (
+        <View style={crear && enLinea ? s.barra : s.lista}>
+          <Buscador
+            etiqueta="Buscar rutina"
+            placeholder="Buscar rutina"
+            texto={texto}
+            cambiar={buscar}
+            confirmar={confirmar}
+            maximo={120}
+            enFila={!!crear && enLinea}
+            actualizando={actualizando}
           />
-        )}
-      </View>
+          {crear && (
+            <BotonPrincipal
+              texto="+ Nueva"
+              etiquetaAccesible="+ Nueva rutina"
+              onPress={crear}
+              compacto
+              sinMargen
+            />
+          )}
+        </View>
+      )}
       {aviso !== "" && (
         <Text style={s.aviso} accessibilityLiveRegion="polite">
           {aviso}
@@ -252,16 +257,22 @@ export function ListadoDeRutinas({ api, elegir, modo, catalogo, crear }: Props):
           ))}
         </View>
       )}
-      {datos?.total === 0 && !actualizando && !fallo && (
-        <View style={s.vacio}>
-          <Text style={s.cuenta}>
-            {texto.trim() ? "No hay rutinas con ese nombre." : "Aún no hay rutinas guardadas."}
-          </Text>
-          {texto.trim() !== "" && (
+      {datos?.total === 0 &&
+        !actualizando &&
+        !fallo &&
+        (!sinRutinas ? (
+          <View style={s.vacio}>
+            <Text style={s.cuenta}>No hay rutinas con ese nombre.</Text>
             <BotonSecundario texto="Ver todas las rutinas" onPress={() => buscar("")} sinMargen />
-          )}
-        </View>
-      )}
+          </View>
+        ) : (
+          <EstadoVacio
+            icono="plan"
+            titulo="Aún sin rutinas"
+            texto="Guarda aquí las sesiones que repites y úsalas como plantilla al preparar un plan."
+            accion={crear && { texto: "Crear mi primera rutina", pulsar: crear }}
+          />
+        ))}
       {!datos && !fallo && (
         <GrupoEsqueletos>
           <View

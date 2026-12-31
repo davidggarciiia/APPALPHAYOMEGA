@@ -134,6 +134,25 @@ it("muestra la solicitud de fotos pendiente y la ya enviada sin acción", async 
   expect(screen.queryByRole("button", { name: /revis|pedir fotos|publicar|corregir/i })).toBeNull()
 })
 
+it("avisa de la dieta publicada y deja la anterior como historial", async () => {
+  const dieta = (n: number, cambios: Partial<AvisoSeguimiento> = {}) =>
+    aviso({
+      tipo: "dietaPublicada",
+      destino: { tipo: "dieta", dietaId: `60000000-0000-4000-8000-00000000000${n}` },
+      ...cambios,
+    })
+  const nueva = dieta(1)
+  const abrir = jest.fn()
+  await pintar(
+    servidor([nueva, dieta(2, { vigente: false, creadoEn: "2026-09-01T10:00:00.000Z" })]),
+    "cliente",
+    abrir,
+  )
+  await fireEvent.press(await screen.findByRole("button", { name: /Ana García publicó tu dieta/ }))
+  await waitFor(() => expect(abrir).toHaveBeenCalledTimes(1))
+  expect(screen.getByText("Hay una más reciente")).toBeTruthy()
+})
+
 it("avisa al entrenador de fotos recibidas; abrir el aviso no las revisa", async () => {
   const recibidas = aviso({
     tipo: "fotosRecibidas",

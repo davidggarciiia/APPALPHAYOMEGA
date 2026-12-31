@@ -126,6 +126,13 @@ export const alto = {
   barraPestanas: 68,
 } as const
 
+/**
+ * Hasta dónde crece un texto con la letra grande del sistema. Solo lo llevan los titulares,
+ * que ya parten de 34 px o más, y las pestañas, que tienen icono y no pueden ensancharse.
+ * El texto de lectura no tiene tope.
+ */
+export const topeDeLetra = { pestana: 1.2, titular: 1.3 } as const
+
 function definirTema(tema: typeof marfil, claro: boolean) {
   const titulo = { fontFamily: tema.fuenteTitulo, letterSpacing: -0.65 }
   const deporte = { fontFamily: tema.fuenteDeporte, textTransform: "uppercase" } as const

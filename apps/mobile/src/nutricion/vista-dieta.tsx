@@ -23,10 +23,10 @@ import { faltaDe } from "../lib/errores"
 import { cambioDeSuplemento } from "./hoy-modelo"
 import { HoyNutricion } from "./hoy-nutricion"
 import type { AlmacenLocal } from "../entrenamiento/almacen-local"
-import { hoyAgenda } from "../entrenamiento/fechas"
+import { diaDeAgenda, hoyAgenda, lunesDeSemana, sumarDias } from "../entrenamiento/fechas"
 import { ErrorDeRed } from "../lib/http"
 import { EstadoVacio } from "../componentes/estado-vacio"
-import { AvisoDeError, BotonSecundario } from "../componentes/formulario"
+import { AvisoDeError, BotonEnlace, BotonSecundario } from "../componentes/formulario"
 import { Aviso } from "../componentes/aviso"
 import { Esqueleto, GrupoEsqueletos } from "../componentes/esqueleto"
 import { Pestanas } from "../componentes/piezas"
@@ -194,7 +194,7 @@ type PropsVistaDieta = {
   almacen: AlmacenLocal
   /** Para los suplementos del día. Sin él, la vista es de solo lectura. */
   seguimiento?: ApiSeguimiento
-  abrirComida?: (comida: Comida) => void
+  abrirComida?: (comida: Comida, fecha: string) => void
 }
 
 /** La dieta vigente del cliente, con copia cifrada para leerla sin conexión. */
@@ -229,16 +229,25 @@ function VistaDietaDeCuenta({
   const [reciente, setReciente] = useState<Comida | null>(null)
   const comidaGuardando = useRef(false)
   const versionComidas = useRef(0)
-  const [dia, setDia] = useState<DiaDeSeguimiento | null>(null)
-  const [diaCargado, setDiaCargado] = useState(false)
+  // Los días que se pueden apuntar: los de esta semana hasta hoy y ayer, que el lunes es de la otra.
+  const [dias, setDias] = useState<DiaDeSeguimiento[] | null>(null)
   const [aviso, setAviso] = useState("")
   const [guardandoSuplemento, setGuardandoSuplemento] = useState(false)
   const guardando = useRef(false)
   const versionDia = useRef(0)
   const colaCopia = useRef<Promise<void>>(Promise.resolve())
-  const [diaElegido, setDiaElegido] = useState<number | null>(null)
-  const diaActual = diaDeLaSemana(hoy)
-  const diaVisible = diaElegido ?? diaActual
+  const [fechaElegida, setFechaElegida] = useState<string | null>(null)
+  const fecha = fechaElegida ?? hoy
+  const diaVisible = diaDeLaSemana(fecha)
+  const ayer = sumarDias(hoy, -1)
+  const lunes = lunesDeSemana(hoy)
+  const desde = ayer < lunes ? ayer : lunes
+  const dia = dias?.find((d) => d.fecha === fecha) ?? null
+  const diaCargado = dias !== null
+  const elegirFecha = (nueva: string): void => {
+    setFechaElegida(nueva)
+    setReciente(null)
+  }
 
   useFocusEffect(
     useCallback(() => {
@@ -259,25 +268,22 @@ function VistaDietaDeCuenta({
           setReciente(null)
           const lecturaDia = versionDia.current
           const lecturaComidas = versionComidas.current
-          // Lo marcado hoy. Sin ello, la dieta se ve igual pero no se marca. Una lectura
+          // Lo marcado estos días. Sin ello, la dieta se ve igual pero no se marca. Una lectura
           // anterior a un guardado, o que coincide con él, no pisa lo que acaba de guardarse.
           const vigenteComidas = (): boolean =>
             actual() && lecturaComidas === versionComidas.current && !comidaGuardando.current
           void api
-            .comidas(clienteId, hoy, hoy)
+            .comidas(clienteId, desde, hoy)
             .then(({ comidas }) => vigenteComidas() && setRegistradas(comidas))
             .catch(() => vigenteComidas() && setRegistradas(null))
           void seguimiento
-            ?.dias(clienteId, hoy, hoy)
+            ?.dias(clienteId, desde, hoy)
             .then(({ dias }) => {
-              if (actual() && lecturaDia === versionDia.current && !guardando.current) {
-                setDia(dias[0] ?? null)
-                setDiaCargado(true)
-              }
+              if (actual() && lecturaDia === versionDia.current && !guardando.current) setDias(dias)
             })
             .catch(() => {
               if (actual() && lecturaDia === versionDia.current && !guardando.current)
-                setAviso("No se pudieron cargar los registros de hoy. Revisa la conexión.")
+                setAviso("No se pudieron cargar tus registros. Revisa la conexión.")
             })
           // Si falla el guardado local, la dieta se sigue viendo: solo se pierde la copia.
           colaCopia.current = colaCopia.current
@@ -315,7 +321,7 @@ function VistaDietaDeCuenta({
         vigente = false
         cancelacion.abort()
       }
-    }, [api, almacen, clienteId, cuenta, intento, seguimiento, hoy, revision]),
+    }, [api, almacen, clienteId, cuenta, intento, seguimiento, desde, hoy, revision]),
   )
 
   if (estado.fase === "cargando") {
@@ -349,6 +355,11 @@ function VistaDietaDeCuenta({
     (t) => t.id === dieta.documento.semana[diaVisible],
   )
   const enLinea = estado.copiaDel === null
+  // Antes de publicarla regía otra dieta: lo que se comió entonces no se apunta en esta.
+  const sePuedeApuntar = (cual: string): boolean =>
+    cual === hoy ||
+    (dieta !== null && cual < hoy && cual >= diaDeAgenda(new Date(dieta.publicadaEn)))
+  const apuntable = sePuedeApuntar(fecha)
   const tomarSuplemento = async (suplemento: Suplemento, tomado: boolean): Promise<void> => {
     if (!seguimiento || !diaCargado || guardando.current) return
     guardando.current = true
@@ -357,9 +368,12 @@ function VistaDietaDeCuenta({
     setGuardandoSuplemento(true)
     setAviso("")
     try {
-      setDia(
-        await seguimiento.cambiarDia(clienteId, hoy, cambioDeSuplemento(suplemento, tomado, dia)),
+      const guardado = await seguimiento.cambiarDia(
+        clienteId,
+        fecha,
+        cambioDeSuplemento(suplemento, tomado, dia),
       )
+      setDias((previos) => [...(previos ?? []).filter((d) => d.fecha !== guardado.fecha), guardado])
     } catch (error) {
       setAviso(faltaDe(error, "No se pudo guardar el suplemento.").texto)
     } finally {
@@ -370,6 +384,8 @@ function VistaDietaDeCuenta({
   }
   const marcarComida = async (comida: Comida, hecha: boolean): Promise<void> => {
     if (!dieta || comidaGuardando.current) return
+    const otras = (previas: ComidaRegistrada[] | null): ComidaRegistrada[] =>
+      (previas ?? []).filter((r) => r.comidaId !== comida.id || r.fecha !== fecha)
     comidaGuardando.current = true
     versionComidas.current += 1
     setComidaOcupada(comida.id)
@@ -377,18 +393,15 @@ function VistaDietaDeCuenta({
     try {
       if (hecha) {
         // Marcar como hecha no elige plato: la opción se elige al entrar en la comida.
-        const registrada = await api.registrarComida(clienteId, hoy, comida.id, {
+        const registrada = await api.registrarComida(clienteId, fecha, comida.id, {
           dietaId: dieta.id,
           eleccion: { tipo: "hecha" },
         })
-        setRegistradas((previas) => [
-          ...(previas ?? []).filter((r) => r.comidaId !== comida.id),
-          registrada,
-        ])
+        setRegistradas((previas) => [...otras(previas), registrada])
         setReciente(comida)
       } else {
-        await api.quitarComida(clienteId, hoy, comida.id)
-        setRegistradas((previas) => (previas ?? []).filter((r) => r.comidaId !== comida.id))
+        await api.quitarComida(clienteId, fecha, comida.id)
+        setRegistradas(otras)
         setReciente(null)
       }
     } catch (error) {
@@ -413,7 +426,7 @@ function VistaDietaDeCuenta({
           <Text style={s.fechaPortada}>
             {semana
               ? "Plan semanal"
-              : `${diaVisible === diaActual ? "Hoy" : DIAS[diaVisible]} · ${tipoVisible?.nombre ?? "Sin pauta"}`}
+              : `${fecha === hoy ? "Hoy" : fecha === ayer ? "Ayer" : DIAS[diaVisible]} · ${tipoVisible?.nombre ?? "Sin pauta"}`}
           </Text>
           <View style={s.cabeceraPortada}>
             <Text accessibilityRole="header" aria-level={1} style={s.tituloPortada}>
@@ -440,7 +453,11 @@ function VistaDietaDeCuenta({
         </>
       ) : (
         <>
-          <TiraDias documento={dieta.documento} dia={diaVisible} seleccionar={setDiaElegido} />
+          <TiraDias
+            documento={dieta.documento}
+            dia={diaVisible}
+            seleccionar={(n) => elegirFecha(sumarDias(lunes, n))}
+          />
           {aviso !== "" && <AvisoDeError mensaje={aviso} />}
           {guardandoSuplemento && (
             <Text style={s.tenue} accessibilityLiveRegion="polite">
@@ -452,7 +469,7 @@ function VistaDietaDeCuenta({
               Guardando comida…
             </Text>
           )}
-          {diaVisible !== diaActual ? (
+          {!apuntable ? (
             <View style={s.contenido}>
               {tipoVisible ? (
                 <DiaDieta tipo={tipoVisible} />
@@ -465,10 +482,11 @@ function VistaDietaDeCuenta({
             <HoyNutricion
               documento={dieta.documento}
               deNutricionista={estado.deNutricionista}
-              hoy={hoy}
+              hoy={fecha}
               hora={horaActual()}
+              pasado={fecha !== hoy}
               registradas={
-                registradas?.filter((r) => r.dietaId === dieta.id && r.fecha === hoy) ?? null
+                registradas?.filter((r) => r.dietaId === dieta.id && r.fecha === fecha) ?? null
               }
               dia={dia}
               diaCargado={diaCargado}
@@ -481,15 +499,21 @@ function VistaDietaDeCuenta({
               comidaOcupada={comidaOcupada}
               reciente={
                 enLinea &&
-                registradas?.some((r) => r.dietaId === dieta.id && r.comidaId === reciente?.id)
+                registradas?.some(
+                  (r) => r.dietaId === dieta.id && r.fecha === fecha && r.comidaId === reciente?.id,
+                )
                   ? reciente
                   : null
               }
               marcarComida={(comida, hecha) => void marcarComida(comida, hecha)}
-              abrirComida={(comida) => (abrirComida ? abrirComida(comida) : setSemana(true))}
+              abrirComida={(comida) => (abrirComida ? abrirComida(comida, fecha) : setSemana(true))}
               tomarSuplemento={(suplemento, tomado) => void tomarSuplemento(suplemento, tomado)}
               verSemana={() => setSemana(true)}
             />
+          )}
+          {/* El lunes, el domingo de la tira es el que viene: ayer necesita su propio acceso. */}
+          {ayer < lunes && fecha === hoy && sePuedeApuntar(ayer) && (
+            <BotonEnlace texto="Apuntar lo de ayer" onPress={() => elegirFecha(ayer)} />
           )}
         </>
       )}

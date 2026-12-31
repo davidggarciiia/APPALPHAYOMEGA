@@ -23,7 +23,12 @@ import { ErrorDePeticion, ErrorDeRed, ErrorDelServidor } from "../lib/http"
 
 export type VistaSesion = Pick<
   DocumentoSesion,
-  "ejercicioElegidoId" | "descansoHasta" | "descansoTotal" | "descansoSerieId"
+  | "ejercicioElegidoId"
+  | "descansoHasta"
+  | "descansoTotal"
+  | "descansoSerieId"
+  | "descansoDesde"
+  | "descansoElegido"
 >
 type CopiaLocal = NonNullable<DocumentoSesion["respaldo"]>
 
@@ -327,6 +332,8 @@ export class RegistroControl {
           descansoHasta: local.descansoHasta ?? null,
           descansoTotal: local.descansoTotal ?? null,
           descansoSerieId: local.descansoSerieId ?? null,
+          ...(local.descansoDesde !== undefined && { descansoDesde: local.descansoDesde }),
+          ...(local.descansoElegido !== undefined && { descansoElegido: local.descansoElegido }),
         }),
       }
     }

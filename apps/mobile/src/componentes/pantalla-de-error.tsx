@@ -24,7 +24,7 @@ export function PantallaDeError({ alReintentar }: { alReintentar: () => void }):
         onPress={alReintentar}
         style={({ pressed }) => [s.boton, pressed && s.pulsado]}
       >
-        <Text style={s.textoBoton}>REINTENTAR</Text>
+        <Text style={s.textoBoton}>Reintentar</Text>
       </Pressable>
     </View>
   )

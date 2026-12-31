@@ -6,7 +6,7 @@ import { FotoPortada } from "../componentes/foto-portada"
 import { Icono } from "../componentes/iconos"
 import { Pulsable } from "../componentes/pulsable"
 import { fechaLegible } from "../entrenamiento/fechas"
-import { alto, crearEstilos, espacio, marca, oscuro, radio } from "../tema"
+import { alto, crearEstilos, espacio, marca, oscuro, radio, topeDeLetra } from "../tema"
 
 export function CabeceraEntrenador({
   nombre,
@@ -43,6 +43,7 @@ export function CabeceraEntrenador({
       <View style={s.textos}>
         <Text style={s.fecha}>{fechaLegible(hoy).replace(",", " ·")}</Text>
         <Text
+          maxFontSizeMultiplier={topeDeLetra.titular}
           style={[s.nombre, grande && s.grande, (width < 365 || saludo.length > 11) && s.estrecho]}
           accessibilityRole="header"
           aria-level={1}

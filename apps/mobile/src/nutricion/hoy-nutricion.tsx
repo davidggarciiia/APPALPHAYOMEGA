@@ -36,6 +36,7 @@ export function HoyNutricion({
   deNutricionista,
   hoy,
   hora,
+  pasado = false,
   registradas,
   dia,
   diaCargado,
@@ -50,9 +51,12 @@ export function HoyNutricion({
 }: {
   documento: DocumentoDieta
   deNutricionista: boolean | null
+  /** El día que se muestra: hoy o uno anterior. */
   hoy: string
   /** «HH:MM» de ahora, para la comida de «Ahora». */
   hora: string
+  /** En un día anterior no hay comida de «Ahora» ni de «Siguiente». */
+  pasado?: boolean
   registradas: ComidaRegistrada[] | null
   dia: DiaDeSeguimiento | null
   diaCargado: boolean
@@ -77,7 +81,8 @@ export function HoyNutricion({
   const soloConsulta = documento.registroComidas === false
   const porComida = new Map((soloConsulta ? [] : (registradas ?? [])).map((r) => [r.comidaId, r]))
   const hechas = new Set(comidas.filter((c) => porComida.has(c.id)).map((c) => c.id))
-  const ahora = !soloConsulta && registradas === null ? null : comidaDeAhora(comidas, hechas, hora)
+  const ahora =
+    pasado || (!soloConsulta && registradas === null) ? null : comidaDeAhora(comidas, hechas, hora)
   const ordenadas = ahora
     ? [
         ...comidas.filter((comida) => comida.id === ahora),

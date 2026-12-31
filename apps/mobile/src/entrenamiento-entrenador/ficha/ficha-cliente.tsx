@@ -104,7 +104,7 @@ function FichaActual(props: Propiedades): React.JSX.Element {
             {denegada ? (
               <BotonSecundario
                 texto="Volver a clientes"
-                onPress={() => router.replace("/cartera")}
+                onPress={() => router.dismissTo("/cartera")}
               />
             ) : (
               <BotonSecundario texto="Reintentar" onPress={reintentar} />

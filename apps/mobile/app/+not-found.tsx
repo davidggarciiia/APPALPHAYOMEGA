@@ -1,7 +1,7 @@
-import { Link } from "expo-router"
-import { StyleSheet, Text, View } from "react-native"
+import { useRouter } from "expo-router"
+import { ScrollView, StyleSheet } from "react-native"
 
-import { crearEstilos } from "../src/tema"
+import { EstadoVacio } from "../src/componentes/estado-vacio"
 
 /**
  * Cualquier ruta que no exista acaba aqui.
@@ -11,52 +11,17 @@ import { crearEstilos } from "../src/tema"
  * ninguna salida.
  */
 export default function NoEncontrada(): React.JSX.Element {
-  const estilos = useEstilos()
+  const router = useRouter()
   return (
-    <View style={estilos.pantalla}>
-      <Text style={estilos.marca}>ALPHA &amp; OMEGA</Text>
-      <Text style={estilos.titulo}>Esta pantalla no existe</Text>
-      <Text style={estilos.detalle}>
-        Si has llegado desde un enlace de correo, puede que haya caducado.
-      </Text>
-      <Link href="/" style={estilos.enlace}>
-        Volver al inicio
-      </Link>
-    </View>
+    <ScrollView contentContainerStyle={estilos.pantalla}>
+      <EstadoVacio
+        icono="buscar"
+        titulo="No la encontramos"
+        texto="Esta pantalla no existe. Si has llegado desde un enlace de correo, puede que haya caducado."
+        accion={{ texto: "Volver al inicio", pulsar: () => router.dismissTo("/") }}
+      />
+    </ScrollView>
   )
 }
 
-const useEstilos = crearEstilos(({ tema }) =>
-  StyleSheet.create({
-    pantalla: {
-      flex: 1,
-      alignItems: "center",
-      justifyContent: "center",
-      backgroundColor: tema.fondo,
-      padding: 24,
-    },
-    marca: {
-      fontFamily: tema.fuenteBoton,
-      color: tema.acento,
-      fontSize: 20,
-      letterSpacing: 4,
-
-      marginBottom: 32,
-    },
-    titulo: { fontFamily: tema.fuenteTexto, color: tema.texto, fontSize: 18, textAlign: "center" },
-    detalle: {
-      fontFamily: tema.fuenteTexto,
-      color: tema.textoTenue,
-      fontSize: 13,
-      textAlign: "center",
-      marginTop: 8,
-    },
-    enlace: {
-      fontFamily: tema.fuenteTexto,
-      color: tema.acento,
-      fontSize: 14,
-      marginTop: 28,
-      letterSpacing: 1,
-    },
-  }),
-)
+const estilos = StyleSheet.create({ pantalla: { flexGrow: 1, justifyContent: "center" } })

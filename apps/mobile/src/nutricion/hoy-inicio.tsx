@@ -12,11 +12,13 @@ import type {
   Suplemento,
 } from "@alpha-omega/shared"
 
-import { AvisoDeError } from "../componentes/formulario"
+import { AvisoDeError, BotonEnlace } from "../componentes/formulario"
 import { Aviso } from "../componentes/aviso"
 import { Esqueleto, GrupoEsqueletos } from "../componentes/esqueleto"
 import { Icono } from "../componentes/iconos"
+import { useRefrescoDePantalla } from "../componentes/refresco-pantalla"
 import { almacenDispositivo } from "../entrenamiento/almacen-dispositivo"
+import { fechaLegible, sumarDias } from "../entrenamiento/fechas"
 import { faltaDe, type Falta } from "../lib/errores"
 import { espacio, radio, crearEstilos, useTema } from "../tema"
 import { leerCinturaDia } from "../seguimiento/resumen-medidas"
@@ -33,6 +35,9 @@ export { leerHorasYMinutos } from "./indicador-diario"
 
 const DATOS = { peso: "pesoKg", pasos: "pasos", sueno: "suenoMin", cintura: "cinturaCm" } as const
 type Pedido = keyof typeof DATOS
+
+/** Hasta cuándo se puede volver atrás para apuntar un olvido. */
+const DIAS_ATRAS = 7
 
 /** Lo que el entrenador pide apuntar hoy, en el orden visible que eligió. */
 function pedidosDeHoy(configuracion: ConfiguracionSeguimiento, diaSemana: number): Pedido[] {
@@ -56,7 +61,29 @@ type PropsHoyInicio = {
 /** «Hoy» de Inicio: datos diarios, cintura pautada y suplementos de la dieta publicada. */
 export function HoyInicio(props: PropsHoyInicio): React.JSX.Element {
   const { hoy } = useRelojDieta()
-  return <HoyDeCuenta key={JSON.stringify([props.clienteId, hoy])} {...props} hoy={hoy} />
+  const [elegida, setElegida] = useState<string | null>(null)
+  // Al cambiar de pantalla o de día se vuelve a hoy: nadie apunta sin querer en un día anterior.
+  useFocusEffect(useCallback(() => () => setElegida(null), [hoy]))
+  const fecha = elegida ?? hoy
+  return (
+    <View style={{ gap: espacio[4] }}>
+      <HoyDeCuenta
+        key={JSON.stringify([props.clienteId, fecha])}
+        {...props}
+        fecha={fecha}
+        pasado={fecha !== hoy}
+      />
+      <View style={{ flexDirection: "row", flexWrap: "wrap", justifyContent: "space-between" }}>
+        {fecha > sumarDias(hoy, -DIAS_ATRAS) && (
+          <BotonEnlace
+            texto={fecha === hoy ? "Apuntar un día anterior" : "Día anterior"}
+            onPress={() => setElegida(sumarDias(fecha, -1))}
+          />
+        )}
+        {fecha !== hoy && <BotonEnlace texto="Volver a hoy" onPress={() => setElegida(null)} />}
+      </View>
+    </View>
+  )
 }
 
 function HoyDeCuenta({
@@ -64,8 +91,9 @@ function HoyDeCuenta({
   seguimiento,
   nutricion,
   objetivoPasos,
-  hoy,
-}: PropsHoyInicio & { hoy: string }): React.JSX.Element {
+  fecha,
+  pasado,
+}: PropsHoyInicio & { fecha: string; pasado: boolean }): React.JSX.Element {
   const { tema } = useTema()
   const s = useEstilos()
   const { width, fontScale } = useWindowDimensions()
@@ -84,10 +112,11 @@ function HoyDeCuenta({
   const guardando = useRef(false)
   const versionDia = useRef(0)
   const versionCintura = useRef(0)
-  const diaSemana = new Date(`${hoy}T00:00:00Z`).getUTCDay() || 7
+  const diaSemana = new Date(`${fecha}T00:00:00Z`).getUTCDay() || 7
 
   const [falloCarga, setFalloCarga] = useState<Falta | null>(null)
   const [intento, setIntento] = useState(0)
+  useRefrescoDePantalla(() => setIntento((n) => n + 1))
   // Una denegación invalida todas las lecturas y guardados anteriores del día.
   const acceso = useRef(0)
   const retirarAcceso = useCallback((fallo: Falta) => {
@@ -130,14 +159,14 @@ function HoyDeCuenta({
             return
           }
           const lecturaCintura = versionCintura.current
-          leerCinturaDia(seguimiento, clienteId, hoy, signal)
+          leerCinturaDia(seguimiento, clienteId, fecha, signal)
             .then((cintura) => {
               if (vigente() && lecturaCintura === versionCintura.current) setCintura(cintura)
             })
             .catch((causa) =>
               fallo(
                 causa,
-                "No se pudo cargar la cintura de hoy. Revisa la conexión.",
+                `No se pudo cargar la cintura de ${pasado ? "ese día" : "hoy"}. Revisa la conexión.`,
                 lecturaCintura === versionCintura.current,
               ),
             )
@@ -147,7 +176,7 @@ function HoyDeCuenta({
         )
       const lecturaDia = versionDia.current
       seguimiento
-        .dias(clienteId, hoy, hoy, signal)
+        .dias(clienteId, fecha, fecha, signal)
         .then(({ dias }) => {
           if (vigente() && lecturaDia === versionDia.current) {
             setDia(dias[0] ?? null)
@@ -157,7 +186,7 @@ function HoyDeCuenta({
         .catch((causa) =>
           fallo(
             causa,
-            "No se pudieron cargar los registros de hoy. Revisa la conexión.",
+            `No se pudieron cargar los registros de ${pasado ? "ese día" : "hoy"}. Revisa la conexión.`,
             lecturaDia === versionDia.current,
           ),
         )
@@ -177,7 +206,7 @@ function HoyDeCuenta({
           setSuplementosDeCopia(copia !== null)
         })
       return () => peticion.abort()
-    }, [seguimiento, nutricion, clienteId, hoy, diaSemana, intento, retirarAcceso]),
+    }, [seguimiento, nutricion, clienteId, fecha, pasado, diaSemana, intento, retirarAcceso]),
   )
 
   const guardarCon = async (
@@ -209,7 +238,7 @@ function HoyDeCuenta({
       // Solo las escrituras del día invalidan su recarga; la cintura va por medidas.
       versionDia.current += 1
       try {
-        const actualizado = await seguimiento.cambiarDia(clienteId, hoy, cambio)
+        const actualizado = await seguimiento.cambiarDia(clienteId, fecha, cambio)
         if (vigente()) setDia(actualizado)
       } finally {
         versionDia.current += 1
@@ -223,7 +252,7 @@ function HoyDeCuenta({
       try {
         const medida = await seguimiento.registrarMedida(clienteId, {
           operacionId: operacionCintura.current.id,
-          fecha: hoy,
+          fecha,
           pesoKg: null,
           cinturaCm,
           grasaPct: null,
@@ -310,7 +339,7 @@ function HoyDeCuenta({
       {(cargandoInicial || indicadoresHoy.length > 0 || suplementos.length > 0) && (
         <View style={s.cabecera}>
           <Text style={s.titulo} accessibilityRole="header">
-            Registro diario
+            {pasado ? `Registro del ${fechaLegible(fecha)}` : "Registro diario"}
           </Text>
           {datosListos && total > 0 && (
             <View
@@ -345,7 +374,7 @@ function HoyDeCuenta({
       {cargandoInicial ? (
         <View
           accessible
-          accessibilityLabel="Cargando registros de hoy"
+          accessibilityLabel={pasado ? "Cargando registros" : "Cargando registros de hoy"}
           accessibilityState={{ busy: true }}
         >
           <GrupoEsqueletos>
@@ -441,7 +470,11 @@ function HoyDeCuenta({
         suplementos.length === 0 &&
         !falloCarga &&
         error === "" && (
-          <Text style={s.dosis}>Hoy no tienes registros pautados en esta pantalla.</Text>
+          <Text style={s.dosis}>
+            {pasado
+              ? `Para el ${fechaLegible(fecha)} no había registros pautados.`
+              : "Hoy no tienes registros pautados en esta pantalla."}
+          </Text>
         )}
       {falloCarga && (
         <Aviso
@@ -460,6 +493,7 @@ function HoyDeCuenta({
         <EditarIndicador
           key={editando}
           dato={editando}
+          dia={pasado ? fechaLegible(fecha) : undefined}
           actual={verValor(editando)}
           ocupado={ocupado}
           fallo={error}

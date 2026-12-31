@@ -8,13 +8,15 @@ import {
   View,
   useWindowDimensions,
 } from "react-native"
-import type { ResumenUsuario } from "@alpha-omega/shared"
+import type { ClienteAsignado } from "@alpha-omega/shared"
 import Svg, { Circle, Path } from "react-native-svg"
 import { EstadoVacio } from "../componentes/estado-vacio"
 import { Icono } from "../componentes/iconos"
 import { InsigniaDeEstado } from "../componentes/insignia-estado"
 import { Pestanas } from "../componentes/piezas"
+import { useMovimientoReducido } from "../componentes/movimiento"
 import { Pulsable } from "../componentes/pulsable"
+import { useSubirPestana } from "../componentes/subir-pestana"
 import { alto, crearEstilos, radio, useTema } from "../tema"
 import { cierreAlDesplazar } from "../componentes/cierre-teclado"
 import { BuscarCliente, Iniciales } from "./accesos-cliente"
@@ -22,6 +24,8 @@ import {
   filtrarClientes,
   MINIMO_PARA_BUSCAR,
   nombreCompleto,
+  sinDieta,
+  textoDeDieta,
   type FiltroCuenta,
   type SeccionFicha,
 } from "./asignados"
@@ -35,7 +39,7 @@ const CAMBIO_ORDEN = {
   apellido: { texto: "Orden original", destino: "original" },
 } as const
 
-function ordenar(clientes: ResumenUsuario[], orden: Orden): ResumenUsuario[] {
+function ordenar(clientes: ClienteAsignado[], orden: Orden): ClienteAsignado[] {
   if (orden === "original") return clientes
   const comparador = new Intl.Collator("es", { sensitivity: "base" })
   return [...clientes].sort((a, b) => {
@@ -53,7 +57,7 @@ function ordenar(clientes: ResumenUsuario[], orden: Orden): ResumenUsuario[] {
   })
 }
 
-type AbrirSeccion = (cliente: ResumenUsuario, seccion: Exclude<SeccionFicha, "pauta">) => void
+type AbrirSeccion = (cliente: ClienteAsignado, seccion: Exclude<SeccionFicha, "pauta">) => void
 
 /** La búsqueda y los filtros se conservan al regresar de una ficha de la misma cuenta. */
 export function ListaClientes({
@@ -64,8 +68,8 @@ export function ListaClientes({
   aviso,
   actualizar,
 }: {
-  clientes: ResumenUsuario[]
-  abrir: (cliente: ResumenUsuario) => void
+  clientes: ClienteAsignado[]
+  abrir: (cliente: ClienteAsignado) => void
   abrirSeccion?: AbrirSeccion
   estadoInicial?: FiltroCuenta
   aviso?: ReactNode
@@ -75,7 +79,9 @@ export function ListaClientes({
   const { tema } = useTema()
   const { width, fontScale } = useWindowDimensions()
   const amplia = width / fontScale >= 525
-  const lista = useRef<FlatList<ResumenUsuario>>(null)
+  const lista = useRef<FlatList<ClienteAsignado>>(null)
+  const reducido = useMovimientoReducido()
+  useSubirPestana(() => lista.current?.scrollToOffset({ offset: 0, animated: !reducido }))
   const [busqueda, setBusqueda] = useState("")
   const [orden, setOrden] = useState<Orden>("original")
   const [filtro, setFiltro] = useState<FiltroCuenta>(estadoInicial)
@@ -84,9 +90,13 @@ export function ListaClientes({
     () => clientes.filter((c) => c.estado === "pendiente").length,
     [clientes],
   )
+  const porHacer = useMemo(() => clientes.filter(sinDieta).length, [clientes])
   const ordenados = useMemo(() => ordenar(clientes, orden), [clientes, orden])
   const visibles = useMemo(() => {
-    const grupo = filtro === "todos" ? ordenados : ordenados.filter((c) => c.estado === filtro)
+    const grupo =
+      filtro === "todos"
+        ? ordenados
+        : ordenados.filter((c) => (filtro === "sinDieta" ? sinDieta(c) : c.estado === filtro))
     return filtrarClientes(grupo, busqueda)
   }, [ordenados, busqueda, filtro])
   const reiniciar = (): void => {
@@ -97,11 +107,18 @@ export function ListaClientes({
     reiniciar()
     setBusqueda(valor)
   }
-  const opciones = [
+  const opciones: { valor: FiltroCuenta; texto: string }[] = [
     { valor: "todos", texto: "Todos " + clientes.length },
-    { valor: "activo", texto: "Activos " + (clientes.length - pendientes) },
-    { valor: "pendiente", texto: "Pendientes " + pendientes },
-  ] as const
+    ...(porHacer > 0 || filtro === "sinDieta"
+      ? [{ valor: "sinDieta" as const, texto: "Sin dieta " + porHacer }]
+      : []),
+    ...(pendientes > 0 || filtro === "activo" || filtro === "pendiente"
+      ? [
+          { valor: "activo" as const, texto: "Activos " + (clientes.length - pendientes) },
+          { valor: "pendiente" as const, texto: "Pendientes " + pendientes },
+        ]
+      : []),
+  ]
   if (aviso) return <View style={s.aviso}>{aviso}</View>
   if (!clientes.length)
     return (
@@ -125,7 +142,7 @@ export function ListaClientes({
         {(clientes.length >= MINIMO_PARA_BUSCAR || busqueda !== "") && (
           <BuscarCliente busqueda={busqueda} cambiar={buscar} />
         )}
-        {(pendientes > 0 || filtro !== "todos") && (
+        {opciones.length > 1 && (
           <Pestanas
             variante="pil"
             opciones={opciones}
@@ -185,6 +202,7 @@ export function ListaClientes({
           const nombre = nombreCompleto(item)
           const expandido = abierto === item.id
           const pendiente = item.estado === "pendiente"
+          const dieta = textoDeDieta(item)
           return (
             <View style={s.linea}>
               <View style={s.fila}>
@@ -194,7 +212,11 @@ export function ListaClientes({
                   accessibilityLabel={
                     Platform.OS === "web"
                       ? undefined
-                      : nombre + ". " + item.email + (pendiente ? ". Cuenta pendiente" : "")
+                      : nombre +
+                        ". " +
+                        item.email +
+                        (dieta ? ". " + dieta : "") +
+                        (pendiente ? ". Cuenta pendiente" : "")
                   }
                   accessibilityHint="Abre su pauta de nutrición"
                   onPress={() => abrir(item)}
@@ -205,6 +227,7 @@ export function ListaClientes({
                     <Text style={s.correo} numberOfLines={2}>
                       {item.email}
                     </Text>
+                    {dieta && <Text style={sinDieta(item) ? s.pendiente : s.correo}>{dieta}</Text>}
                     {!amplia && pendiente && <Text style={s.pendiente}>Cuenta pendiente</Text>}
                   </View>
                   {amplia && <InsigniaDeEstado estado={item.estado} />}
@@ -254,7 +277,9 @@ export function ListaClientes({
                 ? "Ningún cliente coincide con lo que buscas."
                 : filtro === "pendiente"
                   ? "No hay cuentas pendientes de activación."
-                  : "No hay cuentas activas."}
+                  : filtro === "sinDieta"
+                    ? "Todos tienen una dieta publicada."
+                    : "No hay cuentas activas."}
             </Text>
             <Pulsable
               style={s.actualizar}

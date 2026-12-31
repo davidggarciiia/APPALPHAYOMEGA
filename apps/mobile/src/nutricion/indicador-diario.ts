@@ -26,7 +26,7 @@ export const EDICION: Record<
     teclado: "decimal-pad",
   },
   pasos: {
-    titulo: "Pasos de hoy",
+    titulo: "Pasos",
     salto: 100,
     unidad: "pasos",
     minimo: 0,

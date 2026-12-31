@@ -56,12 +56,16 @@ import {
 import { usePantallaEncendida } from "./sesion/pantalla-encendida"
 import { fechaLegible } from "./fechas"
 import { RegistrarMolestiaPantalla, type LugarDeMolestia } from "./sesion/molestia"
-import { CabeceraSesion, Descanso } from "./sesion/partes"
+import { CabeceraSesion, Descanso, DescansoLibre } from "./sesion/partes"
+import { useAhora } from "./sesion/use-ahora"
 import { ConexionRegistro } from "./sesion/conexion-registro"
 import {
   ajustarDescanso,
   duracionDeSesion,
+  elegirDescanso,
+  empezarDescanso,
   iniciarTramo,
+  MAXIMO_DESCANSO_LIBRE,
   segundosRestantes,
   SIN_DESCANSO,
 } from "./sesion/tiempo"
@@ -147,34 +151,6 @@ function magnitudes(prescripcion: PrescripcionConDistancia | undefined): string 
   return metros ? "repeticiones, segundos y metros" : "repeticiones y segundos"
 }
 
-/** El tic solo repinta el reloj o el descanso, sin interrumpir los campos de las series. */
-function useAhora(activo: boolean, hasta?: string): number {
-  const [ahora, setAhora] = useState(() => Date.now())
-  useEffect(() => {
-    if (!activo) return
-    let tic: ReturnType<typeof setTimeout> | undefined
-    const fin = hasta ? Date.parse(hasta) : undefined
-    const actualizar = (): void => {
-      const instante = Date.now()
-      setAhora(instante)
-      if (fin !== undefined && instante >= fin) return
-      // Mantener los cambios de segundo alineados con el final real del descanso.
-      const demora = fin === undefined ? 1000 : ((fin - instante - 1) % 1000) + 1
-      tic = setTimeout(actualizar, demora)
-    }
-    actualizar()
-    const actividad = AppState.addEventListener("change", (estado) => {
-      clearTimeout(tic)
-      if (estado === "active") actualizar()
-    })
-    return () => {
-      clearTimeout(tic)
-      actividad.remove()
-    }
-  }, [activo, hasta])
-  return ahora
-}
-
 function RelojDeSesion({
   edicion,
   children,
@@ -212,6 +188,26 @@ function DescansoVivo({
       saltar={saltar}
       ajustar={ajustar}
       animar={animar}
+    />
+  )
+}
+
+function DescansoLibreVivo({
+  desde,
+  elegir,
+  cerrar,
+}: {
+  desde: string
+  elegir: (segundos: number) => void
+  cerrar: () => void
+}): React.JSX.Element {
+  const inicio = Date.parse(desde)
+  const ahora = useAhora(true, new Date(inicio + MAXIMO_DESCANSO_LIBRE * 1000).toISOString())
+  return (
+    <DescansoLibre
+      transcurrido={Math.max(0, Math.floor((ahora - inicio) / 1000))}
+      elegir={elegir}
+      cerrar={cerrar}
     />
   )
 }
@@ -719,12 +715,19 @@ export function RegistroCliente({
       }
       // Tras una serie hecha empieza el descanso que prescribió el entrenador.
       const segundos = segundosDeDescanso(ejercicio?.descanso)
-      if (!anterior?.hecha && segundos !== null) {
-        nuevoDescanso = {
-          descansoHasta: new Date(Date.now() + segundos * 1000).toISOString(),
-          descansoTotal: segundos,
-          descansoSerieId: serieId,
-        }
+      if (!anterior?.hecha) {
+        const sinPauta =
+          !ejercicio?.descanso?.trim() && (ejercicio?.seccion ?? "principal") === "principal"
+        const quedan = nueva.series.some((s) => !s.hecha && !s.omitida)
+        if (segundos !== null) nuevoDescanso = empezarDescanso(segundos, serieId, Date.now())
+        else if (sinPauta && quedan)
+          // Sin pauta se repite lo que eligió en esta sesión o se cuenta lo que lleva.
+          nuevoDescanso = empezarDescanso(
+            control.documento!.descansoElegido ?? null,
+            serieId,
+            Date.now(),
+          )
+        else if (control.documento!.descansoDesde) nuevoDescanso = SIN_DESCANSO
       }
     }
     // Deshacer una serie hecha cancela el descanso que esa misma serie arrancó.
@@ -1270,6 +1273,18 @@ export function RegistroCliente({
             }
           />
         )}
+        {!documento.descansoHasta && documento.descansoDesde && !enPausaVisible && (
+          <DescansoLibreVivo
+            desde={documento.descansoDesde}
+            elegir={(segundos) =>
+              guardarVista({
+                ...elegirDescanso(control.documento!, segundos),
+                descansoElegido: segundos,
+              })
+            }
+            cerrar={() => guardarVista(SIN_DESCANSO)}
+          />
+        )}
       </View>
       {guiada && individual ? (
         <RegistroGuiado
@@ -1308,6 +1323,11 @@ export function RegistroCliente({
           avisar={avisarSerie}
           deshacer={!ajuste && avisoDeshacer}
           terminar={terminar}
+          quitarDescanso={
+            documento.descansoHasta || documento.descansoDesde
+              ? () => guardarVista(SIN_DESCANSO)
+              : undefined
+          }
           verTecnica={() => setTecnica(individual)}
           verMolestia={() => abrirMolestia(individual)}
           error={errorSerie?.ejercicioId === individual.id ? errorSerie.mensaje : undefined}

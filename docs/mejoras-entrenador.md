@@ -62,7 +62,7 @@ Con datos locales ficticios, la lectura del historial completo para esta vista t
 
 ## Lectura del resumen semanal
 
-La API hace cuatro consultas por lote para una cartera no vacía, independientemente del número de clientes. Se obtiene la información de sesión enviada mediante una consulta parametrizada de PostgreSQL. Se valida con los esquemas compartidos la parte que necesita el cálculo. PostgreSQL devuelve como máximo una serie válida por posición de la pauta para los ejercicios compuestos del bloque principal. Se preservan las sesiones sin marca que interrumpen una tendencia.
+La API hace cinco consultas por lote para una cartera no vacía, independientemente del número de clientes. Se obtiene la información de sesión enviada mediante una consulta parametrizada de PostgreSQL. Se valida con los esquemas compartidos la parte que necesita el cálculo. PostgreSQL devuelve como máximo una serie válida por posición de la pauta para los ejercicios compuestos del bloque principal. Se preservan las sesiones sin marca que interrumpen una tendencia.
 
 El proceso mantiene temporalmente como máximo 4096 cálculos por sesión, sin almacenar los resultados completos ni los borradores. El límite afecta a la reutilización, no al historial que participa en los récords. Cada petición vuelve a comprobar cartera, propietario, estado de envío y fecha de agenda. La consulta recupera el documento de nuevo si cambia la versión de fila. Se usa [xmin de PostgreSQL](https://www.postgresql.org/docs/17/ddl-system-columns.html) solo para la vida de esta memoria local, de hasta cinco minutos. No se guarda como identificador permanente ni se comparte entre procesos. Una instancia nueva empieza en frío.
 

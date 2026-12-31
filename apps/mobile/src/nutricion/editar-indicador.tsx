@@ -17,6 +17,8 @@ import {
 
 type Props = {
   dato: Dato
+  /** El día que se apunta, escrito, cuando no es hoy. */
+  dia?: string
   actual: number | null
   ocupado: boolean
   fallo: string
@@ -28,6 +30,7 @@ type Props = {
 /** Solo este panel se vuelve a pintar mientras se escribe. El resumen espera la confirmación. */
 export function EditarIndicador({
   dato,
+  dia,
   actual,
   ocupado,
   fallo,
@@ -127,12 +130,18 @@ export function EditarIndicador({
     <Dialogo
       visible
       hoja
-      titulo={borrar ? "¿Borrar el dato de hoy?" : titulo}
+      titulo={
+        borrar
+          ? `¿Borrar el dato ${dia ? `del ${dia}` : "de hoy"}?`
+          : dia
+            ? `${titulo} · ${dia}`
+            : titulo
+      }
       texto={
         borrar && actual !== null
           ? "Vas a borrar " +
             valorConUnidad(dato, actual) +
-            " del registro de hoy. Los demás datos se conservarán."
+            ` del registro ${dia ? `del ${dia}` : "de hoy"}. Los demás datos se conservarán.`
           : ayuda
       }
       confirmar={borrar ? "Borrar" : "Guardar"}

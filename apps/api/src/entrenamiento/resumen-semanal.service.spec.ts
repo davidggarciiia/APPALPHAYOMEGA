@@ -85,6 +85,11 @@ function entorno(clientes = [cliente], filas = [enviada(20, "2026-10-19", 60)]) 
     sesionEntrenamiento: {
       groupBy: consultar([{ clienteId: cliente.id, _count: { _all: 3 } }]),
     },
+    sesionProgramada: {
+      groupBy: consultar([
+        { clienteId: cliente.id, _max: { fechaActual: new Date("2026-10-23T00:00:00Z") } },
+      ]),
+    },
     molestia: { findMany: consultar([]) },
   }
   return {
@@ -170,6 +175,12 @@ describe("ResumenSemanalService", () => {
     }
   })
 
+  it("dice hasta qué día hay plan, y nada si no quedan sesiones", async () => {
+    const { servicio } = entorno([cliente, { ...cliente, id: uuid(4) }])
+    const { clientes } = await servicio.resumen(actor, "2026-10-19")
+    expect(clientes.map((c) => c.planHasta)).toEqual(["2026-10-23", null])
+  })
+
   it("conserva el último envío aunque no esté en la semana actual ni en la anterior", async () => {
     const { servicio } = entorno([cliente], [enviada(20, "2026-09-28", 60)])
     expect((await servicio.resumen(actor, "2026-10-19")).clientes[0]).toMatchObject({
@@ -245,7 +256,7 @@ describe("ResumenSemanalService", () => {
     expect(ResumenSemanalSchema.safeParse(datos).success).toBe(false)
   })
 
-  it("mantiene cuatro consultas por lotes con uno o quince clientes sin leer borradores", async () => {
+  it("mantiene cinco consultas por lotes con uno o quince clientes sin leer borradores", async () => {
     for (const cantidad of [1, 15]) {
       const clientes = Array.from({ length: cantidad }, (_, n) => ({
         ...cliente,
@@ -254,7 +265,7 @@ describe("ResumenSemanalService", () => {
       const { servicio, consultas } = entorno(clientes)
       const resumen = await servicio.resumen(actor, "2026-10-19")
       expect(resumen.clientes).toHaveLength(cantidad)
-      expect(consultas).toHaveLength(4)
+      expect(consultas).toHaveLength(5)
       expect(JSON.stringify(consultas)).not.toContain("borrador")
       expect(JSON.stringify(consultas)).not.toContain("revisadaEn")
       expect(JSON.stringify(resumen)).not.toMatch(/revisad|porRevisar|sinRevisar/i)

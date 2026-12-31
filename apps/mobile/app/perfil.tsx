@@ -16,6 +16,7 @@ import { Icono } from "../src/componentes/iconos"
 import { Preferencias } from "../src/componentes/preferencias"
 import { Pulsable } from "../src/componentes/pulsable"
 import { TarjetaConsentimiento } from "../src/consentimiento"
+import { CambiarContrasena } from "../src/cuenta/cambiar-contrasena"
 import { EdicionPerfil } from "../src/cuenta/edicion-perfil"
 import { ErrorDePermiso, ErrorDeSesion, leerPerfil } from "../src/lib/api"
 import { inicialesDe } from "../src/lib/iniciales"
@@ -243,6 +244,7 @@ function PerfilDeCuenta({ cuenta }: { cuenta: string | null }): React.JSX.Elemen
             )}
           </View>
         )}
+        <CambiarContrasena correo={perfil.email} />
         {perfil.rol === "cliente" && <TarjetaConsentimiento />}
         <BotonSecundario texto="Cerrar sesión" sinMargen onPress={() => void salir()} />
         {VERSION !== null && <Text style={s.version}>{`Versión ${VERSION}`}</Text>}

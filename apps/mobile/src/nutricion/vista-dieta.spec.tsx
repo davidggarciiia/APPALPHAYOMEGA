@@ -8,6 +8,7 @@ import type {
   DocumentoDieta,
 } from "@alpha-omega/shared"
 import type { AlmacenLocal } from "../entrenamiento/almacen-local"
+import { hoyAgenda } from "../entrenamiento/fechas"
 import { ErrorDeRed, ErrorDeSesion, ErrorDelServidor } from "../lib/http"
 import type { ApiNutricion } from "./api"
 import { VistaDieta } from "./vista-dieta"
@@ -15,7 +16,7 @@ import type { ApiSeguimiento } from "../seguimiento/api"
 
 function seguimientoEnMemoria() {
   let dia: DiaDeSeguimiento = {
-    fecha: "2026-09-24",
+    fecha: hoyAgenda(),
     pesoKg: null,
     pasos: null,
     suenoMin: null,
@@ -549,7 +550,7 @@ describe("casilla de la comida (N1)", () => {
     const casilla = await screen.findByRole("checkbox", { name: "Comida hecha: Desayuno" })
     await waitFor(() => expect(casilla).toBeChecked())
     await fireEvent.press(screen.getByRole("button", { name: "Desayuno, hecha" }))
-    expect(abrirComida).toHaveBeenCalledWith(documento().tiposDeDia[0]?.comidas[0])
+    expect(abrirComida).toHaveBeenCalledWith(documento().tiposDeDia[0]?.comidas[0], "2026-09-21")
     await fireEvent.press(casilla)
     expect(quitarComida).toHaveBeenCalledTimes(1)
     expect(registrarComida).not.toHaveBeenCalled()
@@ -834,7 +835,7 @@ it("limpia el error de lectura al volver a cargar correctamente", async () => {
     />,
   )
   expect(
-    await screen.findByText("No se pudieron cargar los registros de hoy. Revisa la conexión."),
+    await screen.findByText("No se pudieron cargar tus registros. Revisa la conexión."),
   ).toBeTruthy()
   expect(screen.queryByRole("checkbox", { name: "Vitamina D" })).toBeNull()
   expect(screen.getByLabelText("Vitamina D: registro no disponible")).toBeOnTheScreen()
@@ -848,9 +849,7 @@ it("limpia el error de lectura al volver a cargar correctamente", async () => {
     />,
   )
   expect(screen.getByRole("checkbox", { name: "Vitamina D" })).toBeEnabled()
-  expect(
-    screen.queryByText("No se pudieron cargar los registros de hoy. Revisa la conexión."),
-  ).toBeNull()
+  expect(screen.queryByText("No se pudieron cargar tus registros. Revisa la conexión.")).toBeNull()
 })
 
 describe("fallos que no son de red (N-05, N-06)", () => {
@@ -1010,7 +1009,8 @@ it("cambia al nuevo día de Madrid con la pantalla abierta y sin arrastrar marca
   })
   expect(await screen.findByRole("tab", { name: "Lunes: Entreno" })).toBeSelected()
   expect(await screen.findByText("0 de 2")).toBeOnTheScreen()
-  expect(comidas).toHaveBeenLastCalledWith(CUENTA, "2026-09-21", "2026-09-21")
+  // Es lunes: también se pide ayer, que pertenece a la semana anterior.
+  expect(comidas).toHaveBeenLastCalledWith(CUENTA, "2026-09-20", "2026-09-21")
   expect(vigente).toHaveBeenCalledTimes(2)
 })
 
@@ -1133,4 +1133,82 @@ it("permite buscar sin acentos en una compra larga sin montar todos los ingredie
   await fireEvent.press(screen.getByRole("button", { name: "Mostrar más ingredientes" }))
   expect(screen.getByRole("checkbox", { name: /^Zumo de melón/ })).toBeChecked()
   expect(screen.getByText("1 de 40")).toBeOnTheScreen()
+})
+
+describe("apuntar un día anterior", () => {
+  const montar = async (ahora: string, publicadaEn = "2026-09-01T10:00:00.000Z") => {
+    jest.useFakeTimers()
+    jest.setSystemTime(new Date(ahora))
+    const abrirComida = jest.fn()
+    const registrarComida = jest.fn(
+      async (_: string, fecha: string, comidaId: string): Promise<ComidaRegistrada> => ({
+        fecha,
+        comidaId,
+        dietaId: publicada().id,
+        eleccion: { tipo: "hecha" },
+        registradaEn: ahora,
+      }),
+    )
+    const comidas = jest.fn().mockResolvedValue({ comidas: [] })
+    const vigente = jest
+      .fn()
+      .mockResolvedValue({ dieta: { ...publicada(), publicadaEn }, deNutricionista: true })
+    await render(
+      <VistaDieta
+        clienteId={CUENTA}
+        cuenta={CUENTA}
+        almacen={almacenEnMemoria()}
+        abrirComida={abrirComida}
+        api={{ ...api(vigente), comidas, registrarComida }}
+      />,
+    )
+    await screen.findByText(/Dieta de tu/)
+    return { abrirComida, registrarComida, comidas }
+  }
+
+  it("marca y abre las comidas de un día ya pasado de esta semana con su fecha", async () => {
+    // Miércoles 23 de septiembre.
+    const { abrirComida, registrarComida, comidas } = await montar("2026-09-23T10:00:00Z")
+    expect(comidas).toHaveBeenLastCalledWith(CUENTA, "2026-09-21", "2026-09-23")
+    await fireEvent.press(screen.getByRole("tab", { name: "Martes: Entreno" }))
+    expect(screen.getByText("Ayer · Entreno")).toBeOnTheScreen()
+    expect(screen.queryByText("Ahora")).toBeNull()
+    await fireEvent.press(screen.getByRole("checkbox", { name: "Comida hecha: Desayuno" }))
+    expect(registrarComida).toHaveBeenCalledWith(
+      CUENTA,
+      "2026-09-22",
+      expect.any(String),
+      expect.objectContaining({ eleccion: { tipo: "hecha" } }),
+    )
+    expect(await screen.findByText("1 de 2")).toBeOnTheScreen()
+    await fireEvent.press(screen.getByRole("button", { name: /^Comida:/ }))
+    expect(abrirComida).toHaveBeenCalledWith(
+      expect.objectContaining({ nombre: "Comida" }),
+      "2026-09-22",
+    )
+    // Lo de ayer no cuenta como hecho hoy, aunque la comida sea la misma.
+    await fireEvent.press(screen.getByRole("tab", { name: "Miércoles: Entreno" }))
+    expect(screen.getByText("0 de 2")).toBeOnTheScreen()
+  })
+
+  it("los días que aún no han llegado siguen siendo solo de consulta", async () => {
+    await montar("2026-09-23T10:00:00Z")
+    await fireEvent.press(screen.getByRole("tab", { name: "Viernes: Entreno" }))
+    expect(screen.queryByRole("checkbox")).toBeNull()
+  })
+
+  it("no deja apuntar en esta dieta los días anteriores a publicarla", async () => {
+    // Publicada a las 00:30 del 23 en Madrid, que en UTC todavía es el 22.
+    await montar("2026-09-23T10:00:00Z", "2026-09-22T22:30:00.000Z")
+    await fireEvent.press(screen.getByRole("tab", { name: "Martes: Entreno" }))
+    expect(screen.queryByRole("checkbox")).toBeNull()
+  })
+
+  it("el lunes ofrece lo de ayer, que en la tira sería el domingo que viene", async () => {
+    await montar("2026-09-21T10:00:00Z")
+    await fireEvent.press(screen.getByRole("button", { name: "Apuntar lo de ayer" }))
+    expect(screen.getByText("Ayer · Descanso")).toBeOnTheScreen()
+    await fireEvent.press(screen.getByRole("tab", { name: "Domingo: Descanso" }))
+    expect(screen.getByText("Domingo · Descanso")).toBeOnTheScreen()
+  })
 })

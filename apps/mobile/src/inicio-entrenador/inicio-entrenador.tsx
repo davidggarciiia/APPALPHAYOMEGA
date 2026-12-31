@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useState } from "react"
+import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { useFocusEffect, type Href } from "expo-router"
 import { StyleSheet, Text, View } from "react-native"
 import Svg, { Circle, Path } from "react-native-svg"
@@ -9,6 +9,7 @@ import { BotonEnlace, BotonPrincipal } from "../componentes/botones"
 import { Esqueleto, GrupoEsqueletos } from "../componentes/esqueleto"
 import { Icono } from "../componentes/iconos"
 import { Pulsable } from "../componentes/pulsable"
+import { useRefrescoDePantalla } from "../componentes/refresco-pantalla"
 import { hoyAgenda, lunesDeSemana, sumarDias } from "../entrenamiento/fechas"
 import { fechaCorta } from "../entrenamiento/plan/modelo"
 import { faltaDe, type Falta } from "../lib/errores"
@@ -38,6 +39,7 @@ const MOTIVOS = [
   { clave: "molestias", etiqueta: "Molestias" },
   { clave: "descensos", etiqueta: "Descensos" },
   { clave: "plan", etiqueta: "Sin plan" },
+  { clave: "acaban", etiqueta: "Acaban plan" },
   { clave: "envios", etiqueta: "Sin envíos" },
 ] as const
 
@@ -45,6 +47,7 @@ const VACIOS: Record<GrupoActividad, string> = {
   todos: "Aún no tienes clientes activos",
   avisos: "Ahora mismo nadie requiere atención",
   plan: "Todos tienen plan esta semana",
+  acaban: "Ningún plan acaba esta semana",
   envios: "No hay sesiones pendientes de primer envío",
   pendientes: "No quedan sesiones pendientes en esta semana",
   molestias: "No hay molestias abiertas",
@@ -124,6 +127,24 @@ export function InicioEntrenador({
       return () => consulta.abort()
     }, [pedir, desdePendientes, intento]),
   )
+  const ocupado = resumen.actualizando || cargandoAltas
+  const alTerminar = useRef<(() => void) | null>(null)
+  useEffect(() => {
+    if (ocupado) return
+    alTerminar.current?.()
+    alTerminar.current = null
+  }, [ocupado])
+  const actualizar = (): void => {
+    resumen.refrescar()
+    setIntento((n) => n + 1)
+  }
+  useRefrescoDePantalla(
+    () =>
+      new Promise<void>((resolver) => {
+        alTerminar.current = resolver
+        actualizar()
+      }),
+  )
   const actividad = useMemo(
     () => actividadSemanal(resumen.datos?.clientes ?? [], semana, hoy),
     [resumen.datos, semana, hoy],
@@ -159,7 +180,8 @@ export function InicioEntrenador({
     setTramos(1)
   }
   const cambiarSemana = (nueva: string): void => {
-    if (grupo === "plan") setGrupo("todos")
+    // Solo existen en la semana en curso.
+    if (grupo === "plan" || grupo === "acaban") setGrupo("todos")
     desplegar(null)
     setSemana(nueva === actual ? null : nueva)
     setTramos(1)
@@ -212,11 +234,8 @@ export function InicioEntrenador({
         <View style={s.divisor} />
         <Actualizar
           etiqueta="Actualizar el resumen semanal"
-          ocupado={resumen.actualizando || cargandoAltas}
-          actualizar={() => {
-            resumen.refrescar()
-            setIntento((n) => n + 1)
-          }}
+          ocupado={ocupado}
+          actualizar={actualizar}
         />
       </View>
       {semana !== actual && (

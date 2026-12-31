@@ -70,7 +70,7 @@ export const TarjetaCliente = memo(function TarjetaCliente({
 }): React.JSX.Element {
   const { tema } = useTema()
   const s = useEstilos()
-  const { cliente, nombre, sinPlan, sinEnvios, atencion, descenso } = fila
+  const { cliente, nombre, sinPlan, sinEnvios, planAcaba, atencion, descenso } = fila
   const id = cliente.clienteId
   const sesiones = adherencia(cliente)
   const hayMarcas = cliente.ejercicios.some((ejercicio) => ejercicio.mejorSerie !== null)
@@ -104,6 +104,7 @@ export const TarjetaCliente = memo(function TarjetaCliente({
   const verSemana = sinEnvios && actual
   const detalle = [
     sinPlan ? null : sesiones,
+    planAcaba ? "El plan acaba esta semana" : null,
     compacta && descenso ? `Descenso en ${descenso.nombre}` : null,
     !hayMarcas ? sinMarcas : null,
     ...molestias,
@@ -212,6 +213,7 @@ export const TarjetaCliente = memo(function TarjetaCliente({
           ))
         )}
         {compacta && descenso && <Text style={s.avisoTexto}>Descenso en {descenso.nombre}</Text>}
+        {planAcaba && <Text style={s.avisoTexto}>El plan acaba esta semana</Text>}
         {ejercicios.length > 0 && (
           <Aparicion style={s.marcas}>
             {ejercicios.map((ejercicio) => {
@@ -291,6 +293,7 @@ export const TarjetaCliente = memo(function TarjetaCliente({
       ) : (
         ((!compacta && fila.conMolestias) ||
           sinPlan ||
+          planAcaba ||
           descenso ||
           verSemana ||
           (hayMarcas && !compacta)) && (
@@ -306,6 +309,13 @@ export const TarjetaCliente = memo(function TarjetaCliente({
               <BotonEnlace
                 texto="Crear plan"
                 etiquetaAccesible={`Crear plan para ${nombre}`}
+                onPress={crearPlan}
+              />
+            )}
+            {planAcaba && (
+              <BotonEnlace
+                texto="Preparar el siguiente"
+                etiquetaAccesible={`Preparar el siguiente plan de ${nombre}`}
                 onPress={crearPlan}
               />
             )}

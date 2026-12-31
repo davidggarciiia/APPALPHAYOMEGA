@@ -1,7 +1,7 @@
 import { act, fireEvent, render, screen } from "@testing-library/react-native"
 import { AppState } from "react-native"
 import type { ListadoUsuarios } from "@alpha-omega/shared"
-import MisClientes from "../../app/mis-clientes"
+import MisClientes from "../../app/(secciones)/mis-clientes"
 import { ErrorDePermiso, ErrorDeRed } from "../lib/http"
 import { ClientesInicio } from "./clientes-inicio"
 
@@ -192,4 +192,28 @@ it("al actualizar mantiene la búsqueda, retira imágenes anteriores y no solici
   expect(screen.getByLabelText("Buscar cliente").props.value).toBe("paula")
   expect(screen.queryByText("Paula Soler")).toBeNull()
   expect(mockPedir.mock.calls.map((c) => c[0])).toEqual(["/mis-clientes", "/mis-clientes"])
+})
+it("enseña el estado de cada dieta y filtra a quien le falta, sin inventarlo si el servidor no lo dice", async () => {
+  const dietas = [
+    { publicadaEn: null, borrador: false },
+    { publicadaEn: null, borrador: true },
+    // 00:30 del 24 en Madrid.
+    { publicadaEn: "2026-09-23T22:30:00.000Z", borrador: false },
+    { publicadaEn: "2026-09-23T22:30:00.000Z", borrador: true },
+  ]
+  mockPedir.mockResolvedValue({
+    total: 7,
+    usuarios: datos.usuarios.map((c, i) => ({ ...c, dieta: dietas[i] })),
+  })
+  await render(<MisClientes />)
+  await screen.findByText("Paula Soler")
+  expect(screen.getByText("Sin dieta")).toBeTruthy()
+  expect(screen.getByText("Borrador sin publicar")).toBeTruthy()
+  expect(screen.getByText(/^Dieta del .*24 sept?\.?$/)).toBeTruthy()
+  expect(screen.getByText(/24 sept?\.? · con cambios sin publicar$/)).toBeTruthy()
+  await fireEvent.press(screen.getByRole("tab", { name: "Sin dieta 2" }))
+  expect(screen.getByText("Marcos Soler")).toBeTruthy()
+  // Su dieta está publicada, o no se sabe.
+  expect(screen.queryByText("Esther Soler")).toBeNull()
+  expect(screen.queryByText("Noa Soler")).toBeNull()
 })

@@ -40,6 +40,19 @@ it("solicita el destino y conserva la selección hasta que la ruta cambia", asyn
   })
 })
 
+it("con la letra grande del sistema las etiquetas crecen solo hasta donde caben", async () => {
+  await render(
+    <BarraPestanas
+      destinos={destinos}
+      activa="/"
+      alCambiar={jest.fn()}
+      accion={{ nombre: "Entrenar", etiqueta: "Sesión", pulsar: jest.fn() }}
+    />,
+  )
+  for (const etiqueta of ["Inicio", "Plan", "Sesión"])
+    expect(screen.getByText(etiqueta).props.maxFontSizeMultiplier).toBe(1.2)
+})
+
 it("con movimiento reducido cambia la selección y mantiene la háptica sin animaciones", async () => {
   jest.spyOn(AccessibilityInfo, "isReduceMotionEnabled").mockResolvedValueOnce(true)
   await render(<BarraPestanas destinos={destinos} activa="/" alCambiar={jest.fn()} />)

@@ -18,7 +18,9 @@ it("muestra pantallas y listas sin envoltorios de entrada ni cortinas", () => {
       const archivo = relative(raiz, ruta).split(sep).join("/")
       return /EntradaMarca|CambioDeContenido|Revelado|TransicionPantalla|envolverPantalla|ListaAnimada|useAnimacionLista/.test(
         fuente,
-      ) || /\b(?:entering|exiting|layout)\s*=/.test(fuente)
+        // Reordenar una lista a mano sí mueve las filas: es la respuesta a un gesto, no
+        // una entrada, y `useOrdenAnimado` la apaga con el movimiento reducido.
+      ) || /\b(?:entering|exiting|layout)\s*=(?!\{orden\.transicion\})/.test(fuente)
         ? [archivo]
         : []
     },

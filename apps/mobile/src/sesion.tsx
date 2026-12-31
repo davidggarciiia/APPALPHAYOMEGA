@@ -40,6 +40,7 @@ import {
 } from "./lib/coordinador-sesion-web"
 import { almacenDispositivo } from "./entrenamiento/almacen-dispositivo"
 import { hayCambiosLocales } from "./entrenamiento/documento-local"
+import { olvidarPrecargas } from "./entrenamiento/precargar-sesiones"
 import { BotonPrincipal, BotonSecundario } from "./componentes/formulario"
 import { useTema } from "./tema"
 
@@ -111,6 +112,7 @@ export function ProveedorDeSesion({ children }: { children: ReactNode }): React.
       }),
       cuenta ? almacenDispositivo.limpiar(cuenta) : Promise.resolve(),
     ])
+    olvidarPrecargas()
     let fallo = resultados.some((r) => r.status === "rejected")
     if (!fallo) {
       try {

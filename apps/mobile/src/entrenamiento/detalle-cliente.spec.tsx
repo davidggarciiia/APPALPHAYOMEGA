@@ -5,7 +5,7 @@ const mockBack = jest.fn()
 const mockReplace = jest.fn()
 jest.mock("expo-router", () => ({
   useLocalSearchParams: () => ({ id: "sesion" }),
-  useRouter: () => ({ canGoBack: () => true, back: mockBack, replace: mockReplace }),
+  useRouter: () => ({ canGoBack: () => true, back: mockBack, dismissTo: mockReplace }),
 }))
 jest.mock("../sesion", () => ({
   useSesion: () => ({ estado: { fase: "dentro", usuario: { id: "cliente", rol: "cliente" } } }),

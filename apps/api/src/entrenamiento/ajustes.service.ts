@@ -4,6 +4,7 @@ import { PrismaService } from "../prisma/prisma.service.js"
 import type { IdentidadVerificada } from "../identity/peticion.js"
 import { SesionesService } from "./sesiones.service.js"
 import { catalogoParaPrescribir, conflicto, prescripcionConNombres } from "./documentos.js"
+import { registrarNovedad } from "./novedades.js"
 
 @Injectable()
 export class AjustesService {
@@ -48,6 +49,27 @@ export class AjustesService {
           ejercicioId: e.ejercicioId,
         })),
       })
+      // Varios retoques seguidos, o los que siguen a publicar el plan, son un solo aviso.
+      const avisada = await tx.novedadEntrenamiento.findFirst({
+        where: {
+          clienteId: fila.clienteId,
+          audiencia: "cliente",
+          lecturas: { none: { usuarioId: fila.clienteId } },
+          OR: [
+            { tipo: "sesion_ajustada", sesionId: id },
+            { tipo: "plan_publicado", sesion: { planId: fila.planId } },
+          ],
+        },
+        select: { id: true },
+      })
+      if (!avisada)
+        await registrarNovedad(tx, {
+          sesionId: id,
+          clienteId: fila.clienteId,
+          autorId: actor.sub,
+          audiencia: "cliente",
+          tipo: "sesion_ajustada",
+        })
       return this.sesiones.publica(nueva)
     })
   }

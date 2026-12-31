@@ -1,7 +1,7 @@
 import { render, screen } from "@testing-library/react-native"
 import { CONFIGURACION_SEGUIMIENTO_INICIAL } from "@alpha-omega/shared"
 
-import Progreso from "../../app/progreso"
+import Progreso from "../../app/(secciones)/progreso"
 
 jest.mock("expo-router", () => {
   const React = jest.requireActual<typeof import("react")>("react")

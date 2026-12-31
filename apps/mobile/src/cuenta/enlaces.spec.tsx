@@ -53,12 +53,12 @@ beforeEach(() => {
 })
 
 describe.each([
-  ["Activar", Activar, activarCuenta, "ACTIVAR MI CUENTA", "Cuenta activada"],
+  ["Activar", Activar, activarCuenta, "Activar mi cuenta", "Cuenta activada"],
   [
     "Restablecer",
     Restablecer,
     restablecerContrasena,
-    "CAMBIAR MI CONTRASEÑA",
+    "Cambiar mi contraseña",
     "Contraseña cambiada",
   ],
 ] as const)("%s", (nombre, Pantalla, enviar, accion, exito) => {
@@ -138,7 +138,7 @@ describe.each([
     await entrar(accion)
     expect(await screen.findByRole("header", { name: exito })).toBeOnTheScreen()
     expect(screen.getByText(/Para usar otra cuenta/)).toBeOnTheScreen()
-    expect(screen.queryByRole("button", { name: "ENTRAR" })).toBeNull()
+    expect(screen.queryByRole("button", { name: "Entrar" })).toBeNull()
     await entrar("Ir a mi perfil")
     expect(mockReplace).toHaveBeenCalledWith("/perfil")
   })
@@ -152,7 +152,7 @@ describe.each([
     expect(campo("Contraseña")).toHaveProp("value", clave)
     await entrar(accion)
     expect(await screen.findByRole("header", { name: exito })).toBeOnTheScreen()
-    await entrar("ENTRAR")
+    await entrar("Entrar")
     expect(mockReplace).toHaveBeenCalledWith("/login")
     expect(JSON.stringify(mockReplace.mock.calls)).not.toContain(clave)
     expect(JSON.stringify(mockReplace.mock.calls)).not.toContain(token)
@@ -225,15 +225,15 @@ it("la recuperación confirma sin revelar la existencia de la cuenta y permite c
 it("se puede volver al acceso desde la confirmación sin compartir la dirección escrita", async () => {
   await render(<Recuperar />)
   await escribir("Correo", "yo@prueba.local")
-  await entrar("ENVIARME EL ENLACE")
+  await entrar("Enviarme el enlace")
   expect(await screen.findByText("Mira tu correo")).toBeOnTheScreen()
-  await entrar("ENTRAR")
+  await entrar("Entrar")
   expect(mockReplace).toHaveBeenCalledWith("/login")
 })
 
 it("la recuperación sin historial siempre tiene salida", async () => {
   await render(<Recuperar />)
-  await entrar("VOLVER")
+  await entrar("Volver")
   expect(mockReplace).toHaveBeenCalledWith("/login")
   expect(mockBack).not.toHaveBeenCalled()
 })
@@ -245,9 +245,9 @@ it("gestiona red y límite temporal sin revelar información de cuenta", async (
     .mockRejectedValueOnce(new ErrorDelServidor(429))
   await render(<Recuperar />)
   await escribir("Correo", "ana@prueba.local")
-  await entrar("ENVIARME EL ENLACE")
+  await entrar("Enviarme el enlace")
   expect(await screen.findByRole("alert")).toHaveTextContent(/conexión/)
-  await entrar("ENVIARME EL ENLACE")
+  await entrar("Enviarme el enlace")
   expect(await screen.findByRole("alert")).toHaveTextContent(/Espera/)
   expect(campo("Correo")).toHaveProp("value", "ana@prueba.local")
 })

@@ -39,6 +39,7 @@ jest.mock("../../clientes/datos-del-cliente", () => ({
 const mockPush = jest.fn(),
   mockBack = jest.fn(),
   mockReplace = jest.fn(),
+  mockDismissTo = jest.fn(),
   mockCanGoBack = jest.fn(() => false)
 jest.mock("expo-router", () => ({
   useFocusEffect: (efecto: () => void) =>
@@ -47,6 +48,7 @@ jest.mock("expo-router", () => ({
     push: mockPush,
     back: mockBack,
     replace: mockReplace,
+    dismissTo: mockDismissTo,
     canGoBack: mockCanGoBack,
   }),
 }))
@@ -257,7 +259,7 @@ it("retira la ficha en cuanto se pierde permiso aunque la dieta siga pendiente",
   await act(async () => terminar())
   expect(screen.queryByText("Lara García")).toBeNull()
   await fireEvent.press(screen.getByRole("button", { name: "Volver a clientes" }))
-  expect(mockReplace).toHaveBeenCalledWith("/cartera")
+  expect(mockDismissTo).toHaveBeenCalledWith("/cartera")
 })
 
 it("permite salir desde el primer instante y cancela las nueve lecturas al desmontar", async () => {

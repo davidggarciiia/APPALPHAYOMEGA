@@ -1809,6 +1809,74 @@ describe("RegistroCliente · sesión y envío en un toque", () => {
     expect(screen.queryByRole("timer", { name: /de descanso/ })).toBeNull()
   })
 
+  describe("sin descanso pautado", () => {
+    const SEGUNDA = "30000000-0000-4000-8000-000000000002"
+    const TERCERA = "30000000-0000-4000-8000-000000000003"
+    const conTresSeries = (descanso?: string): SesionCliente => {
+      const [ejercicio] = sesion.prescripcion.ejercicios
+      const [serie] = ejercicio!.series
+      return {
+        ...sesion,
+        borrador: null,
+        prescripcion: {
+          ...sesion.prescripcion,
+          ejercicios: [
+            {
+              ...ejercicio!,
+              ...(descanso !== undefined && { descanso }),
+              series: [serie!, { ...serie!, id: SEGUNDA }, { ...serie!, id: TERCERA }],
+            },
+          ],
+        },
+      }
+    }
+    const hacer = async (numero: number) =>
+      fireEvent.press(
+        await screen.findByRole("checkbox", { name: `Hecha — Press banca, serie ${numero}` }),
+      )
+
+    it("cuenta lo que se lleva, deja elegir una duración y la recuerda en la sesión", async () => {
+      const { api, comoApi } = crearApi()
+      api.leerCliente.mockResolvedValue(conTresSeries())
+      await render(<RegistroCliente cuenta={CUENTA} id={ID} api={comoApi} />)
+      await hacer(1)
+      expect(await screen.findByLabelText(/^Llevas \d+ segundos de descanso$/)).toBeOnTheScreen()
+      await fireEvent.press(
+        screen.getByRole("button", { name: "Descansar 90 segundos entre series" }),
+      )
+      expect(await screen.findByLabelText(/^Quedan (90|89) segundos/)).toBeOnTheScreen()
+      expect(screen.queryByLabelText(/^Llevas/)).toBeNull()
+      await fireEvent.press(screen.getByRole("button", { name: "Saltar descanso" }))
+      await hacer(2)
+      expect(await screen.findByLabelText(/^Quedan (90|89) segundos/)).toBeOnTheScreen()
+      await waitFor(() => expect(copiaGuardada()).toMatchObject({ descansoElegido: 90 }))
+    })
+
+    it("se puede quitar y no aparece tras la última serie", async () => {
+      const { api, comoApi } = crearApi()
+      api.leerCliente.mockResolvedValue(conTresSeries())
+      await render(<RegistroCliente cuenta={CUENTA} id={ID} api={comoApi} />)
+      await hacer(1)
+      await fireEvent.press(
+        await screen.findByRole("button", { name: "Quitar la cuenta de descanso" }),
+      )
+      expect(screen.queryByLabelText(/^Llevas/)).toBeNull()
+      await hacer(2)
+      expect(await screen.findByLabelText(/^Llevas/)).toBeOnTheScreen()
+      await hacer(3)
+      expect(screen.queryByLabelText(/^Llevas/)).toBeNull()
+    })
+
+    it("respeta lo que diga el entrenador aunque no sea un tiempo", async () => {
+      const { api, comoApi } = crearApi()
+      api.leerCliente.mockResolvedValue(conTresSeries("Sin descanso"))
+      await render(<RegistroCliente cuenta={CUENTA} id={ID} api={comoApi} />)
+      await hacer(1)
+      await waitFor(() => expect(copiaGuardada().edicion.series[0].hecha).toBe(true))
+      expect(screen.queryByRole("timer", { name: /de descanso/ })).toBeNull()
+    })
+  })
+
   it("el circuito usa su nombre, vueltas y descanso; las notas del entrenador se ven", async () => {
     const { api, comoApi } = crearApi()
     const ejercicio = sesion.prescripcion.ejercicios[0]!

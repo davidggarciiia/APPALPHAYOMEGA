@@ -2,13 +2,17 @@ import { ForbiddenException, Injectable, NotFoundException } from "@nestjs/commo
 import { randomUUID } from "node:crypto"
 import {
   BloqueSchema,
+  PatronRutinaSchema,
   PlanAsignadoSchema,
   aplicarAjustesDeFase,
   faseDeSemana,
   type AsignarPlan,
   type Bloque,
   type CambiarBloque,
+  type CoincidenciasDePlan,
+  type ConsultarCoincidencias,
   type PlanAsignado,
+  type PlanConPatron,
   type PlanVigente,
   type PlanVigenteRespuesta,
   type PautaSemanal,
@@ -25,7 +29,9 @@ import {
   leerDocumento,
   prescripcionConNombres,
 } from "./documentos.js"
+import { registrarNovedad } from "./novedades.js"
 import { sesionesDePauta } from "./semana-personal.js"
+import { coincidencias, retirarCoincidentes } from "./sustitucion-plan.js"
 
 // El patrón completo y la respuesta a la asignación pueden cubrir 52 semanas.
 const datosDelBloque = {
@@ -94,6 +100,8 @@ export class PlanesService {
             }
           }),
         ).flat()
+        if (datos.sustituir)
+          await retirarCoincidentes(tx, clienteId, datos.semanaInicial, datos.semanas)
         const planId = randomUUID()
         const respuesta = PlanAsignadoSchema.parse({
           id: planId,
@@ -151,10 +159,44 @@ export class PlanesService {
             })),
           ),
         })
+        // Un aviso por plan, enlazado a su primera sesión.
+        const primera = definiciones.reduce((a, b) => (b.fecha < a.fecha ? b : a))
+        await registrarNovedad(tx, {
+          sesionId: primera.id,
+          clienteId,
+          autorId: identidad.sub,
+          audiencia: "cliente",
+          tipo: "plan_publicado",
+        })
         return respuesta
       },
       { timeout: 20000 },
     )
+  }
+
+  /** Lo que ya tiene el cliente en esas semanas, para decidir antes de publicar otro plan. */
+  async coincidencias(
+    identidad: IdentidadVerificada,
+    clienteId: string,
+    { semana, semanas }: ConsultarCoincidencias,
+  ): Promise<CoincidenciasDePlan> {
+    if (identidad.rol !== "entrenador") throw new ForbiddenException()
+    return coincidencias(this.prisma, clienteId, semana, semanas)
+  }
+
+  /** El plan publicado con su semana tipo. Los ajustes de sesiones sueltas no forman parte de él. */
+  async leer(identidad: IdentidadVerificada, planId: string): Promise<PlanConPatron> {
+    if (identidad.rol !== "entrenador") throw new ForbiddenException()
+    const plan = await this.prisma.planEntrenamiento.findUnique({
+      where: { id: planId },
+      select: { ...datosDelBloque, clienteId: true, patron: true },
+    })
+    if (!plan) throw new NotFoundException("Plan no disponible")
+    return {
+      ...planVigente(plan),
+      clienteId: plan.clienteId,
+      patron: leerDocumento(plan.patron, PatronRutinaSchema, 1),
+    }
   }
 
   /** El plan que cubre la semana consultada; si se solapan, el último asignado. */
@@ -175,6 +217,8 @@ export class PlanesService {
       where: {
         clienteId,
         semanaInicial: { lte: fechaSql(semana), gt: fechaSql(sumarDias(semana, -52 * 7)) },
+        // Un plan sustituido deja de estar vigente desde la semana en que se quedó sin sesiones.
+        sesiones: { some: { agenda: { fechaActual: { gte: fechaSql(semana) } } } },
       },
       orderBy: [{ creadoEn: "desc" }, { id: "desc" }],
     })

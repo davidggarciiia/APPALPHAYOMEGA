@@ -1,6 +1,6 @@
 import { fireEvent, render, screen } from "@testing-library/react-native"
 
-import MiEntrenamiento from "../../app/entrenamiento/index"
+import MiEntrenamiento from "../../app/(secciones)/entrenamiento/index"
 
 jest.mock("expo-router", () => ({ useRouter: () => ({ push: jest.fn() }) }))
 jest.mock("../sesion", () => ({

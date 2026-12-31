@@ -4,7 +4,12 @@ import { RegistroCliente } from "../entrenamiento/registro-cliente"
 import { DetalleEntrenador } from "./detalle"
 import { useSesion } from "../sesion"
 
-const mockRouter = { back: jest.fn(), canGoBack: () => false, replace: jest.fn() }
+const mockRouter = {
+  back: jest.fn(),
+  canGoBack: () => false,
+  replace: jest.fn(),
+  dismissTo: jest.fn(),
+}
 const mockApi = {}
 jest.mock("expo-router", () => ({
   useLocalSearchParams: () => ({ id: "sesion", nombre: "David", prescrito: "segundo" }),
@@ -44,7 +49,7 @@ it("conserva la sesión del cliente y su regreso a Plan", async () => {
   props.salir?.()
   expect(mockRouter.replace).toHaveBeenCalledWith("/entrenamiento")
   props.listo?.()
-  expect(mockRouter.replace).toHaveBeenCalledWith("/")
+  expect(mockRouter.dismissTo).toHaveBeenCalledWith("/")
   expect(DetalleEntrenador).not.toHaveBeenCalled()
 })
 

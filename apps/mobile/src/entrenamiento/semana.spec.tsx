@@ -2,7 +2,13 @@ import { AppState } from "react-native"
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react-native"
 import type { ApiEntrenamiento } from "./api"
 import type { ListadoSesiones, SesionCliente } from "@alpha-omega/shared"
-import { ErrorDePermiso, ErrorDePeticion, ErrorDeSesion, ErrorDelServidor } from "../lib/http"
+import {
+  ErrorDePermiso,
+  ErrorDePeticion,
+  ErrorDeRed,
+  ErrorDeSesion,
+  ErrorDelServidor,
+} from "../lib/http"
 import { SemanaEntrenamiento } from "./semana"
 import { crearApiEntrenamiento } from "./api"
 import { crearPeticionAutenticada } from "../lib/peticion-autenticada"
@@ -10,6 +16,7 @@ import { fechaLegible, hoyAgenda, lunesDeSemana, sumarDias } from "./fechas"
 import { AgendaSemanal } from "./agenda-semanal"
 import * as agendaSemanal from "./agenda-semanal"
 import { almacenDispositivo } from "./almacen-dispositivo"
+import { precargarSesiones } from "./precargar-sesiones"
 
 let mockVisita = 0
 jest.mock("expo-router", () => ({
@@ -18,6 +25,9 @@ jest.mock("expo-router", () => ({
 }))
 jest.mock("./almacen-dispositivo", () => ({
   almacenDispositivo: { leer: jest.fn(), guardar: jest.fn() },
+}))
+jest.mock("./precargar-sesiones", () => ({
+  precargarSesiones: jest.fn().mockResolvedValue(undefined),
 }))
 jest.mock("../lib/direccion-api", () => ({ direccionDeLaApi: () => "http://localhost:3000" }))
 jest.mock("../componentes/iconos", () => ({ Icono: () => null }))
@@ -80,6 +90,56 @@ it("conserva la lista al volver a enfocar mientras actualiza", async () => {
   )
   expect(screen.getByText("Fuerza guardada")).toBeOnTheScreen()
   expect(screen.queryByRole("progressbar", { name: "Cargando entrenamientos" })).toBeNull()
+})
+
+it("al volver a Inicio conserva el plan ya leído mientras lo consulta otra vez", async () => {
+  const bloque = { nombre: "Fuerza" }
+  const api = {
+    semana: jest.fn().mockResolvedValue(listadoDePrueba()),
+    plan: jest
+      .fn()
+      .mockResolvedValueOnce({ plan: { id: "plan", bloque } })
+      .mockImplementation(() => new Promise(() => undefined)),
+    leerCliente: jest.fn().mockResolvedValue({ borrador: null }),
+  } as unknown as ApiEntrenamiento
+  const recibirBloque = jest.fn()
+  const abrir = jest.fn()
+  const inicio = () => (
+    <SemanaEntrenamiento
+      clienteId="cliente"
+      api={api}
+      abrir={abrir}
+      resumenHoy
+      recibirBloque={recibirBloque}
+    />
+  )
+  const vista = await render(inicio())
+  await waitFor(() => expect(recibirBloque).toHaveBeenLastCalledWith(bloque))
+  mockVisita++
+  await vista.rerender(inicio())
+  expect(api.plan).toHaveBeenCalledTimes(2)
+  expect(recibirBloque).toHaveBeenLastCalledWith(bloque)
+})
+
+it("solo prepara las próximas sesiones donde se le pide, y si falla no molesta", async () => {
+  jest.mocked(precargarSesiones).mockClear().mockRejectedValueOnce(new Error("sin red"))
+  const listado = listadoDePrueba()
+  const api = { semana: jest.fn().mockResolvedValue(listado) } as unknown as ApiEntrenamiento
+  const vista = await render(
+    <SemanaEntrenamiento clienteId="cliente" api={api} abrir={jest.fn()} />,
+  )
+  await screen.findByText("Fuerza guardada")
+  expect(precargarSesiones).not.toHaveBeenCalled()
+  await vista.unmount()
+  await render(<SemanaEntrenamiento clienteId="cliente" api={api} abrir={jest.fn()} precargar />)
+  await screen.findByText("Fuerza guardada")
+  expect(precargarSesiones).toHaveBeenCalledWith(
+    "cliente",
+    api,
+    listado.sesiones,
+    expect.any(AbortSignal),
+  )
+  expect(screen.queryByRole("alert")).toBeNull()
 })
 
 it("sondea al cliente cada 15 segundos y no vuelve a cifrar ni leer documentos iguales", async () => {
@@ -1242,4 +1302,78 @@ it("si falla un detalle conserva Continuar, pero suspende la información al per
   } finally {
     jest.useRealTimers()
   }
+})
+
+describe("lo que quedó pendiente la semana pasada", () => {
+  const sesion = (id: string, nombre: string, fecha: string, enviadoEn: string | null = null) => {
+    const base = listadoDePrueba(nombre, fecha).sesiones[0]!
+    return { ...base, agenda: { ...base.agenda, id }, enviadoEn }
+  }
+  const lunes = lunesDeSemana()
+  // Ayer si hoy es lunes; en otro caso, el mismo día de la semana pasada: siempre dentro del plazo.
+  const reciente = [sumarDias(hoyAgenda(), -7), sumarDias(lunes, -1)].sort()[0]!
+  const montar = async (
+    pasada: ListadoSesiones["sesiones"],
+    actual: ListadoSesiones["sesiones"] = [sesion("esta", "De hoy", hoyAgenda())],
+    inicios = {},
+  ) => {
+    const semana = jest.fn(async (_: string, consultada: string) => {
+      const sesiones = consultada === lunes ? actual : pasada
+      return { sesiones, total: sesiones.length, inicios }
+    })
+    const api = {
+      semanaPersonal: semana,
+      plan: jest.fn().mockResolvedValue({ plan: null }),
+    } as unknown as ApiEntrenamiento
+    const abrir = jest.fn()
+    await render(
+      <SemanaEntrenamiento clienteId="cliente" api={api} abrir={abrir} resumenHoy recuperar />,
+    )
+    await screen.findAllByText(actual[0]?.nombre ?? /./)
+    return { semana, abrir }
+  }
+
+  it("ofrece la última sin enviar y la abre", async () => {
+    const { abrir } = await montar([
+      sesion("hecha", "Ya enviada", reciente, "2026-01-01T00:00:00Z"),
+      sesion("falta", "Pierna pendiente", reciente),
+    ])
+    await fireEvent.press(
+      await screen.findByRole("button", { name: /^Empezar Pierna pendiente, pendiente desde/ }),
+    )
+    expect(abrir).toHaveBeenCalledWith("falta")
+    expect(screen.queryByText("Ya enviada")).toBeNull()
+  })
+
+  it("prefiere la que se dejó a medias y dice «Continuar»", async () => {
+    await montar(
+      [sesion("media", "A medias", reciente), sesion("otra", "Sin tocar", sumarDias(lunes, -1))],
+      undefined,
+      { media: { inicio: null, actualizadoEn: "2026-01-01T00:00:00Z" } },
+    )
+    expect(await screen.findByRole("button", { name: /^Continuar A medias/ })).toBeOnTheScreen()
+    expect(screen.queryByText("Sin tocar")).toBeNull()
+  })
+
+  it("no arrastra atrasos de más de siete días", async () => {
+    const { semana } = await montar([sesion("vieja", "Muy antigua", sumarDias(hoyAgenda(), -8))])
+    await waitFor(() => expect(semana).toHaveBeenCalledTimes(2))
+    expect(screen.queryByText("Muy antigua")).toBeNull()
+  })
+
+  it("si la consulta falla, Inicio sigue mostrando la semana actual sin error", async () => {
+    const api = {
+      semanaPersonal: jest.fn(async (_: string, consultada: string) => {
+        if (consultada !== lunes) throw new ErrorDeRed("Sin conexión")
+        const sesiones = [sesion("esta", "De hoy", hoyAgenda())]
+        return { sesiones, total: 1, inicios: {} }
+      }),
+      plan: jest.fn().mockResolvedValue({ plan: null }),
+    } as unknown as ApiEntrenamiento
+    await render(
+      <SemanaEntrenamiento clienteId="cliente" api={api} abrir={jest.fn()} resumenHoy recuperar />,
+    )
+    expect((await screen.findAllByText("De hoy")).length).toBeGreaterThan(0)
+    expect(screen.queryByText(/Sin conexión/)).toBeNull()
+  })
 })

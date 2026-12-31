@@ -80,6 +80,7 @@ export function Dialogo({
   peligro = false,
   descarte = false,
   ocupado = false,
+  incompleto = false,
   children,
 }: {
   visible: boolean
@@ -94,6 +95,8 @@ export function Dialogo({
   /** Al poder perder cambios, continuar la edición es la acción inicial y destacada. */
   descarte?: boolean
   ocupado?: boolean
+  /** Falta elegir algo en el contenido antes de poder confirmar. */
+  incompleto?: boolean
   children?: ReactNode
 }): React.JSX.Element {
   const s = useEstilos()
@@ -171,7 +174,13 @@ export function Dialogo({
                 sinMargen
               />
             )}
-            <Confirmar texto={confirmar} onPress={alConfirmar} ocupado={ocupado} sinMargen />
+            <Confirmar
+              texto={confirmar}
+              onPress={alConfirmar}
+              ocupado={ocupado}
+              deshabilitado={incompleto}
+              sinMargen
+            />
             {descarte ? null : desdeAbajo ? (
               <BotonEnlace texto={cancelar} onPress={alCancelar} deshabilitado={ocupado} />
             ) : (

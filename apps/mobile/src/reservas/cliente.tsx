@@ -111,7 +111,7 @@ export function useAgendaPersonal(
     fallo: agenda?.clienteId === clienteId && agenda.fallo,
     abrir: (cita) =>
       router.push({ pathname: "/reservas", params: { fecha: cita.fecha, reservaId: cita.id } }),
-    verProgreso: () => router.push("/progreso"),
+    verProgreso: () => router.dismissTo("/progreso"),
     leerMes,
   }
 }

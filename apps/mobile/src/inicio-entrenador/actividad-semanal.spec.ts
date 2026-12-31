@@ -91,3 +91,19 @@ it("busca por apellidos y nombre en cualquier orden sin mezclar otros filtros", 
   expect(buscarClientes(grupos.todos, "  ")).toHaveLength(2)
   expect(buscarClientes(grupos.todos, " Nadie ")).toHaveLength(0)
 })
+
+it("separa a quien se queda sin plan el lunes, sin urgencia hasta el miércoles", () => {
+  const lista = [
+    ficha("domingo", { planHasta: "2026-11-01" }),
+    ficha("lunes", { planHasta: "2026-11-02" }),
+    // Un servidor anterior no lo dice.
+    ficha("sinDato"),
+    ficha("sinPlan", { sesionesPrevistas: 0, sesionesEnviadas: 0, planHasta: null }),
+  ]
+  const ids = (filas: { cliente: Cliente }[]) => filas.map((f) => f.cliente.clienteId)
+  const alPrincipio = actividadSemanal(lista, semana, semana).grupos
+  expect(ids(alPrincipio.acaban)).toEqual(["domingo"])
+  expect(ids(alPrincipio.avisos)).toEqual(["sinPlan"])
+  expect(ids(actividadSemanal(lista, semana, jueves).grupos.avisos)).toContain("domingo")
+  expect(actividadSemanal(lista, "2026-10-19", jueves).grupos.acaban).toEqual([])
+})

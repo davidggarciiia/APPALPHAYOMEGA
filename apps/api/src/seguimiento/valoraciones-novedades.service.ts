@@ -61,10 +61,11 @@ export class ValoracionesNovedadesService {
 
   /**
    * Cliente: cada versión publicada de sus visitas (vigente mientras nadie la
-   * sustituya) y cada solicitud de fotos (vigente mientras esté pendiente).
+   * sustituya), cada solicitud de fotos (vigente mientras esté pendiente) y cada
+   * dieta publicada (vigente hasta que la archiva la siguiente).
    */
   private async delCliente(clienteId: string): Promise<Aviso[]> {
-    const [publicaciones, solicitudes] = await Promise.all([
+    const [publicaciones, solicitudes, dietas] = await Promise.all([
       this.prisma.publicacionValoracion.findMany({
         where: { valoracion: { clienteId } },
         select: {
@@ -82,6 +83,12 @@ export class ValoracionesNovedadesService {
         where: { clienteId },
         select: { id: true, estado: true, creadaEn: true, autor: AUTOR },
         orderBy: [{ creadaEn: "desc" }, { id: "desc" }],
+        take: MAXIMO,
+      }),
+      this.prisma.dieta.findMany({
+        where: { clienteId, publicadaEn: { not: null } },
+        select: { id: true, estado: true, publicadaEn: true, publicadaPor: AUTOR },
+        orderBy: [{ publicadaEn: "desc" }, { id: "desc" }],
         take: MAXIMO,
       }),
     ])
@@ -104,6 +111,21 @@ export class ValoracionesNovedadesService {
         destino: { tipo: "solicitud", solicitudId: fila.id },
         vigente: fila.estado === "pendiente",
       })),
+      ...dietas.flatMap((fila): Aviso[] =>
+        fila.publicadaEn && fila.publicadaPor
+          ? [
+              {
+                id: fila.id,
+                tipo: "dietaPublicada",
+                clienteId,
+                autor: autor(fila.publicadaPor),
+                creadoEn: fila.publicadaEn.toISOString(),
+                destino: { tipo: "dieta", dietaId: fila.id },
+                vigente: fila.estado === "publicada",
+              },
+            ]
+          : [],
+      ),
     ]
   }
 

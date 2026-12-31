@@ -1,12 +1,18 @@
 import { useCallback, useState } from "react"
 import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router"
 import { View } from "react-native"
-import type { Comida, ComidaRegistrada, DietaPublicada } from "@alpha-omega/shared"
+import {
+  FechaAgendaSchema,
+  type Comida,
+  type ComidaRegistrada,
+  type DietaPublicada,
+} from "@alpha-omega/shared"
 
 import { BotonSecundario, PantallaDeFormulario } from "../../src/componentes/formulario"
 import { Aviso } from "../../src/componentes/aviso"
 import { Esqueleto, GrupoEsqueletos } from "../../src/componentes/esqueleto"
 import { almacenDispositivo } from "../../src/entrenamiento/almacen-dispositivo"
+import { fechaLegible } from "../../src/entrenamiento/fechas"
 import { useRelojDieta } from "../../src/nutricion/use-reloj-dieta"
 import { faltaDe, type Falta } from "../../src/lib/errores"
 import { ErrorDeRed } from "../../src/lib/http"
@@ -28,9 +34,9 @@ type Estado =
       enLinea: boolean
     }
 
-/** Una comida de hoy: elegir la opción o armar el plato y guardarla como hecha. */
+/** Una comida de hoy o de un día anterior: elegir la opción o armar el plato y guardarla como hecha. */
 export default function ComidaDeHoy(): React.JSX.Element {
-  const { id } = useLocalSearchParams<{ id: string }>()
+  const { id, fecha } = useLocalSearchParams<{ id: string; fecha?: string }>()
   const { estado: sesion } = useSesion()
   const { hoy, revision } = useRelojDieta()
   if (!("usuario" in sesion) || sesion.usuario.rol !== "cliente")
@@ -40,11 +46,14 @@ export default function ComidaDeHoy(): React.JSX.Element {
       </PantallaDeFormulario>
     )
   const clienteId = sesion.usuario.id
+  // La dirección se puede escribir a mano: solo vale una fecha anterior bien formada.
+  const dia = FechaAgendaSchema.safeParse(fecha).success && fecha! < hoy ? fecha! : hoy
   return (
     <ComidaDeCuenta
-      key={JSON.stringify([clienteId, hoy, id])}
+      key={JSON.stringify([clienteId, dia, id])}
       clienteId={clienteId}
-      hoy={hoy}
+      dia={dia}
+      pasado={dia !== hoy}
       revision={revision}
       id={id}
     />
@@ -53,12 +62,14 @@ export default function ComidaDeHoy(): React.JSX.Element {
 
 function ComidaDeCuenta({
   clienteId,
-  hoy,
+  dia,
+  pasado,
   revision,
   id,
 }: {
   clienteId: string
-  hoy: string
+  dia: string
+  pasado: boolean
   revision: number
   id: string
 }): React.JSX.Element {
@@ -72,11 +83,11 @@ function ComidaDeCuenta({
   const cargar = useCallback(
     async (cliente: string): Promise<Estado> => {
       const buscar = (dieta: DietaPublicada | null): Comida | undefined =>
-        dieta ? tipoDelDia(dieta.documento, hoy)?.comidas.find((c) => c.id === id) : undefined
+        dieta ? tipoDelDia(dieta.documento, dia)?.comidas.find((c) => c.id === id) : undefined
       try {
         const lecturas = await Promise.allSettled([
           api.vigente(cliente),
-          api.comidas(cliente, hoy, hoy),
+          api.comidas(cliente, dia, dia),
         ])
         // Espera ambas lecturas: un fallo de red rápido no puede ocultar un
         // permiso retirado o una respuesta inválida del otro endpoint.
@@ -98,14 +109,14 @@ function ComidaDeCuenta({
               dieta,
               comida,
               registrada: registros?.find(
-                (c) => c.comidaId === comida.id && c.dietaId === dieta.id && c.fecha === hoy,
+                (c) => c.comidaId === comida.id && c.dietaId === dieta.id && c.fecha === dia,
               ),
               enLinea: registros !== null,
             }
           : {
               fase: "error",
               falta: {
-                texto: "Esta comida ya no está en tu dieta de hoy.",
+                texto: `Esta comida ya no está en tu dieta ${pasado ? "de ese día" : "de hoy"}.`,
                 reintentable: false,
                 sesionCaducada: false,
               },
@@ -127,7 +138,7 @@ function ComidaDeCuenta({
         }
       }
     },
-    [api, hoy, id],
+    [api, dia, pasado, id],
   )
 
   useFocusEffect(
@@ -172,10 +183,11 @@ function ComidaDeCuenta({
           />
           <BotonSecundario
             texto="Volver a Nutrición"
-            onPress={() => router.replace("/nutricion")}
+            onPress={() => router.dismissTo("/nutricion")}
           />
         </>
       )}
+      {pasado && <Aviso mensaje={`Estás apuntando el ${fechaLegible(dia)}.`} />}
       {estado.fase === "lista" && (
         <ComidaDelDia
           key={estado.dieta.id}
@@ -193,12 +205,12 @@ function ComidaDeCuenta({
           reintentar={async () => setEstado(await cargar(clienteId))}
           volver={volver}
           registrar={async (eleccion) => {
-            await api.registrarComida(clienteId, hoy, estado.comida.id, {
+            await api.registrarComida(clienteId, dia, estado.comida.id, {
               dietaId: estado.dieta.id,
               eleccion,
             })
           }}
-          quitar={() => api.quitarComida(clienteId, hoy, estado.comida.id)}
+          quitar={() => api.quitarComida(clienteId, dia, estado.comida.id)}
         />
       )}
     </PantallaDeFormulario>

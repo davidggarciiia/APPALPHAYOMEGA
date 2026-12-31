@@ -2,7 +2,7 @@ import { Controller, Delete, Get, HttpCode, HttpStatus, Param, Put, Req } from "
 import {
   IdUsuarioSchema,
   type AsignacionesDeNutricionista,
-  type ListadoUsuarios,
+  type ListadoAsignados,
 } from "@alpha-omega/shared"
 
 import { ZodPipe } from "../comun/zod.pipe.js"
@@ -69,7 +69,7 @@ export class AsignacionesController {
    */
   @Roles("nutricionista")
   @Get("mis-clientes")
-  async misClientes(@Req() peticion: PeticionAutenticada): Promise<ListadoUsuarios> {
+  async misClientes(@Req() peticion: PeticionAutenticada): Promise<ListadoAsignados> {
     return this.asignaciones.misClientes(peticion.usuario?.sub ?? "")
   }
 }

@@ -1,7 +1,9 @@
-import { useState, type ReactNode } from "react"
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react"
 import { useCanGoBack, usePathname, useRouter, type Href } from "expo-router"
 import {
+  BackHandler,
   Image,
+  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -12,6 +14,7 @@ import {
 import { SafeAreaView } from "react-native-safe-area-context"
 import { AccionHoy, type AccionSesion } from "./accion-hoy"
 import logotipo from "../../assets/logotipo.png"
+import { hoyAgenda } from "../entrenamiento/fechas"
 import { inicialesDe } from "../lib/iniciales"
 import { useSesion } from "../sesion"
 import { crearEstilos, marca, useTema } from "../tema"
@@ -19,6 +22,7 @@ import { Icono, type NombreIcono } from "./iconos"
 import { ContenidoSeccion } from "./contenido-seccion"
 import { EnlacesDetalle } from "./abrir-detalle"
 import { useAbrirSeccion } from "./use-abrir-seccion"
+import { subirPestanaActiva } from "./subir-pestana"
 import { Aviso } from "./aviso"
 import { Pulsable } from "./pulsable"
 import { BarraPestanas } from "./barra-pestanas"
@@ -83,6 +87,13 @@ const PRINCIPALES = [
   "/progreso",
   "/mis-clientes",
 ]
+/** Adónde sube la flecha si no hay historial. Lo que no figura aquí sube a Inicio. */
+const RUTA_SUPERIOR: Partial<Record<string, "/cartera" | "/rutinas" | "/catalogo">> = {
+  cliente: "/cartera",
+  entrenador: "/cartera",
+  rutinas: "/rutinas",
+  catalogo: "/catalogo",
+}
 /** Desde este ancho el profesional trabaja con barra lateral, como en el diseño de escritorio. */
 const ANCHO_ESCRITORIO = 1024
 
@@ -90,7 +101,15 @@ const ANCHO_ESCRITORIO = 1024
 export function Armazon({ children }: { children: ReactNode }): React.JSX.Element {
   const { tema, claro } = useTema()
   const s = useEstilos()
-  const [sesionHoy, publicar] = useState<AccionSesion | null>(null)
+  const [sesionHoy, setSesionHoy] = useState<AccionSesion | null>(null)
+  // Al salir de Entreno la tarjeta desaparece, pero su sesión sigue siendo la de hoy:
+  // el botón central la abre desde cualquier pestaña, sin pasar antes por Entreno.
+  const [recordada, setRecordada] = useState<(AccionSesion & { dia: string }) | null>(null)
+  const publicar = useCallback((nueva: AccionSesion | null, sinSesion = false): void => {
+    setSesionHoy(nueva)
+    if (nueva) setRecordada({ ...nueva, dia: hoyAgenda() })
+    else if (sinSesion) setRecordada(null)
+  }, [])
   const { estado } = useSesion()
   const ruta = usePathname()
   const router = useRouter()
@@ -100,15 +119,48 @@ export function Armazon({ children }: { children: ReactNode }): React.JSX.Elemen
     "usuario" in estado
       ? JSON.stringify([estado.usuario.id, estado.usuario.rol, estado.fase])
       : null
+  const enPrincipal = PRINCIPALES.includes(ruta)
+  const estaEnPrincipal = useRef(enPrincipal)
+  useLayoutEffect(() => {
+    estaEnPrincipal.current = enPrincipal
+  }, [enPrincipal])
+  // Entre pestañas se cambia sin apilar. Desde una ficha se vuelve a las que siguen debajo:
+  // sustituirla montaría otro juego de pestañas y se perdería lo que ya tenían cargado.
+  const irASeccion = useCallback(
+    (destino: Href): void => {
+      if (!estaEnPrincipal.current) router.dismissTo(destino)
+      else if (PRINCIPALES.includes(String(destino))) router.replace(destino)
+      else router.push(destino)
+    },
+    [router],
+  )
   const {
-    abrir,
+    abrir: abrirSeccion,
     detalle,
     cancelar,
     cargando: carga,
     esDetalle,
     reintentar,
-  } = useAbrirSeccion(ruta, cuenta, router.replace, router.push)
+  } = useAbrirSeccion(ruta, cuenta, irASeccion, router.push)
   const cargando = esDetalle ? null : carga
+  const abrir = useCallback(
+    (destino: Href): void => {
+      if (destino === ruta) subirPestanaActiva()
+      abrirSeccion(destino)
+    },
+    [abrirSeccion, ruta],
+  )
+  // Las pestañas no se apilan. Sin esto, el botón atrás de Android cerraba la app desde
+  // cualquiera de ellas; ahora lleva a la primera y solo desde ahí se sale.
+  const atrasAInicio = estado.fase === "dentro" && enPrincipal && ruta !== "/" && !puedeVolver
+  useEffect(() => {
+    if (Platform.OS !== "android" || !atrasAInicio) return
+    const pulsacion = BackHandler.addEventListener("hardwareBackPress", () => {
+      abrir("/")
+      return true
+    })
+    return () => pulsacion.remove()
+  }, [atrasAInicio, abrir])
   if (!("usuario" in estado)) return <>{children}</>
   const { usuario } = estado
   const principal = ruta.split("/").filter(Boolean)[0] ?? ""
@@ -134,6 +186,7 @@ export function Armazon({ children }: { children: ReactNode }): React.JSX.Elemen
                 : []),
               { ruta: "/perfil", nombre: "Perfil", icono: "perfil" },
             ] satisfies Destino[])
+  const sesion = ruta === "/" ? sesionHoy : recordada?.dia === hoyAgenda() ? recordada : null
   const accion = esEntrenador
     ? {
         nombre: "Crear rutina",
@@ -141,18 +194,17 @@ export function Armazon({ children }: { children: ReactNode }): React.JSX.Elemen
         pulsar: () => detalle({ pathname: "/rutinas/[id]", params: { id: "nueva" } }),
       }
     : esCliente && estado.fase === "dentro"
-      ? ruta !== "/"
+      ? sesion
         ? {
-            nombre: "Ir al entrenamiento de hoy",
-            etiqueta: "Hoy",
-            pulsar: () => abrir("/"),
+            nombre: sesion.nombre,
+            etiqueta: sesion.etiqueta,
+            pulsar: () => detalle({ pathname: "/entrenamiento/[id]", params: { id: sesion.id } }),
           }
-        : sesionHoy
+        : ruta !== "/"
           ? {
-              nombre: sesionHoy.nombre,
-              etiqueta: sesionHoy.etiqueta,
-              pulsar: () =>
-                detalle({ pathname: "/entrenamiento/[id]", params: { id: sesionHoy.id } }),
+              nombre: "Ir al entrenamiento de hoy",
+              etiqueta: "Hoy",
+              pulsar: () => abrir("/"),
             }
           : {
               nombre: "Consultar mis citas",
@@ -160,7 +212,6 @@ export function Armazon({ children }: { children: ReactNode }): React.JSX.Elemen
               pulsar: () => detalle("/reservas"),
             }
       : undefined
-  const enPrincipal = PRINCIPALES.includes(ruta)
   // A pantalla completa, con su propio botón de volver: la sesión y cada comida.
   const sesionCompleta = esCliente && /^\/(entrenamiento\/[^/]+|nutricion\/comida)$/.test(ruta)
   const enFotos =
@@ -189,7 +240,7 @@ export function Armazon({ children }: { children: ReactNode }): React.JSX.Elemen
   const titulo =
     principal === "" && esCliente
       ? `Hola, ${usuario.nombre.split(" ")[0] ?? ""}`
-      : (tituloDeRuta(ruta, principal) ?? (esCliente ? "Tu entrenamiento" : "Tu espacio"))
+      : (tituloDeRuta(ruta, principal) ?? (principal === "" ? "Tu espacio" : "Alpha & Omega"))
   const iniciales = inicialesDe(usuario)
   const perfil =
     estado.fase === "dentro" ? (
@@ -211,13 +262,17 @@ export function Armazon({ children }: { children: ReactNode }): React.JSX.Elemen
         {perfil}
       </View>
     ) : null
+  // Un enlace o un aviso abren la pantalla sin historial: la flecha sube entonces un nivel.
+  const superior = RUTA_SUPERIOR[principal]
+  const nivelSuperior: Href =
+    superior && destinos.some((d) => d.ruta === superior) && ruta !== superior ? superior : "/"
   const atras =
-    !enPrincipal && puedeVolver ? (
+    !enPrincipal && (puedeVolver || estado.fase === "dentro") ? (
       <Pressable
         style={s.atras}
         accessibilityRole="button"
         accessibilityLabel="Volver"
-        onPress={() => router.back()}
+        onPress={() => (puedeVolver ? router.back() : abrir(nivelSuperior))}
       >
         <Icono nombre="atras" color={tema.texto} />
       </Pressable>
@@ -463,7 +518,7 @@ const useEstilos = crearEstilos(({ fondoDeMarca, tema, tipo }) =>
     },
     tituloCompacto: { fontSize: 29, lineHeight: 34 },
     tituloInterior: { fontSize: 29, lineHeight: 34 },
-    tituloInteriorEstrecho: { fontSize: 22, lineHeight: 28 },
+    tituloInteriorEstrecho: { fontSize: 20, lineHeight: 26 },
     aviso: { color: tema.aviso, fontFamily: tema.fuenteSemi, fontSize: 13 },
     avatar: {
       width: 44,

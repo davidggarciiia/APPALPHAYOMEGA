@@ -14,6 +14,7 @@ import { SesionAtrasada, TarjetaHoy } from "./hoy-toca"
 import { SelectorDeSemana } from "./plan/selector-semana"
 import { CalendarioHoy, type CargarMes } from "./calendario-hoy"
 import { FechaSesion } from "./fecha-sesion"
+import type { Rezagada } from "./use-rezagada"
 import type { ApiEntrenamiento } from "./api"
 import { EsqueletoEntrenamiento } from "./esqueleto-entrenamiento"
 
@@ -31,6 +32,7 @@ export function AgendaSemanal({
   cargando = false,
   tienePlan,
   agendaCliente,
+  rezagada = null,
 }: {
   semana: string
   listado: ListadoSesiones | null
@@ -46,6 +48,8 @@ export function AgendaSemanal({
   /** Si el cliente tiene plan vigente; sin saberlo (undefined) no se afirma nada. */
   tienePlan?: boolean
   agendaCliente?: AgendaPersonal
+  /** Lo que quedó sin hacer la semana pasada; solo si en esta no hay nada atrasado. */
+  rezagada?: Rezagada | null
 }): React.JSX.Element {
   const { tema } = useTema()
   const s = useEstilos()
@@ -144,7 +148,18 @@ export function AgendaSemanal({
             {agendaCliente?.fallo && (
               <Text style={s.secundario}>No se pudieron consultar tus citas.</Text>
             )}
-            {otraAtrasada && <SesionAtrasada sesion={otraAtrasada} abrir={abrirSesion} />}
+            {otraAtrasada ? (
+              <SesionAtrasada sesion={otraAtrasada} abrir={abrirSesion} />
+            ) : (
+              rezagada &&
+              atrasadas.length === 0 && (
+                <SesionAtrasada
+                  sesion={rezagada.sesion}
+                  empezada={rezagada.empezada}
+                  abrir={abrirSesion}
+                />
+              )
+            )}
             <CalendarioHoy
               agendaCliente={agendaCliente}
               semana={semana}

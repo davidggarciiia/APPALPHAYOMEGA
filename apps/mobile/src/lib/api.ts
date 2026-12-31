@@ -3,6 +3,7 @@ import {
   AsignacionesDeNutricionistaSchema,
   EstadoSaludSchema,
   FichaDeUsuarioSchema,
+  ListadoAsignadosSchema,
   ListadoUsuariosSchema,
   PerfilPropioSchema,
   ResultadoDeEnvioSchema,
@@ -16,6 +17,7 @@ import {
   type EstadoSalud,
   type FichaDeUsuario,
   type FiltrosDeListado,
+  type ListadoAsignados,
   type ListadoUsuarios,
   type PerfilPropio,
   type ResultadoDeEnvio,
@@ -206,8 +208,8 @@ export async function retirarCliente(
 }
 
 /** La lista del propio nutricionista. Sale del token, no de la ruta. */
-export async function listarMisClientes(peticion: PeticionAutenticada): Promise<ListadoUsuarios> {
-  return peticion("/mis-clientes", ListadoUsuariosSchema)
+export async function listarMisClientes(peticion: PeticionAutenticada): Promise<ListadoAsignados> {
+  return peticion("/mis-clientes", ListadoAsignadosSchema)
 }
 
 /**

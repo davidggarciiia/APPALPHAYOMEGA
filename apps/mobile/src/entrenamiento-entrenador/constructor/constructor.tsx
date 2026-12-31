@@ -18,9 +18,12 @@ import {
   FechaAgendaSchema,
   type AsignarPlan,
   type Bloque,
+  type CoincidenciasDePlan,
   type DeporteDelPlan,
   type Ejercicio,
   type FaseDeBloque,
+  type PatronRutina,
+  type PlanVigente,
   type RutinaGuardada,
   type SeccionDeSesion,
 } from "@alpha-omega/shared"
@@ -56,6 +59,7 @@ import { ListadoDeRutinas } from "../listado-rutinas"
 import { SelectorEjercicios } from "../selector-ejercicios"
 import {
   aSesionEnRutina,
+  continuarPlan,
   desdeSesionEnRutina,
   duplicarDia,
   duplicarEjercicio,
@@ -66,6 +70,7 @@ import {
   type EjercicioDelConstructor,
 } from "./modelo"
 import { EditorDeBloque, ListaDeSeccion } from "./partes"
+import { PlanesCoincidentes, type Coexistencia } from "./planes-coincidentes"
 import { SelectorDeLunes } from "./selector-lunes"
 import { PanelEjercicio, TablaPrincipal } from "./tabla"
 import { fichasDelPatron } from "../cargar-rutina"
@@ -195,6 +200,15 @@ export function ConstructorPlan({
   const retiradaDeshecha = useRef<Retirada | null>(null)
   const [comoCliente, setComoCliente] = useState(false)
   const [confirmando, setConfirmando] = useState<AsignarPlan | null>(null)
+  /** Lo que el cliente ya tiene en esas semanas; null si no se pudo comprobar. */
+  const [coinciden, setCoinciden] = useState<CoincidenciasDePlan["planes"] | null>([])
+  const [coexistencia, setCoexistencia] = useState<Coexistencia | null>(null)
+  const [comprobando, setComprobando] = useState(false)
+  const comprobacion = useRef<AbortController | null>(null)
+  useEffect(() => () => comprobacion.current?.abort(), [])
+  /** El plan publicado del que se puede partir, y si ya se ha hecho. */
+  const [publicado, setPublicado] = useState<PlanVigente | null>(null)
+  const [partiendo, setPartiendo] = useState(false)
   const [tecnica, setTecnica] = useState<EjercicioDelConstructor | null>(null)
   const [error, setError] = useState("")
   const [aviso, setAviso] = useState("")
@@ -297,6 +311,18 @@ export function ConstructorPlan({
       vigente = false
     }
   }, [almacen, cuentaId, clave, claveBorrador, intentoRecuperacion])
+
+  // El plan que cubra el lunes siguiente o, si acaba antes, el de esta semana.
+  useEffect(() => {
+    const control = new AbortController()
+    void (async () => {
+      const lunes = lunesDeSemana()
+      const { plan } = await api.plan(clienteId, sumarDias(lunes, 7), control.signal)
+      const base = plan ?? (await api.plan(clienteId, lunes, control.signal)).plan
+      if (!control.signal.aborted) setPublicado(base)
+    })().catch(() => undefined) // Es un atajo: sin él se sigue pudiendo crear el plan.
+    return () => control.abort()
+  }, [api, clienteId])
 
   // Autoguardado: sin esperar a «Publicar». Mientras haya una copia anterior sin decidir
   // no se pisa, para que no se pierda si el entrenador cierra sin recuperarla.
@@ -558,13 +584,39 @@ export function ConstructorPlan({
     })
   }
 
+  /** Con el diálogo ya abierto: el plan no se puede editar mientras se consulta. */
+  const comprobar = async ({ semanaInicial: desde, semanas: total }: AsignarPlan) => {
+    comprobacion.current?.abort()
+    setCoinciden([])
+    setCoexistencia(partiendo ? "sustituir" : null)
+    if (!api.coincidencias) return
+    const control = new AbortController()
+    comprobacion.current = control
+    setComprobando(true)
+    const planes = await api.coincidencias(clienteId, desde, total, control.signal).then(
+      (respuesta) => respuesta.planes,
+      () => null,
+    )
+    if (control.signal.aborted) return
+    setCoinciden(planes)
+    setComprobando(false)
+  }
+  const cancelarPublicacion = (): void => {
+    comprobacion.current?.abort()
+    setComprobando(false)
+    setConfirmando(null)
+  }
+
   const preparar = (lugar: LugarDelMensaje = "cabecera"): void => {
     if (!ajusteValido) return
     setAjustando(null)
     setLugarDelMensaje(lugar)
     setError("")
     try {
-      setConfirmando(pendiente ?? construir(nuevoId()))
+      const solicitud = pendiente ?? construir(nuevoId())
+      setConfirmando(solicitud)
+      // Una publicación pendiente ya lleva su elección y puede estar aplicada.
+      if (pendiente === null) void comprobar(solicitud)
     } catch (e) {
       setError(
         e instanceof z.ZodError
@@ -669,7 +721,10 @@ export function ConstructorPlan({
     setPlantillas(false)
   }
 
-  const elegirPlantilla = async (rutina: RutinaGuardada): Promise<void> => {
+  const elegirPlantilla = async (
+    rutina: Pick<RutinaGuardada, "nombre"> & { patron?: PatronRutina },
+    plan?: PlanVigente,
+  ): Promise<void> => {
     if (operacionPlantilla.current) return
     const operacion = new AbortController()
     operacionPlantilla.current = operacion
@@ -679,14 +734,26 @@ export function ConstructorPlan({
     setError("")
     setAviso("")
     try {
+      const patron = rutina.patron ?? (await api.leerPlan!(plan!.id, operacion.signal)).patron
       const {
         nombres,
         retirados,
         fichas: guardadas,
-      } = await fichasDelPatron(rutina.patron, catalogo, {}, operacion.signal)
+      } = await fichasDelPatron(patron, catalogo, {}, operacion.signal)
       if (operacion.signal.aborted) return
       fichas.current = guardadas
-      const cargados = rutina.patron.sesiones.map((s) => desdeSesionEnRutina(s, nombres, guardadas))
+      const cargados = patron.sesiones.map((s) => desdeSesionEnRutina(s, nombres, guardadas))
+      setPartiendo(plan !== undefined)
+      if (plan) {
+        const resto = continuarPlan(plan, semanaInicial)
+        setSemanas(String(resto.semanas))
+        setBloque(resto.bloque ?? BLOQUE_VACIO)
+        setAviso(
+          resto.transcurridas > 0
+            ? `Tienes el plan desde su semana ${resto.transcurridas + 1}. Los ajustes hechos en sesiones sueltas no se copian.`
+            : "Tienes el plan completo. Los ajustes hechos en sesiones sueltas no se copian.",
+        )
+      }
       setDias(cargados)
       setRetirada(null)
       setElegido(null)
@@ -696,7 +763,11 @@ export function ConstructorPlan({
         setError(`Sustituye los ejercicios retirados antes de publicar: ${retirados.join(", ")}`)
     } catch {
       if (!operacion.signal.aborted)
-        setError("No se pudo cargar la rutina. Reintenta con conexión.")
+        setError(
+          plan
+            ? "No se pudo cargar el plan. Reintenta con conexión."
+            : "No se pudo cargar la rutina. Reintenta con conexión.",
+        )
     } finally {
       if (operacionPlantilla.current === operacion && !operacion.signal.aborted) {
         operacionPlantilla.current = null
@@ -796,7 +867,7 @@ export function ConstructorPlan({
         <Dialogo
           visible={confirmando !== null}
           titulo="¿Publicar el plan?"
-          texto={`${pendiente.patron.sesiones.length * pendiente.semanas} sesiones de ${pendiente.nombre}.`}
+          texto={`${pendiente.patron.sesiones.length * pendiente.semanas} sesiones de ${pendiente.nombre}.${pendiente.sustituir ? " Sustituye lo que falte del plan anterior." : ""}`}
           confirmar={ocupado ? "Publicando…" : "Publicar plan"}
           cancelar="Cancelar"
           ocupado={ocupado}
@@ -893,7 +964,28 @@ export function ConstructorPlan({
           </View>
         )}
 
-        <Hoja visible={plantillas} alCerrar={cerrarPlantillas} titulo="Usar plantilla">
+        {publicado && api.leerPlan && !borrador && sinCambios && (
+          <View style={s.partida}>
+            <View style={s.flex}>
+              <Text style={s.cliente}>{publicado.nombre}</Text>
+              <Text style={s.tenue}>
+                Plan publicado hasta el{" "}
+                {fechaCorta(sumarDias(publicado.semanaInicial, publicado.semanas * 7 - 1))}
+              </Text>
+            </View>
+            <Enlace
+              texto="Partir de él"
+              etiqueta={`Partir del plan ${publicado.nombre}`}
+              onPress={() => void elegirPlantilla({ nombre: publicado.nombre }, publicado)}
+            />
+          </View>
+        )}
+
+        <Hoja
+          visible={plantillas}
+          alCerrar={cerrarPlantillas}
+          titulo={cargandoPlantilla === null ? "Usar plantilla" : "Cargando"}
+        >
           {cargandoPlantilla !== null ? (
             <View style={s.carga}>
               <Text style={s.cliente} accessibilityLiveRegion="polite">
@@ -1377,15 +1469,37 @@ export function ConstructorPlan({
         titulo="¿Publicar el plan?"
         texto={
           confirmando
-            ? `${nombreCliente} verá el plan en su app desde el ${fechaCorta(confirmando.semanaInicial)}: ${confirmando.semanas * confirmando.patron.sesiones.length} sesiones en ${confirmando.semanas} semanas. Las sesiones que ya tenga se conservan.`
+            ? `${nombreCliente} verá el plan en su app desde el ${fechaCorta(confirmando.semanaInicial)}: ${confirmando.semanas * confirmando.patron.sesiones.length} sesiones en ${confirmando.semanas} ${confirmando.semanas === 1 ? "semana" : "semanas"}.${coinciden === null ? " No se ha podido comprobar si ya tiene sesiones en esas fechas; las que tenga se conservan." : ""}`
             : ""
         }
         confirmar={ocupado ? "Publicando…" : "Publicar plan"}
         cancelar="Cancelar"
         ocupado={ocupado}
-        alConfirmar={() => confirmando && void publicar(confirmando)}
-        alCancelar={() => setConfirmando(null)}
-      />
+        incompleto={comprobando || (!!coinciden?.length && coexistencia === null)}
+        alConfirmar={() =>
+          confirmando &&
+          void publicar(
+            coinciden?.length && coexistencia === "sustituir"
+              ? { ...confirmando, sustituir: true }
+              : confirmando,
+          )
+        }
+        alCancelar={cancelarPublicacion}
+      >
+        {comprobando && (
+          <Text style={s.tenue} accessibilityLiveRegion="polite">
+            Comprobando si ya tiene sesiones en esas fechas…
+          </Text>
+        )}
+        {!!coinciden?.length && (
+          <PlanesCoincidentes
+            planes={coinciden}
+            elegida={coexistencia}
+            elegir={setCoexistencia}
+            deshabilitado={ocupado}
+          />
+        )}
+      </Dialogo>
       <Dialogo
         visible={quitandoDia}
         titulo="¿Quitar este día?"
@@ -1502,6 +1616,16 @@ const useEstilos = crearEstilos(({ tema }) =>
     botones: { flexDirection: "row", gap: 8, width: "100%" },
     boton: { flex: 1, minWidth: 0 },
     recuperacion: { gap: 8 },
+    partida: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 12,
+      paddingLeft: 14,
+      paddingRight: 6,
+      paddingVertical: 8,
+      borderRadius: 12,
+      backgroundColor: tema.superficie,
+    },
     aviso: {
       backgroundColor: tema.exitoSuave,
       color: tema.texto,

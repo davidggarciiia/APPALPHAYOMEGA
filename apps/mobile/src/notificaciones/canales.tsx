@@ -15,6 +15,7 @@ function destinoEnProgreso(tipo: AvisoSeguimiento["tipo"]): Href {
   if (tipo === "fotosSolicitadas") return "/progreso?abrir=fotos"
   if (tipo === "valoracionPublicada" || tipo === "valoracionCorregida")
     return "/progreso?abrir=valoraciones"
+  if (tipo === "dietaPublicada") return "/nutricion"
   return "/progreso"
 }
 

@@ -48,6 +48,8 @@ function descripcion(aviso: AvisoSeguimiento, modo: Modo): string {
       return `${autor} ${propia ? "te pidió" : "pidió"} fotos`
     case "fotosRecibidas":
       return `${autor} envió fotos`
+    case "dietaPublicada":
+      return `${autor} publicó ${propia ? "tu" : "una"} dieta`
   }
 }
 
@@ -61,6 +63,8 @@ function yaNoVigente(aviso: AvisoSeguimiento): string {
       return "Ya enviadas"
     case "fotosRecibidas":
       return "Ya revisadas"
+    case "dietaPublicada":
+      return "Hay una más reciente"
   }
 }
 
@@ -97,7 +101,9 @@ function FilaAviso({
         nombre={
           aviso.tipo === "fotosSolicitadas" || aviso.tipo === "fotosRecibidas"
             ? "fotos"
-            : "progreso"
+            : aviso.tipo === "dietaPublicada"
+              ? "nutricion"
+              : "progreso"
         }
         tamano={19}
         color={nuevo ? tema.acento : tema.textoTenue}

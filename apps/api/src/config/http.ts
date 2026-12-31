@@ -1,4 +1,5 @@
 import type { NestExpressApplication } from "@nestjs/platform-express"
+import compression from "compression"
 import { isIP } from "node:net"
 import { leerVariableOpcional } from "./entorno.js"
 
@@ -20,6 +21,10 @@ export function configurarCuerposHttp(app: NestExpressApplication): void {
       siguiente()
     },
   )
+  // Las agendas y los resúmenes son JSON muy repetitivo y, comprimidos, pesan una décima
+  // parte: con la mala cobertura de un gimnasio se nota. Las fotos y los vídeos ya vienen
+  // comprimidos y pasan tal cual, igual que lo que no llega a 1 kB.
+  app.use(compression({ threshold: 1024 }))
   app.useBodyParser("json", { limit: "8mb" })
   const texto = leerVariableOpcional("API_PROXIES_CONFIABLES", "").trim()
   const proxies = texto === "" ? [] : texto.split(",").map((direccion) => direccion.trim())

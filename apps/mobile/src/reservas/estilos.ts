@@ -44,6 +44,7 @@ export const useEstilos = crearEstilos(({ tema, tipo }) =>
       lineHeight: 26,
     },
     dias: { flexDirection: "row", alignItems: "center", flexGrow: 1 },
+    aSangre: { marginHorizontal: -14 },
     punto: { width: 5, height: 5, borderRadius: 5 },
     conCita: { backgroundColor: tema.acento },
     conHueco: { borderColor: tema.acento, borderWidth: 1 },

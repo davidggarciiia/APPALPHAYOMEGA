@@ -1,7 +1,7 @@
-import { useAbrirDetalle } from "../src/componentes/abrir-detalle"
-import { cierreAlDesplazar } from "../src/componentes/cierre-teclado"
+import { useAbrirDetalle } from "../../src/componentes/abrir-detalle"
+import { cierreAlDesplazar } from "../../src/componentes/cierre-teclado"
 import { useFocusEffect } from "expo-router"
-import { memo, useCallback, useMemo, useState } from "react"
+import { memo, useCallback, useMemo, useRef, useState } from "react"
 import {
   FlatList,
   Platform,
@@ -15,19 +15,21 @@ import { SafeAreaView } from "react-native-safe-area-context"
 import type { EstadoUsuario, ResumenUsuario } from "@alpha-omega/shared"
 import Svg, { Circle } from "react-native-svg"
 
-import { AccionesCliente } from "../src/cartera/acciones-cliente"
-import { useCartera, type Cartera as EstadoCartera } from "../src/cartera/use-cartera"
-import { Aviso } from "../src/componentes/aviso"
-import { BotonEnlace, BotonPrincipal, BotonSecundario } from "../src/componentes/botones"
-import { Buscador } from "../src/componentes/buscador"
-import { Esqueleto, GrupoEsqueletos } from "../src/componentes/esqueleto"
-import { Icono } from "../src/componentes/iconos"
-import { ETIQUETA_DE_ESTADO } from "../src/componentes/insignia-estado"
-import { Pulsable } from "../src/componentes/pulsable"
-import { useSubrayado } from "../src/componentes/subrayado"
-import type { PeticionAutenticada } from "../src/lib/peticion-autenticada"
-import { useSesion } from "../src/sesion"
-import { espacio, radio, crearEstilos, useTema } from "../src/tema"
+import { AccionesCliente } from "../../src/cartera/acciones-cliente"
+import { useCartera, type Cartera as EstadoCartera } from "../../src/cartera/use-cartera"
+import { Aviso } from "../../src/componentes/aviso"
+import { BotonEnlace, BotonPrincipal, BotonSecundario } from "../../src/componentes/botones"
+import { Buscador } from "../../src/componentes/buscador"
+import { Esqueleto, GrupoEsqueletos } from "../../src/componentes/esqueleto"
+import { Icono } from "../../src/componentes/iconos"
+import { ETIQUETA_DE_ESTADO } from "../../src/componentes/insignia-estado"
+import { Pulsable } from "../../src/componentes/pulsable"
+import { useMovimientoReducido } from "../../src/componentes/movimiento"
+import { useSubirPestana } from "../../src/componentes/subir-pestana"
+import { useSubrayado } from "../../src/componentes/subrayado"
+import type { PeticionAutenticada } from "../../src/lib/peticion-autenticada"
+import { useSesion } from "../../src/sesion"
+import { espacio, radio, crearEstilos, useTema } from "../../src/tema"
 
 const FILTROS: ReadonlyArray<{ etiqueta: string; estado: EstadoUsuario | null }> = [
   { etiqueta: "Todos", estado: null },
@@ -146,6 +148,9 @@ const Resultados = memo(function Resultados({
   const { tema } = useTema()
   const estilos = useEstilos()
   const abrirDetalle = useAbrirDetalle()
+  const lista = useRef<FlatList<ResumenUsuario>>(null)
+  const reducido = useMovimientoReducido()
+  useSubirPestana(() => lista.current?.scrollToOffset({ offset: 0, animated: !reducido }))
   const clientes = datos?.clientes ?? VACIA
   const total = datos?.total ?? 0
   const [porApellidos, setPorApellidos] = useState(false)
@@ -220,6 +225,7 @@ const Resultados = memo(function Resultados({
             {...(Platform.OS === "web" && bloquear ? { inert: true } : {})}
           >
             <FlatList
+              ref={lista}
               data={ordenadas}
               keyExtractor={(cliente) => cliente.id}
               contentContainerStyle={estilos.lista}

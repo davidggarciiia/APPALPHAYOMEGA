@@ -28,6 +28,9 @@ export const DocumentoSesionSchema = z.strictObject({
   descansoTotal: z.number().int().nonnegative().nullable().optional(),
   /** Solo esta serie puede cancelar su propio descanso al desmarcarla tras reabrir. */
   descansoSerieId: z.uuid().nullable().optional(),
+  /** Sin descanso pautado: desde cuándo descansa y la duración que eligió para esta sesión. */
+  descansoDesde: z.iso.datetime().nullable().optional(),
+  descansoElegido: z.number().int().positive().nullable().optional(),
   /** Envío confirmado por el cliente y guardado antes de necesitar red. */
   intencionEnvio: z
     .strictObject({

@@ -1,7 +1,7 @@
 import { useCallback, useState } from "react"
 import { AppState } from "react-native"
 import { useFocusEffect } from "expo-router"
-import type { ResumenUsuario } from "@alpha-omega/shared"
+import type { ClienteAsignado } from "@alpha-omega/shared"
 import { listarMisClientes } from "../lib/api"
 import { faltaDe, type Falta } from "../lib/errores"
 import { useSesion } from "../sesion"
@@ -9,14 +9,14 @@ import { asignacionesVisibles } from "./asignados"
 
 type Resultado = {
   cuenta: string
-  clientes: ResumenUsuario[] | null
+  clientes: ClienteAsignado[] | null
   falta: Falta | null
 }
 
 /** Una sola consulta por foco. La API obtiene la identidad del token, nunca de la ruta. */
 export function useAsignados(): {
   cuenta: string | null
-  clientes: ResumenUsuario[] | null
+  clientes: ClienteAsignado[] | null
   falta: Falta | null
   actualizar: () => void
 } {

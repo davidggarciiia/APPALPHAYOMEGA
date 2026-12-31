@@ -4,10 +4,11 @@ import { crearUsuario, ErrorDelServidor } from "../lib/api"
 import { useSesion } from "../sesion"
 
 const mockReplace = jest.fn()
+const mockDismissTo = jest.fn()
 let mockParametros: { rol?: string } = {}
 jest.mock("expo-router", () => ({
   useLocalSearchParams: () => mockParametros,
-  useRouter: () => ({ back: jest.fn(), replace: mockReplace }),
+  useRouter: () => ({ back: jest.fn(), replace: mockReplace, dismissTo: mockDismissTo }),
 }))
 jest.mock("../lib/direccion-api", () => ({ direccionDeLaApi: () => "http://localhost:3000" }))
 jest.mock("../lib/api", () => ({ ...jest.requireActual("../lib/api"), crearUsuario: jest.fn() }))
@@ -97,7 +98,7 @@ it("un correo duplicado deja ir a la cartera sin volver a crear una cuenta", asy
   jest.mocked(crearUsuario).mockRejectedValue(new ErrorDelServidor(409))
   await darDeAlta()
   await fireEvent.press(await screen.findByRole("button", { name: "Buscar en clientes" }))
-  expect(mockReplace).toHaveBeenCalledWith("/cartera")
+  expect(mockDismissTo).toHaveBeenCalledWith("/cartera")
   expect(crearUsuario).toHaveBeenCalledTimes(1)
 })
 

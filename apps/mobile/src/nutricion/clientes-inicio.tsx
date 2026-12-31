@@ -1,7 +1,7 @@
 import { useMemo, useState } from "react"
 import { useRouter } from "expo-router"
 import { StyleSheet, Text, View, useWindowDimensions } from "react-native"
-import type { ResumenUsuario } from "@alpha-omega/shared"
+import type { ClienteAsignado } from "@alpha-omega/shared"
 import citricos from "../../assets/citricos.webp"
 import { FotoPortada } from "../componentes/foto-portada"
 import { Icono } from "../componentes/iconos"
@@ -53,7 +53,7 @@ function Portada({ total }: { total: number }): React.JSX.Element {
 }
 
 /** El destino cambia para todos los accesos rápidos, sin cargar dietas en segundo plano. */
-function AccesoDirecto({ clientes }: { clientes: ResumenUsuario[] }): React.JSX.Element {
+function AccesoDirecto({ clientes }: { clientes: ClienteAsignado[] }): React.JSX.Element {
   const router = useRouter()
   const { tema } = useTema()
   const s = useEstilos()

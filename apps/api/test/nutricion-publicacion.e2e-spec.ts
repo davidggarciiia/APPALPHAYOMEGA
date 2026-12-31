@@ -5,6 +5,7 @@ import {
   DietaPublicadaSchema,
   LecturaBorradorDietaSchema,
   LecturaDietaVigenteSchema,
+  ListadoAvisosSeguimientoSchema,
 } from "@alpha-omega/shared"
 import { documentoDeObjetivos, entornoNutricion } from "./nutricion-ayuda.js"
 
@@ -35,6 +36,65 @@ describe("Publicación de la dieta", () => {
       .expect(200)
     return LecturaDietaVigenteSchema.parse(respuesta.body).dieta?.documento.nombre ?? null
   }
+
+  it("publicar avisa al cliente una vez y la dieta siguiente deja atrás el aviso anterior", async () => {
+    const { app, como, ids } = entorno
+    const avisos = async (cuenta: "otro" | "entrenador") =>
+      ListadoAvisosSeguimientoSchema.parse(
+        (
+          await request(app.getHttpServer())
+            .get(`/seguimiento/clientes/${ids.otro}/avisos`)
+            .set(como(cuenta))
+            .expect(200)
+        ).body,
+      )
+    const publicar = async (nombre: string): Promise<string> => {
+      const revision = await guardar(ids.otro, 0, nombre)
+      const respuesta = await request(app.getHttpServer())
+        .post(`${base(ids.otro)}/borrador/publicar`)
+        .set(como("entrenador"))
+        .send({ operacionId: randomUUID(), revision })
+        .expect(200)
+      return DietaPublicadaSchema.parse(respuesta.body).id
+    }
+    await guardar(ids.otro, 0, "Aún en borrador")
+    expect((await avisos("otro")).avisos).toEqual([])
+    await request(app.getHttpServer())
+      .post(`${base(ids.otro)}/borrador/descartar`)
+      .set(como("entrenador"))
+      .send({ revision: 1 })
+      .expect(204)
+
+    const primera = await publicar("Primera")
+    expect(await avisos("otro")).toMatchObject({
+      sinLeer: 1,
+      avisos: [
+        {
+          id: primera,
+          tipo: "dietaPublicada",
+          vigente: true,
+          leidoEn: null,
+          destino: { tipo: "dieta", dietaId: primera },
+        },
+      ],
+    })
+    // Quien la publica no recibe un aviso de lo que acaba de hacer.
+    expect((await avisos("entrenador")).avisos).toEqual([])
+    await request(app.getHttpServer())
+      .post(`/seguimiento/clientes/${ids.otro}/avisos/leidos`)
+      .set(como("otro"))
+      .send({ avisoIds: [primera] })
+      .expect(200)
+    expect((await avisos("otro")).sinLeer).toBe(0)
+
+    const segunda = await publicar("Segunda")
+    const listado = await avisos("otro")
+    expect(listado.sinLeer).toBe(1)
+    expect(listado.avisos.map(({ id, vigente }) => ({ id, vigente }))).toEqual([
+      { id: segunda, vigente: true },
+      { id: primera, vigente: false },
+    ])
+  })
 
   it("el cliente no ve el borrador y sí la dieta al publicarla", async () => {
     const { app, como, ids } = entorno

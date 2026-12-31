@@ -3,7 +3,7 @@ import { act, fireEvent, render, screen, waitFor } from "@testing-library/react-
 import type { ListadoUsuarios, ResumenUsuario } from "@alpha-omega/shared"
 import { RefreshControl, type RefreshControlProps } from "react-native"
 
-import Cartera from "../../app/cartera"
+import Cartera from "../../app/(secciones)/cartera"
 import { listarUsuarios, ErrorDePermiso } from "../lib/api"
 import { useSesion } from "../sesion"
 

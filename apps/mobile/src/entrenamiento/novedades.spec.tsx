@@ -362,3 +362,28 @@ it("si se cancela la navegación permite volver a abrir sin duplicar la lectura"
     reloj.mockRestore()
   }
 })
+
+it.each([
+  ["plan_publicado", /Ana publicó tu plan\. La primera sesión es Fuerza A/],
+  ["sesion_ajustada", /Ana ajustó Fuerza A/],
+] as const)("explica el aviso %s y abre su sesión", async (tipo, texto) => {
+  const abrir = jest.fn()
+  await render(
+    <NovedadesEntrenamiento
+      clienteId={novedad.clienteId}
+      api={
+        {
+          novedades: jest.fn(async () => ({
+            novedades: [{ ...novedad, tipo }],
+            total: 1,
+            sinLeer: 1,
+          })),
+          leerNovedades: jest.fn(async () => ({ leidas: 1 })),
+        } as unknown as ApiEntrenamiento
+      }
+      abrir={abrir}
+    />,
+  )
+  await fireEvent.press(await screen.findByRole("button", { name: texto }))
+  await waitFor(() => expect(abrir).toHaveBeenCalledWith(novedad.sesionId))
+})

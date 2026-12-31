@@ -19,6 +19,7 @@ import type { EdicionRegistro, EjercicioConDistancia } from "../registro-modelo"
 import { cantidadObjetivo } from "../tabla-series"
 import { BotonAtras, Enlace } from "./controles"
 import { reloj, resumenPrescrito } from "./modelo"
+import { DESCANSOS_RAPIDOS, MAXIMO_DESCANSO_LIBRE } from "./tiempo"
 
 /** El reloj puede cambiar cada segundo sin reiniciar este indicador. */
 const ProgresoGuiado = memo(function ProgresoGuiado({
@@ -268,6 +269,47 @@ export function Descanso({
   )
 }
 
+/** El plan no fija descanso: se cuenta lo que se lleva y se ofrece ponerle un final. */
+export function DescansoLibre({
+  transcurrido,
+  elegir,
+  cerrar,
+}: {
+  transcurrido: number
+  elegir: (segundos: number) => void
+  cerrar: () => void
+}): React.JSX.Element | null {
+  const s = useEstilos()
+  if (transcurrido >= MAXIMO_DESCANSO_LIBRE) return null
+  return (
+    <View style={[s.descanso, s.descansoLibre]}>
+      <View style={[s.medidaDescanso, s.medidaLibre]}>
+        <Text style={s.rotuloDescanso}>Descanso</Text>
+        <Text
+          style={s.cuenta}
+          accessibilityRole="timer"
+          accessibilityLabel={
+            transcurrido === 1
+              ? "Llevas 1 segundo de descanso"
+              : `Llevas ${transcurrido} segundos de descanso`
+          }
+        >
+          {reloj(transcurrido)}
+        </Text>
+      </View>
+      {DESCANSOS_RAPIDOS.filter((segundos) => segundos > transcurrido).map((segundos) => (
+        <Enlace
+          key={segundos}
+          texto={reloj(segundos)}
+          etiqueta={`Descansar ${segundos} segundos entre series`}
+          onPress={() => elegir(segundos)}
+        />
+      ))}
+      <Enlace texto="Quitar" etiqueta="Quitar la cuenta de descanso" onPress={cerrar} />
+    </View>
+  )
+}
+
 /**
  * Marcar un ejercicio de la lista: sus series quedan hechas con lo escrito o, si
  * no hay nada, con lo prescrito en su unidad. Desmarcar conserva lo escrito.
@@ -479,6 +521,9 @@ const useEstilos = crearEstilos(({ tipo, tema }) =>
       paddingHorizontal: espacio[12],
       marginVertical: espacio[8],
     },
+    // Cuatro acciones en una fila también a 320 px.
+    descansoLibre: { paddingBottom: 6, columnGap: 4 },
+    medidaLibre: { minWidth: 60 },
     medidaDescanso: { flex: 1, minWidth: 76 },
     rotuloDescanso: { ...tipo.micro, fontSize: 10, color: tema.textoTenue },
     tituloTarjeta: { ...tipo.titulo, flex: 1, color: tema.texto },

@@ -26,7 +26,7 @@ import { AvisoDeError, BotonEnlace, BotonPrincipal, Campo } from "../src/compone
 import { ErrorDeRed, ErrorDeSesion } from "../src/lib/api"
 import { useEnvioUnico } from "../src/lib/envio-unico"
 import { useSesion } from "../src/sesion"
-import { alto, espacio, crearEstilos, useTema, oscuro } from "../src/tema"
+import { alto, espacio, crearEstilos, useTema, oscuro, topeDeLetra } from "../src/tema"
 
 const CorreoSchema = z.email()
 
@@ -126,6 +126,7 @@ export default function Login(): React.JSX.Element {
               <Text
                 accessibilityRole="header"
                 accessibilityLabel="Inicia sesión"
+                maxFontSizeMultiplier={topeDeLetra.titular}
                 style={[s.marca, amplio && s.grande]}
               >
                 INICIA{"\n"}SESIÓN<Text style={s.oro}>.</Text>
@@ -212,14 +213,12 @@ export default function Login(): React.JSX.Element {
                 acabado="metal"
                 flecha
                 texto="Entrar"
-                etiquetaAccesible="ENTRAR"
                 onPress={enviarUnaVez}
                 ocupado={isSubmitting}
               />
 
               <BotonEnlace
                 texto="He olvidado mi contraseña"
-                etiquetaAccesible="HE OLVIDADO MI CONTRASEÑA"
                 onPress={() => router.push("/recuperar")}
               />
 

@@ -443,6 +443,25 @@ describe("cartera numerosa", () => {
     expect(screen.queryByText("Cliente 00")).toBeNull()
   })
 
+  it("filtra a quienes acaban el plan, lleva a preparar el siguiente y no arrastra el filtro a otra semana", async () => {
+    pedir.mockResolvedValue(resumen([{ ...ana(0), planHasta: "2026-10-30" }, ...cartera.slice(1)]))
+    await render(vista())
+    await fireEvent.press(await screen.findByRole("button", { name: "Filtros de clientes" }))
+    await fireEvent.press(await screen.findByText("Acaban plan · 1"))
+    expect(screen.getAllByRole("button", { name: /^Ver ficha de/ })).toHaveLength(1)
+    expect(screen.getByText("El plan acaba esta semana")).toBeOnTheScreen()
+    await fireEvent.press(
+      screen.getByRole("button", { name: /^Preparar el siguiente plan de Cliente 00/ }),
+    )
+    expect(abrir).toHaveBeenLastCalledWith({
+      pathname: "/entrenador/cliente/[id]/plan",
+      params: { id: ana(0).clienteId },
+    })
+    pedir.mockResolvedValue({ ...resumen(cartera), semana: "2026-10-19" })
+    await fireEvent.press(screen.getByRole("button", { name: "Semana anterior" }))
+    expect(screen.queryByRole("button", { name: "Quitar filtro Acaban plan" })).toBeNull()
+  })
+
   it("cuenta y filtra a quienes requieren atención, con los de atención primero", async () => {
     pedir.mockResolvedValue(resumen([...cartera.slice(0, 7), conMolestia, ...cartera.slice(8)]))
     await render(vista())

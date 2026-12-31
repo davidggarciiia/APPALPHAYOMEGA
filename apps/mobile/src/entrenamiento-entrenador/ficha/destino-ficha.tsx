@@ -192,7 +192,7 @@ function ContenidoDestino(
             {denegada ? (
               <BotonSecundario
                 texto="Volver a clientes"
-                onPress={() => router.replace("/cartera")}
+                onPress={() => router.dismissTo("/cartera")}
               />
             ) : (
               <BotonSecundario texto="Reintentar" onPress={reintentar} />

@@ -6,7 +6,7 @@ import potencia from "../../assets/potencia.webp"
 import { Avance } from "../componentes/avance"
 import { FotoPortada } from "../componentes/foto-portada"
 import { useAccionHoy } from "../componentes/accion-hoy"
-import { crearEstilos, oscuro, ContextoTema, marca } from "../tema"
+import { crearEstilos, oscuro, ContextoTema, marca, topeDeLetra } from "../tema"
 import { BotonPrincipal } from "../componentes/botones"
 import { Pulsable } from "../componentes/pulsable"
 import { fechaLegible } from "./fechas"
@@ -61,6 +61,7 @@ export function TarjetaHoy({
           <Text style={[s.etiqueta, portada && s.oro]}>{estado}</Text>
           <Text
             accessibilityRole="header"
+            maxFontSizeMultiplier={portada ? topeDeLetra.titular : undefined}
             style={[s.nombre, portada && s.tituloFoto, portada && width < 365 && s.tituloEstrecho]}
           >
             {nombre}
@@ -117,17 +118,22 @@ export function TarjetaHoy({
 export function SesionAtrasada({
   sesion,
   abrir,
+  empezada = false,
 }: {
   sesion: ResumenSesion
+  empezada?: boolean
   abrir: (id: string) => void
 }): React.JSX.Element {
   const s = useEstilos()
   const desde = fechaLegible(sesion.agenda.fechaActual)
+  const accion = empezada ? "Continuar" : "Empezar"
   return (
     <Pulsable
       accessibilityRole="button"
       accessibilityLabel={
-        Platform.OS === "web" ? undefined : `Empezar ${sesion.nombre}, pendiente desde el ${desde}`
+        Platform.OS === "web"
+          ? undefined
+          : `${accion} ${sesion.nombre}, pendiente desde el ${desde}`
       }
       onPress={() => abrir(sesion.agenda.id)}
       style={s.atrasada}
@@ -138,7 +144,7 @@ export function SesionAtrasada({
         </Text>
         <Text style={s.detalleAtrasada}>Pendiente desde el {desde}</Text>
       </View>
-      <Text style={s.accionAtrasada}>Empezar</Text>
+      <Text style={s.accionAtrasada}>{accion}</Text>
     </Pulsable>
   )
 }

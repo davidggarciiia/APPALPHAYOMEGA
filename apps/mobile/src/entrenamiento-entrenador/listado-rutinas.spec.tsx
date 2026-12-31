@@ -98,6 +98,25 @@ it("muestra un esqueleto de carga, no un texto suelto", async () => {
   expect(screen.queryByRole("progressbar")).toBeNull()
 })
 
+it("sin ninguna rutina solo ofrece crear la primera", async () => {
+  const crear = jest.fn()
+  await render(
+    <ListadoDeRutinas
+      api={apiConRutinas([])}
+      elegir={jest.fn()}
+      modo="editar"
+      catalogo={catalogo}
+      crear={crear}
+    />,
+  )
+  await avanzar(250)
+  expect(screen.getByText("Aún sin rutinas")).toBeOnTheScreen()
+  expect(screen.queryByLabelText("Buscar rutina")).toBeNull()
+  expect(screen.queryByRole("button", { name: "+ Nueva rutina" })).toBeNull()
+  await fireEvent.press(screen.getByRole("button", { name: "Crear mi primera rutina" }))
+  expect(crear).toHaveBeenCalledTimes(1)
+})
+
 it("al elegir una rutina como punto de partida el botón dice «Elegir»", async () => {
   const elegir = jest.fn()
   await render(<ListadoDeRutinas api={apiConRutinas()} elegir={elegir} />)

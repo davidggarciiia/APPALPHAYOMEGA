@@ -1,9 +1,9 @@
 import { useLocalSearchParams, useRouter } from "expo-router"
-import { AvisoDeError } from "../src/componentes/formulario"
-import { EstadoAsignados } from "../src/nutricion/accesos-cliente"
-import { rutaFicha } from "../src/nutricion/asignados"
-import { ListaClientes } from "../src/nutricion/lista-clientes"
-import { useAsignados } from "../src/nutricion/use-asignados"
+import { AvisoDeError } from "../../src/componentes/formulario"
+import { EstadoAsignados } from "../../src/nutricion/accesos-cliente"
+import { rutaFicha } from "../../src/nutricion/asignados"
+import { ListaClientes } from "../../src/nutricion/lista-clientes"
+import { useAsignados } from "../../src/nutricion/use-asignados"
 
 export default function MisClientes(): React.JSX.Element {
   const { cuenta, clientes, falta, actualizar } = useAsignados()

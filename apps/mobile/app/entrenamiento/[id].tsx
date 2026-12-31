@@ -31,7 +31,7 @@ export default function DetalleEntrenamiento(): React.JSX.Element {
         id={id}
         api={api}
         salir={volver}
-        listo={() => router.replace("/")}
+        listo={() => router.dismissTo("/")}
       />
     )
   if (esEntrenador)

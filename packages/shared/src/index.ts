@@ -181,6 +181,20 @@ export const ListadoUsuariosSchema = z.object({
 export type ListadoUsuarios = z.infer<typeof ListadoUsuariosSchema>
 
 /**
+ * Un cliente en la lista de su nutricionista, con el estado de su dieta para saber con
+ * quién toca trabajar sin abrirlos uno a uno. Un servidor anterior no lo envía.
+ */
+export const ClienteAsignadoSchema = ResumenUsuarioSchema.extend({
+  dieta: z.object({ publicadaEn: z.iso.datetime().nullable(), borrador: z.boolean() }).optional(),
+})
+export type ClienteAsignado = z.infer<typeof ClienteAsignadoSchema>
+export const ListadoAsignadosSchema = z.object({
+  usuarios: z.array(ClienteAsignadoSchema),
+  total: z.number().int().nonnegative(),
+})
+export type ListadoAsignados = z.infer<typeof ListadoAsignadosSchema>
+
+/**
  * Identificador de usuario que viaja en una ruta.
  *
  * Se valida igual que un cuerpo. Una ruta es entrada de fuera, y sin esto un

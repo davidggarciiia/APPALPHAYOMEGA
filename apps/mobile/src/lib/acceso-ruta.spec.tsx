@@ -46,11 +46,11 @@ describe("activar cuenta", () => {
     jest.mocked(activarCuenta).mockResolvedValue(undefined)
     await render(<Activar />)
     await rellenarContrasenas()
-    await fireEvent.press(screen.getByRole("button", { name: "ACTIVAR MI CUENTA" }))
+    await fireEvent.press(screen.getByRole("button", { name: "Activar mi cuenta" }))
     expect(await screen.findByText("Cuenta activada")).toBeOnTheScreen()
     expect(activarCuenta).toHaveBeenCalledWith("token-del-correo", CONTRASENA)
     expect(mockReplace).not.toHaveBeenCalled()
-    await fireEvent.press(screen.getByRole("button", { name: "ENTRAR" }))
+    await fireEvent.press(screen.getByRole("button", { name: "Entrar" }))
     expect(mockReplace).toHaveBeenCalledWith("/login")
   })
 
@@ -62,9 +62,9 @@ describe("activar cuenta", () => {
     })
     await render(<Activar />)
     await rellenarContrasenas()
-    await fireEvent.press(screen.getByRole("button", { name: "ACTIVAR MI CUENTA" }))
+    await fireEvent.press(screen.getByRole("button", { name: "Activar mi cuenta" }))
     await screen.findByText("Cuenta activada")
-    await fireEvent.press(screen.getByRole("button", { name: "ENTRAR" }))
+    await fireEvent.press(screen.getByRole("button", { name: "Entrar" }))
     expect(mockReplace).toHaveBeenCalledWith({
       pathname: "/login",
       params: { email: "lucia@prueba.local" },
@@ -75,7 +75,7 @@ describe("activar cuenta", () => {
   it("ignora un correo del enlace que no lo es", async () => {
     jest.mocked(useLocalSearchParams).mockReturnValue({ token: "t", email: "no-es-un-correo" })
     await render(<Activar />)
-    await fireEvent.press(screen.getByRole("button", { name: "VOLVER A ENTRAR" }))
+    await fireEvent.press(screen.getByRole("button", { name: "Volver a entrar" }))
     expect(mockReplace).toHaveBeenCalledWith("/login")
   })
 
@@ -83,9 +83,9 @@ describe("activar cuenta", () => {
     jest.mocked(activarCuenta).mockRejectedValue(new ErrorDelServidor(400))
     await render(<Activar />)
     await rellenarContrasenas()
-    await fireEvent.press(screen.getByRole("button", { name: "ACTIVAR MI CUENTA" }))
+    await fireEvent.press(screen.getByRole("button", { name: "Activar mi cuenta" }))
     expect(await screen.findByText(/Este enlace ya no sirve/)).toBeOnTheScreen()
-    await fireEvent.press(screen.getByRole("button", { name: "VOLVER A ENTRAR" }))
+    await fireEvent.press(screen.getByRole("button", { name: "Volver a entrar" }))
     expect(mockReplace).toHaveBeenCalledWith("/login")
   })
 
@@ -93,7 +93,7 @@ describe("activar cuenta", () => {
     jest.mocked(useLocalSearchParams).mockReturnValue({})
     await render(<Activar />)
     expect(screen.getByText("Enlace incompleto")).toBeOnTheScreen()
-    await fireEvent.press(screen.getByRole("button", { name: "VOLVER A ENTRAR" }))
+    await fireEvent.press(screen.getByRole("button", { name: "Volver a entrar" }))
     expect(mockReplace).toHaveBeenCalledWith("/login")
   })
 
@@ -142,7 +142,7 @@ describe("entrar", () => {
 
         for (let intento = 0; intento < 2; intento++) {
           await act(async () => {
-            await fireEvent.press(screen.getByRole("button", { name: "ENTRAR" }))
+            await fireEvent.press(screen.getByRole("button", { name: "Entrar" }))
           })
           expect(screen.getByText("Correo no válido")).toHaveProp("accessibilityRole", "alert")
           expect(screen.getByText("Escribe tu contraseña")).toHaveProp("accessibilityRole", "alert")

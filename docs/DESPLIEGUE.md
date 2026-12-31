@@ -193,6 +193,10 @@ conservan su política de caché explícita. HSTS se emite solo cuando la petici
 llega por HTTPS o lo indica el proxy de confianza. Comprueba estas cabeceras
 desde la URL pública, junto con la redirección de HTTP a HTTPS del proxy.
 
+La API comprime sus respuestas de más de 1 kB (gzip o brotli, según pida el cliente).
+Las fotos y los vídeos salen sin tocar. Si el proxy también comprime, no vuelve a
+hacerlo con lo que ya le llega comprimido.
+
 ## Actualizar una instalación
 
 1. Copia de seguridad de la base.

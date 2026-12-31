@@ -8,6 +8,7 @@ import {
 import type { SesionConDistancia } from "../editor-modelo"
 import {
   aSesionEnRutina,
+  continuarPlan,
   desdeSesionEnRutina,
   duplicarDia,
   duplicarEjercicio,
@@ -372,5 +373,46 @@ describe("distancia en metros en el constructor (D01)", () => {
         series: guardada.ejercicios[0]!.series,
       }),
     ])
+  })
+})
+
+describe("continuarPlan", () => {
+  const plan = {
+    semanaInicial: "2026-10-05",
+    semanas: 4,
+    bloque: {
+      objetivos: [],
+      fases: [
+        { desde: 1, hasta: 1, nombre: "Calibrar", detalle: null },
+        { desde: 2, hasta: 4, nombre: "Progresar", detalle: null },
+      ],
+      deportes: [],
+      notas: [],
+    },
+  }
+
+  it("a mitad de plan deja solo lo que queda, con las fases recolocadas", () => {
+    const resto = continuarPlan(plan, "2026-10-19")
+    expect(resto).toMatchObject({ transcurridas: 2, semanas: 2 })
+    expect(resto.bloque?.fases).toEqual([
+      { desde: 1, hasta: 2, nombre: "Progresar", detalle: null },
+    ])
+  })
+
+  it("antes de empezar o ya terminado lo repite entero", () => {
+    for (const lunes of ["2026-10-05", "2026-09-28", "2026-11-02", "2027-01-04"])
+      expect(continuarPlan(plan, lunes)).toEqual({
+        transcurridas: 0,
+        semanas: 4,
+        bloque: plan.bloque,
+      })
+  })
+
+  it("admite un plan sin bloque", () => {
+    expect(continuarPlan({ ...plan, bloque: null }, "2026-10-26")).toEqual({
+      transcurridas: 3,
+      semanas: 1,
+      bloque: null,
+    })
   })
 })

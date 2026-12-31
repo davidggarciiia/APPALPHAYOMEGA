@@ -9,7 +9,7 @@ export default function NuevoEjercicio(): React.JSX.Element {
   const router = useRouter()
   if (estado.fase !== "dentro" || estado.usuario.rol !== "entrenador") return <Redirect href="/" />
   const volver = (): void => {
-    router.replace("/catalogo")
+    router.dismissTo("/catalogo")
   }
   return <FormularioDeEjercicio api={api} onGuardado={volver} onCancelar={volver} />
 }
