@@ -8,8 +8,8 @@ Límite: 08:00. Rama `mejoras/app-2026-12-27`. Se marca al comprobarlo, no al es
 2. [x] Últimos detalles y animaciones.
 3. [x] Formulario como el de Instagram, más completo y con los mínimos toques (`/unete`).
 4. [x] Apartado de leads para el entrenador.
-5. [ ] App publicada y gratuita en Android (APK) e iPhone (desde el navegador).
-6. [ ] Servidor MCP: entrenador y nutricionista lo gestionan todo desde su IA.
+5. [x] App publicada y gratuita en Android (APK) e iPhone (desde el navegador). La API es provisional.
+6. [x] Servidor MCP: entrenador y nutricionista lo gestionan todo desde su IA.
 7. [ ] Vídeo tutorial narrado con Remotion que lo enseñe todo.
 
 ## Servidor MCP
@@ -22,7 +22,7 @@ Límite: 08:00. Rama `mejoras/app-2026-12-27`. Se marca al comprobarlo, no al es
 - [x] Revisión de seguridad (1 grave y 6 menores, corregidos).
 - [x] Prueba con una IA de verdad contra la API local, como entrenador y como nutricionista.
 - [x] Corregir lo que encontró.
-- [ ] La misma prueba contra la API publicada.
+- [x] La misma prueba contra la API publicada: diez encargos, y corregido lo que encontró.
 - [x] ADR 0008.
 
 ## Vídeo tutorial
@@ -40,7 +40,7 @@ Límite: 08:00. Rama `mejoras/app-2026-12-27`. Se marca al comprobarlo, no al es
 - [ ] David: clave de Render y cuenta del entrenador (`SEED_ENTRENADOR_*`).
 - [ ] `api.mjs comprobar` → `base` → `medios` → `servicio` → `demo`.
 - [x] Web en https://alphayomega.expo.app
-- [ ] APK definitivo con descarga permanente dentro de la web.
+- [x] APK con descarga permanente dentro de la web, firmado como el anterior.
 - [x] Actualización por internet con lo último (reanudar sesión, «Conecta tu IA»).
 - [x] Demostración sembrada con fecha del día 1.
 - [x] Sin claves de Supabase ni Render: API provisional desde el portátil, con túnel (`portatil.mjs`).
@@ -50,7 +50,7 @@ Límite: 08:00. Rama `mejoras/app-2026-12-27`. Se marca al comprobarlo, no al es
 
 - [x] Por internet: las tres cuentas, foto, vídeos de ejercicios y lead desde `/unete` hasta la bandeja.
 - [x] Sesión completa hasta el aviso del entrenador, con el mismo código y una copia de la base.
-- [ ] Descarga del APK desde `/descargar`.
+- [x] Descarga del APK desde `/descargar`, idéntica al archivo compilado.
 - [ ] Instalación y uso en un Android y un iPhone físicos.
 - [x] Conexión con las herramientas de la IA, como entrenador y como nutricionista.
 - [ ] Conexión desde una cuenta real de Claude.
