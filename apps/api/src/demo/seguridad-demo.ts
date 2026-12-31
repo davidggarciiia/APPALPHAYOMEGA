@@ -21,6 +21,16 @@ export const CUENTAS_DEMO = {
  */
 export const LEADS_DEMO = { telefono: { startsWith: "+34400000" }, campana: "demo" }
 
+/**
+ * Las rutinas guardadas son del entrenador, que es real: solo se reconocen por estos
+ * identificadores fijos. Las que él cree tienen uno aleatorio.
+ */
+export const RUTINAS_DEMO = [
+  "de300000-0000-4000-8000-000000000001",
+  "de300000-0000-4000-8000-000000000002",
+  "de300000-0000-4000-8000-000000000003",
+]
+
 export function esCorreoDemo(email: string): boolean {
   return email.trim().toLowerCase().endsWith(`@${DOMINIO_DEMO}`)
 }

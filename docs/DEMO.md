@@ -1,6 +1,6 @@
 # Datos de demostración
 
-Una nutricionista, once clientes y seis leads inventados, con doce semanas de historia que se
+Una nutricionista, once clientes, seis leads y tres rutinas de ejemplo inventados, con doce semanas de historia que se
 calculan desde el día en que se siembra (hora de Madrid). Cuelgan del entrenador que ya existe en
 la instalación; su cuenta no cambia.
 
@@ -56,8 +56,10 @@ DEMO_BASE=localhost/alpha_omega_presentacion node apps/api/dist/demo/limpiar-dem
 ```
 
 Quita las cuentas de clientes y nutricionistas acabadas en `@demo.alphaomega.test`, todo lo que
-cuelga de ellas (también las fotos del almacén) y los leads con teléfono `+34 400 000 …` y campaña
-«demo». Nada más: esos teléfonos no existen y el formulario público los rechaza. Se puede repetir.
+cuelga de ellas (también las fotos del almacén), los leads con teléfono `+34 400 000 …` y campaña
+«demo» y las tres rutinas de ejemplo del entrenador. Nada más: esos teléfonos no existen y el
+formulario público los rechaza. Se puede repetir. Si el entrenador quiere conservar una rutina de
+ejemplo, que la guarde antes con otro nombre: las suyas no se tocan.
 
 Si durante la demostración la nutricionista escribe la dieta de un cliente real, el borrado se
 detiene y avisa.

@@ -43,6 +43,7 @@
     },
     "android": {
       "package": "com.alphaomegatraining.app",
+      "blockedPermissions": ["android.permission.SYSTEM_ALERT_WINDOW"],
       "adaptiveIcon": {
         "foregroundImage": "./assets/icono-android.png",
         "backgroundColor": "#F0D27D"

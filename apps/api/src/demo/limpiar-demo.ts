@@ -8,7 +8,13 @@ import { cargarEntornoLocal } from "../config/entorno.js"
 import { urlDeConexion } from "../config/postgres.js"
 import { crearAlmacen } from "../medios/almacen-configurado.js"
 import { claveTemporalFoto, type AlmacenObjetos } from "../medios/almacen-objetos.js"
-import { CUENTAS_DEMO, destinoDemo, LEADS_DEMO, motivoParaNoEscribir } from "./seguridad-demo.js"
+import {
+  CUENTAS_DEMO,
+  destinoDemo,
+  LEADS_DEMO,
+  motivoParaNoEscribir,
+  RUTINAS_DEMO,
+} from "./seguridad-demo.js"
 
 export type Limpieza = { cuentas: number; leads: number; fotos: number }
 
@@ -23,7 +29,7 @@ async function hastaVaciar(borrar: () => Promise<{ count: number }>): Promise<vo
 }
 
 /**
- * Borra las cuentas de demostración, sus leads y todo lo que cuelga de ellas, en el orden que
+ * Borra las cuentas de demostración, sus leads, las rutinas de ejemplo y todo lo que cuelga de ellas, en el orden que
  * imponen las claves ajenas (casi todas RESTRICT, por auditoría). Se puede repetir: si algo falla
  * a medias, la siguiente vez termina. Las fotos se borran antes del almacén que de la base.
  *
@@ -53,6 +59,7 @@ export async function limpiarDemo(
     )
 
   const leads = await prisma.lead.deleteMany({ where: LEADS_DEMO })
+  await prisma.rutinaGuardada.deleteMany({ where: { id: { in: RUTINAS_DEMO } } })
 
   // Fotos: primero los objetos del almacén, luego sus filas.
   const medios = await prisma.medioFoto.findMany({

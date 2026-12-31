@@ -8,6 +8,7 @@ import type {
   PlanAsignado,
   Prescripcion,
   ResultadoEntrenamiento,
+  RutinaGuardada,
   SeriePrescrita,
   SerieRegistrada,
   SesionEnRutina,
@@ -32,6 +33,7 @@ import {
   type PlanDemo,
   type SesionDemo,
 } from "./planes-demo.js"
+import { RUTINAS_DEMO } from "./seguridad-demo.js"
 
 // ─── Del guion de la demo a la rutina de la API ───
 
@@ -451,6 +453,31 @@ async function leerNovedades(ctx: ContextoDemo): Promise<void> {
   })
 }
 
+/** Tres planes de la demo, sin cargas, como plantillas del entrenador. */
+async function sembrarRutinas(ctx: ContextoDemo): Promise<void> {
+  const planes = planesDemo(ctx.hoy)
+  const plantillas = [
+    { clave: "lucia", nombre: "Recomposición · 4 días", dias: [1, 2, 4, 5] },
+    { clave: "marcos", nombre: "Fuerza · 3 días", dias: [1, 3, 5] },
+    { clave: "sara", nombre: "Iniciación · 2 días", dias: [2, 4] },
+  ]
+  for (const [i, { clave, nombre, dias }] of plantillas.entries()) {
+    const sesiones = planes
+      .find((p) => p.clave === clave)!
+      .sesiones.slice(0, dias.length)
+      .map((demo, n) => conIds(ctx, demo, dias[n]!).rutina)
+    for (const { ejercicios } of sesiones)
+      for (const { series } of ejercicios) for (const serie of series) serie.pesoKg = null
+    const { id } = await ctx.api.pedir<RutinaGuardada>(
+      ctx.entrenador,
+      "POST",
+      "/entrenamiento/rutinas",
+      { nombre, patron: { sesiones } },
+    )
+    await ctx.prisma.rutinaGuardada.update({ where: { id }, data: { id: RUTINAS_DEMO[i]! } })
+  }
+}
+
 export async function sembrarEntrenamiento(ctx: ContextoDemo): Promise<number> {
   let enviadas = 0
   // Cada cliente es independiente; de dos en dos para no saturar la base.
@@ -471,6 +498,7 @@ export async function sembrarEntrenamiento(ctx: ContextoDemo): Promise<number> {
     sumarDias(lunesDeSemana(ctx.hoy), 7),
     PLAN_JAVIER.sesiones.map((s, i) => conIds(ctx, s, PLAN_JAVIER.dias[i]!)),
   )
+  await sembrarRutinas(ctx)
   await leerNovedades(ctx)
   return enviadas
 }
