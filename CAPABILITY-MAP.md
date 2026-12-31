@@ -84,7 +84,8 @@ dibujadas por nadie y no son opcionales.
 | entrenamiento        | aprobada | iteración de cliente  | Sesión guiada, guardado y revisión integrados; prueba en móvil físico pendiente           |
 | nutricion            | aprobada | iteración de cliente  | Formato por comida, elección y registro explícito; prueba de usabilidad pendiente         |
 | seguimiento-corporal | definida | iteración de cliente  | Configuración profesional, registros y progreso; prueba de usabilidad pendiente           |
-| leads y fichajes     | —        | fuera de esta entrega | Conservan el estado documentado en sus planes anteriores                                  |
+| leads                | definida | aprobado              | Formulario público, avisos en el Inicio y seguimiento ([SPEC-leads](SPEC-leads.md))       |
+| fichajes             | —        | fuera de esta entrega | Conserva el estado documentado en sus planes anteriores                                   |
 
 Evidencia histórica de la iteración 2 en [su verificación archivada](tasks/planes%20antiguos/2026-09-24/entrenamiento/verificacion.md). La evidencia de esta iteración se recoge en [tareas activas](tasks/todo.md).
 

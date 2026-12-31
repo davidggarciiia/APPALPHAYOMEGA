@@ -74,6 +74,9 @@ recibir dietas ([SPEC-identity.md](SPEC-identity.md), requisito 2).
   nivel. La dieta real de referencia no lleva ninguno.
 - **Un solo tipo de día es válido** y significa que todos los días son iguales.
 - **Hora opcional.** Cada comida puede llevar una hora orientativa, sin avisos.
+- **Aviso al publicar.** El cliente ve en su campana que tiene una dieta nueva o corregida.
+- **Días anteriores.** Se puede marcar lo que se comió hasta siete días atrás, nunca antes del
+  día en que se publicó la dieta.
 - **El borrador es del cliente, no de quien lo empezó.** Cualquier profesional
   autorizado puede continuarlo. Si dos lo editan a la vez, el segundo recibe un
   conflicto y no pisa al primero.

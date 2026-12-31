@@ -110,7 +110,7 @@ npm run build --workspace apps/api
 
 - Contratos y reglas puras: `packages/shared/src/` (`entrenamiento.ts` o un módulo nuevo `progresion.ts`).
 - API: `apps/api/src/entrenamiento/` (endpoint agregado) y `apps/api/src/identity/` (si hace falta la migración).
-- Móvil: `apps/mobile/src/inicio-entrenador/`, `apps/mobile/src/entrenamiento-entrenador/ficha/`, `apps/mobile/app/cartera.tsx`, `apps/mobile/app/cliente/[id].tsx`.
+- Móvil: `apps/mobile/src/inicio-entrenador/`, `apps/mobile/src/entrenamiento-entrenador/ficha/`, `apps/mobile/app/(secciones)/cartera.tsx`, `apps/mobile/app/cliente/[id].tsx`.
 
 ## Estrategia de pruebas
 

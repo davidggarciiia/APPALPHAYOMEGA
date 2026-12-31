@@ -69,7 +69,7 @@ export const CrearLeadSchema = z.strictObject({
     .trim()
     .min(2, "Escribe tu nombre")
     .max(80)
-    .regex(/^[^<>]*$/, "Escribe texto sin los signos < y >"),
+    .regex(/^[^<>\p{Cc}]*$/u, "Escribe texto sin los signos < y >"),
   telefono: TelefonoSchema,
   intereses: z.array(InteresLeadSchema).min(1, "Elige qué te interesa").max(INTERESES_LEAD.length),
   nivel: NivelLeadSchema.optional(),
@@ -127,6 +127,8 @@ export const ActualizarLeadSchema = z
       .trim()
       .max(500)
       .regex(/^[^<>]*$/, "Escribe texto sin los signos < y >")
+      // PostgreSQL no admite el carácter nulo.
+      .refine((texto) => !texto.includes("\0"))
       .nullable()
       .optional(),
   })

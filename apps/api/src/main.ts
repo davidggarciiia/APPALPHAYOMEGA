@@ -41,9 +41,22 @@ async function arrancar(): Promise<void> {
     registro.log(`CORS permitido para: ${origenes.join(", ")}`)
   }
 
-  const puerto = Number(leerVariableOpcional("API_PORT", "3000"))
+  // `PORT` es la que asignan los alojamientos gestionados.
+  const puerto = Number(leerVariableOpcional("API_PORT", leerVariableOpcional("PORT", "3000")))
 
   await app.listen(puerto)
+  // Más que los 60 s de los proxies habituales: si la API cierra antes, el proxy reutiliza una
+  // conexión muerta y responde 502.
+  const servidor = app.getHttpServer()
+  servidor.keepAliveTimeout = 65_000
+  servidor.headersTimeout = 66_000
+  if (
+    leerVariableOpcional("NODE_ENV", "") === "production" &&
+    leerVariableOpcional("API_PROXIES_CONFIABLES", "") === ""
+  )
+    registro.warn(
+      "Sin API_PROXIES_CONFIABLES: si hay un proxy delante, todos comparten el límite de accesos",
+    )
   registro.log(`API escuchando en http://localhost:${String(puerto)}`)
 }
 

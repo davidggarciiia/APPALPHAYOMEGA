@@ -197,6 +197,44 @@ La API comprime sus respuestas de más de 1 kB (gzip o brotli, según pida el cl
 Las fotos y los vídeos salen sin tocar. Si el proxy también comprime, no vuelve a
 hacerlo con lo que ya le llega comprimido.
 
+## Instalación gratuita: Supabase, Render y Expo
+
+Es la que se usa para enseñar la app. Cuesta 0 € y tiene estos límites:
+
+| Pieza                 | Dónde                               | Límite del plan gratuito                                       |
+| --------------------- | ----------------------------------- | -------------------------------------------------------------- |
+| Base y fotos privadas | Supabase, Fráncfort                 | 500 MB de base, 1 GB de archivos; se pausa tras 7 días sin uso |
+| API                   | Render, Fráncfort                   | Duerme tras 15 min sin uso y tarda ~1 min en despertar         |
+| Web instalable        | EAS Hosting, `alphayomega.expo.app` | —                                                              |
+| APK de Android        | EAS Build, perfil `presentacion`    | —                                                              |
+
+La app avisa cuando el servidor está arrancando y entra sola en cuanto contesta. Con clientes
+reales hay que pasar a planes de pago: sin reposo, sin pausa y con copias de seguridad.
+
+Los datos van en `.env.produccion`, en la raíz y fuera de Git. En Supabase hay que desmarcar
+«Data API» al crear el proyecto (la app no la usa y expondría las tablas) y descargar el
+certificado de la base, que se deja en Descargas. Después, desde la raíz:
+
+```bash
+node tools/publicar/api.mjs comprobar          # qué falta por rellenar
+npm run build:shared && npm run build -w apps/api
+node tools/publicar/api.mjs base               # migraciones, entrenador y catálogo
+node tools/publicar/api.mjs medios .tmp/paquete
+node tools/publicar/api.mjs servicio --rama <rama subida a GitHub> --web https://alphayomega.expo.app
+```
+
+- La API y las apps comparten contratos estrictos: se publican juntas y **siempre con las
+  migraciones por delante**.
+- `.tmp/paquete` lleva `figuras/` (las de `MEDIOS_DIR`) y `tutoriales/`, que prepara
+  `comprimir-videos.mjs`: 1.368 demostraciones, unos 800 MB. Render las baja del almacén privado
+  al construir, porque su licencia no permite tenerlas en el repositorio. Cada construcción gasta
+  esos 800 MB de los 5 GB de descarga al mes de Supabase: no más de cinco al mes.
+- El nombre del servicio fija la dirección que llevan dentro el APK y la web. Si cambia, hay que
+  volver a compilarlos.
+- La web y el APK: `npm run publicar:web` y, en `apps/mobile`,
+  `npx eas-cli build --profile presentacion --platform android`.
+- Datos de demostración: [DEMO.md](DEMO.md).
+
 ## Actualizar una instalación
 
 1. Copia de seguridad de la base.

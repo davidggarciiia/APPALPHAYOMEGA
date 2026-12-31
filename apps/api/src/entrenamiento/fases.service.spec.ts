@@ -93,6 +93,7 @@ async function prescripcionesAsignadas(datos: AsignarPlan): Promise<Prescripcion
       },
     },
     referenciaEjercicio: { createMany: async () => ({}) },
+    novedadEntrenamiento: { create: async () => ({}) },
   }
   const prisma = { $transaction: async <T>(f: (t: typeof tx) => Promise<T>) => f(tx) }
   await new PlanesService(prisma as unknown as PrismaService).asignar(identidad, id, datos)

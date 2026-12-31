@@ -1066,3 +1066,54 @@ model ConsentimientoSalud {
   @@unique([usuarioId, version])
   @@map("consentimientos_salud")
 }
+
+enum InteresLead {
+  prueba
+  personal
+  boxeo
+  preparacion
+  readaptacion
+  mayores
+  nutricion
+}
+
+enum NivelLead {
+  principiante
+  intermedio
+  avanzado
+}
+
+enum EstadoLead {
+  nuevo
+  contactado
+  cliente
+  descartado
+}
+
+/// Persona interesada que llega del formulario público (SPEC-leads.md). Sin cuenta
+/// ni relación con otras tablas: borrarla no deja rastro.
+///
+/// Un teléfono tiene como mucho un lead abierto (nuevo o contactado): lo garantiza
+/// un índice único parcial escrito en la migración, porque Prisma no lo expresa.
+model Lead {
+  id           String        @id @default(uuid())
+  /// Último envío aplicado: repetirlo no cambia nada.
+  operacionId  String        @unique
+  nombre       String        @db.VarChar(80)
+  /// Internacional, con +.
+  telefono     String        @db.VarChar(16)
+  intereses    InteresLead[]
+  nivel        NivelLead?
+  edad         Int?
+  origen       String?       @db.VarChar(60)
+  campana      String?       @db.VarChar(60)
+  estado       EstadoLead    @default(nuevo)
+  nota         String?       @db.VarChar(500)
+  /// Se renueva si la persona vuelve a escribir, para que suba en la lista.
+  creadoEn     DateTime      @default(now())
+  /// Primera vez que se le escribió.
+  contactadoEn DateTime?
+
+  @@index([creadoEn, id])
+  @@map("leads")
+}

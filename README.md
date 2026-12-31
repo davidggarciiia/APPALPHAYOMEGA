@@ -22,7 +22,8 @@ otra rama y comprobación física Android/iOS. El estado comprobado está en la
 | entrenamiento        | Rutinas, planes de varias semanas, registro privado, envío y resultados       |
 | nutricion            | Dietas profesionales, platos/intercambios, comidas y suplementos              |
 | seguimiento-corporal | Indicadores, valoraciones, pruebas y evolución; fotos parcialmente integradas |
-| leads, fichajes      | Fuera de la entrega actual                                                    |
+| leads                | Formulario público `/unete` y apartado del entrenador                         |
+| fichajes             | Fuera de la entrega actual                                                    |
 
 El entrenador prepara desde cero o adapta una rutina guardada, asigna varias
 semanas y consulta los resultados enviados. El cliente puede mover su sesión,

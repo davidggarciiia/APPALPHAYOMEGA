@@ -56,7 +56,7 @@ Detalle técnico en el [ADR 0005](docs/adr/0005-almacenamiento-de-fotos.md). Una
 
 `GET seguimiento/clientes/:clienteId/evolucion?desde&hasta` devuelve series de puntos. Una serie solo junta valores comparables: misma definición y versión, misma métrica y unidad, y protocolo completo o no. Los formatos de clave están en `SerieEvolucionSchema`. El histórico anterior a las valoraciones sale sin clasificar y no se compara con las visitas. Una corrección sustituye el punto de su visita. La lee el cliente, el entrenador y el nutricionista asignado, este sin pruebas físicas. La app muestra la diferencia solo entre dos puntos de la misma serie y con lectura neutral.
 
-`GET seguimiento/clientes/:clienteId/avisos` y `POST …/avisos/leidos` avisan al cliente de valoraciones publicadas o corregidas y de fotos solicitadas, y al entrenador de fotos recibidas. Los avisos salen de las publicaciones y solicitudes, sin tabla propia. La lectura va por usuario y es idempotente, y leer un aviso no revisa nada.
+`GET seguimiento/clientes/:clienteId/avisos` y `POST …/avisos/leidos` avisan al cliente de valoraciones publicadas o corregidas, de fotos solicitadas y de la dieta publicada, y al entrenador de fotos recibidas. Los avisos salen de las publicaciones y solicitudes, sin tabla propia. La lectura va por usuario y es idempotente, y leer un aviso no revisa nada.
 
 ## Consentimiento de datos de salud
 

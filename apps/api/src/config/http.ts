@@ -25,6 +25,19 @@ export function configurarCuerposHttp(app: NestExpressApplication): void {
   // parte: con la mala cobertura de un gimnasio se nota. Las fotos y los vídeos ya vienen
   // comprimidos y pasan tal cual, igual que lo que no llega a 1 kB.
   app.use(compression({ threshold: 1024 }))
+  // El formulario público no necesita más: nadie sin cuenta puede hacer leer 8 MB a la API.
+  app.use(
+    "/leads",
+    (
+      peticion: { method: string; headers: Record<string, string | undefined> },
+      respuesta: { status(codigo: number): { end(): void } },
+      siguiente: () => void,
+    ) => {
+      const bytes = Number(peticion.headers["content-length"] ?? Number.NaN)
+      if (peticion.method === "POST" && !(bytes <= 8_192)) respuesta.status(413).end()
+      else siguiente()
+    },
+  )
   app.useBodyParser("json", { limit: "8mb" })
   const texto = leerVariableOpcional("API_PROXIES_CONFIABLES", "").trim()
   const proxies = texto === "" ? [] : texto.split(",").map((direccion) => direccion.trim())

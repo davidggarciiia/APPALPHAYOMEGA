@@ -18,6 +18,7 @@ import {
   type PautaSemanal,
 } from "@alpha-omega/shared"
 import type { PlanEntrenamiento } from "@prisma/client"
+import { Prisma } from "@prisma/client"
 import { PrismaService } from "../prisma/prisma.service.js"
 import type { IdentidadVerificada } from "../identity/peticion.js"
 import { fechaSql, sumarDias } from "../agenda/fechas.js"
@@ -43,11 +44,31 @@ const datosDelBloque = {
   bloque: true,
 } as const
 
+function esInterbloqueo(error: unknown): boolean {
+  if (!(error instanceof Prisma.PrismaClientKnownRequestError)) return false
+  return error.code === "P2034" || JSON.stringify(error.meta ?? {}).includes("40P01")
+}
+
 @Injectable()
 export class PlanesService {
   constructor(private readonly prisma: PrismaService) {}
 
   async asignar(
+    identidad: IdentidadVerificada,
+    clienteId: string,
+    datos: AsignarPlan,
+  ): Promise<PlanAsignado> {
+    try {
+      return await this.intentarAsignar(identidad, clienteId, datos)
+    } catch (error) {
+      // Si el cliente guarda a la vez una sesión que se sustituye, PostgreSQL corta una de
+      // las dos. Repetir es seguro: la operación es idempotente.
+      if (!esInterbloqueo(error)) throw error
+      return this.intentarAsignar(identidad, clienteId, datos)
+    }
+  }
+
+  private async intentarAsignar(
     identidad: IdentidadVerificada,
     clienteId: string,
     datos: AsignarPlan,

@@ -2,7 +2,7 @@ import { Global, Module } from "@nestjs/common"
 import { APP_GUARD } from "@nestjs/core"
 import { JwtModule } from "@nestjs/jwt"
 
-import { leerSecretoJwt, leerVariableOpcional } from "../config/entorno.js"
+import { leerEnteroPositivo, leerSecretoJwt } from "../config/entorno.js"
 
 import { ActivacionService } from "./activacion.service.js"
 import { AlcanceClienteGuard } from "./alcance-cliente.guard.js"
@@ -47,11 +47,9 @@ const EXPIRACION_POR_DEFECTO_SEGUNDOS = 900
             // En segundos y no en texto tipo "15m": el tipo de la libreria solo
             // admite un punado de formatos de texto concretos, y un numero no deja
             // lugar a interpretacion.
-            expiresIn: Number(
-              leerVariableOpcional(
-                "JWT_EXPIRACION_ACCESO_SEGUNDOS",
-                String(EXPIRACION_POR_DEFECTO_SEGUNDOS),
-              ),
+            expiresIn: leerEnteroPositivo(
+              "JWT_EXPIRACION_ACCESO_SEGUNDOS",
+              EXPIRACION_POR_DEFECTO_SEGUNDOS,
             ),
           },
         }

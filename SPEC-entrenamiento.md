@@ -97,6 +97,15 @@ exigir poblar toda la biblioteca antes de crear la primera rutina.
 La asignación muestra si el cliente ya tiene sesiones en las fechas elegidas.
 No las sustituye ni elimina automáticamente; pueden coexistir varias por día.
 
+Si otro plan coincide en esas semanas, la app lo dice antes de publicar y deja elegir:
+convivir o sustituir. Sustituir retira solo las sesiones de mañana en adelante que nadie ha
+tocado: sin borrador, envío, comentarios ni molestias. Las de hoy, las empezadas y las enviadas
+se conservan. Si el cliente entrenó sin conexión una sesión que ya se ha sustituido, la app se
+lo dice, conserva lo que apuntó en el móvil y deja de reintentar el envío.
+
+El cliente recibe un aviso cuando se publica un plan o cambia una fecha. El entrenador ve en
+su Inicio qué clientes acaban el plan esta semana.
+
 ## Flujo del cliente
 
 ### Semana y cambios de fecha

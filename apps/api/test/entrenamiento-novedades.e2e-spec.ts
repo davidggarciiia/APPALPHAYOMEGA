@@ -96,7 +96,12 @@ describe("Compatibilidad de revisión y novedades por usuario", () => {
       .get(trainerFeed)
       .set(como("cliente"))
       .expect(200)
-    expect(cliente.body).toEqual({ novedades: [], total: 0, sinLeer: 0 })
+    // Solo el plan nuevo: la revisión no se anuncia.
+    expect(cliente.body).toEqual({
+      novedades: [expect.objectContaining({ tipo: "plan_publicado" })],
+      total: 1,
+      sinLeer: 1,
+    })
     expect(
       await entorno.prisma.novedadEntrenamiento.count({
         where: { sesionId: id, tipo: "sesion_revisada" },
@@ -190,6 +195,8 @@ describe("Compatibilidad de revisión y novedades por usuario", () => {
       .send(entorno.plan())
       .expect(201)
     const sesionId = PlanAsignadoSchema.parse(respuesta.body).sesiones[0]!.agenda.id
+    // El aviso del propio plan no entra en este recuento.
+    await prisma.novedadEntrenamiento.deleteMany({ where: { sesionId } })
     const clave = Array.from({ length: 5 }, () => randomUUID()).sort()
     await prisma.usuario.update({
       where: { id: ids.entrenador! },
