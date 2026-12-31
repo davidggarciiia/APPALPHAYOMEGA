@@ -6,6 +6,8 @@
  *   node tools/publicar/api.mjs base                 migraciones, entrenador y catálogo
  *   node tools/publicar/api.mjs medios <paquete>     sube figuras y demostraciones de los ejercicios
  *   node tools/publicar/api.mjs servicio --rama R --web https://…   crea o actualiza Render
+ *   node tools/publicar/api.mjs demo                 siembra las personas inventadas
+ *   node tools/publicar/api.mjs limpiar-demo         las borra con todo lo suyo
  *
  * Los secretos se leen de .env.produccion, que está fuera de Git, y nunca se escriben en la
  * salida. Guía completa: docs/DESPLIEGUE.md.
@@ -79,6 +81,29 @@ const entornoLocal = () => ({
   SEED_ENTRENADOR_PASSWORD: datos.SEED_ENTRENADOR_PASSWORD,
   MEDIOS_DIR: datos.MEDIOS_DIR ?? join(process.env.LOCALAPPDATA ?? "", "alpha-omega", "medios"),
 })
+
+/** Lo que recibe la API para usar el almacén privado de fotos. */
+const entornoFotos = () => ({
+  ALMACEN: "s3",
+  S3_BUCKET: BUCKET_FOTOS,
+  S3_REGION: datos.S3_REGION,
+  S3_ENDPOINT: datos.S3_ENDPOINT,
+  S3_FORZAR_RUTA: "true",
+  S3_ACCESS_KEY_ID: datos.S3_ACCESS_KEY_ID,
+  S3_SECRET_ACCESS_KEY: datos.S3_SECRET_ACCESS_KEY,
+})
+
+/** Sin el modo de producción, que exige configurar el correo: el sembrado no envía ninguno. */
+function entornoDemo() {
+  const { POSTGRES_HOST, POSTGRES_DB } = conexion()
+  return {
+    ...entornoLocal(),
+    ...entornoFotos(),
+    NODE_ENV: "development",
+    DEMO_BASE: `${POSTGRES_HOST}/${POSTGRES_DB}`,
+    DEMO_CONTRASENA: datos.DEMO_CONTRASENA,
+  }
+}
 
 function ejecutar(programa, argumentos, env = process.env) {
   console.log(`> ${programa} ${argumentos.join(" ")}`)
@@ -215,14 +240,8 @@ async function publicarServicio() {
     RECUPERACION_URL_BASE: web + "/restablecer",
     RESEND_API_KEY: datos.RESEND_API_KEY,
     CORREO_REMITENTE: "Alpha & Omega Training <no-responder@alphayomegatraining.com>",
-    ALMACEN: "s3",
-    S3_BUCKET: BUCKET_FOTOS,
+    ...entornoFotos(),
     S3_BUCKET_MEDIOS: BUCKET_MEDIOS,
-    S3_REGION: datos.S3_REGION,
-    S3_ENDPOINT: datos.S3_ENDPOINT,
-    S3_FORZAR_RUTA: "true",
-    S3_ACCESS_KEY_ID: datos.S3_ACCESS_KEY_ID,
-    S3_SECRET_ACCESS_KEY: datos.S3_SECRET_ACCESS_KEY,
     MEDIOS_DIR: "/opt/render/project/src/.medios",
     TUTORIALES_DIR: "/opt/render/project/src/.medios/tutoriales",
   }
@@ -295,7 +314,19 @@ const ORDENES = {
     await crearBuckets()
     await subirMedios(resolve(resto[0]))
   },
-  buckets: crearBuckets,
+  demo() {
+    if (!datos.DEMO_CONTRASENA) {
+      datos.DEMO_CONTRASENA = randomBytes(9).toString("base64url")
+      appendFileSync(
+        ARCHIVO,
+        `\n# Contraseña de las cuentas de docs/DEMO.md\nDEMO_CONTRASENA=${datos.DEMO_CONTRASENA}\n`,
+      )
+    }
+    ejecutar("node", ["apps/api/dist/demo/sembrar-demo.js", "--confirmar"], entornoDemo())
+  },
+  "limpiar-demo"() {
+    ejecutar("node", ["apps/api/dist/demo/limpiar-demo.js", "--confirmar"], entornoDemo())
+  },
   servicio: publicarServicio,
 }
 if (!Object.hasOwn(ORDENES, orden ?? ""))

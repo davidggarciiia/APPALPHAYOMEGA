@@ -10,7 +10,8 @@
     "test:e2e": "node test/ejecutar-jest.mjs --config test/jest-e2e.json --runInBand",
     "test:cobertura": "node test/cobertura.mjs",
     "build": "tsc -p tsconfig.build.json",
-    "seed": "npm run build && node dist/seed.js"
+    "seed": "npm run build && node dist/seed.js",
+    "demo:seed": "npm run build && node dist/demo/sembrar-demo.js"
   },
   "dependencies": {
     "@alpha-omega/shared": "*",
