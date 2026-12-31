@@ -31,6 +31,8 @@ export const DocumentoSesionSchema = z.strictObject({
   /** Sin descanso pautado: desde cuándo descansa y la duración que eligió para esta sesión. */
   descansoDesde: z.iso.datetime().nullable().optional(),
   descansoElegido: z.number().int().positive().nullable().optional(),
+  /** La pausa la puso la app al salir de la pantalla: al volver se quita sola. */
+  pausaAlSalir: z.boolean().optional(),
   /** Envío confirmado por el cliente y guardado antes de necesitar red. */
   intencionEnvio: z
     .strictObject({

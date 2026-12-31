@@ -28,6 +28,7 @@ export type VistaSesion = Pick<
   | "descansoTotal"
   | "descansoSerieId"
   | "descansoDesde"
+  | "pausaAlSalir"
   | "descansoElegido"
 >
 type CopiaLocal = NonNullable<DocumentoSesion["respaldo"]>
@@ -339,6 +340,7 @@ export class RegistroControl {
           descansoTotal: local.descansoTotal ?? null,
           descansoSerieId: local.descansoSerieId ?? null,
           ...(local.descansoDesde !== undefined && { descansoDesde: local.descansoDesde }),
+          ...(local.pausaAlSalir !== undefined && { pausaAlSalir: local.pausaAlSalir }),
           ...(local.descansoElegido !== undefined && { descansoElegido: local.descansoElegido }),
         }),
       }
@@ -368,7 +370,8 @@ export class RegistroControl {
     this.documento = { ...local, ...vista }
     await this.persistir()
   }
-  async pausar(instante: string): Promise<void> {
+  /** `alSalir`: la pausa no la ha pedido la persona, sino que ha dejado la pantalla. */
+  async pausar(instante: string, alSalir = false): Promise<void> {
     const local = this.exigir()
     if (
       !local.edicion.tramoActivoDesde ||
@@ -380,6 +383,7 @@ export class RegistroControl {
     this.documento = {
       ...local,
       edicion: pausarTramo(local.edicion, instante),
+      pausaAlSalir: alSalir,
       secuencia: local.secuencia + 1,
     }
     await this.persistir()

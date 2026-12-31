@@ -1730,6 +1730,26 @@ describe("RegistroCliente · sesión y envío en un toque", () => {
     expect(screen.getAllByTestId("series-del-ejercicio")).toHaveLength(2)
   })
 
+  it("al volver sigue donde estaba, salvo que la pausa la pusiera la persona", async () => {
+    const { api, comoApi } = crearApi()
+    api.leerCliente.mockResolvedValue({ ...sesion, borrador: null })
+    const abrir = () => render(<RegistroCliente cuenta={CUENTA} id={ID} api={comoApi} />)
+    const primera = await abrir()
+    await waitFor(() => expect(copiaGuardada().edicion.tramoActivoDesde).toBeTruthy())
+    await primera.unmount()
+    await waitFor(() => expect(copiaGuardada().edicion.tramoActivoDesde).toBeNull())
+
+    const segunda = await abrir()
+    await waitFor(() => expect(copiaGuardada().edicion.tramoActivoDesde).toBeTruthy())
+    expect(screen.queryByRole("button", { name: "Continuar entrenamiento" })).toBeNull()
+    await fireEvent.press(screen.getByRole("button", { name: "Pausar entrenamiento" }))
+    await waitFor(() => expect(copiaGuardada().edicion.tramoActivoDesde).toBeNull())
+    await segunda.unmount()
+
+    await abrir()
+    expect(await screen.findByRole("button", { name: "Continuar entrenamiento" })).toBeOnTheScreen()
+  })
+
   it("al reabrir cancela el descanso al desmarcar la serie que lo inició", async () => {
     const { api, comoApi } = crearApi()
     const pauta = {
@@ -1751,8 +1771,8 @@ describe("RegistroCliente · sesión y envío en un toque", () => {
     await vista.unmount()
     await waitFor(() => expect(copiaGuardada().edicion.tramoActivoDesde).toBeNull())
     await render(<RegistroCliente cuenta={CUENTA} id={ID} api={comoApi} />)
-    await fireEvent.press(await screen.findByRole("button", { name: "Continuar entrenamiento" }))
     expect(await screen.findByRole("timer", { name: /de descanso/ })).toBeOnTheScreen()
+    await waitFor(() => expect(copiaGuardada().edicion.tramoActivoDesde).toBeTruthy())
     await fireEvent.press(screen.getByRole("checkbox", { name: "Hecha — Press banca, serie 1" }))
     await waitFor(() =>
       expect(copiaGuardada()).toMatchObject({

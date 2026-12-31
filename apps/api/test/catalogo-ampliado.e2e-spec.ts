@@ -10,6 +10,7 @@ import { CATALOGO_INICIAL } from "../src/catalogo-ejercicios/catalogo-inicial.js
 import { normalizarNombre } from "../src/catalogo-ejercicios/catalogo-ejercicios.service.js"
 import { prepararAmpliacion } from "../src/catalogo-ejercicios/preparar-ampliacion.js"
 import { urlDeConexion } from "../src/config/postgres.js"
+import { exigirBaseDePruebas } from "./exigir-base-de-pruebas.js"
 
 const sinMetadatos = ({
   categoria: _categoria,
@@ -48,8 +49,7 @@ describe("Catálogo ampliado textual", () => {
       categoria: "basicos",
     })
     beforeAll(() => {
-      if (process.env.POSTGRES_DB !== "alpha_omega_e2e_codex")
-        throw new Error("Solo se admite la base desechable alpha_omega_e2e_codex")
+      exigirBaseDePruebas(process.env.POSTGRES_DB ?? "")
       prisma = new PrismaClient({ adapter: new PrismaPg(urlDeConexion()) })
     })
     afterEach(async () => {

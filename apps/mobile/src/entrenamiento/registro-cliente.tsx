@@ -431,13 +431,16 @@ export function RegistroCliente({
           if (
             vigente &&
             local &&
-            !local.edicion.inicio &&
+            // Volver a entrar ya dice que se sigue; una pausa puesta a mano se respeta.
+            (!local.edicion.inicio || (local.pausaAlSalir && !local.edicion.tramoActivoDesde)) &&
             !local.resultado &&
             !local.intencionEnvio &&
             !local.envioPendiente &&
             !c.conflicto
           )
-            await c.editar(iniciarTramo(local.edicion, new Date().toISOString()))
+            await c.editar(iniciarTramo(local.edicion, new Date().toISOString()), {
+              pausaAlSalir: false,
+            })
         })
         .catch((fallo: unknown) => {
           recuperando = false
@@ -478,7 +481,7 @@ export function RegistroCliente({
         setEnfocada(false)
         // Blur de navegación pausa el entrenamiento; bloquear el teléfono no produce blur.
         void c
-          .pausar(new Date().toISOString())
+          .pausar(new Date().toISOString(), true)
           .catch(() => undefined)
           .finally(() => c.cerrar())
         clearInterval(temporizador)
@@ -653,7 +656,7 @@ export function RegistroCliente({
         else seguir()
       }}
       guardar={async () => {
-        await control.pausar(new Date().toISOString())
+        await control.pausar(new Date().toISOString(), true)
         await control.reintentarGuardado()
       }}
       fallar={(fallo) =>
@@ -846,7 +849,7 @@ export function RegistroCliente({
     if (salidaEnCurso.current) return
     salidaEnCurso.current = true
     void accion(async () => {
-      await control.pausar(new Date().toISOString())
+      await control.pausar(new Date().toISOString(), true)
       await control.reintentarGuardado()
       destino?.()
     }).finally(() => {

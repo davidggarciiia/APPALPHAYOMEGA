@@ -71,7 +71,8 @@ inofensivo por accidente, no por diseño.
 
 ### 2. Cuentas de desarrollador de Apple y Google Play
 
-**Estado: sin abrir.** Apple cobra una cuota anual, Google un pago único. Ninguna
+**Estado: sin abrir.** Mientras tanto, Android se instala con un APK y el iPhone añade la
+web a la pantalla de inicio, los dos desde `/descargar`. Apple cobra una cuota anual, Google un pago único. Ninguna
 se tramita en cinco minutos y Apple puede tardar días en verificar la identidad.
 
 **A nombre del entrenador, no tuyo.** Si las abres a tu nombre, el día que os
@@ -129,7 +130,15 @@ su nombre desde el primer día**. Mover un servidor y una base de datos con dato
 de salud dentro de un año, porque la cuenta estaba a nombre de otro, es trabajo
 tirado y un riesgo innecesario.
 
-Sigue sin decidir el proveedor. Cuando toque, la restricción que manda es que los
+**Actualización del 31-12-2026:** para la presentación se usa una instalación gratuita:
+Supabase (base y archivos, Fráncfort), Render (API, Fráncfort) y Expo (web y APK). Está
+descrita en [DESPLIEGUE.md](DESPLIEGUE.md) y sirve para enseñar la app con datos de
+demostración, no para clientes reales: el servidor se duerme a los 15 minutos sin uso,
+la base se pausa tras siete días sin actividad y no hay copias automáticas. Antes de
+admitir clientes hay que pasar las cuentas a nombre del entrenador y contratar los planes
+de pago.
+
+La restricción que manda es que los
 datos estén en la Unión Europea, por el [ADR 0005](adr/0005-almacenamiento-de-fotos.md).
 
 Lo que ya está listo (2026-09-24): el código de las fotos privadas funciona con
