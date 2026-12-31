@@ -1,7 +1,10 @@
 /**
  * Construye la web lista para subir a un alojamiento estático, en apps/mobile/dist/web:
  *
- *   npm run publicar:web -- --apk https://ejemplo.com/app.apk [--api https://…] [--web https://…]
+ *   npm run publicar:web -- --apk ruta/al/archivo.apk [--api https://…] [--web https://…]
+ *
+ * Con un archivo, el APK va dentro de la propia web, en /app/alpha-omega.apk: los enlaces de
+ * EAS caducan a los catorce días. También vale una dirección https.
  *
  * Sin --api ni --web se usan las del perfil «presentacion» de eas.json, las mismas que lleva el
  * APK.
@@ -15,9 +18,17 @@
  */
 import { spawnSync } from "node:child_process"
 import { createHash } from "node:crypto"
-import { existsSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs"
+import {
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  readdirSync,
+  statSync,
+  writeFileSync,
+} from "node:fs"
 import { createRequire } from "node:module"
-import { dirname, join, relative } from "node:path"
+import { dirname, join, relative, resolve } from "node:path"
 import { fileURLToPath, URL } from "node:url"
 import { parseArgs } from "node:util"
 
@@ -58,7 +69,10 @@ try {
 const porDefecto = JSON.parse(readFileSync(join(MOVIL, "eas.json"), "utf8")).build.presentacion.env
 const api = direccion("api", opciones.api ?? porDefecto.EXPO_PUBLIC_API_URL)
 const web = direccion("web", opciones.web ?? porDefecto.EXPO_PUBLIC_WEB_URL)
-const apk = direccion("apk", opciones.apk)
+const archivoApk = opciones.apk?.startsWith("http") ? undefined : opciones.apk
+if (archivoApk !== undefined && !existsSync(archivoApk)) abortar(`No existe ${archivoApk}`)
+const rutaApk = archivoApk && resolve(archivoApk)
+const apk = rutaApk ? `${web}/app/alpha-omega.apk` : direccion("apk", opciones.apk)
 if (new URL(web).pathname !== "/") abortar("--web tiene que ser la raíz del sitio, sin carpeta")
 
 // --- La app
@@ -74,6 +88,11 @@ const exportacion = spawnSync(
   },
 )
 if (exportacion.status !== 0) abortar("La exportación de Expo ha fallado")
+
+if (rutaApk) {
+  mkdirSync(join(SALIDA, "app"), { recursive: true })
+  copyFileSync(rutaApk, join(SALIDA, "app/alpha-omega.apk"))
+}
 
 // --- Marcadores
 
