@@ -109,8 +109,10 @@ export function PantallaDeCarga({
         accessibilityRole="progressbar"
         accessibilityLabel="Alpha & Omega Training, cargando"
       >
-        <Image source={logo} style={estilos.llena} resizeMode="contain" accessible={false} />
-        {reproducir && <ReproductorIntroduccion alEmpezar={alEmpezar} alTerminar={terminar} />}
+        <View style={estilos.marco}>
+          <Image source={logo} style={estilos.llena} resizeMode="contain" accessible={false} />
+          {reproducir && <ReproductorIntroduccion alEmpezar={alEmpezar} alTerminar={terminar} />}
+        </View>
         {terminada &&
           !lista &&
           (reducido ? (
@@ -154,6 +156,8 @@ export function PantallaDeCarga({
 const estilos = StyleSheet.create({
   // El borde opaco de logo-carga.png es RGB 14, 13, 11. Este fondo evita un recuadro al ajustar la imagen.
   cubierta: { backgroundColor: "#0E0D0B", zIndex: 1000 },
+  // Las proporciones del vídeo: en pantallas anchas el logo fijo mide lo mismo y queda debajo.
+  marco: { height: "100%", maxWidth: "100%", aspectRatio: 780 / 1688, alignSelf: "center" },
   // Con absoluteFill a secas, la imagen y el vídeo conservan su tamaño propio en web.
   llena: { position: "absolute", top: 0, left: 0, width: "100%", height: "100%" },
   indicador: { position: "absolute", bottom: 72, alignSelf: "center" },
