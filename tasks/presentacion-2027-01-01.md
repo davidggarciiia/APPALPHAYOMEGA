@@ -21,7 +21,7 @@ Límite: 08:00. Rama `mejoras/app-2026-12-27`. Se marca al comprobarlo, no al es
 - [x] Pantalla «Conecta tu IA» en el perfil.
 - [x] Revisión de seguridad (1 grave y 6 menores, corregidos).
 - [x] Prueba con una IA de verdad contra la API local, como entrenador y como nutricionista.
-- [ ] Corregir lo que encontró.
+- [x] Corregir lo que encontró.
 - [ ] La misma prueba contra la API publicada.
 - [x] ADR 0008.
 
@@ -35,21 +35,25 @@ Límite: 08:00. Rama `mejoras/app-2026-12-27`. Se marca al comprobarlo, no al es
 
 - [x] Vídeos de ejercicios comprimidos para el almacenamiento gratuito.
 - [x] Organización «Alpha & Omega» en Supabase (gratis).
-- [ ] David: entrar en Supabase, generar la contraseña de la base y crear el proyecto.
-- [ ] Conexión, certificado y S3 (David crea las dos claves).
+- [x] David: entrar en Supabase y crear el proyecto (`alphayomega-fra`, en Irlanda).
+- [ ] David: contraseña de la base, certificado y las dos claves S3, en `.env.produccion`.
 - [ ] David: clave de Render y cuenta del entrenador (`SEED_ENTRENADOR_*`).
 - [ ] `api.mjs comprobar` → `base` → `medios` → `servicio` → `demo`.
-- [ ] Web con la API real en https://alphayomega.expo.app
+- [x] Web en https://alphayomega.expo.app
 - [ ] APK definitivo con descarga permanente dentro de la web.
-- [ ] Actualización por internet con lo último (reanudar sesión, «Conecta tu IA»).
-- [ ] Por la mañana: repetir `demo` para que «hoy» sea el día 1.
-- [ ] Si a las 06:30 faltan claves: API desde el portátil con túnel, diciendo que no es producción.
+- [x] Actualización por internet con lo último (reanudar sesión, «Conecta tu IA»).
+- [x] Demostración sembrada con fecha del día 1.
+- [x] Sin claves de Supabase ni Render: API provisional desde el portátil, con túnel (`portatil.mjs`).
+- [ ] Pasar la API a Supabase y Render, y volver a publicar la web y la app con su dirección.
 
 ## Comprobar en producción
 
-- [ ] Entrar con las tres cuentas, sesión completa, foto, vídeo de ejercicio, lead desde `/unete`.
-- [ ] Descarga del APK e instalación en iPhone desde `/descargar`.
-- [ ] Conexión de una IA.
+- [x] Por internet: las tres cuentas, foto, vídeos de ejercicios y lead desde `/unete` hasta la bandeja.
+- [x] Sesión completa hasta el aviso del entrenador, con el mismo código y una copia de la base.
+- [ ] Descarga del APK desde `/descargar`.
+- [ ] Instalación y uso en un Android y un iPhone físicos.
+- [x] Conexión con las herramientas de la IA, como entrenador y como nutricionista.
+- [ ] Conexión desde una cuenta real de Claude.
 
 ## Cierre
 

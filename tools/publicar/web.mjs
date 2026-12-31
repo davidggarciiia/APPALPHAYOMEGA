@@ -148,9 +148,29 @@ for (const ruta of ["unete/index.html", "descargar/index.html"]) {
 // ajuste que aprovecha toda la pantalla del iPhone se añade aquí.
 const VENTANA = 'initial-scale=1, shrink-to-fit=no"'
 if (!inicio.includes(VENTANA)) abortar("index.html ya no tiene la etiqueta viewport esperada")
+// Y la tarjeta que sale al compartir el enlace, que necesita la dirección pública.
+const TARJETA = {
+  "og:type": "website",
+  "og:locale": "es_ES",
+  "og:site_name": "Alpha &amp; Omega Training",
+  "og:url": `${web}/`,
+  "og:title": "Alpha &amp; Omega Training",
+  "og:description": "Tu plan de entrenamiento y nutrición, tus sesiones y tu progreso.",
+  "og:image": `${web}/iconos/compartir.jpg`,
+  "og:image:width": "1200",
+  "og:image:height": "630",
+}
+const tarjeta = Object.entries(TARJETA)
+  .map(([propiedad, valor]) => `<meta property="${propiedad}" content="${valor}" />`)
+  .join("")
 writeFileSync(
   join(SALIDA, "index.html"),
-  inicio.replace(VENTANA, 'initial-scale=1, shrink-to-fit=no, viewport-fit=cover"'),
+  inicio
+    .replace(VENTANA, 'initial-scale=1, shrink-to-fit=no, viewport-fit=cover"')
+    .replace(
+      "</head>",
+      () => `${tarjeta}<meta name="twitter:card" content="summary_large_image" /></head>`,
+    ),
 )
 
 // --- Comprobaciones
