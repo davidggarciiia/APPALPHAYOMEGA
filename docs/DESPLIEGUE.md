@@ -235,6 +235,30 @@ node tools/publicar/api.mjs servicio --rama <rama subida a GitHub> --web https:/
   `npx eas-cli build --profile presentacion --platform android`.
 - Datos de demostración: [DEMO.md](DEMO.md).
 
+## Mientras no hay servidor: la API en este ordenador
+
+La web se publica igual, en https://alphayomega.expo.app, y la API se sirve desde el ordenador por
+un túnel gratuito de Cloudflare. **No es producción**: si se apaga, se suspende o se queda sin
+internet, la app deja de funcionar. Solo con las cuentas de demostración.
+
+```bash
+npm run build:shared && npm run build --workspace apps/api
+node tools/publicar/portatil.mjs preparar     # base propia, entrenador y catálogo (una vez)
+node tools/publicar/portatil.mjs demo         # demostración con fecha de hoy
+node tools/publicar/portatil.mjs servir --apk .tmp/portatil/alpha-omega.apk
+```
+
+Hace falta [cloudflared](https://developers.cloudflare.com/cloudflare-one/connections/connect-networks/downloads/)
+en `.tmp/portatil/cloudflared.exe` o en `--tunel`. Las cuentas quedan en `.env.presentacion`,
+fuera de Git.
+
+`servir` se queda en marcha y vuelve a levantar la API si se cae. El túnel estrena dirección cada
+vez que se abre: entonces publica sola la web y una actualización de la app, y tarda unos cuatro
+minutos. Tras reiniciar el ordenador basta con repetir esa orden, con Docker abierto.
+
+Para pasar a Supabase y Render, seguir el apartado anterior, volver a publicar la web con su API y
+lanzar una actualización de la app con esa misma dirección.
+
 ## Actualizar una instalación
 
 1. Copia de seguridad de la base.
