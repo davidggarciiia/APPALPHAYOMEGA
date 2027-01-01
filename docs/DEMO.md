@@ -32,22 +32,25 @@ presentación** para que «hoy» sea hoy y los leads acaben de entrar.
 
 Todas usan la contraseña de `DEMO_CONTRASENA`. El entrenador entra con la suya.
 
-| Correo                               | Qué se ve                                                             |
-| ------------------------------------ | --------------------------------------------------------------------- |
-| `cliente@demo.alphaomega.test`       | Lucía, la protagonista: sesión de hoy sin empezar, dieta, fotos, todo |
-| `nutricionista@demo.alphaomega.test` | Irene, con cinco clientes y su dieta en estados distintos             |
-| `sara.ortega@demo.alphaomega.test`   | Va perfecta esta semana; su primera dieta está en borrador            |
-| `nerea.campos@demo.alphaomega.test`  | Lleva dos semanas sin enviar nada                                     |
-| `pablo.vidal@demo.alphaomega.test`   | Su plan acaba esta semana y ha preguntado si sigue                    |
-| `marcos.gil@demo.alphaomega.test`    | Ha avisado de una molestia lumbar, sin responder                      |
-| `ruben.aguilar@demo.alphaomega.test` | Baja en press de banca; dieta publicada y otra en borrador            |
-| `hugo.serrano@demo.alphaomega.test`  | Boxeo; compartió ayer una foto que nadie ha revisado                  |
-| `carmen.nieto@demo.alphaomega.test`  | Fuerza para mayores                                                   |
-| `elena.prieto@demo.alphaomega.test`  | Readaptación de hombro; asignada a Irene, aún sin dieta               |
-| `marta.lozano@demo.alphaomega.test`  | Recién llegada, sin plan                                              |
-| `javier.ruiz@demo.alphaomega.test`   | Pendiente de activar: no puede entrar                                 |
+| Correo                               | Qué se ve                                                                                                                              |
+| ------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------- |
+| `cliente@demo.alphaomega.test`       | Lucía, la protagonista: sesión de hoy sin empezar, dieta, fotos, todo. Le quedan cuatro entrenos personales para enseñar cómo se piden |
+| `nutricionista@demo.alphaomega.test` | Irene, con cinco clientes y su dieta en estados distintos                                                                              |
+| `sara.ortega@demo.alphaomega.test`   | Va perfecta esta semana; su primera dieta está en borrador                                                                             |
+| `nerea.campos@demo.alphaomega.test`  | Lleva dos semanas sin enviar nada                                                                                                      |
+| `pablo.vidal@demo.alphaomega.test`   | Su plan acaba esta semana y ha preguntado si sigue                                                                                     |
+| `marcos.gil@demo.alphaomega.test`    | Ha avisado de una molestia lumbar, sin responder                                                                                       |
+| `ruben.aguilar@demo.alphaomega.test` | Baja en press de banca; dieta publicada y otra en borrador                                                                             |
+| `hugo.serrano@demo.alphaomega.test`  | Boxeo; compartió ayer una foto que nadie ha revisado                                                                                   |
+| `carmen.nieto@demo.alphaomega.test`  | Fuerza para mayores                                                                                                                    |
+| `elena.prieto@demo.alphaomega.test`  | Readaptación de hombro; asignada a Irene, aún sin dieta                                                                                |
+| `marta.lozano@demo.alphaomega.test`  | Recién llegada, sin plan                                                                                                               |
+| `javier.ruiz@demo.alphaomega.test`   | Pendiente de activar: no puede entrar                                                                                                  |
 
 Las fotos son maniquíes dibujados, no personas.
+
+Marcos y Sara han pedido un entreno personal y esperan la respuesta del entrenador, en su Inicio y
+en la Agenda. Sus teléfonos tampoco existen: el botón de WhatsApp se abre, pero no llega a nadie.
 
 ## Borrar
 

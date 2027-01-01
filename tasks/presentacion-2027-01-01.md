@@ -38,15 +38,26 @@ Límite: 08:00. Rama `mejoras/app-2026-12-27`. Se marca al comprobarlo, no al es
 - [x] Organización «Alpha & Omega» en Supabase (gratis).
 - [x] David: entrar en Supabase y crear el proyecto (`alphayomega-fra`, en Irlanda).
 - [x] Claves S3 puestas; figuras y vídeos subidos a Supabase y comprobados.
-- [ ] David: contraseña de la base y certificado, en `.env.produccion`.
-- [ ] David: clave de Render y cuenta del entrenador (`SEED_ENTRENADOR_*`).
-- [ ] `api.mjs comprobar` → `base` → `medios` → `servicio` → `demo`.
+- [x] David: clave de Render. Cuenta del entrenador: la misma de la demostración.
+- [x] `api.mjs comprobar` → `base-render` → `base` → `medios` → `servicio` → `demo`.
+- [ ] David: contraseña de la base de Supabase. Mientras, la base es la gratuita de Render, que **caduca el 31-01-2027**.
 - [x] Web en https://alphayomega.expo.app
 - [x] APK con descarga permanente dentro de la web, firmado como el anterior.
 - [x] Actualización por internet con lo último (reanudar sesión, «Conecta tu IA»).
 - [x] Demostración sembrada con fecha del día 1.
 - [x] Sin claves de Supabase ni Render: API provisional desde el portátil, con túnel (`portatil.mjs`).
-- [ ] Pasar la API a Supabase y Render, y volver a publicar la web y la app con su dirección.
+- [x] Pasar la API a Render y volver a publicar la web y la app con su dirección.
+
+## Entrenos personales con solicitud
+
+Lo pidió el entrenador la noche del 31: que la gente vea los que le quedan y pida uno, y aceptarlo él.
+
+- [x] Especificación en `SPEC-reservas.md`.
+- [x] API: pedir, retirar, aceptar, rechazar y cambiar de hora, con pruebas de permisos y de solapes.
+- [x] App: Inicio y «Mis citas» del cliente; Inicio, Agenda y WhatsApp del entrenador.
+- [x] Herramientas de la IA y solicitudes en la demostración.
+- [x] Publicado en Render, la web y la app.
+- [ ] Que lo pruebe el entrenador.
 
 ## Comprobar en producción
 
