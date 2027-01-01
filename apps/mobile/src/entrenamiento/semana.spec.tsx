@@ -1035,7 +1035,7 @@ it("en el inicio distingue sin plan, sin saberlo y descanso", async () => {
   jest.setSystemTime(new Date("2026-10-14T12:00:00Z"))
   let vista: Awaited<ReturnType<typeof render>> | undefined
   try {
-    const plan = jest.fn(async () => ({ plan: null }))
+    const plan = jest.fn(async (_: string, __: string) => ({ plan: null }))
     const api = {
       semana: jest.fn(async () => ({ sesiones: [], total: 0 })),
       plan,
@@ -1063,8 +1063,41 @@ it("en el inicio distingue sin plan, sin saberlo y descanso", async () => {
       />,
     )
     expect(await screen.findByText("Aún no tienes plan")).toBeOnTheScreen()
-    expect(plan).toHaveBeenCalledTimes(1)
+    expect(plan.mock.calls).toEqual([
+      ["cliente", "2026-10-12"],
+      ["cliente", "2026-10-19"],
+    ])
     expect(recibirBloque).toHaveBeenCalledWith(null)
+    await vista.unmount()
+
+    // Recién publicado: esta semana no entrena, pero ya tiene plan.
+    const futuro = { nombre: "Fuerza", semanaInicial: "2026-10-19" }
+    plan.mockImplementation(
+      async (_, semana) => ({ plan: semana === "2026-10-19" ? futuro : null }) as never,
+    )
+    vista = await render(
+      <SemanaEntrenamiento clienteId="cliente" api={api} abrir={jest.fn()} resumenHoy />,
+    )
+    expect(await screen.findByText("Empiezas el lunes")).toBeOnTheScreen()
+    expect(screen.getByText("Fuerza · 19 oct")).toBeOnTheScreen()
+    expect(screen.queryByText("Aún no tienes plan")).toBeNull()
+    await vista.unmount()
+
+    // En la pestaña Plan ofrece ir a su primera semana.
+    const elegirSemana = jest.fn()
+    vista = await render(
+      <SemanaEntrenamiento
+        clienteId="cliente"
+        api={api}
+        abrir={jest.fn()}
+        detectarEmpezadas
+        mostrarSelector={false}
+        elegirSemana={elegirSemana}
+      />,
+    )
+    expect(await screen.findByText("Tu plan empieza el lunes 19 oct")).toBeOnTheScreen()
+    await fireEvent.press(screen.getByRole("button", { name: "Ver mi primera semana" }))
+    expect(elegirSemana).toHaveBeenCalledWith("2026-10-19")
     await vista.unmount()
     // Sin respuesta del plan no se afirma nada.
     plan.mockRejectedValue(new ErrorDelServidor(503))

@@ -1,10 +1,16 @@
 import { useCallback, useRef, useState } from "react"
 import { useFocusEffect } from "expo-router"
 import { Platform, StyleSheet, Text, View } from "react-native"
-import type { DeporteDelPlan, ListadoSesiones, SesionProgramada } from "@alpha-omega/shared"
+import type {
+  DeporteDelPlan,
+  ListadoSesiones,
+  PlanVigente,
+  SesionProgramada,
+} from "@alpha-omega/shared"
 
 import { EnlaceCita, PrimeraSemana, type AgendaPersonal } from "../reservas/cliente"
 import { Cascada } from "../componentes/entradas"
+import { BotonSecundario } from "../componentes/formulario"
 import { Hoja } from "../componentes/hoja"
 import { Icono } from "../componentes/iconos"
 import { Pulsable } from "../componentes/pulsable"
@@ -32,6 +38,8 @@ export function AgendaSemanal({
   actualizado,
   cargando = false,
   tienePlan,
+  proximoPlan = null,
+  verProximaSemana,
   agendaCliente,
   rezagada = null,
 }: {
@@ -48,6 +56,9 @@ export function AgendaSemanal({
   cargando?: boolean
   /** Si el cliente tiene plan vigente; sin saberlo (undefined) no se afirma nada. */
   tienePlan?: boolean
+  /** Sin plan esta semana, el que empieza la que viene. */
+  proximoPlan?: Pick<PlanVigente, "nombre" | "semanaInicial"> | null
+  verProximaSemana?: () => void
   agendaCliente?: AgendaPersonal
   /** Lo que quedó sin hacer la semana pasada; solo si en esta no hay nada atrasado. */
   rezagada?: Rezagada | null
@@ -93,11 +104,16 @@ export function AgendaSemanal({
   const siguiente = sesiones
     .filter((sesion) => sesion.agenda.fechaActual > hoy && sesion.enviadoEn === null)
     .sort((a, b) => a.agenda.fechaActual.localeCompare(b.agenda.fechaActual))[0]
-  // Sin sesión que ofrecer hay tres casos distintos: sin plan, sin saberlo
-  // todavía y descanso de verdad.
+  // Sin sesión que ofrecer hay cuatro casos distintos: el plan empieza el lunes,
+  // sin plan, sin saberlo todavía y descanso de verdad.
   const semanaVacia = listado?.total === 0
-  const vacio =
-    semanaVacia && tienePlan === false
+  const empieza = semanaVacia && tienePlan === false ? proximoPlan : null
+  const vacio = empieza
+    ? {
+        titulo: "Empiezas el lunes",
+        detalle: `${empieza.nombre} · ${fechaCorta(empieza.semanaInicial)}`,
+      }
+    : semanaVacia && tienePlan === false
       ? { titulo: "Aún no tienes plan", detalle: "Tu entrenador aún no te ha asignado uno." }
       : semanaVacia && tienePlan === undefined
         ? { titulo: "Sin sesiones esta semana", detalle: undefined }
@@ -118,7 +134,11 @@ export function AgendaSemanal({
         {listado && (
           <>
             {agendaCliente && mostrarCita ? (
-              <PrimeraSemana cita={siguienteCita} agenda={agendaCliente} />
+              <PrimeraSemana
+                cita={empieza && siguienteCita?.fecha !== hoy ? undefined : siguienteCita}
+                empieza={empieza ? vacio.detalle : undefined}
+                agenda={agendaCliente}
+              />
             ) : (
               <Cascada>
                 <TarjetaHoy
@@ -145,9 +165,11 @@ export function AgendaSemanal({
                 />
               </Cascada>
             )}
-            {agendaCliente && siguienteCita && !mostrarCita && (
-              <EnlaceCita cita={siguienteCita} abrir={agendaCliente.abrir} />
-            )}
+            {agendaCliente &&
+              siguienteCita &&
+              (!mostrarCita || (empieza && siguienteCita.fecha !== hoy)) && (
+                <EnlaceCita cita={siguienteCita} abrir={agendaCliente.abrir} />
+              )}
             {agendaCliente?.fallo && (
               <Text style={s.secundario}>No se pudieron consultar tus citas.</Text>
             )}
@@ -186,6 +208,16 @@ export function AgendaSemanal({
       <View>
         {cargando && <EsqueletoEntrenamiento />}
         {listado?.total === 0 && <Text style={s.vacio}>Sin entrenamientos esta semana</Text>}
+        {empieza && (
+          <View style={s.proximo}>
+            <Text style={s.secundario}>
+              Tu plan empieza el lunes {fechaCorta(empieza.semanaInicial)}
+            </Text>
+            {verProximaSemana && (
+              <BotonSecundario texto="Ver mi primera semana" onPress={verProximaSemana} />
+            )}
+          </View>
+        )}
         {sesiones.length > 0 && (
           <View style={s.lista}>
             {sesiones.map((sesion, n) => {
@@ -301,6 +333,7 @@ const useEstilos = crearEstilos(({ tema }) =>
     numeroFecha: { fontFamily: tema.fuentePortada, fontSize: 22, color: tema.texto },
     acento: { color: tema.acento },
     enviada: { color: tema.textoSecundario },
+    proximo: { gap: 4, marginTop: 10 },
     vacio: { color: tema.textoTenue, fontFamily: tema.fuenteTexto, fontSize: 15 },
   }),
 )

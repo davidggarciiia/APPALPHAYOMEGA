@@ -10,7 +10,7 @@ Límite: 08:00. Rama `mejoras/app-2026-12-27`. Se marca al comprobarlo, no al es
 4. [x] Apartado de leads para el entrenador.
 5. [x] App publicada y gratuita en Android (APK) e iPhone (desde el navegador). La API es provisional.
 6. [x] Servidor MCP: entrenador y nutricionista lo gestionan todo desde su IA.
-7. [ ] Vídeo tutorial narrado con Remotion que lo enseñe todo.
+7. [x] Vídeo tutorial narrado con Remotion que lo enseñe todo (4 min 9 s).
 
 ## Servidor MCP
 
@@ -27,9 +27,10 @@ Límite: 08:00. Rama `mejoras/app-2026-12-27`. Se marca al comprobarlo, no al es
 
 ## Vídeo tutorial
 
-- [ ] Guion, capturas reales de la app y montaje.
-- [ ] Voz de ElevenLabs si hay clave; si no, voz generada en este ordenador.
-- [ ] Capítulo de la IA, cuando la pantalla esté terminada.
+- [x] Guion, capturas reales de la app y montaje.
+- [x] Voz generada en este ordenador: no hay clave de ElevenLabs, y su plan gratuito no permite uso comercial.
+- [x] Capítulo de la IA.
+- [ ] Escucharlo entero una vez: la voz solo se ha comprobado transcribiéndola.
 
 ## Publicación
 

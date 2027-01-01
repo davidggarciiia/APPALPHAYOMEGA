@@ -136,6 +136,7 @@ function FichaActual(props: Propiedades): React.JSX.Element {
   const plan = datos.plan
   const semana = plan ? semanaDelBloque(plan, lunes) : null
   const preparado = plan === null ? datos.siguiente : null
+  const suPlan = plan ?? preparado
   const abiertas = datos.molestias
     .filter((m) => m.estado === "abierta")
     .sort((a, b) => b.intensidad - a.intensidad)
@@ -206,7 +207,7 @@ function FichaActual(props: Propiedades): React.JSX.Element {
         onPress: editarPlan,
         variante: "aviso",
       })
-    if (plan && datos.totalValoraciones === 0 && acciones.length < 3)
+    if (suPlan && datos.totalValoraciones === 0 && acciones.length < 3)
       acciones.push({
         titulo: "Valoración inicial",
         detalle: "Aún no tiene la de partida",
@@ -215,7 +216,7 @@ function FichaActual(props: Propiedades): React.JSX.Element {
       })
   }
   const delta = datos.medidas?.variacionPesoKg ?? null
-  const ajuste = plan?.bloque?.fases.find((f) => f.ajustes)
+  const ajuste = suPlan?.bloque?.fases.find((f) => f.ajustes)
   const kcal = datos.dieta?.dieta
     ? tipoDelDia(datos.dieta.dieta.documento, hoyAgenda())?.objetivo?.kcal
     : null
@@ -233,8 +234,8 @@ function FichaActual(props: Propiedades): React.JSX.Element {
   }> = [
     {
       titulo: "Plan",
-      detalle: plan
-        ? `${plan.nombre} · ${ajuste ? `${ajuste.nombre.toLowerCase()} en S${ajuste.desde}` : `${plan.semanas} ${plan.semanas === 1 ? "semana" : "semanas"}`}`
+      detalle: suPlan
+        ? `${suPlan.nombre} · ${ajuste ? `${ajuste.nombre.toLowerCase()} en S${ajuste.desde}` : `${suPlan.semanas} ${suPlan.semanas === 1 ? "semana" : "semanas"}`}`
         : plan === undefined
           ? "Sin comprobar"
           : "Sin plan",

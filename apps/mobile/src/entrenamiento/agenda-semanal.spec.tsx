@@ -305,6 +305,7 @@ describe("Citas presenciales en Hoy", () => {
     citas: [cita],
     abrir,
     verProgreso: jest.fn(),
+    verPlan: jest.fn(),
     leerMes: jest.fn().mockResolvedValue([{ ...cita, fecha: manana }]),
   })
   const base = {
@@ -358,5 +359,25 @@ describe("Citas presenciales en Hoy", () => {
     expect(screen.queryByRole("button", { name: "Ver cita" })).toBeNull()
     await fireEvent.press(screen.getByRole("button", { name: "Ver mi progreso" }))
     expect(agenda.verProgreso).toHaveBeenCalled()
+  })
+
+  it("si su plan empieza el lunes lo pone en portada y conserva la cita debajo", async () => {
+    const agenda = citas(jest.fn())
+    const pasado = sumarDias(hoy, 2)
+    await render(
+      <AgendaSemanal
+        {...base}
+        listado={{ total: 0, sesiones: [] }}
+        tienePlan={false}
+        proximoPlan={{ nombre: "Fuerza", semanaInicial: sumarDias(base.semana, 7) }}
+        agendaCliente={{ ...agenda, citas: [{ ...cita, fecha: pasado }] }}
+      />,
+    )
+    expect(screen.getByText("Empiezas el lunes")).toBeOnTheScreen()
+    expect(screen.getByText(/^Fuerza · \d+ /)).toBeOnTheScreen()
+    expect(screen.queryByText(/Aún no tienes plan/)).toBeNull()
+    expect(screen.getAllByText(/seguimiento/i).length).toBeGreaterThan(0)
+    await fireEvent.press(screen.getByRole("button", { name: "Ver mi plan" }))
+    expect(agenda.verPlan).toHaveBeenCalled()
   })
 })

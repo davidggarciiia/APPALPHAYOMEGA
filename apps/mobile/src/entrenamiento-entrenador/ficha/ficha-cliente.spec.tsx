@@ -660,7 +660,7 @@ it("si el plan empieza la semana que viene, lo dice en vez de pedir otro", async
     .mockResolvedValueOnce({ plan: { ...plan, nombre: "Fuerza", semanaInicial: "2026-11-02" } })
   await render(vista(datos))
   expect(screen.getByText(/^Fuerza · empieza el lunes 2 /)).toBeOnTheScreen()
-  expect(screen.queryByText("Sin plan esta semana")).toBeNull()
+  expect(screen.queryByText(/^Sin plan/)).toBeNull()
   expect(screen.queryByRole("button", { name: /^Crear plan/ })).toBeNull()
   expect(datos.api.plan).toHaveBeenLastCalledWith(clienteId, "2026-11-02", expect.any(AbortSignal))
 })

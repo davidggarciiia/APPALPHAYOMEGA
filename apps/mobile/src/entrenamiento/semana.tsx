@@ -9,6 +9,7 @@ import {
   type Bloque,
   type DeporteDelPlan,
   type ListadoSesiones,
+  type PlanVigente,
   type SemanaPersonal,
   type SesionProgramada,
 } from "@alpha-omega/shared"
@@ -115,6 +116,7 @@ export function SemanaEntrenamiento({
   const [reintentable, setReintentable] = useState(true)
   const [intento, setIntento] = useState(0)
   const [tienePlan, setTienePlan] = useState<boolean | undefined>(undefined)
+  const [proximoPlan, setProximoPlan] = useState<PlanVigente | null>(null)
   const verInicios = resumenHoy || detectarEmpezadas
   const consultarSemana = useCallback(
     (lunes: string, signal?: AbortSignal): Promise<SemanaPersonal> => {
@@ -329,8 +331,11 @@ export function SemanaEntrenamiento({
     ]),
   )
   // En Inicio la misma lectura aporta deportes, pasos y la distinción entre
-  // descanso y ausencia de plan. Otras vistas solo consultan si faltan sesiones.
-  const consultarPlan = resumenHoy && (recibirBloque !== undefined || listado?.total === 0)
+  // descanso y ausencia de plan. Sin sesiones esta semana, la pestaña Plan del cliente
+  // también pregunta: puede tener uno que empieza el lunes.
+  const consultarPlan = resumenHoy
+    ? recibirBloque !== undefined || listado?.total === 0
+    : detectarEmpezadas && semana === lunesDeSemana() && listado?.total === 0
   const planLeido = useRef<string | null>(null)
   const [refresco, setRefresco] = useState(0)
   useFocusEffect(
@@ -340,17 +345,21 @@ export function SemanaEntrenamiento({
       // volvía a poner los deportes y el objetivo de pasos, y la pantalla daba un salto.
       if (planLeido.current !== clave) {
         setTienePlan(undefined)
+        setProximoPlan(null)
         recibirBloque?.(null)
       }
       let vigente = true
       const consultar = async (): Promise<void> => {
         try {
           const { plan } = await api.plan(clienteId, semana)
-          if (vigente) {
-            planLeido.current = clave
-            setTienePlan(plan !== null)
-            recibirBloque?.(plan?.bloque ?? null)
-          }
+          if (!vigente) return
+          recibirBloque?.(plan?.bloque ?? null)
+          // Un plan recién publicado suele empezar el lunes que viene.
+          const siguiente = plan ? null : (await api.plan(clienteId, sumarDias(semana, 7))).plan
+          if (!vigente) return
+          planLeido.current = clave
+          setTienePlan(plan !== null)
+          setProximoPlan(siguiente)
         } catch {
           // Sin respuesta no se afirma nada: la tarjeta no dice «sin plan».
         }
@@ -490,6 +499,8 @@ export function SemanaEntrenamiento({
         listado={listado}
         cargando={listado === null && error === ""}
         tienePlan={tienePlan}
+        proximoPlan={proximoPlan}
+        verProximaSemana={() => setSemana(sumarDias(semana, 7))}
         abrir={abrir}
         agendaCliente={agendaCliente}
         resumenHoy={resumenHoy}

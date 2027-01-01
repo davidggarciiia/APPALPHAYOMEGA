@@ -29,6 +29,7 @@ export type AgendaPersonal = {
   citas: CitaBreve[]
   abrir: (cita: CitaBreve) => void
   verProgreso: () => void
+  verPlan: () => void
   leerMes: (mes: string, signal?: AbortSignal) => Promise<CitaBreve[]>
   fallo?: boolean
 }
@@ -111,41 +112,65 @@ export function useAgendaPersonal(
     fallo: agenda?.clienteId === clienteId && agenda.fallo,
     abrir: (cita) =>
       router.push({ pathname: "/reservas", params: { fecha: cita.fecha, reservaId: cita.id } }),
-    verProgreso: () => router.dismissTo("/progreso"),
+    // Entre pestañas hermanas, dismissTo no hace nada.
+    verProgreso: () => router.navigate("/progreso"),
+    verPlan: () => router.navigate("/entrenamiento"),
     leerMes,
   }
 }
 
 export function PrimeraSemana({
   cita,
+  empieza,
   agenda,
 }: {
   cita?: CitaBreve
+  /** Nombre y fecha del plan que empieza el lunes. */
+  empieza?: string
   agenda: AgendaPersonal
 }): React.JSX.Element {
   const s = useEstilos()
+  const portada = cita
+    ? {
+        antetitulo: "Próxima cita",
+        titulo: nombreServicio(cita.servicio),
+        detalle: fechaDeCita(cita),
+        accion: "Ver cita",
+        abrir: () => agenda.abrir(cita),
+      }
+    : empieza
+      ? {
+          antetitulo: "Tu plan está listo",
+          titulo: "Empiezas el lunes",
+          detalle: empieza,
+          accion: "Ver mi plan",
+          abrir: agenda.verPlan,
+        }
+      : {
+          antetitulo: "Tu progreso",
+          titulo: "Punto de partida",
+          detalle: "Aún no tienes plan. Ya puedes consultar tus medidas y revisiones.",
+          accion: "Ver mi progreso",
+          abrir: agenda.verProgreso,
+        }
   return (
     <View style={s.portada}>
       <FotoPortada fuente={salida} />
       <View style={s.textos}>
-        <Text style={s.antetitulo}>{cita ? "Próxima cita" : "Tu progreso"}</Text>
+        <Text style={s.antetitulo}>{portada.antetitulo}</Text>
         <Text style={s.titular} accessibilityRole="header">
-          {cita ? nombreServicio(cita.servicio) : "Punto de partida"}
+          {portada.titulo}
         </Text>
-        <Text style={s.subtitulo}>
-          {cita
-            ? fechaDeCita(cita)
-            : "Aún no tienes plan. Ya puedes consultar tus medidas y revisiones."}
-        </Text>
+        <Text style={s.subtitulo}>{portada.detalle}</Text>
       </View>
       <ContextoTema.Provider value={oscuro}>
         <View style={s.accion}>
           <BotonPrincipal
-            texto={cita ? "Ver cita" : "Ver mi progreso"}
+            texto={portada.accion}
             sinMargen
             acabado="marfil"
             flecha
-            onPress={() => (cita ? agenda.abrir(cita) : agenda.verProgreso())}
+            onPress={portada.abrir}
           />
         </View>
       </ContextoTema.Provider>
