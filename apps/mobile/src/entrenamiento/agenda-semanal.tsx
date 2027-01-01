@@ -14,6 +14,7 @@ import { BotonSecundario } from "../componentes/formulario"
 import { Hoja } from "../componentes/hoja"
 import { Icono } from "../componentes/iconos"
 import { Pulsable } from "../componentes/pulsable"
+import { SitioGuardado } from "../componentes/sitio-guardado"
 import { crearEstilos, useTema } from "../tema"
 import { fechaLegible, hoyAgenda, lunesDeSemana, sumarDias } from "./fechas"
 import { fechaCorta } from "./plan/modelo"
@@ -130,7 +131,14 @@ export function AgendaSemanal({
   if (resumenHoy && estaSemana)
     return (
       <View style={s.contenedor}>
-        {cargando && <EsqueletoEntrenamiento hoy />}
+        {cargando && (
+          <>
+            <EsqueletoEntrenamiento hoy />
+            <SitioGuardado nombre="cita" cargando>
+              {null}
+            </SitioGuardado>
+          </>
+        )}
         {listado && (
           <>
             {agendaCliente && mostrarCita ? (
@@ -165,11 +173,11 @@ export function AgendaSemanal({
                 />
               </Cascada>
             )}
-            {agendaCliente &&
-              siguienteCita &&
-              (!mostrarCita || (empieza && siguienteCita.fecha !== hoy)) && (
-                <EnlaceCita cita={siguienteCita} abrir={agendaCliente.abrir} />
-              )}
+            {agendaCliente && (!mostrarCita || (empieza && siguienteCita?.fecha !== hoy)) && (
+              <SitioGuardado nombre="cita" cargando={agendaCliente.cargando === true}>
+                {siguienteCita && <EnlaceCita cita={siguienteCita} abrir={agendaCliente.abrir} />}
+              </SitioGuardado>
+            )}
             {agendaCliente?.fallo && (
               <Text style={s.secundario}>No se pudieron consultar tus citas.</Text>
             )}

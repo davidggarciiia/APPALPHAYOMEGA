@@ -15,6 +15,7 @@ import { AvisoDeError, BotonPrincipal, BotonSecundario, Campo } from "../compone
 import { Icono } from "../componentes/iconos"
 import { Pulsable } from "../componentes/pulsable"
 import { useRefrescoDePantalla } from "../componentes/refresco-pantalla"
+import { SitioGuardado } from "../componentes/sitio-guardado"
 import { Chips } from "../entrenamiento/sesion/controles"
 import { fechaLegible, hoyAgenda, sumarDias } from "../entrenamiento/fechas"
 import { faltaDe } from "../lib/errores"
@@ -124,14 +125,19 @@ export function EntrenosEnInicio({
 }: {
   api: ApiSolicitudes
   abrir: (ruta: Href) => void
-}): React.JSX.Element | null {
-  const { tema } = useTema()
-  const s = useEstilos()
+}): React.JSX.Element {
   const { lectura, recargar } = useMisEntrenos(api)
   useRefrescoDePantalla(recargar)
-  if (lectura.fase !== "listo") return null
-  const quedan = teQuedan(lectura.datos)
-  const vivas = solicitudesVivas(lectura.datos.solicitudes, hoyAgenda())
+  return (
+    <SitioGuardado nombre="entrenos" cargando={lectura.fase === "cargando"}>
+      {lectura.fase === "listo" ? tarjetaDeEntrenos(lectura.datos, abrir) : null}
+    </SitioGuardado>
+  )
+}
+
+function tarjetaDeEntrenos(datos: MisBonos, abrir: (ruta: Href) => void): React.JSX.Element | null {
+  const quedan = teQuedan(datos)
+  const vivas = solicitudesVivas(datos.solicitudes, hoyAgenda())
   const pendientes = vivas.filter((x) => x.estado === "pendiente").length
   if (!quedan && vivas.length === 0) return null
   const detalle =
@@ -142,6 +148,20 @@ export function EntrenosEnInicio({
       : vivas.length > 0
         ? "Tu entrenador ha respondido a tu solicitud."
         : "Pide el día que te venga bien."
+  return <TarjetaDeEntrenos titulo={quedan ?? "Tus citas"} detalle={detalle} abrir={abrir} />
+}
+
+function TarjetaDeEntrenos({
+  titulo,
+  detalle,
+  abrir,
+}: {
+  titulo: string
+  detalle: string
+  abrir: (ruta: Href) => void
+}): React.JSX.Element {
+  const { tema } = useTema()
+  const s = useEstilos()
   return (
     <Aparicion>
       <Pulsable
@@ -151,7 +171,7 @@ export function EntrenosEnInicio({
       >
         <Icono nombre="plan" color={tema.acento} tamano={22} />
         <View style={s.textos}>
-          <Text style={s.nombre}>{quedan ?? "Tus citas"}</Text>
+          <Text style={s.nombre}>{titulo}</Text>
           <Text style={s.detalle}>{detalle}</Text>
         </View>
         <Icono nombre="adelante" color={tema.acento} tamano={20} />

@@ -296,7 +296,8 @@ export function InicioEntrenador({
           )}
         </>
       )}
-      <View>
+      {/* Otra clave para otro elemento: la lista aparece en su sitio en vez de mover la espera. */}
+      <View key={listo ? "lista" : "espera"}>
         {!listo || !resumenSabido ? (
           <View accessibilityLabel="Cargando resumen semanal" accessibilityState={{ busy: true }}>
             <GrupoEsqueletos>

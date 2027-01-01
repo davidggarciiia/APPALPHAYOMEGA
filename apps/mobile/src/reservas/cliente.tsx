@@ -32,6 +32,8 @@ export type AgendaPersonal = {
   verPlan: () => void
   leerMes: (mes: string, signal?: AbortSignal) => Promise<CitaBreve[]>
   fallo?: boolean
+  /** Aún no ha contestado el servidor. */
+  cargando?: boolean
 }
 
 /** Una cita se consulta solo en línea y nunca genera una sesión de entrenamiento. */
@@ -110,6 +112,7 @@ export function useAgendaPersonal(
   return {
     citas: agenda?.clienteId === clienteId ? agenda.citas : [],
     fallo: agenda?.clienteId === clienteId && agenda.fallo,
+    cargando: agenda?.clienteId !== clienteId,
     abrir: (cita) =>
       router.push({ pathname: "/reservas", params: { fecha: cita.fecha, reservaId: cita.id } }),
     // Entre pestañas hermanas, dismissTo no hace nada.

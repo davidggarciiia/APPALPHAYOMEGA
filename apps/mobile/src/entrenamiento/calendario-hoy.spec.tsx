@@ -1,3 +1,4 @@
+import * as ReactNative from "react-native"
 import { AppState, type AppStateStatus } from "react-native"
 import { act, fireEvent, render, screen } from "@testing-library/react-native"
 import type { ListadoSesiones } from "@alpha-omega/shared"
@@ -40,6 +41,17 @@ it("pinta febrero bisiesto completo y navega entre diciembre y enero", async () 
   expect(screen.getByRole("header", { name: "diciembre de 2027" })).toBeOnTheScreen()
   await fireEvent.press(screen.getByRole("button", { name: "Mes siguiente" }))
   expect(screen.getByRole("header", { name: "enero de 2028" })).toBeOnTheScreen()
+})
+
+it("en un móvil estrecho los días de la semana siguen teniendo sitio para el dedo", async () => {
+  const medidas = jest
+    .spyOn(ReactNative, "useWindowDimensions")
+    .mockReturnValue({ width: 320, height: 640, scale: 2, fontScale: 1 })
+  await render(<CalendarioHoy {...propiedades} />)
+  expect(
+    screen.getByRole("button", { name: `${fechaLegible("2028-02-16")}: descanso` }),
+  ).toHaveStyle({ minWidth: 44 })
+  medidas.mockRestore()
 })
 
 it("ignora la respuesta de un mes que ya no está seleccionado", async () => {
