@@ -16,6 +16,7 @@ import type { EstadoUsuario, ResumenUsuario } from "@alpha-omega/shared"
 import Svg, { Circle } from "react-native-svg"
 
 import { AccionesCliente } from "../../src/cartera/acciones-cliente"
+import { Importaciones } from "../../src/cartera/importaciones"
 import { useCartera, type Cartera as EstadoCartera } from "../../src/cartera/use-cartera"
 import { Aviso } from "../../src/componentes/aviso"
 import { BotonEnlace, BotonPrincipal, BotonSecundario } from "../../src/componentes/botones"
@@ -76,6 +77,17 @@ function ListaClientes({ pedir }: { pedir: PeticionAutenticada }): React.JSX.Ele
     cargandoMas,
     falloMas,
   } = useCartera(pedir)
+  const [drive, mostrarDrive] = useState(false)
+  if (drive)
+    return (
+      <Importaciones
+        pedir={pedir}
+        cerrar={() => {
+          mostrarDrive(false)
+          recargar()
+        }}
+      />
+    )
   return (
     <SafeAreaView edges={["left", "right"]} style={estilos.pantalla}>
       <View style={[estilos.margenBuscador, enLinea && estilos.enLinea]}>
@@ -102,6 +114,7 @@ function ListaClientes({ pedir }: { pedir: PeticionAutenticada }): React.JSX.Ele
         </View>
       </View>
       <Filtros actual={filtro} elegir={filtrar} />
+      <BotonEnlace texto="Importaciones de Drive" onPress={() => mostrarDrive(true)} />
       {fallo && (
         <View style={estilos.error}>
           <Aviso

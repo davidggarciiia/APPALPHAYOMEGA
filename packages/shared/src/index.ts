@@ -369,6 +369,85 @@ export const CrearUsuarioSchema = z.object({
 
 export type CrearUsuario = z.infer<typeof CrearUsuarioSchema>
 
+const ArchivoDriveSchema = z.strictObject({
+  id: z
+    .string()
+    .regex(/^[A-Za-z0-9_-]{10,160}$/)
+    .describe("ID real del archivo en Drive, sin URL ni parámetros."),
+  titulo: z
+    .string()
+    .trim()
+    .min(1)
+    .max(180)
+    .describe("Título reconocible, sin información clínica."),
+  tipo: z
+    .enum(["valoracion", "rutina", "guia", "registro", "otro"])
+    .describe("Clase del documento."),
+})
+export const ContenidoDriveSchema = z.strictObject({
+  nombre: CrearUsuarioSchema.shape.nombre.describe("Nombre de la persona según los documentos."),
+  apellidos: CrearUsuarioSchema.shape.apellidos.describe("Apellidos si constan."),
+  documentos: z
+    .array(ArchivoDriveSchema)
+    .min(1)
+    .max(100)
+    .describe("Archivos de esta persona. Excluye fotos y documentos de terceros."),
+  sesiones: z
+    .array(
+      z.strictObject({
+        nombre: z.string().trim().min(1).max(120).describe("Día o variante de la rutina original."),
+        pautas: z
+          .array(z.string().trim().min(1).max(240))
+          .min(1)
+          .max(60)
+          .describe(
+            "Ejercicios en orden, con series, repeticiones, RIR y descansos tal como constan.",
+          ),
+      }),
+    )
+    .max(28)
+    .optional()
+    .describe("Borradores de entrenamiento, sin datos de salud ni cargas inventadas."),
+  revisar: z
+    .array(z.string().trim().min(1).max(220))
+    .max(25)
+    .optional()
+    .describe(
+      "Diferencias entre fuentes, condiciones de publicación o material que falta. Sin información clínica.",
+    ),
+})
+export const ImportarDriveSchema = ContenidoDriveSchema.extend({
+  correo: CrearUsuarioSchema.shape.email
+    .optional()
+    .describe(
+      "Correo confirmado de la persona, nunca el del propietario de Drive. Omítelo si falta.",
+    ),
+  solo_comprobar: z
+    .boolean()
+    .default(false)
+    .describe("true para simular. Al importar se guarda en privado sin avisar al cliente."),
+}).refine(
+  (v) => new Set(v.documentos.map((d) => d.id)).size === v.documentos.length,
+  "Cada documento solo puede figurar una vez.",
+)
+export type ImportarDrive = z.infer<typeof ImportarDriveSchema>
+export const ExpedienteDriveSchema = ContenidoDriveSchema.extend({
+  id: z.uuid(),
+  cliente_id: z.uuid().nullable(),
+  estado: z.enum(["falta_correo", "pendiente", "activo", "desactivado"]),
+})
+export const ListaDriveSchema = z.array(ExpedienteDriveSchema)
+export type ExpedienteDrive = z.infer<typeof ExpedienteDriveSchema>
+export const ResultadoDriveSchema = z.object({
+  id: z.uuid().nullable(),
+  cliente_id: z.uuid().nullable(),
+  estado: ExpedienteDriveSchema.shape.estado,
+  documentos: z.int(),
+  sesiones: z.int(),
+  simulacion: z.boolean(),
+  cuenta_creada: z.boolean(),
+})
+
 /**
  * Lo que devuelve el alta.
  *

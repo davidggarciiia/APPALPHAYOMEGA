@@ -119,7 +119,28 @@ model Usuario {
   solicitudesEntreno SolicitudEntreno[] @relation("SolicitudesEntrenoCliente")
   solicitudesResueltas SolicitudEntreno[] @relation("SolicitudesEntrenoResueltas")
 
+  expedientesDrive ExpedienteDrive[] @relation("AutorDrive")
+  fuentesDrive ExpedienteDrive[] @relation("ClienteDrive")
+
   @@map("usuarios")
+}
+
+/// Solo accesible al entrenador. Los archivos siguen protegidos por los permisos de Drive.
+model ExpedienteDrive {
+  id String @id @default(uuid())
+  autorId String
+  autor Usuario @relation("AutorDrive", fields: [autorId], references: [id], onDelete: Cascade)
+  clienteId String?
+  cliente Usuario? @relation("ClienteDrive", fields: [clienteId], references: [id], onDelete: Cascade)
+  clave String
+  archivos String[]
+  contenido Json
+  actualizadoEn DateTime @updatedAt
+
+  @@unique([autorId, clave])
+  @@index([clienteId])
+  @@index([archivos], type: Gin)
+  @@map("expedientes_drive")
 }
 
 enum ServicioReserva {

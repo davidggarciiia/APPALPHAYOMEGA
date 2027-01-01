@@ -66,6 +66,33 @@ beforeEach(() => {
 })
 afterEach(() => jest.useRealTimers())
 
+it("abre los borradores de Drive y completa una cuenta sin enviar correo", async () => {
+  const ficha = {
+    id: "aaa",
+    cliente_id: null,
+    nombre: "Eva",
+    estado: "falta_correo",
+    documentos: [{ id: "abcdefghijk", tipo: "rutina", titulo: "Rutina A" }],
+    sesiones: [{ nombre: "Lunes", pautas: ["Remo 3x10"] }],
+  }
+  pedir.mockResolvedValueOnce([ficha]).mockResolvedValueOnce({
+    id: ficha.id,
+    estado: "pendiente",
+    cliente_id: "bbb",
+    cuenta_creada: true,
+  })
+  await render(<Cartera />)
+  await fireEvent.press(await screen.findByText("Importaciones de Drive"))
+  await fireEvent.press(await screen.findByText("Eva"))
+  expect(await screen.findByText("Remo 3x10")).toBeOnTheScreen()
+  await fireEvent.changeText(screen.getByLabelText("Correo confirmado"), "eva@example.org")
+  await fireEvent.press(screen.getByText("Crear cuenta sin enviar correo"))
+  expect(await screen.findByText("Pendiente de activación")).toBeOnTheScreen()
+  expect(JSON.parse(pedir.mock.calls.at(-1)?.[2].body)).toMatchObject({
+    correo: "eva@example.org",
+    nombre: "Eva",
+  })
+})
 it("presenta búsqueda y filtros sin repetir el título de la pestaña", async () => {
   await render(<Cartera />)
   await screen.findByRole("button", { name: "Ana García. ACTIVO. ana@prueba.local" })

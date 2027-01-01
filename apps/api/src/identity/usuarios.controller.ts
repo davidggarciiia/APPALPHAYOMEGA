@@ -69,8 +69,8 @@ export class UsuariosController {
   /**
    * Solo el entrenador. Es su cartera y su negocio.
    *
-   * No existe ninguna otra ruta que cree cuentas: sin este endpoint no se entra
-   * en la aplicacion.
+   * Alta directa con envío de activación. La importación privada de Drive
+   * también permite un alta pendiente, sin generar ni enviar el enlace.
    */
   @Roles("entrenador")
   @Post()
