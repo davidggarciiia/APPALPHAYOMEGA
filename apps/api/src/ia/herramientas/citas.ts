@@ -16,6 +16,7 @@ import {
 import { z } from "zod"
 
 import { sumarDias } from "../../agenda/fechas.js"
+import { inicioEnMadrid } from "../../disponibilidad/horario.js"
 import {
   ErrorDeHerramienta,
   herramienta,
@@ -464,6 +465,15 @@ const prefiere = ({ fecha, franja }: SolicitudConCliente): string =>
   `${conTilde(nombreDelDia(fecha))} ${fecha}, ${MOMENTO[franja]}`
 
 /** Las citas confirmadas que se pisan con un horario, sin contar la que se mueve. */
+/** Un cambio de hora puede dejar sin instante una hora que existe cualquier otro día. */
+function instante(fecha: string, hora: string): number {
+  try {
+    return inicioEnMadrid(fecha, hora).getTime()
+  } catch (error) {
+    throw new ErrorDeHerramienta((error as Error).message)
+  }
+}
+
 async function citasQuePisa(
   contexto: ContextoIa,
   { fecha, hora, minutos }: { fecha: string; hora: string; minutos: number },
@@ -471,6 +481,7 @@ async function citasQuePisa(
 ): Promise<string | undefined> {
   const aMinutos = (texto: string): number =>
     Number(texto.slice(0, 2)) * 60 + Number(texto.slice(3, 5))
+  if (instante(fecha, horaCompleta(hora)) <= Date.now()) return "Esa hora ya ha pasado."
   const inicio = aMinutos(horaCompleta(hora))
   const { reservas } = await contexto.pedir<ListadoReservas>(
     "GET",
@@ -632,11 +643,16 @@ const moverCita = herramienta({
       throw new ErrorDeHerramienta(`Ese día ya ha pasado: hoy es ${contexto.hoy}.`)
     const cita = await buscarCita(contexto, fecha, hora)
     const cliente = await leerCliente(contexto, cita.clienteId)
-    const impedimento = await citasQuePisa(
-      contexto,
-      { fecha: destino.fecha, hora: destino.horaInicio, minutos: cita.duracionMinutos },
-      cita.id,
-    )
+    const impedimento =
+      cita.asistio !== null
+        ? "La asistencia de esa cita ya está marcada."
+        : cita.mesCupo !== null && cita.mesCupo !== destino.fecha.slice(0, 7)
+          ? "Un seguimiento no puede pasar a otro mes: cancélalo y reserva otro."
+          : await citasQuePisa(
+              contexto,
+              { fecha: destino.fecha, hora: destino.horaInicio, minutos: cita.duracionMinutos },
+              cita.id,
+            )
     const resumen = { cliente: cliente.nombre, antes: cuando(cita), ahora: cuando(destino) }
     if (solo_comprobar)
       return sinVacios({

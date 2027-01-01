@@ -2,19 +2,22 @@ import { useCallback, useState } from "react"
 import { useFocusEffect, type Href } from "expo-router"
 import { AppState, StyleSheet, Text, View } from "react-native"
 import { randomUUID } from "expo-crypto"
-import type {
-  FranjaEntreno,
-  MisEntrenosPersonales,
-  Reserva,
-  SolicitudEntreno,
+import {
+  DIAS_PARA_PEDIR_ENTRENO,
+  type FranjaEntreno,
+  type MisEntrenosPersonales,
+  type Reserva,
+  type SolicitudEntreno,
 } from "@alpha-omega/shared"
 import { Aparicion } from "../componentes/aparicion"
 import { AvisoDeError, BotonPrincipal, BotonSecundario, Campo } from "../componentes/formulario"
 import { Icono } from "../componentes/iconos"
 import { Pulsable } from "../componentes/pulsable"
+import { useRefrescoDePantalla } from "../componentes/refresco-pantalla"
 import { Chips } from "../entrenamiento/sesion/controles"
 import { fechaLegible, hoyAgenda, sumarDias } from "../entrenamiento/fechas"
 import { faltaDe } from "../lib/errores"
+import { ErrorDePeticion } from "../lib/http"
 import type { ApiReservas } from "../reservas/api"
 import { useEstilos as useEstilosAgenda } from "../reservas/estilos"
 import type { Ejecutar } from "../reservas/operacion"
@@ -26,30 +29,15 @@ import { entrenosTexto, FRANJA, preferencia, solicitudesVivas } from "./textos"
 export type LecturaEntrenos =
   { fase: "cargando" } | { fase: "listo"; datos: MisEntrenosPersonales } | { fase: "fallo" }
 
-/** Sin `api` no se consulta: el entrenador no tiene entrenos propios que pedir. */
-export function useMisEntrenos(
-  api: ApiSolicitudes | undefined,
-  intento = 0,
-): { lectura: LecturaEntrenos; recargar: () => void } {
-  const [lectura, guardar] = useState<LecturaEntrenos>({ fase: "cargando" })
-  const [vuelta, recargar] = useState(0)
+/** Lee al entrar en la pantalla y cada vez que la app vuelve a primer plano. */
+function useAlEntrar(leer: (signal: AbortSignal) => void): void {
   useFocusEffect(
     useCallback(() => {
-      if (!api) return
       let consulta: AbortController | undefined
       const cargar = (): void => {
         consulta?.abort()
-        const actual = (consulta = new AbortController())
-        api
-          .mias(actual.signal)
-          .then((datos) => {
-            if (!actual.signal.aborted) guardar({ fase: "listo", datos })
-          })
-          .catch(() => {
-            // Lo último que se leyó sigue sirviendo; sin nada leído, la pantalla se apaña sin esto.
-            if (!actual.signal.aborted)
-              guardar((anterior) => (anterior.fase === "listo" ? anterior : { fase: "fallo" }))
-          })
+        consulta = new AbortController()
+        leer(consulta.signal)
       }
       cargar()
       const actividad = AppState.addEventListener("change", (fase) => {
@@ -59,8 +47,34 @@ export function useMisEntrenos(
         consulta?.abort()
         actividad.remove()
       }
+    }, [leer]),
+  )
+}
+
+/** Sin `api` no se consulta: el entrenador no tiene entrenos propios que pedir. */
+export function useMisEntrenos(
+  api: ApiSolicitudes | undefined,
+  intento = 0,
+): { lectura: LecturaEntrenos; recargar: () => void } {
+  const [lectura, guardar] = useState<LecturaEntrenos>({ fase: "cargando" })
+  const [vuelta, recargar] = useState(0)
+  useAlEntrar(
+    useCallback(
+      (signal) => {
+        api
+          ?.mias(signal)
+          .then((datos) => {
+            if (!signal.aborted) guardar({ fase: "listo", datos })
+          })
+          .catch(() => {
+            // Lo último que se leyó sigue sirviendo; sin nada leído, la pantalla se apaña sin esto.
+            if (!signal.aborted)
+              guardar((anterior) => (anterior.fase === "listo" ? anterior : { fase: "fallo" }))
+          })
+      },
       // `intento` y `vuelta` no se leen: su cambio es la orden de volver a pedir.
-    }, [api, intento, vuelta]),
+      [api, intento, vuelta],
+    ),
   )
   return { lectura, recargar: () => recargar((n) => n + 1) }
 }
@@ -72,30 +86,31 @@ export function useProximasCitas(
   intento: number,
 ): Reserva[] {
   const [citas, guardar] = useState<Reserva[]>([])
-  useFocusEffect(
-    useCallback(() => {
-      if (!clienteId) return
-      const consulta = new AbortController()
-      const hoy = hoyAgenda()
-      api
-        .citas({ desde: hoy, hasta: sumarDias(hoy, 90) }, clienteId, consulta.signal)
-        .then((todas) => {
-          if (!consulta.signal.aborted)
-            guardar(
-              todas
-                .filter(
-                  (c) =>
-                    c.estado === "confirmada" &&
-                    c.servicio === "entrenoPersonal" &&
-                    Date.parse(c.finEn) > Date.now(),
-                )
-                .sort((a, b) => a.inicioEn.localeCompare(b.inicioEn)),
-            )
-        })
-        .catch(() => undefined)
-      return () => consulta.abort()
+  useAlEntrar(
+    useCallback(
+      (signal) => {
+        if (!clienteId) return
+        const hoy = hoyAgenda()
+        api
+          .citas({ desde: hoy, hasta: sumarDias(hoy, 90) }, clienteId, signal)
+          .then((todas) => {
+            if (!signal.aborted)
+              guardar(
+                todas
+                  .filter(
+                    (c) =>
+                      c.estado === "confirmada" &&
+                      c.servicio === "entrenoPersonal" &&
+                      Date.parse(c.finEn) > Date.now(),
+                  )
+                  .sort((a, b) => a.inicioEn.localeCompare(b.inicioEn)),
+              )
+          })
+          .catch(() => undefined)
+      },
       // `intento` no se lee: su cambio es la orden de volver a pedir.
-    }, [api, clienteId, intento]),
+      [api, clienteId, intento],
+    ),
   )
   return citas
 }
@@ -110,7 +125,8 @@ export function EntrenosEnInicio({
 }): React.JSX.Element | null {
   const { tema } = useTema()
   const s = useEstilos()
-  const { lectura } = useMisEntrenos(api)
+  const { lectura, recargar } = useMisEntrenos(api)
+  useRefrescoDePantalla(recargar)
   if (lectura.fase !== "listo") return null
   const { disponibles, solicitudes } = lectura.datos
   const vivas = solicitudesVivas(solicitudes, hoyAgenda())
@@ -154,6 +170,7 @@ export function MisEntrenos({
   pedir,
   movimientos,
   cambiado,
+  respondida,
 }: {
   datos: MisEntrenosPersonales
   proximas: Reserva[]
@@ -162,6 +179,8 @@ export function MisEntrenos({
   pedir: () => void
   movimientos: () => void
   cambiado: (mensaje: string) => void
+  /** El entrenador se adelantó: puede haber una cita nueva, así que se lee todo otra vez. */
+  respondida: (mensaje: string) => void
 }): React.JSX.Element {
   const s = useEstilosAgenda()
   const propios = useEstilos()
@@ -178,6 +197,7 @@ export function MisEntrenos({
       await api.retirar(id)
       cambiado("Solicitud retirada")
     } catch (causa) {
+      if (causa instanceof ErrorDePeticion) return respondida(causa.message)
       setError(faltaDe(causa, "No se pudo retirar la solicitud.").texto)
     } finally {
       ocupar("")
@@ -275,7 +295,12 @@ export function PedirEntreno({
   return (
     <View style={s.grupo}>
       <Text style={s.nombre}>¿Qué día te viene bien?</Text>
-      <ElegirDia desde={sumarDias(hoyAgenda(), 1)} dias={28} elegido={fecha} elegir={setFecha} />
+      <ElegirDia
+        desde={sumarDias(hoyAgenda(), 1)}
+        dias={DIAS_PARA_PEDIR_ENTRENO}
+        elegido={fecha}
+        elegir={setFecha}
+      />
       <Text style={s.nombre}>¿A qué hora?</Text>
       <Chips<FranjaEntreno>
         etiqueta="Momento del día"

@@ -187,8 +187,8 @@ export class ReservasService {
   }
 
   /**
-   * Un hueco a la medida de una cita. Otra cita a esa hora lo impide; un hueco libre que se pise
-   * deja de ofrecerse, porque esa hora ya no lo está.
+   * Un hueco a la medida de una cita. Otra cita a esa hora lo impide. Si el entrenador ya ofrecía
+   * justo esa hora se usa su hueco; los demás libres que se pisen dejan de ofrecerse.
    */
   private async hacerSitio(
     tx: Prisma.TransactionClient,
@@ -205,6 +205,7 @@ export class ReservasService {
     const { fecha, horaInicio, duracionMinutos, servicio, clienteId } = horario
     if (fecha < hoyEnMadrid()) throw invalida("Ese día ya ha pasado. Elige otro.")
     const inicioEn = inicioEnMadrid(fecha, horaInicio)
+    if (inicioEn.getTime() <= Date.now()) throw invalida("Esa hora ya ha pasado. Elige otra.")
     const finEn = new Date(inicioEn.getTime() + duracionMinutos * 60_000)
     await this.bloquearAgenda(tx, actor)
     const pisados = await tx.$queryRaw<
@@ -215,6 +216,16 @@ export class ReservasService {
       ORDER BY "id" FOR UPDATE`
     if (pisados.some((h) => h.estado === "reservado" && h.id !== salvo))
       throw conflicto("estado_incompatible", "Ya tienes otra cita a esa hora")
+    const ofrecido = await tx.huecoDisponibilidad.findFirst({
+      where: {
+        id: { in: pisados.map((h) => h.id) },
+        estado: "libre",
+        inicioEn,
+        finEn,
+        servicios: { has: servicio },
+      },
+    })
+    if (ofrecido) return ofrecido
     await tx.huecoDisponibilidad.updateMany({
       where: { id: { in: pisados.map((h) => h.id) }, estado: "libre" },
       data: { estado: "cerrado", cerradoEn: new Date() },

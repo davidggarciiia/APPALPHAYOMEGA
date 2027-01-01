@@ -826,6 +826,14 @@ describe("La IA lleva nutrición, seguimiento, leads y citas", () => {
         ahora: expect.stringContaining("20:15"),
       })
       await expect(usar("cambiar_hora_cita", cambio)).rejects.toThrow(/No hay ninguna cita/)
+      expect(
+        await usar("cambiar_hora_cita", {
+          fecha,
+          hora: "20:15",
+          nueva_fecha: hoy,
+          nueva_hora: "00:00",
+        }),
+      ).toMatchObject({ cambiada: false, impedimento: expect.stringContaining("ya ha pasado") })
       expect(await saldo()).toBe(antes - 1)
     })
 

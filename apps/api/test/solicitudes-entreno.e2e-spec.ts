@@ -169,11 +169,34 @@ describe("Entrenos personales que pide el cliente", () => {
     expect((await pendientes()).total).toBe(3 - hechas.length)
   })
 
-  it("aprovecha un hueco libre que estuviera abierto a esa hora", async () => {
+  it("usa el hueco que ya se ofrecía a esa hora y lo devuelve al cancelar", async () => {
     await cargar(1)
     const hueco = await abrir("18:00")
-    await aceptada()
+    const cita = await aceptada()
+    expect(cita.huecoId).toBe(hueco.id)
+    expect(await estadoDelHueco(hueco.id)).toBe("reservado")
+    await http()
+      .patch(`/reservas/${cita.id}/cancelacion`)
+      .set(como())
+      .send({ devolver: true })
+      .expect(200)
+    expect(await estadoDelHueco(hueco.id)).toBe("libre")
+  })
+
+  it("deja de ofrecer el hueco libre que la cita solo pisa en parte", async () => {
+    await cargar(1)
+    const hueco = await abrir("18:30")
+    const cita = await aceptada()
+    expect(cita.huecoId).not.toBe(hueco.id)
     expect(await estadoDelHueco(hueco.id)).toBe("cerrado")
+  })
+
+  it("no acepta ni mueve a una hora de hoy que ya ha pasado, y no cobra", async () => {
+    await cargar(2)
+    const pasada = { fecha: dia(0), horaInicio: "00:00" }
+    await aceptar((await pedida()).id, pasada).expect(400)
+    expect((await mias()).disponibles).toBe(2)
+    await mover((await aceptada()).id, pasada).expect(400)
   })
 
   it("si mientras tanto se queda sin saldo, aceptar no hace nada", async () => {

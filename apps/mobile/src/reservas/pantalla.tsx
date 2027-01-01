@@ -357,6 +357,7 @@ export function PantallaReservas({
                   setMensaje(texto)
                   recargarMios()
                 }}
+                respondida={completar}
               />
             )}
             {saldo && (!misEntrenos || saldo.seguimiento.activo) && (

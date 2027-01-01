@@ -1,11 +1,12 @@
 import { act, fireEvent, render, screen } from "@testing-library/react-native"
-import { Linking } from "react-native"
+import { AppState, Linking } from "react-native"
 import type {
   MisEntrenosPersonales,
   SolicitudConCliente,
   SolicitudEntreno,
 } from "@alpha-omega/shared"
-import { ErrorDeRed } from "../lib/http"
+import { RefrescoDePantalla } from "../componentes/refresco-pantalla"
+import { ErrorDePeticion, ErrorDeRed } from "../lib/http"
 import type { ApiReservas } from "../reservas/api"
 import { PantallaReservas } from "../reservas/pantalla"
 import type { ApiSolicitudes } from "./api"
@@ -90,14 +91,19 @@ const api = (extra: Partial<Record<keyof ApiSolicitudes, jest.Mock>> = {}) => ({
   rechazar: jest.fn().mockResolvedValue({ ...solicitud, estado: "rechazada" }),
   ...extra,
 })
-const ver = (solicitudes: ReturnType<typeof api>, entrenador: boolean, reservas = agenda()) =>
+const ver = (
+  solicitudes: ReturnType<typeof api>,
+  entrenador: boolean,
+  reservas = agenda(),
+  fechaInicial = "2026-12-29",
+) =>
   render(
     <PantallaReservas
       api={reservas as unknown as ApiReservas}
       solicitudes={solicitudes}
       entrenador={entrenador}
       clienteId={entrenador ? undefined : clienteId}
-      fechaInicial="2026-12-29"
+      fechaInicial={fechaInicial}
       volver={jest.fn()}
     />,
   )
@@ -155,6 +161,52 @@ describe("El cliente", () => {
     await pulsar(/Retirar la solicitud/)
     expect(solicitudes.retirar).toHaveBeenCalledWith(solicitud.id)
     expect(screen.getByText("Solicitud retirada")).toBeOnTheScreen()
+  })
+
+  it("si el entrenador se adelantó lo dice y enseña la cita, sin quedarse en pendiente", async () => {
+    const aviso = "Tu entrenador ya ha respondido a esta solicitud"
+    const mias = jest
+      .fn()
+      .mockResolvedValueOnce(mis({ solicitudes: [solicitud] }))
+      .mockResolvedValue(mis({ disponibles: 1 }))
+    const reservas = agenda()
+    await ver(
+      api({
+        mias,
+        retirar: jest.fn(() => {
+          reservas.citas.mockResolvedValue([cita])
+          return Promise.reject(
+            new ErrorDePeticion({ statusCode: 409, codigo: "estado_incompatible", message: aviso }),
+          )
+        }),
+      }),
+      false,
+      reservas,
+    )
+    await pulsar(/Retirar la solicitud/)
+    expect(screen.getByText(aviso)).toBeOnTheScreen()
+    expect(screen.queryByText(/Pendiente de que/)).toBeNull()
+    expect(screen.getByText("Confirmado")).toBeOnTheScreen()
+  })
+
+  it("al volver a la app ve lo que el entrenador confirmó mientras tanto", async () => {
+    const escuchas: ((fase: string) => void)[] = []
+    jest.spyOn(AppState, "addEventListener").mockImplementation((_, escucha) => {
+      escuchas.push(escucha as (fase: string) => void)
+      return { remove: jest.fn() }
+    })
+    const mias = jest
+      .fn()
+      .mockResolvedValueOnce(mis({ solicitudes: [solicitud] }))
+      .mockResolvedValue(mis({ disponibles: 1 }))
+    const reservas = agenda()
+    await ver(api({ mias }), false, reservas)
+    expect(screen.queryByText("Confirmado")).toBeNull()
+    reservas.citas.mockResolvedValue([cita])
+    await act(async () => escuchas.forEach((escucha) => escucha("active")))
+    expect(screen.getByText("Confirmado")).toBeOnTheScreen()
+    expect(screen.queryByText(/Pendiente de que/)).toBeNull()
+    jest.restoreAllMocks()
   })
 
   it("ve la cita confirmada aunque caiga en otra semana y salta a ese día", async () => {
@@ -217,6 +269,27 @@ describe("El cliente", () => {
     expect(screen.getByText(detalle)).toBeOnTheScreen()
     await fireEvent.press(screen.getByText(titulo))
     expect(abrir).toHaveBeenCalledWith("/reservas")
+  })
+
+  it("en el Inicio se pone al día al tirar hacia abajo", async () => {
+    const tarjetas = new Set<() => unknown>()
+    const mias = jest
+      .fn()
+      .mockResolvedValueOnce(mis({ disponibles: 1, solicitudes: [solicitud] }))
+      .mockResolvedValue(mis({ disponibles: 1 }))
+    await render(
+      <RefrescoDePantalla.Provider
+        value={(refrescar) => {
+          tarjetas.add(refrescar)
+          return () => tarjetas.delete(refrescar)
+        }}
+      >
+        <EntrenosEnInicio api={api({ mias })} abrir={jest.fn()} />
+      </RefrescoDePantalla.Provider>,
+    )
+    expect(screen.getByText(/Has pedido uno/)).toBeOnTheScreen()
+    await act(async () => tarjetas.forEach((refrescar) => refrescar()))
+    expect(screen.getByText("Pide el día que te venga bien.")).toBeOnTheScreen()
   })
 
   it("en el Inicio no ocupa sitio sin entrenos ni si falla", async () => {
@@ -296,6 +369,35 @@ describe("El entrenador", () => {
     await elegir("20:00")
     await pulsar("Guardar la nueva hora")
     expect(mover).toHaveBeenCalledWith("cita", { fecha: "2026-12-31", horaInicio: "20:00" })
+  })
+
+  it("hoy no ofrece las horas que ya han pasado ni deja escribirlas", async () => {
+    const hoy = { ...conCliente, fecha: "2026-12-29", franja: "cualquiera" }
+    const solicitudes = api({
+      pendientes: jest.fn().mockResolvedValue({ solicitudes: [hoy], total: 1 }),
+    })
+    await ver(solicitudes, true)
+    await pulsar(/Responder a Paula López/)
+    expect(screen.queryByRole("radio", { name: "09:00" })).toBeNull()
+    expect(screen.getByRole("radio", { name: "18:00" })).toBeOnTheScreen()
+    await fireEvent.changeText(screen.getByLabelText("Hora de inicio"), "9:30")
+    await pulsar("Confirmar entreno")
+    expect(screen.getByText("Esa hora ya ha pasado. Elige otra.")).toBeOnTheScreen()
+    expect(solicitudes.aceptar).not.toHaveBeenCalled()
+  })
+
+  it("de una cita lejana puede elegir los días de alrededor y volver al suyo", async () => {
+    const lejana = { ...cita, fecha: "2027-04-15" }
+    const mover = jest.fn().mockResolvedValue(lejana)
+    const reservas = agenda({ citas: jest.fn().mockResolvedValue([lejana]), mover })
+    await ver(api(), true, reservas, lejana.fecha)
+    await pulsar(/Gestionar cita/)
+    await pulsar("Cambiar día u hora")
+    await elegir("viernes, 16 abr")
+    await elegir("jueves, 15 abr")
+    await elegir("miércoles, 14 abr")
+    await pulsar("Guardar la nueva hora")
+    expect(mover).toHaveBeenCalledWith("cita", { fecha: "2027-04-14", horaInicio: "18:00" })
   })
 
   it("una respuesta tardía no se cuela en otro día", async () => {

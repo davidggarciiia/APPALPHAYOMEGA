@@ -1,14 +1,18 @@
 import { useEffect, useState } from "react"
 import { Text, View } from "react-native"
-import type { Reserva, ResumenUsuario } from "@alpha-omega/shared"
+import { DIAS_PARA_PEDIR_ENTRENO, type Reserva, type ResumenUsuario } from "@alpha-omega/shared"
 import { AvisoDeError, BotonPrincipal, Campo } from "../componentes/formulario"
 import { Chips } from "../entrenamiento/sesion/controles"
-import { fechaLegible, hoyAgenda } from "../entrenamiento/fechas"
+import { ahoraAgenda, fechaLegible, hoyAgenda } from "../entrenamiento/fechas"
 import { nombreCliente } from "../reservas/agenda"
 import type { ApiReservas } from "../reservas/api"
 import { useEstilos } from "../reservas/estilos"
 import { horaValida } from "../reservas/hora"
 import { ElegirDia } from "./elegir-dia"
+
+/** Hasta donde puede pedir un cliente, o dos semanas más allá de la cita que se está moviendo. */
+const diasDesde = (hoy: string, fecha: string): number =>
+  Math.max(DIAS_PARA_PEDIR_ENTRENO, (Date.parse(fecha) - Date.parse(hoy)) / 86_400_000 + 14) + 1
 
 const aMinutos = (hora: string): number => Number(hora.slice(0, 2)) * 60 + Number(hora.slice(3))
 
@@ -73,11 +77,13 @@ export function ElegirHorario({
         aMinutos(inicio) < aMinutos(c.horaInicio) + c.duracionMinutos &&
         aMinutos(c.horaInicio) < aMinutos(inicio) + duracion,
     )
-  const libres = horas.filter((h) => !ocupada(h))
+  const pasada = (inicio: string): boolean => fecha === hoy && inicio <= ahoraAgenda()
+  const libres = horas.filter((h) => !ocupada(h) && !pasada(h))
   const enviar = (): void => {
     const horaInicio = horaValida(hora)
     if (!horaInicio) return setError("Indica una hora válida, por ejemplo 18:30.")
     if (duracion < 1 || duracion > 480) return setError("La duración debe ser de 1 a 480 minutos.")
+    if (pasada(horaInicio)) return setError("Esa hora ya ha pasado. Elige otra.")
     const choque = ocupada(horaInicio)
     if (choque) return setError(`A esa hora ya tienes otra cita, a las ${choque.horaInicio}.`)
     setError("")
@@ -85,7 +91,12 @@ export function ElegirHorario({
   }
   return (
     <View style={s.grupo}>
-      <ElegirDia desde={hoy} dias={21} elegido={fecha} elegir={setFecha} />
+      <ElegirDia
+        desde={hoy}
+        dias={diasDesde(hoy, fechaInicial)}
+        elegido={fecha}
+        elegir={setFecha}
+      />
       <View style={s.bloque} accessibilityLiveRegion="polite">
         <Text style={s.nombre}>{fechaLegible(fecha)}</Text>
         <Text style={s.detalle}>

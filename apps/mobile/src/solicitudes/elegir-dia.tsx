@@ -1,4 +1,5 @@
-import { ScrollView, StyleSheet, Text } from "react-native"
+import { useRef } from "react"
+import { ScrollView, StyleSheet, Text, type ScrollViewInstance } from "react-native"
 import { Pulsable } from "../componentes/pulsable"
 import { fechaLegible, sumarDias } from "../entrenamiento/fechas"
 import { crearEstilos } from "../tema"
@@ -21,11 +22,13 @@ export function ElegirDia({
   elegir: (fecha: string) => void
 }): React.JSX.Element {
   const s = useEstilos()
+  const cinta = useRef<ScrollViewInstance>(null)
+  // Al abrir con un día ya puesto, la cinta empieza en él aunque esté a varias semanas.
+  const porMostrar = useRef(elegido)
   const fechas = Array.from({ length: dias }, (_, i) => sumarDias(desde, i))
-  // El día de una cita o de una solicitud puede caer fuera de la cinta.
-  if (elegido && elegido > fechas.at(-1)!) fechas.push(elegido)
   return (
     <ScrollView
+      ref={cinta}
       horizontal
       showsHorizontalScrollIndicator={false}
       accessibilityRole="radiogroup"
@@ -43,6 +46,12 @@ export function ElegirDia({
             aria-checked={activo}
             style={[s.dia, activo && s.activo]}
             onPress={() => elegir(fecha)}
+            onLayout={({ nativeEvent: { layout } }) => {
+              if (fecha !== porMostrar.current) return
+              porMostrar.current = null
+              // Se deja asomar el día anterior, para que se vea que hay más.
+              cinta.current?.scrollTo({ x: Math.max(0, layout.x - layout.width), animated: false })
+            }}
           >
             <Text style={[s.pequeno, activo && s.sobre]}>{pieza(corto, fecha)}</Text>
             <Text style={[s.numero, activo && s.sobre]}>{Number(fecha.slice(-2))}</Text>

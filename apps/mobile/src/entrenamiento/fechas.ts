@@ -7,6 +7,12 @@ const formatoHoy = new Intl.DateTimeFormat("en-CA", {
   month: "2-digit",
   day: "2-digit",
 })
+const formatoHora = new Intl.DateTimeFormat("es-ES", {
+  timeZone: ZONA_AGENDA,
+  hour: "2-digit",
+  minute: "2-digit",
+  hourCycle: "h23",
+})
 const formatoFecha = new Intl.DateTimeFormat("es-ES", {
   weekday: "long",
   day: "numeric",
@@ -21,6 +27,10 @@ export function diaDeAgenda(instante: Date): string {
 }
 export function hoyAgenda(): string {
   return diaDeAgenda(new Date())
+}
+/** La hora de Madrid en HH:MM, para no ofrecer hoy las que ya han pasado. */
+export function ahoraAgenda(): string {
+  return formatoHora.format(new Date())
 }
 export function sumarDias(fecha: string, dias: number): string {
   const calendario = new Date(`${fecha}T00:00:00Z`)
