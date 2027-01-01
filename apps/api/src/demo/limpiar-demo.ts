@@ -122,6 +122,7 @@ export async function limpiarDemo(
   // Entrenamiento, nutrición, seguimiento, consentimiento y, por último, las cuentas. Los tokens y
   // las asignaciones de nutricionista se van con ellas (CASCADE).
   const sesion = { clienteId }
+  const deSusCitas = ids.map((id) => ({ peticion: { path: ["paraCliente"], equals: id } }))
   await prisma.$transaction([
     prisma.solicitudEntreno.deleteMany({ where: { clienteId } }),
     prisma.avisoReserva.deleteMany({ where: { reserva } }),
@@ -134,8 +135,15 @@ export async function limpiarDemo(
     prisma.huecoDisponibilidad.deleteMany({
       where: { apertura: { operacionId: { in: [...APERTURAS_DEMO] } }, reservas: { none: {} } },
     }),
+    // Los que nacieron con una cita suya: al aceptarla o al cambiarla de hora.
+    prisma.huecoDisponibilidad.deleteMany({
+      where: { apertura: { OR: deSusCitas }, reservas: { none: {} } },
+    }),
     prisma.aperturaDisponibilidad.deleteMany({
-      where: { operacionId: { in: [...APERTURAS_DEMO] }, huecos: { none: {} } },
+      where: {
+        OR: [{ operacionId: { in: [...APERTURAS_DEMO] } }, ...deSusCitas],
+        huecos: { none: {} },
+      },
     }),
     prisma.movimientoBono.deleteMany({ where: { clienteId } }),
     prisma.seguimientoBonos.deleteMany({ where: { clienteId } }),

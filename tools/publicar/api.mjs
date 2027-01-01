@@ -5,6 +5,7 @@
  *   node tools/publicar/api.mjs comprobar            revisa .env.produccion sin escribir nada
  *   node tools/publicar/api.mjs base-render          crea una base gratuita en Render (caduca a los 30 días)
  *   node tools/publicar/api.mjs base                 migraciones, entrenador y catálogo
+ *   node tools/publicar/api.mjs migrar               solo las migraciones, al publicar un cambio
  *   node tools/publicar/api.mjs medios <paquete>     sube figuras y demostraciones de los ejercicios
  *   node tools/publicar/api.mjs servicio --rama R --web https://…   crea o actualiza Render
  *   node tools/publicar/api.mjs demo                 siembra las personas inventadas
@@ -356,9 +357,12 @@ const ORDENES = {
     const { POSTGRES_HOST, POSTGRES_DB } = conexion()
     console.log(`Completo. Base: ${POSTGRES_HOST}/${POSTGRES_DB}`)
   },
+  migrar() {
+    ejecutar("npx", ["prisma", "migrate", "deploy"], entornoLocal())
+  },
   async base() {
+    ORDENES.migrar()
     const env = entornoLocal()
-    ejecutar("npx", ["prisma", "migrate", "deploy"], env)
     ejecutar("node", ["apps/api/dist/seed.js"], env)
     for (const guion of ["preparar-catalogo", "preparar-ampliacion", "preparar-dataset"])
       ejecutar("node", [`apps/api/dist/catalogo-ejercicios/${guion}.js`, "--confirmar"], env)

@@ -6,15 +6,11 @@ import { AvisoDeError, BotonPrincipal, BotonSecundario, Campo } from "../compone
 import { Chips } from "../entrenamiento/sesion/controles"
 import { fechaLegible, sumarDias } from "../entrenamiento/fechas"
 import { nombreServicio, type Servicio } from "./agenda"
+import { horaValida } from "./hora"
 import type { Operaciones } from "./operacion"
 import { useEstilos } from "./estilos"
 
 const SERVICIOS: Servicio[] = ["entrenoPersonal", "seguimiento"]
-function horaValida(valor: string): string | null {
-  const match = /^(\d{1,2}):?(\d{2})$/.exec(valor.trim())
-  if (!match || Number(match[1]) >= 24 || Number(match[2]) >= 60) return null
-  return match[1]!.padStart(2, "0") + ":" + match[2]
-}
 
 export function AbrirHueco({
   fecha,

@@ -201,12 +201,13 @@ hacerlo con lo que ya le llega comprimido.
 
 Es la que se usa para enseñar la app. Cuesta 0 € y tiene estos límites:
 
-| Pieza                 | Dónde                               | Límite del plan gratuito                                       |
-| --------------------- | ----------------------------------- | -------------------------------------------------------------- |
-| Base y fotos privadas | Supabase, Fráncfort                 | 500 MB de base, 1 GB de archivos; se pausa tras 7 días sin uso |
-| API                   | Render, Fráncfort                   | Duerme tras 15 min sin uso y tarda ~1 min en despertar         |
-| Web instalable        | EAS Hosting, `alphayomega.expo.app` | —                                                              |
-| APK de Android        | EAS Build, perfil `presentacion`    | —                                                              |
+| Pieza          | Dónde                               | Límite del plan gratuito                               |
+| -------------- | ----------------------------------- | ------------------------------------------------------ |
+| Fotos y vídeos | Supabase (S3), Irlanda              | 1 GB de archivos, 5 GB de descarga al mes              |
+| Base           | Render, Fráncfort                   | 1 GB, sin copias y **se borra a los 30 días**          |
+| API            | Render, Fráncfort                   | Duerme tras 15 min sin uso y tarda ~1 min en despertar |
+| Web instalable | EAS Hosting, `alphayomega.expo.app` | —                                                      |
+| APK de Android | EAS Build, perfil `presentacion`    | —                                                      |
 
 La app avisa cuando el servidor está arrancando y entra sola en cuanto contesta. Con clientes
 reales hay que pasar a planes de pago: sin reposo, sin pausa y con copias de seguridad.
@@ -223,6 +224,16 @@ node tools/publicar/api.mjs medios .tmp/paquete
 node tools/publicar/api.mjs servicio --rama <rama subida a GitHub> --web https://alphayomega.expo.app
 ```
 
+**Mientras falte `SUPABASE_DB_PASSWORD`**, la base es la gratuita de Render. La crea
+`node tools/publicar/api.mjs base-render`, que deja `RENDER_POSTGRES_URL` en `.env.produccion`; el
+resto de órdenes son las mismas. Nace sin admitir a nadie: en el panel de Render, «Access Control»
+tiene que incluir la IP desde la que se lanza `base` y los rangos de salida de Fráncfort
+(`74.220.51.0/24` y `74.220.59.0/24`). Caduca a los 30 días, con 14 de margen para pasar a un plan
+de pago; después se pierde. Para llevarla a Supabase: poner la contraseña, repetir `base`,
+copiar los datos con `pg_dump` y volver a lanzar `servicio`.
+
+- Para publicar un cambio: subir la rama a GitHub, `migrar` si trae migraciones y `servicio`, que
+  vuelve a construir. Después, la web y la app.
 - La API y las apps comparten contratos estrictos: se publican juntas y **siempre con las
   migraciones por delante**.
 - `.tmp/paquete` lleva `figuras/` (las de `MEDIOS_DIR`) y `tutoriales/`, que prepara

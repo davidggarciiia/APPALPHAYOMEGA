@@ -13,6 +13,7 @@ import { useRefrescoDePantalla } from "../componentes/refresco-pantalla"
 import { hoyAgenda, lunesDeSemana, sumarDias } from "../entrenamiento/fechas"
 import { fechaCorta } from "../entrenamiento/plan/modelo"
 import { LeadsNuevos } from "../leads/leads-nuevos"
+import { EntrenosPorConfirmar } from "../solicitudes/por-confirmar"
 import { faltaDe, type Falta } from "../lib/errores"
 import type { PeticionAutenticada } from "../lib/peticion-autenticada"
 import { alto, espacio, radio, crearEstilos, useTema } from "../tema"
@@ -210,6 +211,7 @@ export function InicioEntrenador({
         fotos={() => abrir("/entrenador/fotos")}
         leads={() => abrir("/leads")}
       />
+      <EntrenosPorConfirmar pedir={pedir} abrir={abrir} intento={intento} />
       <LeadsNuevos pedir={pedir} abrir={abrir} intento={intento} />
       <View style={s.semana}>
         <Text style={s.intervalo} accessibilityLiveRegion="polite">

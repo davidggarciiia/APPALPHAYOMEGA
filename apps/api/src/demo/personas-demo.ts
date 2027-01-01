@@ -16,7 +16,7 @@ import {
   type ClaveCliente,
   type ContextoDemo,
 } from "./contexto-demo.js"
-import { DOMINIO_DEMO } from "./seguridad-demo.js"
+import { DOMINIO_DEMO, LEADS_DEMO } from "./seguridad-demo.js"
 
 /** Personas inventadas. Nombres, fechas y correos no corresponden a nadie real. */
 type Persona = {
@@ -56,6 +56,7 @@ const CLIENTES: Record<ClaveCliente, Persona> = {
 }
 
 /** Clientes que ve la nutricionista, cada uno con su dieta en un punto distinto. */
+const TELEFONO_DEMO = `${LEADS_DEMO.telefono.startsWith}201`
 const CON_NUTRICIONISTA = ["lucia", "marcos", "sara", "elena", "ruben"] as const
 
 /**
@@ -99,7 +100,10 @@ export async function crearCuentas(
       apellidos,
       rol,
     })
-    await api.pedir(entrenador, "PATCH", `/usuarios/${id}`, { fechaNacimiento, sexo })
+    // Un prefijo sin asignar, como el de los leads: el botón de WhatsApp sale y no llama a nadie.
+    const telefono =
+      datos === CLIENTES.marcos || datos === CLIENTES.sara ? TELEFONO_DEMO : undefined
+    await api.pedir(entrenador, "PATCH", `/usuarios/${id}`, { fechaNacimiento, sexo, telefono })
     if (datos !== CLIENTES.javier)
       await api.pedir(null, "POST", "/auth/activar", {
         token: tokenDeActivacion(buzon, email),

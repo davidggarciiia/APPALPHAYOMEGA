@@ -23,6 +23,7 @@ describe("La IA lleva nutrición, seguimiento, leads y citas", () => {
       const de = { in: ids }
       const reservas = { OR: [{ clienteId: de }, { entrenadorId: de }] }
       const autoria = { OR: [{ clienteId: de }, { autorId: de }] }
+      await prisma.solicitudEntreno.deleteMany({ where: { clienteId: de } })
       await prisma.avisoReserva.deleteMany({ where: { reserva: reservas } })
       await prisma.reserva.deleteMany({ where: reservas })
       await prisma.movimientoBono.deleteMany({ where: autoria })
@@ -760,6 +761,72 @@ describe("La IA lleva nutrición, seguimiento, leads y citas", () => {
       expect(await usar("ver_agenda_citas", { cliente_id: cliente })).toMatchObject({
         citas: [{ estado: "no vino" }, { estado: "cancelada, con la sesión devuelta" }],
       })
+    })
+
+    it("lee lo que piden los clientes, lo acepta o lo rechaza y cambia la hora de una cita", async () => {
+      await hacer("cambiar_bono", { cliente_id: cliente, sesiones: 5, motivo: "Plan de enero" })
+      const fecha = sumarDias(hoy, 6)
+      const pedir = async (franja: string) =>
+        (
+          await http()
+            .post("/solicitudes-entreno")
+            .set(entorno.como("cliente"))
+            .send({ operacionId: randomUUID(), fecha, franja, nota: "Salgo a las siete" })
+            .expect(201)
+        ).body.id as string
+      const una = await pedir("tarde")
+      expect(await usar("ver_solicitudes_entreno")).toMatchObject({
+        solicitudes: [
+          {
+            solicitud_id: una,
+            prefiere: expect.stringContaining("por la tarde"),
+            nota: "Salgo a las siete",
+          },
+        ],
+      })
+      const antes = await saldo()
+      const aceptar = { solicitud_id: una, respuesta: "aceptar", hora: "19:30" }
+      await expect(
+        usar("responder_solicitud_entreno", { ...aceptar, hora: undefined }),
+      ).rejects.toThrow(/hace falta la hora/)
+      expect(await usar("responder_solicitud_entreno", aceptar)).toMatchObject({ aceptada: false })
+      expect(await saldo()).toBe(antes)
+      expect(await hacer("responder_solicitud_entreno", aceptar)).toMatchObject({
+        aceptada: true,
+        cuando: expect.stringContaining("19:30"),
+      })
+      expect(await saldo()).toBe(antes - 1)
+      await expect(hacer("responder_solicitud_entreno", aceptar)).rejects.toThrow(
+        /no está pendiente/,
+      )
+
+      const otra = await pedir("cualquiera")
+      const pisada = { solicitud_id: otra, respuesta: "aceptar", hora: "20:00" }
+      expect(await usar("responder_solicitud_entreno", pisada)).toMatchObject({
+        impedimento: expect.stringContaining("19:30"),
+      })
+      await expect(hacer("responder_solicitud_entreno", pisada)).rejects.toThrow(
+        /No se ha aceptado/,
+      )
+      expect(
+        await hacer("responder_solicitud_entreno", {
+          solicitud_id: otra,
+          respuesta: "rechazar",
+          mensaje: "¿Te va el sábado?",
+        }),
+      ).toMatchObject({ rechazada: true, leera: "¿Te va el sábado?" })
+      expect(await usar("ver_solicitudes_entreno")).toMatchObject({
+        solicitudes: "No hay ninguna solicitud pendiente.",
+      })
+
+      const cambio = { fecha, hora: "19:30", nueva_hora: "20:15" }
+      expect(await usar("cambiar_hora_cita", cambio)).toMatchObject({ cambiada: false })
+      expect(await hacer("cambiar_hora_cita", cambio)).toMatchObject({
+        cambiada: true,
+        ahora: expect.stringContaining("20:15"),
+      })
+      await expect(usar("cambiar_hora_cita", cambio)).rejects.toThrow(/No hay ninguna cita/)
+      expect(await saldo()).toBe(antes - 1)
     })
 
     it("el seguimiento mensual se activa antes de poder gastar sus minutos", async () => {

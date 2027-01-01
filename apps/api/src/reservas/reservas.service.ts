@@ -198,10 +198,11 @@ export class ReservasService {
       horaInicio: string
       duracionMinutos: number
       servicio: Reserva["servicio"]
+      clienteId: string
     },
     salvo?: string,
   ): Promise<FilaHueco> {
-    const { fecha, horaInicio, duracionMinutos, servicio } = horario
+    const { fecha, horaInicio, duracionMinutos, servicio, clienteId } = horario
     if (fecha < hoyEnMadrid()) throw invalida("Ese día ya ha pasado. Elige otro.")
     const inicioEn = inicioEnMadrid(fecha, horaInicio)
     const finEn = new Date(inicioEn.getTime() + duracionMinutos * 60_000)
@@ -222,7 +223,14 @@ export class ReservasService {
       data: {
         entrenadorId: actor.sub,
         operacionId: randomUUID(),
-        peticion: { fecha, horaInicio, duracionMinutos, semanas: 1, servicios: [servicio] },
+        peticion: {
+          fecha,
+          horaInicio,
+          duracionMinutos,
+          semanas: 1,
+          servicios: [servicio],
+          paraCliente: clienteId,
+        },
         huecos: {
           create: {
             entrenadorId: actor.sub,
@@ -238,6 +246,27 @@ export class ReservasService {
       include: { huecos: true },
     })
     return apertura.huecos[0]!
+  }
+
+  /**
+   * La cita deja su hueco. El que abrió el entrenador se vuelve a ofrecer; el que se hizo a la
+   * medida de la cita se cierra con ella, porque nadie ofreció nunca esa hora.
+   */
+  private async soltar(
+    tx: Prisma.TransactionClient,
+    hueco: Pick<FilaHueco, "id" | "aperturaId">,
+    ofrecer = true,
+  ): Promise<void> {
+    const aMedida = await tx.aperturaDisponibilidad.count({
+      where: { id: hueco.aperturaId, peticion: { path: ["paraCliente"], string_contains: "" } },
+    })
+    await tx.huecoDisponibilidad.update({
+      where: { id: hueco.id },
+      data:
+        ofrecer && aMedida === 0
+          ? { estado: "libre" }
+          : { estado: "cerrado", cerradoEn: new Date() },
+    })
   }
 
   /**
@@ -259,7 +288,11 @@ export class ReservasService {
     datos: Omit<AsignarReserva, "huecoId">,
   ): Promise<Reserva> {
     this.entrenador(actor)
-    const hueco = await this.hacerSitio(tx, actor, { ...horario, servicio: datos.servicio })
+    const hueco = await this.hacerSitio(tx, actor, {
+      ...horario,
+      servicio: datos.servicio,
+      clienteId: datos.clienteId,
+    })
     return this.ocupar(tx, actor, hueco, datos)
   }
 
@@ -293,6 +326,7 @@ export class ReservasService {
           horaInicio,
           duracionMinutos: anterior.duracionMinutos,
           servicio: reserva.servicio as Reserva["servicio"],
+          clienteId: reserva.clienteId,
         },
         anterior.id,
       )
@@ -315,11 +349,7 @@ export class ReservasService {
         },
         include: { hueco: true },
       })
-      // Como al cancelar, la hora que deja vuelve a quedar libre.
-      await tx.huecoDisponibilidad.update({
-        where: { id: anterior.id },
-        data: seVuelvenAPisar ? { estado: "cerrado", cerradoEn: new Date() } : { estado: "libre" },
-      })
+      await this.soltar(tx, anterior, !seVuelvenAPisar)
       return publica(cambiada)
     })
   }
@@ -375,10 +405,7 @@ export class ReservasService {
         },
         include: { hueco: true },
       })
-      await tx.huecoDisponibilidad.update({
-        where: { id: reserva.huecoId },
-        data: { estado: "libre" },
-      })
+      await this.soltar(tx, actual.hueco)
       return publica(actual)
     })
   }

@@ -13,7 +13,8 @@ cliente no reserva por sí mismo: el entrenador asigna al cliente un hueco (que
 gasta su crédito o su cupo) y el cliente lo ve en su calendario, con su saldo y
 cupo visibles. Donde los criterios de abajo dicen «el cliente reserva» o «el
 cliente pide cancelar», se entiende que lo hace el entrenador; la pantalla del
-cliente es de consulta.
+cliente es de consulta. Desde el 1-1-2027 también puede **pedir** un entreno personal, que el
+entrenador acepta o rechaza (ver «solicitudes de entreno personal»).
 
 - **Entreno personal**: va por libre; cada reserva gasta 1 crédito de un bono de
   entrenos personales que el entrenador carga al cobrar (p. ej. 10).
@@ -76,6 +77,31 @@ cliente es de consulta.
     huecos, cancela y decide cancelaciones. Desde la ficha del cliente («Datos del
     cliente» o una fila «Bonos») carga bonos y activa el seguimiento.
 13. Diseño del ESPEC móvil, mobile-first, sin animaciones de entrada con desplazamiento.
+
+### solicitudes de entreno personal
+
+Petición del dueño del 1-1-2027: que nadie tenga que recordar a los clientes que les quedan
+entrenos, sin abrirles un calendario. Al no tener local, las reservas directas se solaparían.
+**Sigue reservando el entrenador**: el cliente solo pide.
+
+- El cliente ve en Inicio y en «Mis citas» cuántos entrenos personales le quedan, cuántos ha usado
+  este mes y los que tiene confirmados. «Usado» cuenta las citas del mes que gastaron crédito,
+  también las que aún no han llegado.
+- Pide uno con un día (de hoy a 60 días), un momento (mañana, mediodía, tarde o le da igual) y una
+  nota opcional. Pedir no aparta hora ni gasta crédito. No puede tener más solicitudes pendientes
+  que créditos, y puede retirarlas mientras no tengan respuesta.
+- El entrenador ve las pendientes en su Inicio y arriba de la Agenda, con el saldo y la nota. Acepta
+  poniendo día, hora y duración, rechaza con un mensaje opcional o escribe por WhatsApp con el
+  texto preparado. Al elegir el día ve las citas que ya tiene, y las horas ocupadas no se ofrecen.
+- Aceptar crea la cita, gasta 1 crédito y avisa al cliente, todo o nada. No hace falta haber abierto
+  un hueco. **Nunca quedan dos citas a la misma hora**, aunque se acepten a la vez.
+- El entrenador puede cambiar el día o la hora de una cita confirmada sin asistencia marcada. No toca
+  el saldo y el cliente recibe un aviso. Un seguimiento no puede pasar a otro mes, porque se
+  descuenta del cupo del suyo.
+- Un hueco que abrió el entrenador vuelve a ofrecerse al mover o cancelar su cita; el que nació con
+  la cita se cierra con ella.
+- Con la IA conectada: `ver_solicitudes_entreno`, `responder_solicitud_entreno` y
+  `cambiar_hora_cita`.
 
 ### Para todos
 

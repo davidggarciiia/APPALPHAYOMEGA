@@ -9,6 +9,7 @@ import {
   type ScrollViewInstance,
 } from "react-native"
 import { useFocusEffect } from "expo-router"
+import type { SolicitudConCliente } from "@alpha-omega/shared"
 import { fechaLegible, hoyAgenda, sumarDias } from "../entrenamiento/fechas"
 import { BotonAtras } from "../entrenamiento/sesion/controles"
 import { PantallaDeFormulario, AvisoDeError, BotonSecundario } from "../componentes/formulario"
@@ -38,9 +39,17 @@ import { AccionesCita } from "./acciones-cita"
 import { AbrirHueco } from "./abrir-hueco"
 import { Asignar } from "./asignar"
 import { useEstilos } from "./estilos"
+import type { ApiSolicitudes } from "../solicitudes/api"
+import { MisEntrenos, PedirEntreno, useMisEntrenos, useProximasCitas } from "../solicitudes/cliente"
+import {
+  ResponderSolicitud,
+  SolicitudesPendientes,
+  useSolicitudes,
+} from "../solicitudes/entrenador"
 
 type Props = {
   api: ApiReservas
+  solicitudes?: ApiSolicitudes
   entrenador: boolean
   clienteId?: string
   fechaInicial?: string
@@ -178,10 +187,17 @@ function Horario({
   )
 }
 
-type Panel = { tipo: "abrir" } | Entrada | { tipo: "saldo" } | { tipo: "movimientos" }
+type Panel =
+  | { tipo: "abrir" }
+  | Entrada
+  | { tipo: "saldo" }
+  | { tipo: "movimientos" }
+  | { tipo: "pedir" }
+  | { tipo: "solicitud"; dato: SolicitudConCliente }
 
 export function PantallaReservas({
   api,
+  solicitudes,
   entrenador,
   clienteId,
   fechaInicial,
@@ -239,6 +255,19 @@ export function PantallaReservas({
         suscripcion.remove()
       }
     }, [api, desde, entrenador, clienteId, intento]),
+  )
+  const { lectura: mios, recargar: recargarMios } = useMisEntrenos(
+    entrenador ? undefined : solicitudes,
+    intento,
+  )
+  const misEntrenos = mios.fase === "listo" ? mios.datos : null
+  const proximas = useProximasCitas(
+    api,
+    entrenador || !solicitudes ? undefined : clienteId,
+    intento,
+  )
+  const porResponder = useSolicitudes(entrenador ? solicitudes : undefined, intento).filter(
+    (s) => !clienteId || s.clienteId === clienteId,
   )
   const persona = entrenador && clienteId ? datos?.personas.get(clienteId) : undefined
   const filas = datos?.filas ?? []
@@ -308,13 +337,37 @@ export function PantallaReservas({
                 </Pulsable>
               </View>
             )}
-            {saldo && (
+            <SolicitudesPendientes
+              solicitudes={porResponder}
+              responder={(dato) => setPanel({ tipo: "solicitud", dato })}
+            />
+            {solicitudes && misEntrenos && (
+              <MisEntrenos
+                datos={misEntrenos}
+                proximas={proximas}
+                verDia={(dia) => {
+                  setMensaje("")
+                  fijarFecha(dia)
+                  fijarSemanal(false)
+                }}
+                api={solicitudes}
+                pedir={() => setPanel({ tipo: "pedir" })}
+                movimientos={() => setPanel({ tipo: "movimientos" })}
+                cambiado={(texto) => {
+                  setMensaje(texto)
+                  recargarMios()
+                }}
+              />
+            )}
+            {saldo && (!misEntrenos || saldo.seguimiento.activo) && (
               <View style={s.tarjeta}>
                 <View style={s.enLinea}>
-                  <View style={s.bloque}>
-                    <Text style={s.detalle}>Entreno personal</Text>
-                    <Text style={s.numero}>{creditosTexto(creditosDe(saldo))}</Text>
-                  </View>
+                  {!misEntrenos && (
+                    <View style={s.bloque}>
+                      <Text style={s.detalle}>Entreno personal</Text>
+                      <Text style={s.numero}>{creditosTexto(creditosDe(saldo))}</Text>
+                    </View>
+                  )}
                   <View style={s.bloque}>
                     <Text style={s.detalle}>Seguimiento</Text>
                     <Text style={s.numero}>
@@ -327,17 +380,21 @@ export function PantallaReservas({
                 {saldo.seguimiento.activo && (
                   <Text style={s.detalle}>Cupo de {mesTexto(saldo.seguimiento.mes)}</Text>
                 )}
-                <View style={s.division} />
-                <View style={s.envoltura}>
-                  <Pulsable style={s.accion} onPress={() => setPanel({ tipo: "movimientos" })}>
-                    <Text style={s.enlace}>Movimientos</Text>
-                  </Pulsable>
-                  {persona && (
-                    <Pulsable style={s.accion} onPress={() => setPanel({ tipo: "saldo" })}>
-                      <Text style={s.enlace}>Gestionar saldo</Text>
-                    </Pulsable>
-                  )}
-                </View>
+                {!misEntrenos && (
+                  <>
+                    <View style={s.division} />
+                    <View style={s.envoltura}>
+                      <Pulsable style={s.accion} onPress={() => setPanel({ tipo: "movimientos" })}>
+                        <Text style={s.enlace}>Movimientos</Text>
+                      </Pulsable>
+                      {persona && (
+                        <Pulsable style={s.accion} onPress={() => setPanel({ tipo: "saldo" })}>
+                          <Text style={s.enlace}>Gestionar saldo</Text>
+                        </Pulsable>
+                      )}
+                    </View>
+                  </>
+                )}
               </View>
             )}
             <View>
@@ -366,7 +423,9 @@ export function PantallaReservas({
                   <Text style={s.detalle}>
                     {entrenador
                       ? "No hay citas ni huecos abiertos en este periodo."
-                      : "Tu entrenador organiza las citas. Te avisaremos cuando tengas una nueva."}
+                      : misEntrenos && misEntrenos.disponibles > 0
+                        ? "Pide un entreno y tu entrenador te confirmará la hora."
+                        : "Tu entrenador organiza las citas. Te avisaremos cuando tengas una nueva."}
                   </Text>
                 </View>
               )}
@@ -417,16 +476,31 @@ export function PantallaReservas({
           <Movimientos api={api} clienteId={clienteId} revocar={revocar} />
         </Hoja>
       )}
-      {panel && panel.tipo !== "movimientos" && entrenador && datos && (
+      {panel?.tipo === "pedir" && solicitudes && (
+        <HojaAgenda
+          titulo="Pedir entreno personal"
+          cerrar={() => setPanel(null)}
+          comprobar={recargar}
+          completar={completar}
+          revocar={revocar}
+        >
+          {(ejecutar) => (
+            <PedirEntreno api={solicitudes} ejecutar={ejecutar} cancelar={() => setPanel(null)} />
+          )}
+        </HojaAgenda>
+      )}
+      {panel && panel.tipo !== "movimientos" && panel.tipo !== "pedir" && entrenador && datos && (
         <HojaAgenda
           titulo={
             panel.tipo === "saldo"
               ? "Gestionar saldo"
-              : panel.tipo === "abrir"
-                ? "Abrir hueco"
-                : panel.tipo === "hueco"
-                  ? "Asignar cita"
-                  : "Gestionar cita"
+              : panel.tipo === "solicitud"
+                ? "Solicitud de entreno"
+                : panel.tipo === "abrir"
+                  ? "Abrir hueco"
+                  : panel.tipo === "hueco"
+                    ? "Asignar cita"
+                    : "Gestionar cita"
           }
           cerrar={() => setPanel(null)}
           comprobar={recargar}
@@ -444,6 +518,16 @@ export function PantallaReservas({
                 />
               ) : (
                 <Text style={s.aviso}>Esta cuenta ya no está disponible.</Text>
+              )
+            ) : panel.tipo === "solicitud" ? (
+              solicitudes && (
+                <ResponderSolicitud
+                  solicitud={panel.dato}
+                  personas={datos.personas}
+                  api={api}
+                  solicitudes={solicitudes}
+                  ejecutar={ejecutar}
+                />
               )
             ) : panel.tipo === "abrir" ? (
               <AbrirHueco fecha={fecha} api={api} ejecutar={ejecutar} />
@@ -464,6 +548,7 @@ export function PantallaReservas({
                     ? nombreCliente(datos.personas.get(panel.dato.clienteId)!)
                     : "Cliente fuera de cartera"
                 }
+                personas={datos.personas}
                 api={api}
                 ejecutar={ejecutar}
               />

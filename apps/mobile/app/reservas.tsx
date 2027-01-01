@@ -6,12 +6,14 @@ import { AvisoDeError, BotonSecundario, PantallaDeFormulario } from "../src/comp
 import { useSesion } from "../src/sesion"
 import { crearApiReservas } from "../src/reservas/api"
 import { PantallaReservas } from "../src/reservas/pantalla"
+import { crearApiSolicitudes } from "../src/solicitudes/api"
 
 export default function Reservas(): React.JSX.Element {
   const { estado, pedir } = useSesion()
   const params = useLocalSearchParams()
   const router = useRouter()
   const api = useMemo(() => crearApiReservas(pedir), [pedir])
+  const solicitudes = useMemo(() => crearApiSolicitudes(pedir), [pedir])
   const volver = () => (router.canGoBack() ? router.back() : router.replace("/"))
   const usuario = estado.fase === "dentro" ? estado.usuario : null
   const entrenador = usuario?.rol === "entrenador"
@@ -35,6 +37,7 @@ export default function Reservas(): React.JSX.Element {
     <PantallaReservas
       key={[usuario.id, usuario.rol, clienteId, fecha.data, reserva.data].join(":")}
       api={api}
+      solicitudes={solicitudes}
       entrenador={entrenador}
       clienteId={clienteId}
       fechaInicial={fecha.data}

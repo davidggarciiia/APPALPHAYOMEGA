@@ -1,12 +1,17 @@
 import { randomUUID } from "node:crypto"
 import {
   AbrirHuecosSchema,
+  AceptarSolicitudEntrenoSchema,
   AsignarReservaSchema,
+  CambiarHorarioReservaSchema,
+  RechazarSolicitudEntrenoSchema,
   type HuecoDisponibilidad,
   type ListadoHuecos,
   type ListadoReservas,
+  type ListadoSolicitudesEntreno,
   type Reserva,
   type SaldoBonos,
+  type SolicitudConCliente,
 } from "@alpha-omega/shared"
 import { z } from "zod"
 
@@ -445,10 +450,218 @@ const marcarAsistencia = herramienta({
   },
 })
 
+const MOMENTO: Record<SolicitudConCliente["franja"], string> = {
+  manana: "por la mañana",
+  mediodia: "a mediodía",
+  tarde: "por la tarde",
+  cualquiera: "a cualquier hora",
+}
+
+const leerSolicitudes = async (contexto: ContextoIa): Promise<SolicitudConCliente[]> =>
+  (await contexto.pedir<ListadoSolicitudesEntreno>("GET", "/solicitudes-entreno")).solicitudes
+
+const prefiere = ({ fecha, franja }: SolicitudConCliente): string =>
+  `${conTilde(nombreDelDia(fecha))} ${fecha}, ${MOMENTO[franja]}`
+
+/** Las citas confirmadas que se pisan con un horario, sin contar la que se mueve. */
+async function citasQuePisa(
+  contexto: ContextoIa,
+  { fecha, hora, minutos }: { fecha: string; hora: string; minutos: number },
+  salvo?: string,
+): Promise<string | undefined> {
+  const aMinutos = (texto: string): number =>
+    Number(texto.slice(0, 2)) * 60 + Number(texto.slice(3, 5))
+  const inicio = aMinutos(horaCompleta(hora))
+  const { reservas } = await contexto.pedir<ListadoReservas>(
+    "GET",
+    `/reservas${consulta({ desde: fecha, hasta: fecha })}`,
+  )
+  const choque = reservas.find((r) => {
+    const suya = aMinutos(r.horaInicio)
+    return (
+      r.estado === "confirmada" &&
+      r.id !== salvo &&
+      inicio < suya + r.duracionMinutos &&
+      suya < inicio + minutos
+    )
+  })
+  return choque && `A esa hora ya hay otra cita, a las ${choque.horaInicio}.`
+}
+
+const verSolicitudes = herramienta({
+  nombre: "ver_solicitudes_entreno",
+  titulo: "Ver los entrenos personales que han pedido",
+  descripcion:
+    "Los entrenos personales que han pedido los clientes y esperan respuesta: quién, qué día y en qué momento le viene bien, su nota y cuántas sesiones le quedan. Se contestan con responder_solicitud_entreno.",
+  tipo: "lectura",
+  roles: SOLO_ENTRENADOR,
+  entrada: z.strictObject({}),
+  async hacer(contexto) {
+    const solicitudes = await leerSolicitudes(contexto)
+    const { visibles, aviso } = recortar(solicitudes, MAX_FILAS)
+    return sinVacios({
+      solicitudes: visibles.length
+        ? visibles.map((s) =>
+            sinVacios({
+              solicitud_id: s.id,
+              cliente: s.nombre,
+              cliente_id: s.clienteId,
+              prefiere: prefiere(s),
+              nota: s.nota,
+              le_quedan: sesiones(s.disponibles),
+              pedida_el: momentoDe(s.creadaEn),
+            }),
+          )
+        : "No hay ninguna solicitud pendiente.",
+      aviso,
+    })
+  },
+})
+
+const responderSolicitud = herramienta({
+  nombre: "responder_solicitud_entreno",
+  titulo: "Aceptar o rechazar un entreno pedido",
+  descripcion:
+    "Contesta a una solicitud de ver_solicitudes_entreno. Aceptar crea la cita a la hora que se diga, sin abrir antes un hueco, gasta una sesión del bono y avisa al cliente. Rechazar no gasta nada y le enseña el mensaje. Por defecto solo comprueba; con el visto bueno, repite con solo_comprobar false.",
+  tipo: "delicada",
+  roles: SOLO_ENTRENADOR,
+  entrada: z.strictObject({
+    solicitud_id: z.uuid(),
+    respuesta: z.enum(["aceptar", "rechazar"]),
+    fecha: Fecha.optional().describe("Al aceptar. Si se omite, el día que pidió"),
+    hora: Hora.optional().describe("Obligatoria al aceptar: hora de inicio HH:MM, de Madrid"),
+    duracion_minutos: z.number().int().min(1).max(480).default(60),
+    mensaje: z
+      .string()
+      .trim()
+      .min(1)
+      .max(300)
+      .optional()
+      .describe("Al rechazar: lo que leerá el cliente, por ejemplo otra propuesta"),
+    solo_comprobar: SoloComprobar,
+  }),
+  async hacer(contexto, datos) {
+    const solicitud = (await leerSolicitudes(contexto)).find((s) => s.id === datos.solicitud_id)
+    if (!solicitud)
+      throw new ErrorDeHerramienta(
+        "Esa solicitud no está pendiente. Mira las que hay con ver_solicitudes_entreno.",
+      )
+    const resumen = { cliente: solicitud.nombre, pidio: prefiere(solicitud) }
+    const ruta = `/solicitudes-entreno/${solicitud.id}`
+    if (datos.respuesta === "rechazar") {
+      if (!datos.solo_comprobar)
+        await contexto.pedir(
+          "PATCH",
+          `${ruta}/rechazo`,
+          validar(RechazarSolicitudEntrenoSchema, { respuesta: datos.mensaje ?? null }),
+        )
+      return sinVacios({
+        rechazada: !datos.solo_comprobar,
+        ...resumen,
+        leera: datos.mensaje ?? "Solo que ese día no puede ser",
+        siguiente_paso: datos.solo_comprobar ? siguientePaso() : null,
+      })
+    }
+    if (!datos.hora) throw new ErrorDeHerramienta("Para aceptar hace falta la hora.")
+    const fecha = datos.fecha ?? solicitud.fecha
+    if (fecha < contexto.hoy)
+      throw new ErrorDeHerramienta(`Ese día ya ha pasado: hoy es ${contexto.hoy}.`)
+    const horaInicio = horaCompleta(datos.hora)
+    const impedimento =
+      solicitud.disponibles < 1
+        ? "No le quedan sesiones en el bono. Se añaden con cambiar_bono."
+        : await citasQuePisa(contexto, {
+            fecha,
+            hora: horaInicio,
+            minutos: datos.duracion_minutos,
+          })
+    const cita = {
+      ...resumen,
+      cuando: cuando({ fecha, horaInicio }),
+      minutos: datos.duracion_minutos,
+      gasta: sesiones(1),
+    }
+    if (datos.solo_comprobar)
+      return sinVacios({
+        aceptada: false,
+        ...cita,
+        impedimento,
+        siguiente_paso: siguientePaso(impedimento),
+      })
+    if (impedimento) throw new ErrorDeHerramienta(`No se ha aceptado. ${impedimento}`)
+    await contexto.pedir(
+      "PATCH",
+      `${ruta}/aceptacion`,
+      validar(AceptarSolicitudEntrenoSchema, {
+        fecha,
+        horaInicio,
+        duracionMinutos: datos.duracion_minutos,
+      }),
+    )
+    return {
+      aceptada: true,
+      ...cita,
+      le_quedan: sesiones(solicitud.disponibles - 1),
+      aviso: "El cliente ha recibido el aviso en su app.",
+    }
+  },
+})
+
+const moverCita = herramienta({
+  nombre: "cambiar_hora_cita",
+  titulo: "Cambiar el día o la hora de una cita",
+  descripcion:
+    "Mueve una cita confirmada a otro día u otra hora. Conserva su duración y no toca el bono; el cliente recibe un aviso. No hace falta abrir un hueco, pero no puede pisar otra cita. Por defecto solo comprueba; con el visto bueno, repite con solo_comprobar false.",
+  tipo: "delicada",
+  roles: SOLO_ENTRENADOR,
+  entrada: z.strictObject({
+    fecha: FechaDeCita.describe("Día que tiene ahora la cita"),
+    hora: HoraDeCita.describe("Hora que tiene ahora, HH:MM de Madrid"),
+    nueva_fecha: Fecha.optional().describe("Si se omite, el mismo día"),
+    nueva_hora: Hora.optional().describe("Si se omite, la misma hora"),
+    solo_comprobar: SoloComprobar,
+  }),
+  async hacer(contexto, { fecha, hora, nueva_fecha, nueva_hora, solo_comprobar }) {
+    if (!nueva_fecha && !nueva_hora)
+      throw new ErrorDeHerramienta("Di a qué día o a qué hora se cambia.")
+    const destino = {
+      fecha: nueva_fecha ?? fecha,
+      horaInicio: horaCompleta(nueva_hora ?? hora),
+    }
+    if (destino.fecha < contexto.hoy)
+      throw new ErrorDeHerramienta(`Ese día ya ha pasado: hoy es ${contexto.hoy}.`)
+    const cita = await buscarCita(contexto, fecha, hora)
+    const cliente = await leerCliente(contexto, cita.clienteId)
+    const impedimento = await citasQuePisa(
+      contexto,
+      { fecha: destino.fecha, hora: destino.horaInicio, minutos: cita.duracionMinutos },
+      cita.id,
+    )
+    const resumen = { cliente: cliente.nombre, antes: cuando(cita), ahora: cuando(destino) }
+    if (solo_comprobar)
+      return sinVacios({
+        cambiada: false,
+        ...resumen,
+        impedimento,
+        siguiente_paso: siguientePaso(impedimento),
+      })
+    if (impedimento) throw new ErrorDeHerramienta(`No se ha cambiado. ${impedimento}`)
+    await contexto.pedir(
+      "PATCH",
+      `/reservas/${cita.id}/horario`,
+      validar(CambiarHorarioReservaSchema, destino),
+    )
+    return { cambiada: true, ...resumen, aviso: "El cliente ha recibido el aviso en su app." }
+  },
+})
+
 export const HERRAMIENTAS_DE_CITAS: Herramienta[] = [
   verAgendaCitas,
   cambiarHuecos,
   reservarCita,
   cancelarCita,
   marcarAsistencia,
+  verSolicitudes,
+  responderSolicitud,
+  moverCita,
 ]

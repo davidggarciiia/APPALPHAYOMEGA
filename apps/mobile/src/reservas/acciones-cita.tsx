@@ -1,9 +1,11 @@
 import { useState } from "react"
 import { Text, View } from "react-native"
-import type { Reserva } from "@alpha-omega/shared"
+import type { Reserva, ResumenUsuario } from "@alpha-omega/shared"
 import { BotonDestructivo, BotonSecundario } from "../componentes/formulario"
 import { Chips } from "../entrenamiento/sesion/controles"
 import { fechaLegible } from "../entrenamiento/fechas"
+import { ElegirHorario } from "../solicitudes/elegir-horario"
+import { HORAS } from "../solicitudes/textos"
 import { creditosTexto, estadoCita, mesTexto, nombreServicio } from "./agenda"
 import type { Operaciones } from "./operacion"
 import { useEstilos } from "./estilos"
@@ -11,11 +13,17 @@ import { useEstilos } from "./estilos"
 export function AccionesCita({
   cita,
   nombre,
+  personas,
   api,
   ejecutar,
-}: { cita: Reserva; nombre: string } & Operaciones): React.JSX.Element {
+}: {
+  cita: Reserva
+  nombre: string
+  personas: Map<string, ResumenUsuario>
+} & Operaciones): React.JSX.Element {
   const s = useEstilos()
   const [cancelando, cancelar] = useState(false)
+  const [moviendo, mover] = useState(false)
   const [opcion, seleccionar] = useState<"devolver" | "mantener" | null>(null)
   const cantidad =
     cita.servicio === "entrenoPersonal"
@@ -73,6 +81,26 @@ export function AccionesCita({
             }}
           />
         </View>
+      ) : moviendo ? (
+        <View>
+          <ElegirHorario
+            api={api}
+            personas={personas}
+            fechaInicial={cita.fecha}
+            horaInicial={cita.horaInicio}
+            horas={HORAS.cualquiera}
+            duracionFija={cita.duracionMinutos}
+            salvo={cita.id}
+            textoBoton="Guardar la nueva hora"
+            confirmar={({ fecha, horaInicio }) =>
+              ejecutar(
+                () => api.mover(cita.id, { fecha, horaInicio }),
+                `Cita cambiada al ${fechaLegible(fecha)} a las ${horaInicio}. ${nombre} recibirá el aviso.`,
+              )
+            }
+          />
+          <BotonSecundario texto="Dejarla como está" onPress={() => mover(false)} />
+        </View>
       ) : (
         <>
           <Text style={s.detalle}>
@@ -99,6 +127,9 @@ export function AccionesCita({
                 </View>
               ) : (
                 <Text style={s.detalle}>Podrás marcar la asistencia cuando empiece la cita.</Text>
+              )}
+              {cita.asistio === null && (
+                <BotonSecundario texto="Cambiar día u hora" onPress={() => mover(true)} />
               )}
               <BotonDestructivo texto="Cancelar cita" onPress={() => cancelar(true)} />
             </View>

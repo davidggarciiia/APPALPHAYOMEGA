@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto"
 
-import type { ListadoHuecos } from "@alpha-omega/shared"
+import type { FranjaEntreno, ListadoHuecos } from "@alpha-omega/shared"
 
 import { dia, diaDeLaSemana, type ClaveActiva, type ContextoDemo } from "./contexto-demo.js"
 import { APERTURAS_DEMO } from "./seguridad-demo.js"
@@ -16,6 +16,16 @@ const HUECOS: { diaSemana: number; hora: string; cliente?: ClaveActiva }[] = [
   { diaSemana: 6, hora: "10:00", cliente: "sara" },
   { diaSemana: 6, hora: "11:00" },
 ]
+/** Quien pide un entreno y espera respuesta. La clienta principal no: así se puede enseñar. */
+const SOLICITUDES: {
+  cliente: ClaveActiva
+  enDias: number
+  franja: FranjaEntreno
+  nota?: string
+}[] = [
+  { cliente: "marcos", enDias: 3, franja: "tarde", nota: "Salgo de trabajar a las seis y media." },
+  { cliente: "sara", enDias: 5, franja: "manana" },
+]
 const BONOS: Partial<Record<ClaveActiva, number>> = { lucia: 5, marcos: 8, carmen: 10, sara: 4 }
 
 /**
@@ -26,6 +36,7 @@ export async function sembrarCitas({
   api,
   prisma,
   entrenador,
+  clientes,
   ids,
   hoy,
 }: ContextoDemo): Promise<string> {
@@ -35,6 +46,13 @@ export async function sembrarCitas({
       servicio: "entrenoPersonal",
       creditos,
       nota: "Bono de sesiones",
+    })
+  for (const { cliente, enDias, franja, nota } of SOLICITUDES)
+    await api.pedir(clientes[cliente], "POST", "/solicitudes-entreno", {
+      operacionId: randomUUID(),
+      fecha: dia({ hoy }, enDias),
+      franja,
+      nota: nota ?? null,
     })
   const propios = await prisma.huecoDisponibilidad.count({
     where: {
@@ -70,5 +88,5 @@ export async function sembrarCitas({
     })
     citas++
   }
-  return `${citas}, con ${HUECOS.length * 3 - citas} huecos libres`
+  return `${citas}, con ${HUECOS.length * 3 - citas} huecos libres y ${SOLICITUDES.length} solicitudes`
 }

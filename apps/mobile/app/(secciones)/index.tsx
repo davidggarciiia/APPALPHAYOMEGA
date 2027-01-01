@@ -1,5 +1,5 @@
 import { useAbrirDetalle } from "../../src/componentes/abrir-detalle"
-import { useState } from "react"
+import { useMemo, useState } from "react"
 import type { Bloque } from "@alpha-omega/shared"
 import { Platform, ActivityIndicator, Pressable, StyleSheet, Text, View } from "react-native"
 import { PantallaDeFormulario } from "../../src/componentes/formulario"
@@ -13,6 +13,8 @@ import { useSeguimiento } from "../../src/seguimiento/use-seguimiento"
 import { InicioEntrenador } from "../../src/inicio-entrenador/inicio-entrenador"
 import { useAgendaPersonal } from "../../src/reservas/cliente"
 import { useSesion } from "../../src/sesion"
+import { crearApiSolicitudes } from "../../src/solicitudes/api"
+import { EntrenosEnInicio } from "../../src/solicitudes/cliente"
 import { crearEstilos, useTema } from "../../src/tema"
 
 export default function Inicio(): React.JSX.Element {
@@ -23,6 +25,7 @@ export default function Inicio(): React.JSX.Element {
   const abrirDetalle = useAbrirDetalle()
   const seguimiento = useSeguimiento()
   const nutricion = useNutricion()
+  const solicitudes = useMemo(() => crearApiSolicitudes(pedir), [pedir])
   const agendaCliente = useAgendaPersonal(
     pedir,
     estado.fase === "dentro" && estado.usuario.rol === "cliente" ? estado.usuario.id : undefined,
@@ -61,6 +64,11 @@ export default function Inicio(): React.JSX.Element {
             recibirBloque={setBloque}
             deportes={bloque?.deportes}
             abrir={(id) => abrirDetalle({ pathname: "/entrenamiento/[id]", params: { id } })}
+          />
+          <EntrenosEnInicio
+            key={"entrenos" + usuario.id}
+            api={solicitudes}
+            abrir={(ruta) => abrirDetalle(ruta)}
           />
           <HoyInicio
             clienteId={usuario.id}

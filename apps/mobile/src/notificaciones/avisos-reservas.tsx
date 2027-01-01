@@ -122,7 +122,11 @@ export function AvisosReservas({
           const dia = new Date(`${aviso.fecha}T00:00:00Z`)
           const mesCorto = mes.format(dia).replace(".", "").toUpperCase()
           const cancelada = aviso.tipo === "cancelada"
-          const titulo = cancelada ? "Reserva cancelada" : "Reserva confirmada"
+          const titulo = {
+            asignada: "Reserva confirmada",
+            cambiada: "Tu reserva cambia de hora",
+            cancelada: "Reserva cancelada",
+          }[aviso.tipo]
           const servicio = aviso.servicio === "entrenoPersonal" ? "Entreno personal" : "Seguimiento"
           const hora = `${aviso.horaInicio} · ${aviso.duracionMinutos} min`
           return (

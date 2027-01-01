@@ -253,7 +253,21 @@ describe("Entrenos personales que pide el cliente", () => {
 
   it("cambiar la hora mueve la cita, conserva el saldo, avisa y libera la anterior", async () => {
     await cargar(1)
-    const cita = await aceptada()
+    const ofrecido = await abrir("18:00")
+    const cita = ReservaSchema.parse(
+      (
+        await http()
+          .post("/reservas")
+          .set(como())
+          .send({
+            operacionId: randomUUID(),
+            huecoId: ofrecido.id,
+            clienteId: entorno.ids.cliente,
+            servicio: "entrenoPersonal",
+          })
+          .expect(201)
+      ).body,
+    )
     const movida = ReservaSchema.parse(
       (await mover(cita.id, { fecha: dia(4), horaInicio: "10:00" }).expect(200)).body,
     )
@@ -279,8 +293,37 @@ describe("Entrenos personales que pide el cliente", () => {
     const segundo = (await avisos()).filter((a) => a.tipo === "cambiada")
     expect(segundo).toHaveLength(1)
     expect(segundo[0]).toMatchObject({ horaInicio: "10:30", leidaEn: null })
-    // Media hora después se pisa con la anterior: no puede quedar libre.
+    // Nadie ofreció las diez: se hizo a la medida de la cita y se cierra con ella.
     expect(await estadoDelHueco(movida.huecoId)).toBe("cerrado")
+  })
+
+  it("la hora que deja no se vuelve a ofrecer si la nueva la pisa", async () => {
+    await cargar(1)
+    const ofrecido = await abrir("18:00")
+    const { body: cita } = await http()
+      .post("/reservas")
+      .set(como())
+      .send({
+        operacionId: randomUUID(),
+        huecoId: ofrecido.id,
+        clienteId: entorno.ids.cliente,
+        servicio: "entrenoPersonal",
+      })
+      .expect(201)
+    await mover(cita.id, { fecha: dia(3), horaInicio: "18:30" }).expect(200)
+    expect(await estadoDelHueco(ofrecido.id)).toBe("cerrado")
+  })
+
+  it("cancelar una cita nacida de una solicitud no deja un hueco que nadie abrió", async () => {
+    await cargar(1)
+    const cita = await aceptada()
+    await http()
+      .patch(`/reservas/${cita.id}/cancelacion`)
+      .set(como())
+      .send({ devolver: true })
+      .expect(200)
+    expect(await estadoDelHueco(cita.huecoId)).toBe("cerrado")
+    expect((await mias()).disponibles).toBe(1)
   })
 
   it("no mueve una cita encima de otra, ni una cancelada, ni una con asistencia", async () => {

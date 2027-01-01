@@ -2,6 +2,7 @@ import {
   AbrirHuecosSchema,
   AjustarBonoSchema,
   AsignarReservaSchema,
+  CambiarHorarioReservaSchema,
   CambiarSeguimientoActivoSchema,
   CancelarReservaSchema,
   CargarBonoSchema,
@@ -25,6 +26,7 @@ import {
   type AbrirHuecos,
   type AjustarBono,
   type AsignarReserva,
+  type CambiarHorarioReserva,
   type CargarBono,
   type ConsultarHuecos,
 } from "@alpha-omega/shared"
@@ -127,6 +129,12 @@ export function crearApiReservas(pedir: PeticionAutenticada): ApiReservas {
         ReservaSchema,
         enviar(CancelarReservaSchema.parse({ devolver }), "PATCH"),
       ),
+    mover: (id: string, horario: CambiarHorarioReserva) =>
+      pedir(
+        `/reservas/${encodeURIComponent(id)}/horario`,
+        ReservaSchema,
+        enviar(CambiarHorarioReservaSchema.parse(horario), "PATCH"),
+      ),
     asistencia: (id: string, asistio: boolean) =>
       pedir(
         `/reservas/${encodeURIComponent(id)}/asistencia`,
@@ -163,6 +171,7 @@ export type ApiReservas = {
   cerrar: (id: string) => Promise<HuecoDisponibilidad>
   asignar: (datos: AsignarReserva) => Promise<Reserva>
   cancelar: (id: string, devolver: boolean) => Promise<Reserva>
+  mover: (id: string, horario: CambiarHorarioReserva) => Promise<Reserva>
   asistencia: (id: string, asistio: boolean) => Promise<Reserva>
   cargar: (clienteId: string, datos: CargarBono) => Promise<MovimientoBono>
   ajustar: (clienteId: string, datos: AjustarBono) => Promise<MovimientoBono>
