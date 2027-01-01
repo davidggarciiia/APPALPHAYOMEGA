@@ -52,11 +52,13 @@ Límite: 08:00. Rama `mejoras/app-2026-12-27`. Se marca al comprobarlo, no al es
 - [x] Por internet: las tres cuentas, foto, vídeos de ejercicios y lead desde `/unete` hasta la bandeja.
 - [x] Sesión completa hasta el aviso del entrenador, con el mismo código y una copia de la base.
 - [x] Descarga del APK desde `/descargar`, idéntica al archivo compilado.
+- [x] Recorrido del plan: el entrenador lo publica y el cliente ve cuándo empieza.
+- [x] Doce visitas nuevas a la vez desde la misma red: entran todas.
 - [ ] Instalación y uso en un Android y un iPhone físicos.
 - [x] Conexión con las herramientas de la IA, como entrenador y como nutricionista.
 - [ ] Conexión desde una cuenta real de Claude.
 
 ## Cierre
 
-- [ ] Código en GitHub, vault y memoria al día.
-- [ ] Resumen para David con lo que falta por decidir.
+- [x] Código en GitHub, vault y memoria al día.
+- [x] Resumen para David con lo que falta por decidir.
