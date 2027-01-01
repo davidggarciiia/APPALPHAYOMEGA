@@ -57,8 +57,9 @@ El RIR que dice una persona suele fallar en una, así que por una no se cambia e
   [Legion](https://legionathletics.com/isolation-exercise-progress). También es experiencia.
 - Saltos de 1–2 kg arriba y 2–4 kg abajo en principiantes, y el doble en avanzados:
   [guía del CSCS](https://app.achievable.me/study/cscs/learn/program-design-for-resistance-training-training-frequency-exercise-order-and-training-load-and-repetitions).
-- El RIR se estima mejor cerca del fallo y se queda corto en torno a una repetición:
-  [revisión con metaanálisis](https://pmc.ncbi.nlm.nih.gov/articles/PMC10901726).
+- El RIR se estima mejor cerca del fallo y suele fallar en torno a una repetición. Resumen de los
+  estudios de Zourdos y otros; un punto de partida es
+  [este artículo](https://pmc.ncbi.nlm.nih.gov/articles/PMC10901726).
 
 Los umbrales concretos (cuatro semanas, 50 kg, mitad de las series) son decisiones de esta app
 dentro de esos márgenes. Si el entrenador quiere otros, están al principio del archivo.

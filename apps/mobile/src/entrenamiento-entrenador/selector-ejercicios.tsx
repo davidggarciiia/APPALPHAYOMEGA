@@ -277,6 +277,9 @@ export function SelectorEjercicios({
           ? "No hay ejercicios publicados con esa búsqueda."
           : `No hay ejercicios publicados de ${ETIQUETA_DE_GRUPO[grupo].toLowerCase()} con esa búsqueda.`}
       </Text>
+      <Text style={s.tenue}>
+        Las variantes menos habituales están en Ejercicios → Retirados y se pueden reponer.
+      </Text>
       {grupo && (
         <BotonSecundario texto="Buscar en todos los grupos" onPress={() => filtrar(null)} />
       )}

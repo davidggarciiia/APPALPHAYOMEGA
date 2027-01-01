@@ -398,6 +398,7 @@ export function Catalogo({
                   ) : busqueda ? (
                     <Text style={estilos.ayuda}>
                       Prueba con el nombre del material o con una abreviatura como RDL.
+                      {verRetirados ? "" : " Las variantes menos habituales están en «Retirados»."}
                     </Text>
                   ) : null}
                 </View>

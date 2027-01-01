@@ -8,6 +8,7 @@
  *   node tools/publicar/api.mjs migrar               solo las migraciones, al publicar un cambio
  *   node tools/publicar/api.mjs medios <paquete>     sube figuras y demostraciones de los ejercicios
  *   node tools/publicar/api.mjs servicio --rama R --web https://…   crea o actualiza Render
+ *   node tools/publicar/api.mjs reducir --confirmar  deja a la vista solo la selección de ejercicios
  *   node tools/publicar/api.mjs demo                 siembra las personas inventadas
  *   node tools/publicar/api.mjs limpiar-demo         las borra con todo lo suyo
  *
@@ -366,6 +367,14 @@ const ORDENES = {
     ejecutar("node", ["apps/api/dist/seed.js"], env)
     for (const guion of ["preparar-catalogo", "preparar-ampliacion", "preparar-dataset"])
       ejecutar("node", [`apps/api/dist/catalogo-ejercicios/${guion}.js`, "--confirmar"], env)
+  },
+  /** Retira (no borra) lo que no está en catalogo-esencial.ts. Sin `--confirmar` solo cuenta. */
+  reducir() {
+    ejecutar(
+      "node",
+      ["apps/api/dist/catalogo-ejercicios/reducir-catalogo.js", ...resto],
+      entornoLocal(),
+    )
   },
   async medios() {
     if (!resto[0]) throw new Error("Indica la carpeta del paquete (con figuras/ y tutoriales/)")
