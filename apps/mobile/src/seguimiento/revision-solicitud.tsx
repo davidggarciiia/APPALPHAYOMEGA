@@ -243,7 +243,7 @@ export function FotoRecibida({
 
 const useEstilos = crearEstilos(({ tipo, tema }) =>
   StyleSheet.create({
-    grupo: { gap: espacio[8], paddingTop: espacio[12] },
+    grupo: { gap: espacio[8], paddingVertical: espacio[12] },
     pasos: { flexDirection: "row", gap: espacio[4] },
     paso: { flex: 1, borderRadius: 2, backgroundColor: tema.borde, height: 4 },
     recibida: { backgroundColor: tema.acento },

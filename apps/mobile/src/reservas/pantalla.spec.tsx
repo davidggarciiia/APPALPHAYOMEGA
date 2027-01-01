@@ -118,6 +118,19 @@ it("descarta respuestas antiguas al cambiar de semana y retira el saldo con perm
   expect(screen.getByText(/No tienes permiso/)).toBeTruthy()
 })
 
+it("al actualizar conserva la agenda a la vista hasta que llega la nueva", async () => {
+  const api = datos()
+  await ver(api)
+  expect(screen.getByText("4 créditos")).toBeTruthy()
+  let resolver: (citas: (typeof cita)[]) => void = () => undefined
+  api.citas.mockReturnValueOnce(new Promise((r) => (resolver = r)) as never)
+  await boton("Actualizar agenda")
+  expect(screen.getByText("4 créditos")).toBeTruthy()
+  await act(async () => resolver([cita]))
+  expect(screen.getByText("4 créditos")).toBeTruthy()
+  expect(screen.getByText("16:30")).toBeTruthy()
+})
+
 const escribir = (nombre: string, valor: string) =>
   fireEvent.changeText(screen.getByLabelText(nombre), valor)
 const elegir = (nombre: string) => fireEvent.press(screen.getByRole("radio", { name: nombre }))

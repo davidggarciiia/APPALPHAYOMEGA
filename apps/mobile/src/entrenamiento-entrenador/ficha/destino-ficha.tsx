@@ -440,7 +440,7 @@ const useEstilos = crearEstilos(({ tipo, tema }) =>
       padding: 16,
       gap: 12,
     },
-    atendida: { opacity: 0.65 },
+    atendida: { backgroundColor: "transparent", borderWidth: 1, borderColor: tema.borde },
     nivel: { height: 4, backgroundColor: tema.superficieAlta, borderRadius: 2, overflow: "hidden" },
     intensidad: { height: 4 },
   }),

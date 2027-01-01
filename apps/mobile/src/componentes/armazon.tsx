@@ -13,7 +13,7 @@ import {
 } from "react-native"
 import { SafeAreaView } from "react-native-safe-area-context"
 import { AccionHoy, type AccionSesion } from "./accion-hoy"
-import logotipo from "../../assets/logotipo.png"
+import logotipo from "../../assets/logotipo.webp"
 import { hoyAgenda } from "../entrenamiento/fechas"
 import { inicialesDe } from "../lib/iniciales"
 import { useSesion } from "../sesion"

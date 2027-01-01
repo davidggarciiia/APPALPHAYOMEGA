@@ -139,7 +139,7 @@ function ElegirClave({ proposito, token, correo }: Enlace & { token: string }): 
             : "Hemos cerrado las sesiones abiertas. Vuelve a entrar con tu nueva contraseña."
         }
       >
-        <SalidaCuenta correo={correo} exito />
+        <SalidaCuenta correo={correo} exito ofrecerApp={activar} />
       </MarcoCuenta>
     )
 

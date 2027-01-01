@@ -13,6 +13,7 @@ import type { ServicioConBono, SolicitudConCliente } from "@alpha-omega/shared"
 import { fechaLegible, hoyAgenda, sumarDias } from "../entrenamiento/fechas"
 import { BotonAtras } from "../entrenamiento/sesion/controles"
 import { PantallaDeFormulario, AvisoDeError, BotonSecundario } from "../componentes/formulario"
+import { Actualizar } from "../componentes/actualizar"
 import { Pulsable } from "../componentes/pulsable"
 import { Icono } from "../componentes/iconos"
 import { Esqueleto, GrupoEsqueletos } from "../componentes/esqueleto"
@@ -212,6 +213,9 @@ export function PantallaReservas({
   const [intento, reintentar] = useState(0)
   const [datos, fijarDatos] = useState<DatosAgenda | null>(null)
   const [fallo, fijarFallo] = useState<Falta | null>(null)
+  const [leyendo, fijarLeyendo] = useState(true)
+  // De qué cuenta, cliente y semana son los datos a la vista: solo esos se conservan al releer.
+  const mostrada = useRef<{ api: ApiReservas; clave: string } | null>(null)
   const { desde } = semanaDe(fecha)
   const recargar = () => {
     setPanel(null)
@@ -220,6 +224,7 @@ export function PantallaReservas({
   }
   const revocar = useCallback((causa: unknown) => {
     setPanel(null)
+    mostrada.current = null
     fijarDatos(null)
     fijarFallo(faltaDe(causa, "Acceso no disponible."))
   }, [])
@@ -231,24 +236,33 @@ export function PantallaReservas({
     useCallback(() => {
       let vigente = true
       let version = 0
-      const cargar = async (conservar = false) => {
+      const clave = `${desde}|${entrenador}|${clienteId ?? ""}`
+      const cargar = async () => {
         const actual = ++version
-        if (!conservar) fijarDatos(null)
+        // Releer la misma semana no la vacía: la lista no salta ni se pierde el punto de lectura.
+        if (mostrada.current?.api !== api || mostrada.current.clave !== clave) fijarDatos(null)
         fijarFallo(null)
+        fijarLeyendo(true)
         try {
           const agenda = await leerAgenda(api, desde, entrenador, clienteId)
-          if (vigente && actual === version) fijarDatos(agenda)
+          if (vigente && actual === version) {
+            mostrada.current = { api, clave }
+            fijarDatos(agenda)
+          }
         } catch (error) {
           if (vigente && actual === version) {
             setPanel(null)
+            mostrada.current = null
             fijarDatos(null)
             fijarFallo(faltaDe(error, "No se pudo actualizar la agenda."))
           }
+        } finally {
+          if (vigente && actual === version) fijarLeyendo(false)
         }
       }
       void cargar()
       const suscripcion = AppState.addEventListener("change", (estado) => {
-        if (estado === "active") void cargar(true)
+        if (estado === "active") void cargar()
       })
       return () => {
         vigente = false
@@ -279,18 +293,20 @@ export function PantallaReservas({
       <View style={s.pagina}>
         <View style={s.entre}>
           <BotonAtras etiqueta="Volver" onPress={volver} />
-          <Pulsable
-            style={s.accion}
-            onPress={() => {
-              fijarFecha(hoyAgenda())
-              fijarSemanal(false)
-            }}
-          >
-            <Text style={s.enlace}>Hoy</Text>
-          </Pulsable>
-          <Pulsable style={s.accion} accessibilityLabel="Actualizar agenda" onPress={recargar}>
-            <Text style={s.enlace}>Actualizar</Text>
-          </Pulsable>
+          <View style={s.envoltura}>
+            {(semanal || fecha !== hoyAgenda()) && (
+              <Pulsable
+                style={s.accion}
+                onPress={() => {
+                  fijarFecha(hoyAgenda())
+                  fijarSemanal(false)
+                }}
+              >
+                <Text style={s.enlace}>Hoy</Text>
+              </Pulsable>
+            )}
+            <Actualizar etiqueta="Actualizar agenda" ocupado={leyendo} actualizar={recargar} />
+          </View>
         </View>
         <View style={s.bloque}>
           {persona && <Text style={s.etiqueta}>{nombreCliente(persona)}</Text>}

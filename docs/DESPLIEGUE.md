@@ -247,6 +247,12 @@ copiar los datos con `pg_dump` y volver a lanzar `servicio`.
   volver a compilarlos.
 - La web y el APK: `npm run publicar:web` y, en `apps/mobile`,
   `npx eas-cli build --profile presentacion --platform android`.
+- `precarga.mjs` escribe en la portada de la web qué fuentes y qué código necesita cada pantalla,
+  para pedirlos a la vez que el arranque. Lo lee de la tabla de rutas de Expo: si cambia de formato
+  al actualizar Expo, la construcción se detiene y lo dice.
+- Las fuentes de la web son las `.woff2` de `apps/mobile/assets/fonts`, recortadas al latín europeo
+  y a los signos que usa la app. Si se añade un signo raro, sale con la letra del sistema hasta
+  rehacerlas desde las `.ttf`, que son las que llevan iOS y Android.
 - Los iconos salen de `node tools/publicar/iconos.mjs`. El alojamiento guarda copia de cada
   dirección durante una hora o más: si cambia un icono, hay que cambiarle también el nombre.
 - La imagen de cada ejercicio es un fotograma de su vídeo 3D, en

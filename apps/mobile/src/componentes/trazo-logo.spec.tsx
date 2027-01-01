@@ -2,7 +2,7 @@ import { act, render, screen } from "@testing-library/react-native"
 import { AccessibilityInfo } from "react-native"
 import * as Haptics from "expo-haptics"
 
-import emblema from "../../assets/emblema.png"
+import emblema from "../../assets/emblema.webp"
 import fotograma from "../../assets/video/logo-carga.png"
 import video from "../../assets/video/logo-carga.mp4"
 import { TrazoLogo } from "./trazo-logo"

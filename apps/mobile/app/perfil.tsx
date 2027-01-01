@@ -21,6 +21,7 @@ import { CambiarContrasena } from "../src/cuenta/cambiar-contrasena"
 import { EdicionPerfil } from "../src/cuenta/edicion-perfil"
 import { ErrorDePermiso, ErrorDeSesion, leerPerfil } from "../src/lib/api"
 import { inicialesDe } from "../src/lib/iniciales"
+import { abrirInstalacion } from "../src/lib/instalar-app"
 import { useSesion } from "../src/sesion"
 import { alto, espacio, radio, crearEstilos, useTema } from "../src/tema"
 
@@ -162,6 +163,7 @@ function PerfilDeCuenta({ cuenta }: { cuenta: string | null }): React.JSX.Elemen
       }).format(new Date(`${perfil.fechaNacimiento}T00:00:00Z`))
     : "Sin completar"
   const accesos = ACCESOS[perfil.rol]
+  const instalar = abrirInstalacion()
   return (
     <PantallaDeFormulario sinTarjeta>
       <View style={s.contenido}>
@@ -255,6 +257,9 @@ function PerfilDeCuenta({ cuenta }: { cuenta: string | null }): React.JSX.Elemen
         )}
         <CambiarContrasena correo={perfil.email} />
         {perfil.rol === "cliente" && <TarjetaConsentimiento />}
+        {instalar && (
+          <BotonSecundario texto="Instalar la app en el móvil" sinMargen onPress={instalar} />
+        )}
         <BotonSecundario texto="Cerrar sesión" sinMargen onPress={() => void salir()} />
         {VERSION !== null && <Text style={s.version}>{`Versión ${VERSION}`}</Text>}
       </View>

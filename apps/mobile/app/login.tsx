@@ -20,7 +20,7 @@ import Animated, { useAnimatedStyle } from "react-native-reanimated"
 import portada from "../assets/portada-acceso.webp"
 import Svg, { Circle, Defs, LinearGradient, Path, Rect, Stop } from "react-native-svg"
 
-import logotipo from "../assets/logotipo.png"
+import logotipo from "../assets/logotipo.webp"
 import { CambiarApariencia } from "../src/componentes/apariencia"
 import { Aparicion } from "../src/componentes/aparicion"
 import { vibrar } from "../src/componentes/botones"

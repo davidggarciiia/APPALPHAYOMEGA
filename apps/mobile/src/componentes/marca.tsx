@@ -1,7 +1,7 @@
 import { memo, useId } from "react"
 import { Image, StyleSheet, View } from "react-native"
 import Svg, { Defs, LinearGradient, Path, Rect, Stop, G } from "react-native-svg"
-import emblema from "../../assets/emblema.png"
+import emblema from "../../assets/emblema.webp"
 import { crearEstilos, marca, useTema } from "../tema"
 
 /** Una sola superficie de color, con las luces y sombras del anillo del vídeo. */

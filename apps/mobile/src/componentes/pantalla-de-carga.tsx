@@ -10,8 +10,8 @@ import {
   View,
 } from "react-native"
 
-import logo from "../../assets/video/logo-carga.png"
 import { tema } from "../tema"
+import { FOTOGRAMA } from "./fotograma-logo"
 import { Icono } from "./iconos"
 import { useEstadoMovimiento } from "./movimiento"
 import type { ModoInicio } from "./preferencia-inicio"
@@ -110,7 +110,7 @@ export function PantallaDeCarga({
         accessibilityLabel="Alpha & Omega Training, cargando"
       >
         <View style={estilos.marco}>
-          <Image source={logo} style={estilos.llena} resizeMode="contain" accessible={false} />
+          <Image source={FOTOGRAMA} style={estilos.llena} resizeMode="contain" accessible={false} />
           {reproducir && <ReproductorIntroduccion alEmpezar={alEmpezar} alTerminar={terminar} />}
         </View>
         {terminada &&

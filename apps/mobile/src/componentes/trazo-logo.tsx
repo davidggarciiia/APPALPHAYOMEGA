@@ -2,11 +2,11 @@ import { useCallback, useEffect, useState } from "react"
 import { Image, StyleSheet, View, type StyleProp, type ViewStyle } from "react-native"
 import { useVideoPlayer, VideoView } from "expo-video"
 
-import emblema from "../../assets/emblema.png"
-import fotograma from "../../assets/video/logo-carga.png"
+import emblema from "../../assets/emblema.webp"
 import video from "../../assets/video/logo-carga.mp4"
 import { crearEstilos } from "../tema"
 import { vibrar } from "./botones"
+import { FOTOGRAMA } from "./fotograma-logo"
 import { useMovimientoReducido } from "./movimiento"
 
 /** El clip original conserva Ω, Α, el rayo y los anillos sin inventar un vector de marca. */
@@ -38,7 +38,7 @@ export function TrazoLogo({
     >
       <Image
         testID="trazo-logo-imagen"
-        source={reducido ? emblema : fotograma}
+        source={reducido ? emblema : FOTOGRAMA}
         resizeMode="contain"
         accessible={false}
         style={[estilos.llena, reducido && bucle && estilos.quieto]}

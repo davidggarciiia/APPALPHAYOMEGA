@@ -5,6 +5,7 @@ import { Text } from "react-native"
 import { PantallaDeFormulario } from "../../../../src/componentes/formulario"
 import { useNutricion } from "../../../../src/nutricion/api"
 import { FichaNutricion } from "../../../../src/nutricion/ficha-nutricion"
+import { useNombreCliente } from "../../../../src/nutricion/use-nombre-cliente"
 import { crearConsultaValoracionParaPauta } from "../../../../src/nutricion/valoracion-para-pauta"
 import { useSeguimiento } from "../../../../src/seguimiento/use-seguimiento"
 import { useSesion } from "../../../../src/sesion"
@@ -24,6 +25,7 @@ export default function DietaDelCliente(): React.JSX.Element {
   const api = useNutricion()
   const seguimiento = useSeguimiento()
   const router = useRouter()
+  const nombreVisible = useNombreCliente(id, nombre)
   const profesional =
     estado.fase === "dentro" &&
     (estado.usuario.rol === "entrenador" || estado.usuario.rol === "nutricionista")
@@ -36,7 +38,7 @@ export default function DietaDelCliente(): React.JSX.Element {
           key={JSON.stringify([profesional.id, profesional.rol, id, seccionInicial])}
           seccionInicial={seccionInicial}
           clienteId={id}
-          nombre={typeof nombre === "string" && nombre !== "" ? nombre : "Cliente"}
+          nombre={nombreVisible}
           api={api}
           seguimiento={seguimiento}
           consultarValoracion={consultarValoracion}

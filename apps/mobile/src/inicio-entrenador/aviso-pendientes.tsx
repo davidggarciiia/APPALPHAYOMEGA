@@ -1,5 +1,5 @@
 import { useCallback, useState, type ComponentProps } from "react"
-import { AppState, StyleSheet, Text } from "react-native"
+import { AppState, StyleSheet, Text, View } from "react-native"
 import { useFocusEffect, type Href } from "expo-router"
 
 import { Aparicion } from "../componentes/aparicion"
@@ -7,6 +7,7 @@ import { Icono } from "../componentes/iconos"
 import { Pulsable } from "../componentes/pulsable"
 import type { PeticionAutenticada } from "../lib/peticion-autenticada"
 import { crearEstilos, espacio, radio, useTema } from "../tema"
+import { habiaPendientes, recordarPendientes } from "./memoria-pendientes"
 
 export type PropiedadesAviso = {
   pedir: PeticionAutenticada
@@ -16,8 +17,9 @@ export type PropiedadesAviso = {
 }
 
 /**
- * Aviso del Inicio. Va por su cuenta: mientras no haya respuesta, si falla o si no hay nada
- * pendiente no ocupa sitio, y el resto de la pantalla no lo espera.
+ * Aviso del Inicio. Va por su cuenta: el resto de la pantalla no lo espera. Si falla o no hay
+ * nada pendiente no ocupa sitio. Mientras llega la respuesta guarda el hueco solo si la última
+ * vez había algo, para que al aparecer no empuje lo que ya se está leyendo.
  */
 export function AvisoDePendientes({
   pedir,
@@ -38,6 +40,7 @@ export function AvisoDePendientes({
 }): React.JSX.Element | null {
   const { tema } = useTema()
   const s = useEstilos()
+  const [hueco, reservar] = useState(() => habiaPendientes(icono))
   const [lectura, guardar] = useState<{ pedir: PeticionAutenticada; cuantos: number } | null>(null)
   useFocusEffect(
     useCallback(() => {
@@ -47,9 +50,13 @@ export function AvisoDePendientes({
         const actual = (consulta = new AbortController())
         contar(pedir, actual.signal)
           .then((cuantos) => {
-            if (!actual.signal.aborted) guardar({ pedir, cuantos })
+            if (actual.signal.aborted) return
+            guardar({ pedir, cuantos })
+            recordarPendientes(icono, cuantos > 0)
           })
-          .catch(() => undefined)
+          .catch(() => {
+            if (!actual.signal.aborted) reservar(false)
+          })
       }
       cargar()
       const actividad = AppState.addEventListener("change", (fase) => {
@@ -60,9 +67,10 @@ export function AvisoDePendientes({
         actividad.remove()
       }
       // `intento` no se lee: su cambio es la orden de volver a pedir.
-    }, [pedir, intento, contar]),
+    }, [pedir, intento, contar, icono]),
   )
   const cuantos = lectura?.pedir === pedir ? lectura.cuantos : 0
+  if (!lectura && hueco) return <View aria-hidden style={[s.fila, s.hueco]} />
   if (!cuantos) return null
   return (
     <Aparicion>
@@ -89,6 +97,7 @@ const useEstilos = crearEstilos(({ tipo, tema }) =>
       borderColor: tema.bordeDestacado,
       backgroundColor: tema.acentoSuave,
     },
+    hueco: { borderColor: "transparent", backgroundColor: tema.superficie },
     texto: { ...tipo.fila, flex: 1, minWidth: 0, color: tema.texto },
   }),
 )

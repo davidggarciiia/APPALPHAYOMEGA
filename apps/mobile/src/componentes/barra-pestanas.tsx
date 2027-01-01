@@ -12,7 +12,7 @@ import Animated, {
 } from "react-native-reanimated"
 import Svg, { Path } from "react-native-svg"
 
-import emblema from "../../assets/emblema.png"
+import emblema from "../../assets/emblema.webp"
 import { alto, crearEstilos, topeDeLetra, useTema } from "../tema"
 import { vibrar } from "./botones"
 import { Icono, type NombreIcono } from "./iconos"

@@ -19,6 +19,7 @@ import { claveSesion, DocumentoSesionSchema } from "./documento-local"
 import { hoyAgenda, lunesDeSemana, sumarDias } from "./fechas"
 import { AvisoDeError, BotonSecundario } from "../componentes/formulario"
 import { faltaDe } from "../lib/errores"
+import { repetirEspaciando } from "../lib/repetir-espaciando"
 import { ErrorDePermiso, ErrorDeSesion, ErrorDeRed } from "../lib/http"
 import { Aviso } from "../componentes/aviso"
 import { useRefrescoDePantalla } from "../componentes/refresco-pantalla"
@@ -302,14 +303,16 @@ export function SemanaEntrenamiento({
         }
       }
       void cargar()
-      const reloj = setInterval(() => void cargar(), copiaLocal ? 15_000 : 5000)
+      const reloj = repetirEspaciando(() => void cargar(), copiaLocal ? 15_000 : 5000)
       const actividad = AppState.addEventListener("change", (estado) => {
-        if (estado === "active") void cargar()
+        if (estado !== "active") return
+        void cargar()
+        reloj.reiniciar()
       })
       return () => {
         vigente = false
         cancelacion.abort()
-        clearInterval(reloj)
+        reloj.parar()
         actividad.remove()
       }
     }, [

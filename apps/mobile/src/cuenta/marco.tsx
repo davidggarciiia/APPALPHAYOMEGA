@@ -4,10 +4,16 @@ import { Image, StyleSheet, Text, useWindowDimensions, View } from "react-native
 import { SafeAreaView } from "react-native-safe-area-context"
 import fuerza from "../../assets/color/preparacion.jpg"
 import hierro from "../../assets/color/hierro.jpg"
-import logotipo from "../../assets/logotipo.png"
+import logotipo from "../../assets/logotipo.webp"
 import { CambiarApariencia } from "../componentes/apariencia"
-import { BotonEnlace, BotonPrincipal, PantallaDeFormulario } from "../componentes/formulario"
+import {
+  BotonEnlace,
+  BotonPrincipal,
+  BotonSecundario,
+  PantallaDeFormulario,
+} from "../componentes/formulario"
 import { FotoPortada } from "../componentes/foto-portada"
+import { abrirInstalacion } from "../lib/instalar-app"
 import { useSesion } from "../sesion"
 import { crearEstilos, espacio, oscuro } from "../tema"
 
@@ -63,10 +69,13 @@ export function MarcoCuenta({
 export function SalidaCuenta({
   correo,
   exito = false,
+  ofrecerApp = false,
   bloqueada = false,
 }: {
   correo?: string
   exito?: boolean
+  /** Quien acaba de activar su cuenta llega desde un correo y puede no saber que hay app. */
+  ofrecerApp?: boolean
   bloqueada?: boolean
 }): React.JSX.Element {
   const { estado } = useSesion()
@@ -93,8 +102,12 @@ export function SalidaCuenta({
   }
   const entrar = () =>
     router.replace(correo ? { pathname: "/login", params: { email: correo } } : "/login")
+  const instalar = ofrecerApp ? abrirInstalacion() : null
   return exito ? (
-    <BotonPrincipal texto="Entrar" flecha onPress={entrar} />
+    <>
+      <BotonPrincipal texto="Entrar" flecha onPress={entrar} />
+      {instalar && <BotonSecundario texto="Instalar la app en el móvil" onPress={instalar} />}
+    </>
   ) : (
     <BotonEnlace texto="Volver a entrar" deshabilitado={bloqueada} onPress={entrar} />
   )

@@ -9,6 +9,7 @@ import type {
 import type { ApiEntrenamiento } from "../entrenamiento/api"
 import { faltaDe } from "../lib/errores"
 import { ErrorDePermiso, ErrorDeSesion } from "../lib/http"
+import { repetirEspaciando } from "../lib/repetir-espaciando"
 
 import { leerAnotaciones, type ApoyoRevision } from "./anotaciones-sesion"
 
@@ -237,17 +238,19 @@ export function useRevisionSesion(
         }
       }
       void cargar()
-      const intervalo = setInterval(() => void cargar(), 5000)
+      const intervalo = repetirEspaciando(() => void cargar(), 5000)
       const actividad = AppState.addEventListener("change", (estado) => {
         if (!vigente) return
         activa = estado === "active"
-        if (activa) void cargar()
-        else cancelar()
+        if (activa) {
+          void cargar()
+          intervalo.reiniciar()
+        } else cancelar()
       })
       return () => {
         vigente = false
         cancelar()
-        clearInterval(intervalo)
+        intervalo.parar()
         actividad.remove()
       }
     }, [id, api, completada, intento, retirarAcceso, guardar]),

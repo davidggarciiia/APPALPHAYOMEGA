@@ -33,6 +33,7 @@ import { fileURLToPath, URL } from "node:url"
 import { parseArgs } from "node:util"
 
 import { agrupar } from "./agrupar.mjs"
+import { precarga } from "./precarga.mjs"
 
 const MOVIL = join(dirname(fileURLToPath(import.meta.url)), "../../apps/mobile")
 const SALIDA = join(MOVIL, "dist/web")
@@ -174,6 +175,12 @@ const TARJETA = {
 const tarjeta = Object.entries(TARJETA)
   .map(([propiedad, valor]) => `<meta property="${propiedad}" content="${valor}" />`)
   .join("")
+let adelanto
+try {
+  adelanto = precarga(SALIDA, api)
+} catch (error) {
+  abortar(`No se ha podido adelantar la carga: ${error.message}`)
+}
 const reintento = readFileSync(new URL("./reintento.js", import.meta.url), "utf8")
 writeFileSync(
   join(SALIDA, "index.html"),
@@ -182,7 +189,8 @@ writeFileSync(
     .replace(VENTANA, 'initial-scale=1, shrink-to-fit=no, viewport-fit=cover"')
     .replace(
       "</head>",
-      () => `${tarjeta}<meta name="twitter:card" content="summary_large_image" /></head>`,
+      () =>
+        `${adelanto}${tarjeta}<meta name="twitter:card" content="summary_large_image" /></head>`,
     ),
 )
 

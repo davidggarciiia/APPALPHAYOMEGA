@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react"
 import { useFocusEffect } from "expo-router"
-import { Platform, Pressable, StyleSheet, Text, View } from "react-native"
+import { Platform, Pressable, StyleSheet, Text, useWindowDimensions, View } from "react-native"
 import { PASOS_INICIALES } from "@alpha-omega/shared"
 import type {
   BloqueValoracion,
@@ -177,6 +177,7 @@ export function ValoracionesProfesional({
 }): React.JSX.Element {
   const s = useEstilos()
   const [listado, setListado] = useState<ListadoValoraciones | null>(null)
+  const { width, fontScale } = useWindowDimensions()
   const [plantilla, setPlantilla] = useState<PlantillaValoracion | null>(null)
   const [proxima, setProxima] = useState<ProximaRevision | null>(null)
   const [vista, setVista] = useState<Vista>({ tipo: "lista" })
@@ -393,7 +394,10 @@ export function ValoracionesProfesional({
     <View style={s.grupo}>
       <View style={s.cabecera}>
         <View style={s.textos}>
-          <Text style={s.tituloPrincipal} accessibilityRole="header">
+          <Text
+            style={[s.tituloPrincipal, (width < 360 || fontScale > 1.15) && s.tituloEstrecho]}
+            accessibilityRole="header"
+          >
             Valoraciones
           </Text>
         </View>
@@ -480,7 +484,7 @@ export function ValoracionesProfesional({
         <>
           {ultima && pautaPendiente && (
             <BotonPrincipal
-              texto={`Hacer la revisión pautada (${textoDePauta(pautaPendiente)})`}
+              texto="Hacer la revisión pautada"
               ocupado={ocupado}
               onPress={() =>
                 void crear(
@@ -592,6 +596,8 @@ const useEstilos = crearEstilos(({ tema }) =>
     cabecera: { flexDirection: "row", gap: 12, alignItems: "center" },
     textos: { flex: 1, gap: 4 },
     titulo: { color: tema.texto, fontFamily: tema.fuenteBoton, fontSize: 20 },
+    // «Valoraciones» comparte línea con un enlace: a tamaño completo se partía en dos.
+    tituloEstrecho: { fontSize: 28, lineHeight: 32 },
     subtitulo: { color: tema.texto, fontFamily: tema.fuenteSemi, fontSize: 15 },
     tenue: { color: tema.textoTenue, fontFamily: tema.fuenteTexto, fontSize: 13, lineHeight: 18 },
     texto: { color: tema.texto, fontFamily: tema.fuenteTexto, fontSize: 15 },

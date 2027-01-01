@@ -25,6 +25,7 @@ import {
 import { ZodError } from "zod"
 import type { EjercicioPrescrito, SesionCliente } from "@alpha-omega/shared"
 import { cierreAlDesplazar } from "../componentes/cierre-teclado"
+import { repetirEspaciando } from "../lib/repetir-espaciando"
 import type { ApiEntrenamiento } from "./api"
 import { almacenDispositivo } from "./almacen-dispositivo"
 import { ErrorDeCopiaLocal } from "./almacen-local"
@@ -474,9 +475,15 @@ export function RegistroCliente({
           comprobando = false
         }
       }
-      const temporizador = setInterval(() => void comprobar(), 5000)
+      const temporizador = repetirEspaciando(
+        () => void comprobar(),
+        5000,
+        () => !!(c.documento?.intencionEnvio || c.documento?.envioPendiente),
+      )
       const actividad = AppState.addEventListener("change", (s) => {
-        if (s === "active") void comprobar()
+        if (s !== "active") return
+        void comprobar()
+        temporizador.reiniciar()
       })
       return () => {
         vigente = false
@@ -487,7 +494,7 @@ export function RegistroCliente({
           .pausar(new Date().toISOString(), true)
           .catch(() => undefined)
           .finally(() => c.cerrar())
-        clearInterval(temporizador)
+        temporizador.parar()
         actividad.remove()
       }
     }, [cuenta, id, api, intento, conGuia]),

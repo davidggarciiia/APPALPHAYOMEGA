@@ -199,9 +199,6 @@ export function NovedadesEntrenamiento({
                   })
                 }}
               >
-                {!novedad.leidaEn && (
-                  <View testID={`punto-novedad-${novedad.id}`} style={s.indicador} />
-                )}
                 <View style={s.textos}>
                   <Text style={s.texto} numberOfLines={3}>
                     {texto}
@@ -213,6 +210,9 @@ export function NovedadesEntrenamiento({
                     <Text style={s.anuncio}>sin leer</Text>
                   )}
                 </View>
+                {!novedad.leidaEn && (
+                  <View testID={`punto-novedad-${novedad.id}`} style={s.indicador} />
+                )}
               </Pulsable>
             </View>
           )

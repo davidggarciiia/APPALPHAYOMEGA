@@ -596,9 +596,7 @@ it("una revisión pautada se crea con la pauta que cumple y solo con bloques dis
   })
   await render(<ValoracionesProfesional clienteId={CLIENTE} api={falsa} nuevoId={nuevoId} />)
   expect(await screen.findByText("Próxima revisión: Cada 6 semanas")).toBeTruthy()
-  await fireEvent.press(
-    screen.getByRole("button", { name: "Hacer la revisión pautada (Cada 6 semanas)" }),
-  )
+  await fireEvent.press(screen.getByRole("button", { name: "Hacer la revisión pautada" }))
   await waitFor(() =>
     expect(falsa.crear).toHaveBeenCalledWith(CLIENTE, {
       operacionId: expect.any(String),

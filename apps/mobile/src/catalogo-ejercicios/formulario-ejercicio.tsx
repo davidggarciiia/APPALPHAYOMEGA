@@ -19,7 +19,7 @@ import {
 } from "../componentes/formulario"
 import { faltaDe, type Falta } from "../lib/errores"
 import { useSalidaProtegida } from "../componentes/salida-protegida"
-import { crearEstilos, useTema } from "../tema"
+import { alto, crearEstilos, useTema } from "../tema"
 
 import { ErrorDeNombreDuplicado, type ApiDeCatalogo } from "./api"
 import { ETIQUETA_DE_GRUPO } from "./catalogo"
@@ -412,7 +412,6 @@ function Opcion({
       accessibilityLabel={etiqueta}
       accessibilityState={{ checked: marcada, disabled: desactivada }}
       aria-checked={marcada}
-      hitSlop={4}
     >
       <Text style={[estilos.textoOpcion, marcada && estilos.textoOpcionMarcada]}>{etiqueta}</Text>
     </Pressable>
@@ -437,12 +436,13 @@ const useEstilos = crearEstilos(({ tema, degradadoOro }) =>
       borderWidth: 1,
       borderRadius: 999,
       paddingHorizontal: 14,
-      paddingVertical: 10,
+      minHeight: alto.tactil,
+      justifyContent: "center",
     },
     opcionMarcada: { ...degradadoOro, borderColor: "transparent" },
     opcionApagada: { opacity: 0.35 },
     textoOpcion: { fontFamily: tema.fuenteTexto, color: tema.texto, fontSize: 13 },
-    textoOpcionMarcada: { fontFamily: tema.fuenteBoton, color: tema.fondo },
+    textoOpcionMarcada: { fontFamily: tema.fuenteBoton, color: tema.sobreAcento },
     error: { fontFamily: tema.fuenteTexto, color: tema.error, fontSize: 12, marginTop: 6 },
     avisoRetirado: {
       fontFamily: tema.fuenteTexto,

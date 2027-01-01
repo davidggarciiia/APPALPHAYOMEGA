@@ -1,9 +1,4 @@
 import { Apariencia } from "../src/componentes/apariencia"
-import anton from "../assets/fonts/Anton-Regular.ttf"
-import deporte from "../assets/fonts/ArchivoCondensedBlack.ttf"
-import regular from "../assets/fonts/Inter400.ttf"
-import semi from "../assets/fonts/Inter600.ttf"
-import negrita from "../assets/fonts/Inter700.ttf"
 import {
   DarkTheme,
   Stack,
@@ -20,6 +15,7 @@ import { useFonts } from "expo-font"
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react"
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from "react-native"
 
+import { FUENTES } from "../src/fuentes"
 import { ProveedorDeSesion, useSesion } from "../src/sesion"
 import { crearEstilos, useTema } from "../src/tema"
 import { PlanoPrincipal } from "../src/componentes/modal"
@@ -228,13 +224,7 @@ function Raiz() {
   const [cubierto, fijarCubierto] = useState(true)
   const liberar = useCallback(() => fijarCubierto(false), [])
   const [sesionComprobada, fijarSesionComprobada] = useState(false)
-  const [fuentes, errorFuentes] = useFonts({
-    Anton: anton,
-    ArchivoCondensedBlack: deporte,
-    Inter400: regular,
-    Inter600: semi,
-    Inter700: negrita,
-  })
+  const [fuentes, errorFuentes] = useFonts(FUENTES)
   const fuentesListas = fuentes || !!errorFuentes
   // La sesión se comprueba a la vez que se cargan las fuentes: la pantalla de
   // carga cubre ambas esperas y solo se retira cuando las dos han acabado.

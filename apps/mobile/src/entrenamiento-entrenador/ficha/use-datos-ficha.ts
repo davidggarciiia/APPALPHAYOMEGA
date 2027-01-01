@@ -19,6 +19,7 @@ import { lunesDeSemana, sumarDias } from "../../entrenamiento/fechas"
 import { semanaDelBloque } from "../../entrenamiento/plan/modelo"
 import { faltaDe } from "../../lib/errores"
 import { ErrorDePermiso, ErrorDeSesion } from "../../lib/http"
+import { repetirEspaciando } from "../../lib/repetir-espaciando"
 import type { ApiNutricion } from "../../nutricion/api"
 import { leerResumenMedidas } from "../../seguimiento/resumen-medidas"
 import type { ApiSeguimiento } from "../../seguimiento/api"
@@ -341,7 +342,7 @@ export function useDatosFicha(
         }
       }
       void cargar()
-      const reloj = setInterval(
+      const reloj = repetirEspaciando(
         () => void cargar(),
         destino === "valoraciones" || destino === "fotos" || destino === "seguimiento"
           ? 60000
@@ -350,6 +351,7 @@ export function useDatosFicha(
       const actividad = AppState.addEventListener("change", (estado) => {
         if (estado === "active") {
           if (!cargando) void cargar()
+          reloj.reiniciar()
         } else {
           interrumpida = cargando
           ultimaLenta = null
@@ -361,7 +363,7 @@ export function useDatosFicha(
         lectura.current?.abort()
         lectura.current = null
         actividad.remove()
-        clearInterval(reloj)
+        reloj.parar()
       }
     }, [
       clienteId,
