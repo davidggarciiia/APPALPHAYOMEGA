@@ -1,4 +1,4 @@
-import { existsSync, readdirSync } from "node:fs"
+import { existsSync, readdirSync, readFileSync } from "node:fs"
 import { join } from "node:path"
 import { fireEvent, render, screen } from "@testing-library/react-native"
 import { Platform, Text } from "react-native"
@@ -61,7 +61,6 @@ it("un ejercicio del entrenador no toma prestada la imagen de otro", () => {
 it.each([
   ["Sentadilla con peso corporal", "Sentadilla en cuclillas (potty squat)"],
   ["Puente de glúteos con minibanda", "Elevación de cadera con banda elástica"],
-  ["Flexiones con rodillas apoyadas", "Flexiones de rodillas (hombre)"],
 ])(
   "«%s» admite el nombre equivalente completo, sin extenderlo a otras variantes",
   (nombre, equivalente) => {
@@ -73,6 +72,24 @@ it.each([
     }
   },
 )
+
+it("incluye las dos imágenes de cada demostración nueva, sin depender de la red", () => {
+  const ruta = join(__dirname, "../../../../tools/publicar/movimientos.json")
+  const movimientos = JSON.parse(readFileSync(ruta, "utf8")) as { nombre: string }[]
+  expect(movimientos).toHaveLength(16)
+  delete process.env.EXPO_PUBLIC_WEB_URL
+  for (const { nombre } of movimientos) {
+    for (const mini of [true, false]) {
+      const fuentes = estampasDe(nombre, mini)
+      expect(fuentes).toHaveLength(1)
+      expect(fuentes[0]).toBeDefined()
+      expect(estampasDe("  " + nombre.toUpperCase(), mini)).toEqual(fuentes)
+      expect(estampasDe(nombre + " modificado", mini)).toEqual([])
+    }
+  }
+  expect(estampasDe("Movilidad de cadera", true)).toEqual([])
+  expect(estampasDe("Movilidad de cadera", false)).toEqual([])
+})
 
 it("si una imagen falla prueba la siguiente y acaba en el respaldo", async () => {
   const imagenes = [{ uri: "a" }, { uri: "b" }]

@@ -40,8 +40,11 @@ export function resumenDePauta(ejercicio: EjercicioPrescrito): PautaDeEjercicio 
   // Algunas fichas guardan la línea original completa. Solo omitir una copia exacta
   // del nombre y la dosis visibles. Cualquier matiz o diferencia se conserva.
   const original = textoDePauta(nota)
-  if (original === textoDePauta(`${nombre} ${dosis}`)) return { dosis, carga, variable }
-  if (series.length === 1 && !ejercicio.dosis && original === textoDePauta(`${nombre} 1×${dosis}`))
+  const repite = (cantidad: string) =>
+    original === textoDePauta(`${nombre} ${cantidad}`) ||
+    original === textoDePauta(`${nombre} · ${cantidad}`)
+  if (repite(dosis)) return { dosis, carga, variable }
+  if (series.length === 1 && !ejercicio.dosis && repite(`1×${dosis}`))
     return { dosis: `1×${dosis}`, carga, variable }
   return { dosis, carga, variable, nota }
 }

@@ -1,5 +1,6 @@
 import { Platform, type ImageSourcePropType } from "react-native"
 import { normalizar } from "../lib/busqueda"
+import { estampaPropia } from "./estampas-propias"
 import { ESTAMPAS } from "./indice-estampas"
 
 /**
@@ -24,11 +25,12 @@ const conocidas = new Set(ESTAMPAS.split(" "))
 const equivalencias = new Map([
   ["sentadilla con peso corporal", "Sentadilla en cuclillas (potty squat)"],
   ["puente de glúteos con minibanda", "Elevación de cadera con banda elástica"],
-  ["flexiones con rodillas apoyadas", "Flexiones de rodillas (hombre)"],
 ])
 
 /** De la más cercana a la más lejana. El APK lleva las pequeñas dentro; las grandes se bajan. */
 export function estampasDe(nombre: string, mini: boolean): ImageSourcePropType[] {
+  const incluida = estampaPropia(nombre, mini)
+  if (incluida !== undefined) return [incluida]
   const propia = claveDeEstampa(nombre)
   const equivalente = equivalencias.get(nombre.trim().toLowerCase())
   const clave = equivalente && !conocidas.has(propia) ? claveDeEstampa(equivalente) : propia

@@ -94,6 +94,16 @@ it("conserva notas con indicaciones adicionales o cantidades diferentes", async 
   expect(screen.getByText("Remo con barra 1×30 s")).toBeOnTheScreen()
 })
 
+it("omite el renglón duplicado con separador y mantiene cualquier indicación adicional", () => {
+  const dosis = "1 min · 10-12/lado"
+  const nota = `${variable.nombre} · ${dosis}`
+  const ejercicio = { ...variable, dosis, nota }
+  expect(resumenDePauta(ejercicio).nota).toBeUndefined()
+  const detalle = nota + " · pausa al final"
+  expect(resumenDePauta({ ...ejercicio, nota: detalle }).nota).toBe(detalle)
+  expect(resumenDePauta({ ...ejercicio, nota: nota + " izquierdo" }).nota).toBe(nota + " izquierdo")
+})
+
 it("reconoce series iguales aunque el original separe la x con espacios", () => {
   const serie = variable.series[0]!
   const resumen = resumenDePauta({

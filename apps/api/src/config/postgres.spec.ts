@@ -1,5 +1,6 @@
 import { createServer } from "node:net"
 import type { AddressInfo, Socket } from "node:net"
+import { resolve } from "node:path"
 
 import { Client, Pool } from "pg"
 import { opcionesDelPool, urlDeConexion } from "./postgres.js"
@@ -78,12 +79,13 @@ describe("transporte de PostgreSQL", () => {
 
   it("admite una CA explícita y rechaza los modos que debilitan TLS", () => {
     process.env.PGSSLMODE = "verify-full"
-    process.env.PGSSLROOTCERT = "C:/certificados/proveedor.pem"
-    expect(new URL(urlDeConexion()).searchParams.get("sslrootcert")).toBe(
-      "C:/certificados/proveedor.pem",
-    )
+    process.env.PGSSLROOTCERT = "certificados/proveedor.pem"
+    expect(() => urlDeConexion()).toThrow("ruta absoluta")
+    const certificado = resolve("certificados", "proveedor.pem")
+    process.env.PGSSLROOTCERT = certificado
+    expect(new URL(urlDeConexion()).searchParams.get("sslrootcert")).toBe(certificado)
     const migraciones = new URL(urlDeConexion("migraciones"))
-    expect(migraciones.searchParams.get("sslcert")).toBe("C:/certificados/proveedor.pem")
+    expect(migraciones.searchParams.get("sslcert")).toBe(certificado)
     expect(migraciones.searchParams.get("sslrootcert")).toBeNull()
     for (const modo of ["prefer", "require", "no-verify", "verify-ca", "desconocido"]) {
       process.env.PGSSLMODE = modo
