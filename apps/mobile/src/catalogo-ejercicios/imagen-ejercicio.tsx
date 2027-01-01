@@ -20,10 +20,15 @@ export function ImagenDeEjercicio({
       testID="imagen-ejercicio"
       source={fuente}
       fadeDuration={0}
-      style={StyleSheet.absoluteFill}
+      style={s.imagen}
       resizeMode="cover"
       accessible={false}
       onError={() => fallar({ imagenes, intento: intento + 1 })}
     />
   )
 }
+
+const s = StyleSheet.create({
+  // Las imágenes incluidas en la app traen medidas propias que en web prevalecen sobre los bordes.
+  imagen: { ...StyleSheet.absoluteFill, width: "100%", height: "100%" },
+})

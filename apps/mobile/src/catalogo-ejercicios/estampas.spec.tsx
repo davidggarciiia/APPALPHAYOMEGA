@@ -91,6 +91,11 @@ it("incluye las dos imágenes de cada demostración nueva, sin depender de la re
   expect(estampasDe("Movilidad de cadera", false)).toEqual([])
 })
 
+it("la imagen ocupa la miniatura aunque el recurso incluya otras dimensiones", async () => {
+  await render(<ImagenDeEjercicio imagenes={[{ uri: "imagen.webp", width: 128, height: 128 }]} />)
+  expect(screen.getByTestId("imagen-ejercicio")).toHaveStyle({ width: "100%", height: "100%" })
+})
+
 it("si una imagen falla prueba la siguiente y acaba en el respaldo", async () => {
   const imagenes = [{ uri: "a" }, { uri: "b" }]
   await render(<ImagenDeEjercicio imagenes={imagenes} respaldo={<Text>respaldo</Text>} />)
