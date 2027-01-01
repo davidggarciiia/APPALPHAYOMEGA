@@ -14,6 +14,10 @@ export type PropiedadesAviso = {
   abrir: (ruta: Href) => void
   /** Cambia cuando se actualiza el Inicio a mano. */
   intento: number
+  /** No se pinta todavía: el Inicio espera a tenerlo todo para enseñarlo de una vez. */
+  oculto?: boolean
+  /** Ha llegado la respuesta, aunque sea un fallo. */
+  alSaber?: (aviso: string) => void
 }
 
 /**
@@ -25,6 +29,8 @@ export function AvisoDePendientes({
   pedir,
   abrir,
   intento,
+  oculto = false,
+  alSaber,
   contar,
   texto,
   icono,
@@ -40,7 +46,7 @@ export function AvisoDePendientes({
 }): React.JSX.Element | null {
   const { tema } = useTema()
   const s = useEstilos()
-  const [hueco, reservar] = useState(() => habiaPendientes(icono))
+  const [hueco, reservar] = useState(() => habiaPendientes(icono) === true)
   const [lectura, guardar] = useState<{ pedir: PeticionAutenticada; cuantos: number } | null>(null)
   useFocusEffect(
     useCallback(() => {
@@ -53,9 +59,12 @@ export function AvisoDePendientes({
             if (actual.signal.aborted) return
             guardar({ pedir, cuantos })
             recordarPendientes(icono, cuantos > 0)
+            alSaber?.(icono)
           })
           .catch(() => {
-            if (!actual.signal.aborted) reservar(false)
+            if (actual.signal.aborted) return
+            reservar(false)
+            alSaber?.(icono)
           })
       }
       cargar()
@@ -67,9 +76,10 @@ export function AvisoDePendientes({
         actividad.remove()
       }
       // `intento` no se lee: su cambio es la orden de volver a pedir.
-    }, [pedir, intento, contar, icono]),
+    }, [pedir, intento, contar, icono, alSaber]),
   )
   const cuantos = lectura?.pedir === pedir ? lectura.cuantos : 0
+  if (oculto) return null
   if (!lectura && hueco) return <View aria-hidden style={[s.fila, s.hueco]} />
   if (!cuantos) return null
   return (

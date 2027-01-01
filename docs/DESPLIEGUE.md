@@ -250,6 +250,12 @@ copiar los datos con `pg_dump` y volver a lanzar `servicio`.
 - `precarga.mjs` escribe en la portada de la web qué fuentes y qué código necesita cada pantalla,
   para pedirlos a la vez que el arranque. Lo lee de la tabla de rutas de Expo: si cambia de formato
   al actualizar Expo, la construcción se detiene y lo dice.
+- `/sw.js` guarda en el navegador la portada, el código y las fuentes: el alojamiento solo deja
+  guardarlos una hora. Lo escribe `sin-red.mjs` en cada construcción. La portada se pide siempre a
+  la red, así que una publicación se ve a la primera; la guardada solo sale si no hay cobertura o
+  tarda más de tres segundos. No guarda nada de la API. Para retirarlo no basta con dejar de
+  publicarlo: hay que publicar un `/sw.js` que borre las cajas `alphaomega-*` y llame a
+  `self.registration.unregister()`.
 - Las fuentes de la web son las `.woff2` de `apps/mobile/assets/fonts`, recortadas al latín europeo
   y a los signos que usa la app. Si se añade un signo raro, sale con la letra del sistema hasta
   rehacerlas desde las `.ttf`, que son las que llevan iOS y Android.

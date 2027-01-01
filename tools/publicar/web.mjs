@@ -34,6 +34,7 @@ import { parseArgs } from "node:util"
 
 import { agrupar } from "./agrupar.mjs"
 import { precarga } from "./precarga.mjs"
+import { REGISTRO, sinRed } from "./sin-red.mjs"
 
 const MOVIL = join(dirname(fileURLToPath(import.meta.url)), "../../apps/mobile")
 const SALIDA = join(MOVIL, "dist/web")
@@ -190,9 +191,16 @@ writeFileSync(
     .replace(
       "</head>",
       () =>
-        `${adelanto}${tarjeta}<meta name="twitter:card" content="summary_large_image" /></head>`,
+        `${adelanto}${REGISTRO}${tarjeta}<meta name="twitter:card" content="summary_large_image" /></head>`,
     ),
 )
+
+let guardados
+try {
+  guardados = sinRed(SALIDA)
+} catch (error) {
+  abortar(`No se ha podido preparar el uso sin red: ${error.message}`)
+}
 
 // --- Comprobaciones
 
@@ -222,4 +230,5 @@ console.log(`
   /descargar  ${kilos("descargar/index.html")} kB
   API ${api}
   APK ${apk}
-  Código en ${trozos.despues} archivos (antes ${trozos.antes})`)
+  Código en ${trozos.despues} archivos (antes ${trozos.antes})
+  ${guardados} archivos guardados en el navegador para la próxima visita`)

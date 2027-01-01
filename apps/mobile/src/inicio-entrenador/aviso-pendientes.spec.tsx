@@ -24,9 +24,12 @@ const contar = jest.fn(
       fallar = no
     }),
 )
-const ver = () =>
+const alSaber = jest.fn()
+const ver = (oculto = false) =>
   render(
     <AvisoDePendientes
+      oculto={oculto}
+      alSaber={alSaber}
       pedir={pedir}
       abrir={jest.fn()}
       intento={0}
@@ -61,5 +64,15 @@ it("si falla la lectura, suelta el hueco", async () => {
   jest.mocked(habiaPendientes).mockReturnValue(true)
   await ver()
   await act(async () => fallar(new Error("red")))
+  expect(screen.toJSON()).toBeNull()
+  expect(alSaber).toHaveBeenLastCalledWith("leads")
+})
+
+it("oculto pregunta y avisa de que ya lo sabe, pero no se pinta", async () => {
+  jest.mocked(habiaPendientes).mockReturnValue(null)
+  alSaber.mockClear()
+  await ver(true)
+  await act(async () => responder(3))
+  expect(alSaber).toHaveBeenCalledWith("leads")
   expect(screen.toJSON()).toBeNull()
 })

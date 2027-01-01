@@ -25,6 +25,7 @@ import { TarjetaCliente } from "./tarjeta-cliente"
 import { Activaciones } from "./activaciones"
 import { IndicadoresSemana } from "./indicadores-semana"
 import { actividadSemanal, buscarClientes, type GrupoActividad } from "./actividad-semanal"
+import { useTodoALaVez } from "./use-todo-a-la-vez"
 import { useResumenSemanal } from "./use-resumen-semanal"
 
 /** Con una cartera pequeña caben las marcas completas y no hace falta buscador. */
@@ -88,6 +89,7 @@ export function InicioEntrenador({
     datos: TrabajoEntrenador
   } | null>(null)
   const [cargandoAltas, setCargandoAltas] = useState(true)
+  const [altasSabidas, setAltasSabidas] = useState<{ pedir: PeticionAutenticada } | null>(null)
   const [error, setError] = useState<Falta | null>(null)
   const [desdePendientes, setDesdePendientes] = useState(0)
   const [activacionesAbiertas, setActivacionesAbiertas] = useState<boolean | null>(null)
@@ -124,10 +126,18 @@ export function InicioEntrenador({
           setError(falta)
         })
         .finally(() => {
-          if (!consulta.signal.aborted) setCargandoAltas(false)
+          if (consulta.signal.aborted) return
+          setCargandoAltas(false)
+          setAltasSabidas((previa) => (previa?.pedir === pedir ? previa : { pedir }))
         })
       return () => consulta.abort()
     }, [pedir, desdePendientes, intento]),
+  )
+  const resumenSabido = Boolean(resumen.datos ?? resumen.error)
+  const { aLaEspera, listo, avisoSabido } = useTodoALaVez(
+    pedir,
+    resumenSabido,
+    altasSabidas?.pedir === pedir,
   )
   const ocupado = resumen.actualizando || cargandoAltas
   const alTerminar = useRef<(() => void) | null>(null)
@@ -202,6 +212,7 @@ export function InicioEntrenador({
       }}
     />
   )
+  const avisos = { pedir, abrir, intento, oculto: aLaEspera, alSaber: avisoSabido }
   return (
     <View style={s.contenido}>
       <CabeceraEntrenador
@@ -211,38 +222,40 @@ export function InicioEntrenador({
         fotos={() => abrir("/entrenador/fotos")}
         leads={() => abrir("/leads")}
       />
-      <EntrenosPorConfirmar pedir={pedir} abrir={abrir} intento={intento} />
-      <LeadsNuevos pedir={pedir} abrir={abrir} intento={intento} />
-      <View style={s.semana}>
-        <Text style={s.intervalo} accessibilityLiveRegion="polite">
-          {intervaloSemana(semana, hoy)}
-        </Text>
-        <Pulsable
-          style={s.flecha}
-          accessibilityLabel="Semana anterior"
-          onPress={() => cambiarSemana(sumarDias(semana, -7))}
-        >
-          <Icono nombre="atras" color={tema.texto} tamano={20} />
-        </Pulsable>
-        <Pulsable
-          style={s.flecha}
-          accessibilityLabel="Semana siguiente"
-          disabled={semana >= actual}
-          onPress={() => cambiarSemana(sumarDias(semana, 7))}
-        >
-          <Icono
-            nombre="adelante"
-            color={semana >= actual ? tema.textoTenue : tema.texto}
-            tamano={20}
+      <EntrenosPorConfirmar {...avisos} />
+      <LeadsNuevos {...avisos} />
+      {!aLaEspera && (
+        <View style={s.semana}>
+          <Text style={s.intervalo} accessibilityLiveRegion="polite">
+            {intervaloSemana(semana, hoy)}
+          </Text>
+          <Pulsable
+            style={s.flecha}
+            accessibilityLabel="Semana anterior"
+            onPress={() => cambiarSemana(sumarDias(semana, -7))}
+          >
+            <Icono nombre="atras" color={tema.texto} tamano={20} />
+          </Pulsable>
+          <Pulsable
+            style={s.flecha}
+            accessibilityLabel="Semana siguiente"
+            disabled={semana >= actual}
+            onPress={() => cambiarSemana(sumarDias(semana, 7))}
+          >
+            <Icono
+              nombre="adelante"
+              color={semana >= actual ? tema.textoTenue : tema.texto}
+              tamano={20}
+            />
+          </Pulsable>
+          <View style={s.divisor} />
+          <Actualizar
+            etiqueta="Actualizar el resumen semanal"
+            ocupado={ocupado}
+            actualizar={actualizar}
           />
-        </Pulsable>
-        <View style={s.divisor} />
-        <Actualizar
-          etiqueta="Actualizar el resumen semanal"
-          ocupado={ocupado}
-          actualizar={actualizar}
-        />
-      </View>
+        </View>
+      )}
       {semana !== actual && (
         <BotonEnlace texto="Volver a esta semana" onPress={() => cambiarSemana(actual)} />
       )}
@@ -266,12 +279,12 @@ export function InicioEntrenador({
               alReintentar={error.reintentable ? () => setIntento((n) => n + 1) : undefined}
             />
           )}
-          {!trabajo && !error && resumen.datos && (
+          {!trabajo && !error && resumen.datos && listo && (
             <GrupoEsqueletos>
               <Esqueleto alto={alto.tactil} />
             </GrupoEsqueletos>
           )}
-          {trabajo && (
+          {trabajo && listo && (
             <Activaciones
               pendientes={trabajo.pendientes}
               desde={desdePendientes}
@@ -284,7 +297,7 @@ export function InicioEntrenador({
         </>
       )}
       <View>
-        {!resumen.datos && !resumen.error ? (
+        {!listo || !resumenSabido ? (
           <View accessibilityLabel="Cargando resumen semanal" accessibilityState={{ busy: true }}>
             <GrupoEsqueletos>
               <View style={s.grupo}>

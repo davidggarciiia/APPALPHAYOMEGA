@@ -55,9 +55,14 @@ export async function iniciarSesion(credenciales: Credenciales): Promise<Sesion>
 }
 
 export async function refrescarSesion(tokenRefresco: string): Promise<Sesion> {
-  return SesionSchema.parse(
-    await pedir("/auth/refresh", { method: "POST", body: JSON.stringify({ tokenRefresco }) }),
-  )
+  const respuesta = pedir("/auth/refresh", {
+    method: "POST",
+    body: JSON.stringify({ tokenRefresco }),
+  })
+  // En la web los contratos se construyen al usar el primero, y en un móvil lento se nota. Con la
+  // petición ya en camino se aprovecha la espera: después retrasaría los datos de la pantalla.
+  SesionSchema.safeParse(null)
+  return SesionSchema.parse(await respuesta)
 }
 
 export async function cerrarSesionEnServidor(tokenRefresco: string): Promise<void> {

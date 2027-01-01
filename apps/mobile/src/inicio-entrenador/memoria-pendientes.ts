@@ -8,15 +8,16 @@ import { Platform } from "react-native"
  */
 const clave = (aviso: string): string => `alphaomega.pendientes.${aviso}`
 
-export function habiaPendientes(aviso: string): boolean {
+/** `null` si en este dispositivo aún no se ha preguntado nunca. */
+export function habiaPendientes(aviso: string): boolean | null {
   try {
     const valor =
       Platform.OS === "web"
         ? globalThis.localStorage?.getItem(clave(aviso))
         : SecureStore.getItem(clave(aviso))
-    return valor === "1"
+    return valor ? valor === "1" : null
   } catch {
-    return false
+    return null
   }
 }
 

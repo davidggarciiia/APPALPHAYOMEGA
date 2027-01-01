@@ -7,6 +7,9 @@ import { ErrorDePermiso } from "../lib/http"
 import { cargarTrabajo, type TrabajoEntrenador } from "./cargar-trabajo"
 import { REFRESCO_RESUMEN_MS } from "./use-resumen-semanal"
 import { InicioEntrenador } from "./inicio-entrenador"
+import type { PropiedadesAviso } from "./aviso-pendientes"
+import { habiaPendientes } from "./memoria-pendientes"
+import { PACIENCIA_MS } from "./use-todo-a-la-vez"
 
 let mockEnfocada = true
 jest.mock("expo-router", () => ({
@@ -17,8 +20,20 @@ jest.mock("expo-router", () => ({
   },
 }))
 // Tienen su propia petición y sus pruebas en src/leads y src/solicitudes.
-jest.mock("../leads/leads-nuevos", () => ({ LeadsNuevos: () => null }))
-jest.mock("../solicitudes/por-confirmar", () => ({ EntrenosPorConfirmar: () => null }))
+const mockAvisos: Record<string, PropiedadesAviso> = {}
+jest.mock("../leads/leads-nuevos", () => ({
+  LeadsNuevos: (props: PropiedadesAviso) => {
+    mockAvisos.leads = props
+    return null
+  },
+}))
+jest.mock("../solicitudes/por-confirmar", () => ({
+  EntrenosPorConfirmar: (props: PropiedadesAviso) => {
+    mockAvisos.plan = props
+    return null
+  },
+}))
+jest.mock("./memoria-pendientes", () => ({ habiaPendientes: jest.fn(() => false) }))
 jest.mock("./cargar-trabajo", () => ({
   cargarTrabajo: jest.fn(),
   ACTIVACIONES_POR_PAGINA: 8,
@@ -750,6 +765,48 @@ it("descarta una consulta cancelada en segundo plano aunque llegue después de r
   await act(() => resolver(resumen([{ ...cliente, nombre: "Tardía" }])))
   expect(screen.getByText("Ana López")).toBeOnTheScreen()
   expect(screen.queryByText("Tardía López")).toBeNull()
+})
+
+describe("lo enseña todo de una vez", () => {
+  const pendiente = { id: "p", nombre: "Paz", apellidos: null } as never
+  const altas: TrabajoEntrenador = { pendientes: { usuarios: [pendiente], total: 1 } }
+  const avisar = (aviso: string): Promise<void> => act(() => mockAvisos[aviso]?.alSaber?.(aviso))
+  beforeEach(() => jest.mocked(cargarTrabajo).mockResolvedValue(altas))
+
+  it("las altas esperan al resumen para no empujar la lista al llegar", async () => {
+    let resolver!: (datos: ResumenSemanal) => void
+    pedir.mockReturnValueOnce(new Promise((r) => (resolver = r)))
+    await render(vista())
+    await act(() => jest.advanceTimersByTimeAsync(5000))
+    expect(screen.queryByRole("button", { name: "Activar a Paz" })).toBeNull()
+    await act(() => resolver(resumen([cliente])))
+    expect(screen.getByRole("button", { name: "Activar a Paz" })).toBeOnTheScreen()
+    expect(screen.getByText("Ana López")).toBeOnTheScreen()
+  })
+
+  it("el resumen no espera más de la cuenta a unas altas que no llegan", async () => {
+    jest.mocked(cargarTrabajo).mockReturnValue(new Promise(() => undefined))
+    pedir.mockResolvedValue(resumen([cliente]))
+    await render(vista())
+    await act(() => jest.advanceTimersByTimeAsync(PACIENCIA_MS - 50))
+    expect(screen.queryByText("Ana López")).toBeNull()
+    await act(() => jest.advanceTimersByTimeAsync(60))
+    expect(screen.getByText("Ana López")).toBeOnTheScreen()
+  })
+
+  it("la primera vez en el dispositivo espera también a los avisos", async () => {
+    jest.mocked(habiaPendientes).mockReturnValue(null)
+    pedir.mockResolvedValue(resumen([cliente]))
+    await render(vista())
+    await avisar("plan")
+    expect(mockAvisos.leads?.oculto).toBe(true)
+    expect(screen.queryByText("Ana López")).toBeNull()
+    await avisar("leads")
+    expect(mockAvisos.leads?.oculto).toBe(false)
+    expect(screen.getByText("Ana López")).toBeOnTheScreen()
+    expect(screen.getByText("26 oct — 1 nov")).toBeOnTheScreen()
+    jest.mocked(habiaPendientes).mockReturnValue(false)
+  })
 })
 
 it("mantiene el resumen si fallan tareas y ofrece su reintento independiente", async () => {

@@ -141,8 +141,7 @@ export function CalendarioHoy({
         key={fecha}
         style={({ pressed }) => [
           s.dia,
-          width < 372 && { minWidth: 36 },
-          mensual && [s.diaMes, { minHeight: alto }],
+          mensual && [s.diaMes, { minHeight: alto }, width < 372 && { minWidth: 36 }],
           sinCargar && s.sinCargar,
           pressed && s.pulsado,
         ]}
@@ -238,7 +237,8 @@ export function CalendarioHoy({
         <ScrollView
           horizontal
           showsHorizontalScrollIndicator={false}
-          contentContainerStyle={s.dias}
+          style={width < 372 && s.deBordeABorde}
+          contentContainerStyle={[s.dias, width < 372 && s.diasJuntos]}
         >
           {dias.map((fecha) => dia(fecha))}
         </ScrollView>
@@ -429,6 +429,9 @@ const useEstilos = crearEstilos(({ tema, tipo }) =>
     marcasJuntas: { gap: 1 },
     fechaMes: { minHeight: 32, minWidth: 32 },
     dias: { flexGrow: 1, gap: 4 },
+    diasJuntos: { gap: 0 },
+    // Con el margen de la pantalla, siete días no llegan a los 44 px que pide un dedo.
+    deBordeABorde: { marginHorizontal: -20 },
     dia: {
       flex: 1,
       minWidth: 44,
