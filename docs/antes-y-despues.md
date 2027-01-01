@@ -69,7 +69,7 @@ por minuto. Al volver a la app, o mientras quede algo por enviar, recuperan el r
 | Instalar la app              | No se podía                           | APK, web instalable y botón desde el perfil y la activación |
 | Corregir un plan publicado   | Publicar otro duplicaba sesiones      | Se abre, se corrige y se avisa al cliente                   |
 | Sesión de hoy sin cobertura  | Había que haberla abierto antes       | Se guarda sola al entrar en Inicio                          |
-| Subir peso                   | Una pista breve, sin pedir el RIR     | RIR en cada serie y una propuesta de peso o repeticiones    |
+| Subir peso                   | Una pista breve, sin pedir el RIR     | RIR en cada serie y una propuesta que aprende de cada uno   |
 | Buscar un ejercicio          | 1.383, muchos casi iguales            | 346 elegidos; el resto sigue en «Retirados»                 |
 | Ver un ejercicio             | Imágenes que no siempre lo reflejaban | Su propia figura 3D                                         |
 | Pedir un entreno personal    | No se podía desde la app              | Desde la app; el entrenador lo confirma                     |
@@ -111,11 +111,11 @@ Corregido en la última revisión:
 
 | Qué                                  | Resultado      |
 | ------------------------------------ | -------------- |
-| App                                  | 3.271 de 3.271 |
+| App                                  | 3.363 de 3.363 |
 | API contra una base de datos de usar | 743 de 743     |
 | La web sin cobertura y al actualizar | 17 de 17       |
 
-Las de la app, con la corrección de la propuesta de peso que salió de ese entreno. Las de la API, sobre `7880378`: lo que se le añadió después, en otra
+Las de la app, con la propuesta de progreso personal. Las de la API, sobre `7880378`: lo que se le añadió después, en otra
 sesión, no se ha vuelto a pasar aquí.
 
 ## Lo que falta por comprobar o hacer
