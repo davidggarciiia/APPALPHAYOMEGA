@@ -248,6 +248,10 @@ copiar los datos con `pg_dump` y volver a lanzar `servicio`.
 
 ## Mientras no hay servidor: la API en este ordenador
 
+> Desde el 1 de enero de 2027 la web y la app usan la API de Render y esto queda de recambio. `servir`
+> las vuelve a apuntar a este ordenador en cuanto el túnel cambia de dirección, así que su APK está
+> apartado como `.tmp/portatil/alpha-omega.apagado.apk`. Hay que devolverle el nombre para usarlo.
+
 La web se publica igual, en https://alphayomega.expo.app, y la API se sirve desde el ordenador por
 un túnel gratuito de Cloudflare. **No es producción**: si se apaga, se suspende o se queda sin
 internet, la app deja de funcionar. Solo con las cuentas de demostración.
