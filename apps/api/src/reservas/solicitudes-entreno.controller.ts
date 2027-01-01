@@ -15,7 +15,7 @@ import {
   RechazarSolicitudEntrenoSchema,
   type AceptarSolicitudEntreno,
   type ListadoSolicitudesEntreno,
-  type MisEntrenosPersonales,
+  type MisBonos,
   type PedirEntreno,
   type RechazarSolicitudEntreno,
   type Reserva,
@@ -41,7 +41,7 @@ export class SolicitudesEntrenoController {
   }
   @Get("mias")
   @Roles("cliente")
-  mias(@Req() peticion: PeticionAutenticada): Promise<MisEntrenosPersonales> {
+  mias(@Req() peticion: PeticionAutenticada): Promise<MisBonos> {
     return this.solicitudes.mias(this.actor(peticion))
   }
   @Post()

@@ -4,9 +4,10 @@ import {
   ListadoAvisosReservaSchema,
   ListadoHuecosSchema,
   ListadoSolicitudesEntrenoSchema,
-  MisEntrenosPersonalesSchema,
+  MisBonosSchema,
   ReservaSchema,
   SolicitudEntrenoSchema,
+  type ServicioConBono,
   type SolicitudEntreno,
 } from "@alpha-omega/shared"
 import { hoyEnMadrid, sumarDias } from "../src/agenda/fechas.js"
@@ -41,11 +42,15 @@ describe("Entrenos personales que pide el cliente", () => {
 
   const http = () => request(entorno.app.getHttpServer())
   const como = (rol = "entrenador") => entorno.como(rol)
-  const cargar = (creditos: number, clienteId = entorno.ids.cliente!) =>
+  const cargar = (
+    creditos: number,
+    clienteId = entorno.ids.cliente!,
+    servicio: ServicioConBono = "entrenoPersonal",
+  ) =>
     http()
       .post(`/bonos/clientes/${clienteId}/cargas`)
       .set(como())
-      .send({ operacionId: randomUUID(), servicio: "entrenoPersonal", creditos })
+      .send({ operacionId: randomUUID(), servicio, creditos })
       .expect(201)
   const pedir = (datos: object = {}, rol = "cliente") =>
     http()
@@ -63,10 +68,12 @@ describe("Entrenos personales que pide el cliente", () => {
     ReservaSchema.parse((await aceptar((await pedida()).id, datos).expect(200)).body)
   const mover = (id: string, datos: object) =>
     http().patch(`/reservas/${id}/horario`).set(como()).send(datos)
-  const mias = async (rol = "cliente") =>
-    MisEntrenosPersonalesSchema.parse(
+  const mias = async (servicio: ServicioConBono = "entrenoPersonal", rol = "cliente") => {
+    const { bonos, solicitudes } = MisBonosSchema.parse(
       (await http().get("/solicitudes-entreno/mias").set(como(rol)).expect(200)).body,
     )
+    return { ...bonos.find((b) => b.servicio === servicio)!, solicitudes }
+  }
   const pendientes = async () =>
     ListadoSolicitudesEntrenoSchema.parse(
       (await http().get("/solicitudes-entreno").set(como()).expect(200)).body,
@@ -199,6 +206,35 @@ describe("Entrenos personales que pide el cliente", () => {
     await mover((await aceptada()).id, pasada).expect(400)
   })
 
+  it("el masaje deportivo se pide igual y gasta solo de su bono", async () => {
+    await cargar(1)
+    await pedir({ servicio: "masajeDeportivo" }).expect(409)
+    await cargar(1, undefined, "masajeDeportivo")
+    const masaje = await pedida({ servicio: "masajeDeportivo" })
+    expect(masaje.servicio).toBe("masajeDeportivo")
+    // Cada servicio cuenta sus propias solicitudes.
+    await pedir({ servicio: "masajeDeportivo" }).expect(409)
+    await pedida()
+    expect((await pendientes()).solicitudes).toMatchObject([
+      { servicio: "masajeDeportivo", disponibles: 1 },
+      { servicio: "entrenoPersonal", disponibles: 1 },
+    ])
+
+    const cita = ReservaSchema.parse((await aceptar(masaje.id).expect(200)).body)
+    expect(cita).toMatchObject({ servicio: "masajeDeportivo", cantidadConsumida: 1, mesCupo: null })
+    expect((await mias("masajeDeportivo")).disponibles).toBe(0)
+    expect((await mias()).disponibles).toBe(1)
+    const cambiada = await mover(cita.id, { fecha: dia(4), horaInicio: "10:00" }).expect(200)
+    expect(cambiada.body.servicio).toBe("masajeDeportivo")
+    await http()
+      .patch(`/reservas/${cita.id}/cancelacion`)
+      .set(como())
+      .send({ devolver: true })
+      .expect(200)
+    expect((await mias("masajeDeportivo")).disponibles).toBe(1)
+    await pedir({ servicio: "seguimiento" }).expect(400)
+  })
+
   it("si mientras tanto se queda sin saldo, aceptar no hace nada", async () => {
     await cargar(1)
     const { id } = await pedida()
@@ -256,7 +292,7 @@ describe("Entrenos personales que pide el cliente", () => {
   it("cada rol hace solo lo suyo y nadie ve lo de otro cliente", async () => {
     await cargar(1)
     const { id } = await pedida()
-    expect((await mias("otro")).solicitudes).toEqual([])
+    expect((await mias("entrenoPersonal", "otro")).solicitudes).toEqual([])
     await http().get("/solicitudes-entreno").set(como("cliente")).expect(403)
     await http().get("/solicitudes-entreno/mias").set(como()).expect(403)
     await pedir({}, "entrenador").expect(403)

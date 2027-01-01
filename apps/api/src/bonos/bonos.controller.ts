@@ -44,6 +44,7 @@ export class BonosController {
     return {
       servicios: [
         { id: "entrenoPersonal", nombre: "Entreno personal", unidad: "creditos" },
+        { id: "masajeDeportivo", nombre: "Masaje deportivo", unidad: "creditos" },
         { id: "seguimiento", nombre: "Seguimiento", unidad: "minutos" },
       ],
     }

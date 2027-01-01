@@ -6,6 +6,7 @@ export const INTERES: Record<InteresLead, string> = {
   boxeo: "Boxeo y kickboxing",
   preparacion: "Preparación física",
   readaptacion: "Readaptación",
+  masaje: "Masaje deportivo",
   mayores: "Mayores",
   nutricion: "Nutrición",
 }
@@ -39,6 +40,7 @@ const EN_SALUDO: Record<InteresLead, string> = {
   boxeo: "el boxeo y el kickboxing",
   preparacion: "la preparación física",
   readaptacion: "la readaptación",
+  masaje: "el masaje deportivo",
   mayores: "el entrenamiento para mayores",
   nutricion: "la nutrición",
 }

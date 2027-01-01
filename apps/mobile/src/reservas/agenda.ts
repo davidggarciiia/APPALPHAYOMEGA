@@ -1,14 +1,26 @@
-import type { Reserva, HuecoDisponibilidad, ResumenUsuario, SaldoBonos } from "@alpha-omega/shared"
+import type {
+  HuecoDisponibilidad,
+  Reserva,
+  ResumenUsuario,
+  SaldoBonos,
+  ServicioConBono,
+} from "@alpha-omega/shared"
 import { lunesDeSemana, sumarDias } from "../entrenamiento/fechas"
 import type { ApiReservas, PeriodoAgenda } from "./api"
 
 export type Servicio = Reserva["servicio"]
-export const nombreServicio = (id: Servicio): string =>
-  id === "seguimiento" ? "Seguimiento" : "Entreno personal"
+const SERVICIO: Record<Servicio, string> = {
+  entrenoPersonal: "Entreno personal",
+  masajeDeportivo: "Masaje deportivo",
+  seguimiento: "Seguimiento",
+}
+export const nombreServicio = (id: Servicio): string => SERVICIO[id]
+/** Dentro de una frase: «cita de masaje deportivo». */
+export const servicioEnFrase = (id: Servicio): string => SERVICIO[id].toLowerCase()
 export const nombreCliente = (persona: ResumenUsuario): string =>
   [persona.nombre, persona.apellidos].filter(Boolean).join(" ")
-export const creditosDe = (saldo: SaldoBonos): number =>
-  saldo.saldos.find((s) => s.servicio === "entrenoPersonal")?.creditos ?? 0
+export const creditosDe = (saldo: SaldoBonos, servicio: ServicioConBono): number =>
+  saldo.saldos.find((s) => s.servicio === servicio)?.creditos ?? 0
 export const creditosTexto = (n: number): string => (n === 1 ? "1 crédito" : n + " créditos")
 const formatoMes = new Intl.DateTimeFormat("es-ES", {
   timeZone: "UTC",

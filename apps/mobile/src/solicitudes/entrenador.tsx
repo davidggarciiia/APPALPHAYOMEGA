@@ -5,12 +5,13 @@ import type { ResumenUsuario, SolicitudConCliente } from "@alpha-omega/shared"
 import { BotonPrincipal, BotonSecundario, Campo } from "../componentes/formulario"
 import { Pulsable } from "../componentes/pulsable"
 import type { ApiReservas } from "../reservas/api"
+import { nombreServicio } from "../reservas/agenda"
 import { useEstilos as useEstilosAgenda } from "../reservas/estilos"
 import type { Ejecutar } from "../reservas/operacion"
 import { crearEstilos, espacio } from "../tema"
 import type { ApiSolicitudes } from "./api"
 import { ElegirHorario } from "./elegir-horario"
-import { enlaceParaQuedar, entrenosTexto, HORAS, preferencia } from "./textos"
+import { enlaceParaQuedar, HORAS, preferencia, sesionesTexto } from "./textos"
 
 /** Si falla no se afirma nada: la agenda funciona igual sin esta sección. */
 export function useSolicitudes(
@@ -60,18 +61,19 @@ export function SolicitudesPendientes({
     <View style={s.tarjeta}>
       <Text style={s.nombre} accessibilityRole="header">
         {solicitudes.length === 1
-          ? "1 entreno por confirmar"
-          : `${solicitudes.length} entrenos por confirmar`}
+          ? "1 cita por confirmar"
+          : `${solicitudes.length} citas por confirmar`}
       </Text>
       {solicitudes.map((solicitud) => (
         <Pulsable
           key={solicitud.id}
           style={propios.solicitud}
-          accessibilityLabel={`Responder a ${solicitud.nombre}, ${preferencia(solicitud)}`}
+          accessibilityLabel={`Responder a ${solicitud.nombre}, ${nombreServicio(solicitud.servicio)}, ${preferencia(solicitud)}`}
           onPress={() => responder(solicitud)}
         >
           <View style={[s.bloque, s.relleno]}>
             <Text style={s.nombre}>{solicitud.nombre}</Text>
+            <Text style={s.detalleFuerte}>{nombreServicio(solicitud.servicio)}</Text>
             <Text style={s.detalle}>{preferencia(solicitud)}</Text>
             {solicitud.nota && (
               <Text style={s.detalle} numberOfLines={2}>
@@ -106,13 +108,14 @@ export function ResponderSolicitud({
   return (
     <View style={s.grupo}>
       <View style={s.bloque}>
+        <Text style={s.etiqueta}>{nombreServicio(solicitud.servicio)}</Text>
         <Text style={s.seccion}>{solicitud.nombre}</Text>
         <Text style={s.cuerpo}>{preferencia(solicitud)}</Text>
         {solicitud.nota && <Text style={s.cuerpo}>«{solicitud.nota}»</Text>}
         <Text style={s.detalle}>
           {solicitud.disponibles === 0
             ? "No le queda saldo: añádelo antes de confirmar."
-            : `Le ${solicitud.disponibles === 1 ? "queda" : "quedan"} ${entrenosTexto(solicitud.disponibles)}.`}
+            : `Le ${solicitud.disponibles === 1 ? "queda" : "quedan"} ${sesionesTexto(solicitud.disponibles, solicitud.servicio)}.`}
         </Text>
       </View>
       {whatsapp ? (
@@ -153,11 +156,11 @@ export function ResponderSolicitud({
             personas={personas}
             fechaInicial={solicitud.fecha}
             horas={HORAS[solicitud.franja]}
-            textoBoton="Confirmar entreno"
+            textoBoton="Confirmar cita"
             confirmar={(horario) =>
               ejecutar(
                 () => solicitudes.aceptar(solicitud.id, horario),
-                `Entreno confirmado a las ${horario.horaInicio}. ${solicitud.nombre} recibirá el aviso.`,
+                `Cita confirmada a las ${horario.horaInicio}. ${solicitud.nombre} recibirá el aviso.`,
               )
             }
           />

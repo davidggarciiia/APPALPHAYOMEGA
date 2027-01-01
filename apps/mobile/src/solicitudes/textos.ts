@@ -1,5 +1,12 @@
-import type { FranjaEntreno, SolicitudConCliente, SolicitudEntreno } from "@alpha-omega/shared"
+import type {
+  FranjaEntreno,
+  MisBonos,
+  ServicioConBono,
+  SolicitudConCliente,
+  SolicitudEntreno,
+} from "@alpha-omega/shared"
 import { fechaLegible, sumarDias } from "../entrenamiento/fechas"
+import { servicioEnFrase } from "../reservas/agenda"
 
 export const FRANJA: Record<FranjaEntreno, string> = {
   manana: "Mañana",
@@ -23,8 +30,35 @@ export const HORAS: Record<FranjaEntreno, string[]> = {
   cualquiera: ["09:00", "10:00", "11:00", "12:00", "17:00", "18:00", "19:00", "20:00"],
 }
 
-export const entrenosTexto = (n: number): string =>
-  n === 1 ? "1 entreno personal" : `${n} entrenos personales`
+const VARIOS: Record<ServicioConBono, string> = {
+  entrenoPersonal: "entrenos personales",
+  masajeDeportivo: "masajes deportivos",
+}
+
+/** «4 entrenos personales», «1 masaje deportivo». */
+export const sesionesTexto = (n: number, servicio: ServicioConBono): string =>
+  `${n} ${n === 1 ? servicioEnFrase(servicio) : VARIOS[servicio]}`
+
+/** «Te quedan 4 entrenos personales y 1 masaje deportivo»; nulo si no queda nada. */
+export function teQuedan({ bonos }: MisBonos): string | null {
+  const con = bonos.filter((b) => b.disponibles > 0)
+  if (!con.length) return null
+  const verbo = con.length === 1 && con[0]!.disponibles === 1 ? "Te queda" : "Te quedan"
+  return `${verbo} ${con.map((b) => sesionesTexto(b.disponibles, b.servicio)).join(" y ")}`
+}
+
+/** Lo que aún puede pedir: de cada bono, mientras no haya pedido ya todo lo que le queda. */
+export const puedePedir = ({ bonos, solicitudes }: MisBonos): ServicioConBono[] =>
+  bonos
+    .filter(
+      ({ servicio, disponibles }) =>
+        disponibles >
+        solicitudes.filter((s) => s.estado === "pendiente" && s.servicio === servicio).length,
+    )
+    .map((b) => b.servicio)
+
+export const pedirTexto = (servicios: ServicioConBono[]): string =>
+  servicios.length === 1 ? `Pedir ${servicioEnFrase(servicios[0]!)}` : "Pedir cita"
 
 export const preferencia = ({
   fecha,
@@ -63,7 +97,7 @@ export function enlaceParaQuedar(solicitud: SolicitudConCliente): string | null 
   const nombre = solicitud.nombre.trim().split(/\s+/)[0]
   const dia = fechaEntera.format(new Date(`${solicitud.fecha}T00:00:00Z`)).replace(",", "")
   const mensaje =
-    `¡Hola, ${nombre}! He visto tu solicitud de entreno personal para el ` +
+    `¡Hola, ${nombre}! He visto tu solicitud de ${servicioEnFrase(solicitud.servicio)} para el ` +
     `${dia} ${EN_FRASE[solicitud.franja]}. ¿Te viene bien que lo cerremos por aquí?`
   return `https://wa.me/${numero}?text=${encodeURIComponent(mensaje)}`
 }

@@ -1,14 +1,14 @@
 import { z } from "zod"
 
-export const ServicioReservaSchema = z.enum(["entrenoPersonal", "seguimiento", "quiromasaje"])
+export const ServicioReservaSchema = z.enum(["entrenoPersonal", "seguimiento", "masajeDeportivo"])
 export type ServicioReserva = z.infer<typeof ServicioReservaSchema>
 
-/** Quiromasaje queda en el modelo; solo se ofrecen bonos de entreno personal. */
-export const ServicioConBonoSchema = z.literal("entrenoPersonal")
+/** Gastan un crédito por cita, cada uno del suyo. El seguimiento va por minutos al mes. */
+export const ServicioConBonoSchema = ServicioReservaSchema.exclude(["seguimiento"])
 export type ServicioConBono = z.infer<typeof ServicioConBonoSchema>
 
 export const ServicioDisponibleSchema = z.strictObject({
-  id: ServicioReservaSchema.exclude(["quiromasaje"]),
+  id: ServicioReservaSchema,
   nombre: z.string(),
   unidad: z.enum(["creditos", "minutos"]),
 })

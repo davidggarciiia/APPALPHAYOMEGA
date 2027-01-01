@@ -124,11 +124,12 @@ function Seleccion({
   if (!saldo) return <Text style={s.detalle}>Consultando saldo…</Text>
   const mes = hueco.fecha.slice(0, 7)
   const disponible = saldo.seguimiento
-  const personal = servicio === "entrenoPersonal"
+  /** Nulo si lo que se gasta son minutos de seguimiento. */
+  const creditos = servicio && servicio !== "seguimiento" ? creditosDe(saldo, servicio) : null
   const falta = !servicio
     ? ""
-    : personal
-      ? creditosDe(saldo) < 1
+    : creditos !== null
+      ? creditos < 1
         ? "Necesita un crédito. Carga el bono desde su ficha."
         : ""
       : !disponible.activo
@@ -154,11 +155,11 @@ function Seleccion({
       {servicio && (
         <View style={s.tarjeta}>
           <Text style={s.nombre}>
-            {personal ? "1 crédito" : hueco.duracionMinutos + " min de " + mesTexto(mes)}
+            {creditos === null ? hueco.duracionMinutos + " min de " + mesTexto(mes) : "1 crédito"}
           </Text>
           <Text style={s.detalle}>
-            {personal
-              ? "Saldo actual · " + creditosTexto(creditosDe(saldo))
+            {creditos !== null
+              ? "Saldo actual · " + creditosTexto(creditos)
               : disponible.mes === mes
                 ? `Disponibles · ${disponible.minutosDisponibles} min`
                 : "Se comprobará el cupo del mes de la cita al confirmar."}

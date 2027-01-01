@@ -17,6 +17,7 @@ import {
 } from "@alpha-omega/shared"
 import { fechaSql, hoyEnMadrid } from "../agenda/fechas.js"
 import { BonosService } from "../bonos/bonos.service.js"
+import { SERVICIO_EN_FRASE } from "../bonos/nombres.js"
 import { inicioEnMadrid } from "../disponibilidad/horario.js"
 import { conflicto, esCodigoPrisma, invalida } from "../entrenamiento/documentos.js"
 import { AlcanceClienteService } from "../identity/alcance-cliente.service.js"
@@ -141,11 +142,12 @@ export class ReservasService {
       throw conflicto("estado_incompatible", "El hueco no admite este servicio")
     const mes = hueco.fecha.toISOString().slice(0, 7)
     const saldo = await this.bonos.prepararReserva(tx, actor, datos.clienteId, mes)
-    const cantidad = datos.servicio === "entrenoPersonal" ? 1 : hueco.duracionMinutos
-    if (datos.servicio === "entrenoPersonal" && saldo.saldos[0]!.creditos < cantidad)
+    const cantidad = datos.servicio === "seguimiento" ? hueco.duracionMinutos : 1
+    const bono = saldo.saldos.find((s) => s.servicio === datos.servicio)
+    if (bono && bono.creditos < cantidad)
       throw conflicto(
         "estado_incompatible",
-        "El cliente no tiene créditos suficientes de entreno personal",
+        `El cliente no tiene créditos suficientes de ${SERVICIO_EN_FRASE[bono.servicio].uno}`,
       )
     if (datos.servicio === "seguimiento" && !saldo.seguimiento.activo)
       throw conflicto("estado_incompatible", "El cliente no tiene seguimiento activo")

@@ -10,7 +10,7 @@ import { horaValida } from "./hora"
 import type { Operaciones } from "./operacion"
 import { useEstilos } from "./estilos"
 
-const SERVICIOS: Servicio[] = ["entrenoPersonal", "seguimiento"]
+const SERVICIOS: Servicio[] = ["entrenoPersonal", "masajeDeportivo", "seguimiento"]
 
 export function AbrirHueco({
   fecha,

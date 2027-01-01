@@ -10,7 +10,7 @@ export function EntrenosPorConfirmar(props: PropiedadesAviso): React.JSX.Element
     <AvisoDePendientes
       {...props}
       contar={contar}
-      texto={(n) => (n === 1 ? "1 entreno por confirmar" : `${n} entrenos por confirmar`)}
+      texto={(n) => (n === 1 ? "1 cita por confirmar" : `${n} citas por confirmar`)}
       icono="plan"
       ruta="/reservas"
       pista="Abre la agenda con las solicitudes"

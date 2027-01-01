@@ -5,6 +5,7 @@ import type { AvisoReserva, ListadoAvisosReserva } from "@alpha-omega/shared"
 import { AvisoDeError, BotonEnlace } from "../componentes/formulario"
 import { Icono } from "../componentes/iconos"
 import { Pulsable } from "../componentes/pulsable"
+import { nombreServicio } from "../reservas/agenda"
 import { useSesion } from "../sesion"
 import { crearEstilos, espacio, radio, useTema } from "../tema"
 import { consultarAvisosReserva, leerAvisoReserva } from "./reservas"
@@ -127,7 +128,7 @@ export function AvisosReservas({
             cambiada: "Tu reserva cambia de hora",
             cancelada: "Reserva cancelada",
           }[aviso.tipo]
-          const servicio = aviso.servicio === "entrenoPersonal" ? "Entreno personal" : "Seguimiento"
+          const servicio = nombreServicio(aviso.servicio)
           const hora = `${aviso.horaInicio} · ${aviso.duracionMinutos} min`
           return (
             <Pulsable

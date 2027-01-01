@@ -11,6 +11,7 @@ import {
 } from "react-native"
 import type { DeporteDelPlan, ListadoSesiones } from "@alpha-omega/shared"
 
+import { servicioEnFrase } from "../reservas/agenda"
 import { EnlaceCita, type AgendaPersonal } from "../reservas/cliente"
 import { CuadriculaMes, DIAS, NavegacionMes } from "./mes-calendario"
 import { Hoja } from "../componentes/hoja"
@@ -133,13 +134,7 @@ export function CalendarioHoy({
         (s) => `${s.nombre}${s.enviadoEn ? ", hecha" : inicioDe(s) ? ", en curso" : ", pendiente"}`,
       ),
       ...otros.map((d) => d.nombre),
-      ...citasDia.map(
-        (c) =>
-          "cita de " +
-          (c.servicio === "entrenoPersonal" ? "entreno personal" : "seguimiento") +
-          " a las " +
-          c.horaInicio,
-      ),
+      ...citasDia.map((c) => "cita de " + servicioEnFrase(c.servicio) + " a las " + c.horaInicio),
     ]
     return (
       <Pressable

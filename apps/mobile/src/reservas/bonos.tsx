@@ -1,11 +1,11 @@
 import { useState } from "react"
 import { Text, View } from "react-native"
 import { randomUUID } from "expo-crypto"
-import type { SaldoBonos } from "@alpha-omega/shared"
+import { ServicioConBonoSchema, type SaldoBonos, type ServicioConBono } from "@alpha-omega/shared"
 import { AvisoDeError, BotonPrincipal, BotonSecundario, Campo } from "../componentes/formulario"
 import { Pulsable } from "../componentes/pulsable"
 import { Chips } from "../entrenamiento/sesion/controles"
-import { creditosDe, creditosTexto, mesTexto } from "./agenda"
+import { creditosDe, creditosTexto, mesTexto, nombreServicio } from "./agenda"
 import type { Operaciones } from "./operacion"
 import { useEstilos } from "./estilos"
 
@@ -24,6 +24,7 @@ function Creditos({
   volver: () => void
 } & Operaciones) {
   const s = useEstilos()
+  const [servicio, setServicio] = useState<ServicioConBono>("entrenoPersonal")
   const [cantidad, setCantidad] = useState("")
   const [signo, setSigno] = useState<"sumar" | "restar" | null>(null)
   const [nota, setNota] = useState("")
@@ -32,7 +33,7 @@ function Creditos({
   const [resumen, revisar] = useState(false)
   const carga = paso === "carga"
   const valor = Number(cantidad) * (signo === "restar" ? -1 : 1)
-  const actual = creditosDe(saldo)
+  const actual = creditosDe(saldo, servicio)
   const preparar = () => {
     if (!carga && !signo) return setError("Indica si necesitas sumar o restar créditos.")
     if (!/^\d+$/.test(cantidad) || Math.abs(valor) < 1 || Math.abs(valor) > 1000000)
@@ -44,11 +45,7 @@ function Creditos({
     revisar(true)
   }
   const enviar = () => {
-    const datos = {
-      operacionId: randomUUID(),
-      servicio: "entrenoPersonal" as const,
-      creditos: valor,
-    }
+    const datos = { operacionId: randomUUID(), servicio, creditos: valor }
     if (carga)
       ejecutar(
         () => api.cargar(saldo.clienteId, { ...datos, nota: nota.trim() || null }),
@@ -67,7 +64,7 @@ function Creditos({
       {resumen ? (
         <View style={s.grupo}>
           <View style={s.tarjeta}>
-            <Text style={s.detalle}>Entreno personal · saldo previsto</Text>
+            <Text style={s.detalle}>{nombreServicio(servicio)} · saldo previsto</Text>
             <Text style={s.hora}>
               {actual} → {creditosTexto(actual + valor)}
             </Text>
@@ -86,6 +83,15 @@ function Creditos({
         </View>
       ) : (
         <>
+          <Chips
+            etiqueta="Servicio"
+            opciones={ServicioConBonoSchema.options.map((valor) => ({
+              valor,
+              texto: nombreServicio(valor),
+            }))}
+            elegidas={[servicio]}
+            cambiar={([op]) => op && setServicio(op)}
+          />
           <Text style={s.detalle}>Saldo actual · {creditosTexto(actual)}</Text>
           {!carga && (
             <Chips
@@ -179,7 +185,7 @@ export function GestionBonos({
               ? "No podrás asignar nuevas citas de seguimiento. Las citas ya confirmadas se conservan."
               : "Habilita hasta 120 minutos de seguimiento al mes. Las citas consumen minutos del mes en que tienen lugar."}
           </Text>
-          <Text style={s.detalle}>Los créditos de entrenamiento personal se mantienen.</Text>
+          <Text style={s.detalle}>Los créditos de sus bonos se mantienen.</Text>
           <View>
             <BotonPrincipal
               texto={activo ? "Confirmar desactivación" : "Confirmar activación"}
@@ -196,8 +202,14 @@ export function GestionBonos({
       ) : (
         <>
           <View>
-            <Text style={s.etiqueta}>Entreno personal</Text>
-            <Text style={s.hora}>{creditosTexto(creditosDe(saldo))}</Text>
+            <View style={s.enLinea}>
+              {saldo.saldos.map(({ servicio, creditos }) => (
+                <View key={servicio}>
+                  <Text style={s.etiqueta}>{nombreServicio(servicio)}</Text>
+                  <Text style={s.hora}>{creditosTexto(creditos)}</Text>
+                </View>
+              ))}
+            </View>
             <BotonPrincipal texto="Cargar bono" onPress={() => elegir("carga")} />
             <BotonSecundario texto="Ajustar créditos" onPress={() => elegir("ajuste")} />
           </View>

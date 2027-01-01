@@ -3,11 +3,12 @@ import type { Prisma, SolicitudEntreno as FilaSolicitud } from "@prisma/client"
 import {
   DIAS_PARA_PEDIR_ENTRENO,
   ListadoSolicitudesEntrenoSchema,
-  MisEntrenosPersonalesSchema,
+  MisBonosSchema,
+  ServicioConBonoSchema,
   SolicitudEntrenoSchema,
   type AceptarSolicitudEntreno,
   type ListadoSolicitudesEntreno,
-  type MisEntrenosPersonales,
+  type MisBonos,
   type PedirEntreno,
   type RechazarSolicitudEntreno,
   type Reserva,
@@ -15,6 +16,7 @@ import {
 } from "@alpha-omega/shared"
 import { fechaSql, hoyEnMadrid, sumarDias } from "../agenda/fechas.js"
 import { BonosService } from "../bonos/bonos.service.js"
+import { SERVICIO_EN_FRASE } from "../bonos/nombres.js"
 import { conflicto, invalida } from "../entrenamiento/documentos.js"
 import { nombreDeAutor } from "../entrenamiento/nombre-autor.js"
 import type { IdentidadVerificada } from "../identity/peticion.js"
@@ -25,6 +27,7 @@ function publica(fila: FilaSolicitud): SolicitudEntreno {
   return SolicitudEntrenoSchema.parse({
     id: fila.id,
     clienteId: fila.clienteId,
+    servicio: fila.servicio,
     fecha: fila.fecha.toISOString().slice(0, 10),
     franja: fila.franja,
     nota: fila.nota,
@@ -48,25 +51,27 @@ export class SolicitudesEntrenoService {
     private readonly reservas: ReservasService,
   ) {}
 
-  async mias(actor: IdentidadVerificada): Promise<MisEntrenosPersonales> {
+  async mias(actor: IdentidadVerificada): Promise<MisBonos> {
     if (actor.rol !== "cliente") throw new ForbiddenException()
     const clienteId = actor.sub
     const hoy = hoyEnMadrid()
     const primero = hoy.slice(0, 8) + "01"
     const siguiente = sumarDias(primero, 31).slice(0, 8) + "01"
-    const [saldo, esteMes, solicitudes] = await this.prisma.$transaction([
-      this.prisma.movimientoBono.aggregate({
-        where: { clienteId, servicio: "entrenoPersonal" },
+    const [saldos, usados, solicitudes] = await this.prisma.$transaction([
+      this.prisma.movimientoBono.groupBy({
+        by: ["servicio"],
+        where: { clienteId },
+        orderBy: { servicio: "asc" },
         _sum: { cantidad: true },
       }),
       // Una cita cancelada sin devolución también se ha gastado.
-      this.prisma.reserva.count({
+      this.prisma.reserva.findMany({
         where: {
           clienteId,
-          servicio: "entrenoPersonal",
           devuelto: false,
           hueco: { fecha: { gte: fechaSql(primero), lt: fechaSql(siguiente) } },
         },
+        select: { servicio: true },
       }),
       this.prisma.solicitudEntreno.findMany({
         where: { clienteId },
@@ -74,9 +79,12 @@ export class SolicitudesEntrenoService {
         take: 20,
       }),
     ])
-    return MisEntrenosPersonalesSchema.parse({
-      disponibles: saldo._sum.cantidad ?? 0,
-      esteMes,
+    return MisBonosSchema.parse({
+      bonos: ServicioConBonoSchema.options.map((servicio) => ({
+        servicio,
+        disponibles: saldos.find((s) => s.servicio === servicio)?._sum?.cantidad ?? 0,
+        esteMes: usados.filter((u) => u.servicio === servicio).length,
+      })),
       solicitudes: solicitudes.map(publica),
     })
   }
@@ -85,7 +93,7 @@ export class SolicitudesEntrenoService {
     if (actor.rol !== "cliente") throw new ForbiddenException()
     return this.prisma.$transaction(async (tx) => {
       // El candado del cliente ordena sus peticiones con cualquier cambio de su saldo.
-      const disponibles = await this.bonos.prepararSolicitud(tx, actor)
+      const disponibles = await this.bonos.prepararSolicitud(tx, actor, datos.servicio)
       const anterior = await tx.solicitudEntreno.findUnique({
         where: {
           clienteId_operacionId: { clienteId: actor.sub, operacionId: datos.operacionId },
@@ -94,6 +102,7 @@ export class SolicitudesEntrenoService {
       if (anterior) {
         const previa = publica(anterior)
         if (
+          previa.servicio !== datos.servicio ||
           previa.fecha !== datos.fecha ||
           previa.franja !== datos.franja ||
           previa.nota !== datos.nota
@@ -105,15 +114,15 @@ export class SolicitudesEntrenoService {
       if (datos.fecha < hoy) throw invalida("Ese día ya ha pasado. Elige otro.")
       if (datos.fecha > sumarDias(hoy, DIAS_PARA_PEDIR_ENTRENO))
         throw invalida(`Solo se puede pedir con ${DIAS_PARA_PEDIR_ENTRENO} días de antelación.`)
-      if (disponibles < 1)
-        throw conflicto("estado_incompatible", "No te quedan entrenos personales")
+      const { varios } = SERVICIO_EN_FRASE[datos.servicio]
+      if (disponibles < 1) throw conflicto("estado_incompatible", `No te quedan ${varios}`)
       const pendientes = await tx.solicitudEntreno.count({
-        where: { clienteId: actor.sub, estado: "pendiente" },
+        where: { clienteId: actor.sub, servicio: datos.servicio, estado: "pendiente" },
       })
       if (pendientes >= disponibles)
         throw conflicto(
           "estado_incompatible",
-          "Ya has pedido todos los entrenos que te quedan. Espera la respuesta de tu entrenador.",
+          `Ya has pedido todos los ${varios} que te quedan. Espera la respuesta de tu entrenador.`,
         )
       return publica(
         await tx.solicitudEntreno.create({
@@ -153,21 +162,22 @@ export class SolicitudesEntrenoService {
       this.prisma.solicitudEntreno.count({ where }),
     ])
     const saldos = await this.prisma.movimientoBono.groupBy({
-      by: ["clienteId"],
+      by: ["clienteId", "servicio"],
       where: {
-        servicio: "entrenoPersonal",
         clienteId: { in: [...new Set(filas.map((f) => f.clienteId))] },
       },
       _sum: { cantidad: true },
     })
-    const disponibles = new Map(saldos.map((s) => [s.clienteId, s._sum.cantidad ?? 0]))
+    const disponibles = (fila: FilaSolicitud): number =>
+      saldos.find((s) => s.clienteId === fila.clienteId && s.servicio === fila.servicio)?._sum
+        .cantidad ?? 0
     return ListadoSolicitudesEntrenoSchema.parse({
       total,
       solicitudes: filas.map((fila) => ({
         ...publica(fila),
         nombre: nombreDeAutor(fila.cliente),
         telefono: fila.cliente.telefono,
-        disponibles: disponibles.get(fila.clienteId) ?? 0,
+        disponibles: disponibles(fila),
       })),
     })
   }
@@ -195,7 +205,7 @@ export class SolicitudesEntrenoService {
       const cita = await this.reservas.crearEn(tx, actor, datos, {
         operacionId: solicitud.id,
         clienteId: solicitud.clienteId,
-        servicio: "entrenoPersonal",
+        servicio: ServicioConBonoSchema.parse(solicitud.servicio),
       })
       await tx.solicitudEntreno.update({
         where: { id },

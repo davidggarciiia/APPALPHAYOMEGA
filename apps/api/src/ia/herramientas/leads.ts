@@ -23,6 +23,7 @@ const INTERES: Record<InteresLead, string> = {
   boxeo: "boxeo y kickboxing",
   preparacion: "preparación física",
   readaptacion: "readaptación",
+  masaje: "masaje deportivo",
   mayores: "mayores",
   nutricion: "nutrición",
 }

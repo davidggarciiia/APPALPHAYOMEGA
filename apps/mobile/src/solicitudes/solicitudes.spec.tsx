@@ -1,17 +1,13 @@
 import { act, fireEvent, render, screen } from "@testing-library/react-native"
 import { AppState, Linking } from "react-native"
-import type {
-  MisEntrenosPersonales,
-  SolicitudConCliente,
-  SolicitudEntreno,
-} from "@alpha-omega/shared"
+import type { MiBono, MisBonos, SolicitudConCliente, SolicitudEntreno } from "@alpha-omega/shared"
 import { RefrescoDePantalla } from "../componentes/refresco-pantalla"
 import { ErrorDePeticion, ErrorDeRed } from "../lib/http"
 import type { ApiReservas } from "../reservas/api"
 import { PantallaReservas } from "../reservas/pantalla"
 import type { ApiSolicitudes } from "./api"
 import { EntrenosEnInicio } from "./cliente"
-import { enlaceParaQuedar, solicitudesVivas, telefonoInternacional } from "./textos"
+import { enlaceParaQuedar, puedePedir, solicitudesVivas, telefonoInternacional } from "./textos"
 
 jest.mock("expo-crypto", () => ({
   randomUUID: jest.fn(() => "10000000-0000-4000-8000-000000000022"),
@@ -30,6 +26,7 @@ const clienteId = "10000000-0000-4000-8000-000000000001"
 const solicitud: SolicitudEntreno = {
   id: "10000000-0000-4000-8000-000000000031",
   clienteId,
+  servicio: "entrenoPersonal",
   fecha: "2026-12-31",
   franja: "tarde",
   nota: "A partir de las siete",
@@ -70,17 +67,25 @@ const agenda = (extra: object = {}) => ({
     ]),
   saldo: jest.fn().mockResolvedValue({
     clienteId,
-    saldos: [{ servicio: "entrenoPersonal", creditos: 2 }],
+    saldos: [
+      { servicio: "entrenoPersonal", creditos: 2 },
+      { servicio: "masajeDeportivo", creditos: 0 },
+    ],
     seguimiento: { activo: false, mes: "2026-12", minutosDisponibles: 0 },
   }),
   movimientos: jest.fn().mockResolvedValue({ movimientos: [], total: 0 }),
   ...extra,
 })
-const mis = (datos: Partial<MisEntrenosPersonales> = {}): MisEntrenosPersonales => ({
-  disponibles: 2,
-  esteMes: 1,
-  solicitudes: [],
-  ...datos,
+const mis = ({
+  disponibles = 2,
+  masajes = 0,
+  solicitudes = [],
+}: { masajes?: number } & Partial<Pick<MiBono, "disponibles"> & MisBonos> = {}): MisBonos => ({
+  bonos: [
+    { servicio: "entrenoPersonal", disponibles, esteMes: 1 },
+    { servicio: "masajeDeportivo", disponibles: masajes, esteMes: 0 },
+  ],
+  solicitudes,
 })
 const api = (extra: Partial<Record<keyof ApiSolicitudes, jest.Mock>> = {}) => ({
   mias: jest.fn().mockResolvedValue(mis()),
@@ -121,20 +126,35 @@ describe("El cliente", () => {
   it("ve cuántos le quedan y los de este mes, y pide uno con dos toques", async () => {
     const solicitudes = api()
     await ver(solicitudes, false)
-    expect(screen.getByText("te quedan")).toBeOnTheScreen()
-    expect(screen.getByText("usado este mes")).toBeOnTheScreen()
+    expect(screen.getByText("Masaje deportivo")).toBeOnTheScreen()
+    expect(screen.getByText("1 usado este mes")).toBeOnTheScreen()
     await pulsar("Pedir entreno personal")
+    // Con saldo de un solo servicio no hay nada que elegir.
+    expect(screen.queryByText("¿Qué necesitas?")).toBeNull()
     expect(screen.getByRole("button", { name: "Elige un día" })).toBeDisabled()
     await elegir("jueves, 31 dic")
     await pulsar("Enviar solicitud")
     expect(solicitudes.pedir).toHaveBeenCalledWith({
       operacionId: "10000000-0000-4000-8000-000000000022",
+      servicio: "entrenoPersonal",
       fecha: "2026-12-31",
       franja: "cualquiera",
       nota: null,
     })
     expect(screen.getByText(/Solicitud enviada/)).toBeOnTheScreen()
     expect(solicitudes.mias).toHaveBeenCalledTimes(2)
+  })
+
+  it("con los dos bonos elige cuál pide", async () => {
+    const solicitudes = api({ mias: jest.fn().mockResolvedValue(mis({ masajes: 1 })) })
+    await ver(solicitudes, false)
+    await pulsar("Pedir cita")
+    await elegir("Masaje deportivo")
+    await elegir("jueves, 31 dic")
+    await pulsar("Enviar solicitud")
+    expect(solicitudes.pedir).toHaveBeenCalledWith(
+      expect.objectContaining({ servicio: "masajeDeportivo", fecha: "2026-12-31" }),
+    )
   })
 
   it("sin cobertura repite exactamente la misma solicitud", async () => {
@@ -157,7 +177,7 @@ describe("El cliente", () => {
     })
     await ver(solicitudes, false)
     expect(screen.queryByRole("button", { name: "Pedir entreno personal" })).toBeNull()
-    expect(screen.getByText("Ya has pedido todos los que te quedan.")).toBeOnTheScreen()
+    expect(screen.getByText("Ya has pedido todas las que te quedan.")).toBeOnTheScreen()
     await pulsar(/Retirar la solicitud/)
     expect(solicitudes.retirar).toHaveBeenCalledWith(solicitud.id)
     expect(screen.getByText("Solicitud retirada")).toBeOnTheScreen()
@@ -186,7 +206,7 @@ describe("El cliente", () => {
     await pulsar(/Retirar la solicitud/)
     expect(screen.getByText(aviso)).toBeOnTheScreen()
     expect(screen.queryByText(/Pendiente de que/)).toBeNull()
-    expect(screen.getByText("Confirmado")).toBeOnTheScreen()
+    expect(screen.getByText("jueves, 31 dic · 18:00")).toBeOnTheScreen()
   })
 
   it("al volver a la app ve lo que el entrenador confirmó mientras tanto", async () => {
@@ -201,10 +221,10 @@ describe("El cliente", () => {
       .mockResolvedValue(mis({ disponibles: 1 }))
     const reservas = agenda()
     await ver(api({ mias }), false, reservas)
-    expect(screen.queryByText("Confirmado")).toBeNull()
+    expect(screen.queryByText("jueves, 31 dic · 18:00")).toBeNull()
     reservas.citas.mockResolvedValue([cita])
     await act(async () => escuchas.forEach((escucha) => escucha("active")))
-    expect(screen.getByText("Confirmado")).toBeOnTheScreen()
+    expect(screen.getByText("jueves, 31 dic · 18:00")).toBeOnTheScreen()
     expect(screen.queryByText(/Pendiente de que/)).toBeNull()
     jest.restoreAllMocks()
   })
@@ -257,9 +277,19 @@ describe("El cliente", () => {
   it.each([
     [mis(), "Te quedan 2 entrenos personales", "Pide el día que te venga bien."],
     [
+      mis({ disponibles: 4, masajes: 1 }),
+      "Te quedan 4 entrenos personales y 1 masaje deportivo",
+      "Pide el día que te venga bien.",
+    ],
+    [
+      mis({ disponibles: 0, masajes: 1 }),
+      "Te queda 1 masaje deportivo",
+      "Pide el día que te venga bien.",
+    ],
+    [
       mis({ disponibles: 1, solicitudes: [solicitud] }),
       "Te queda 1 entreno personal",
-      "Has pedido uno. Falta que tu entrenador lo confirme.",
+      "Has pedido una cita. Falta que tu entrenador la confirme.",
     ],
   ])("en el Inicio se lo recuerda sin que nadie le escriba", async (datos, titulo, detalle) => {
     const abrir = jest.fn()
@@ -287,7 +317,7 @@ describe("El cliente", () => {
         <EntrenosEnInicio api={api({ mias })} abrir={jest.fn()} />
       </RefrescoDePantalla.Provider>,
     )
-    expect(screen.getByText(/Has pedido uno/)).toBeOnTheScreen()
+    expect(screen.getByText(/Has pedido una cita/)).toBeOnTheScreen()
     await act(async () => tarjetas.forEach((refrescar) => refrescar()))
     expect(screen.getByText("Pide el día que te venga bien.")).toBeOnTheScreen()
   })
@@ -310,25 +340,35 @@ describe("El entrenador", () => {
     expect(screen.getByText(/Ya tienes: 18:00 Paula López/)).toBeOnTheScreen()
     expect(screen.queryByRole("radio", { name: "18:00" })).toBeNull()
     await elegir("19:00")
-    await pulsar("Confirmar entreno")
+    await pulsar("Confirmar cita")
     expect(solicitudes.aceptar).toHaveBeenCalledWith(solicitud.id, {
       fecha: "2026-12-31",
       horaInicio: "19:00",
       duracionMinutos: 60,
     })
-    expect(screen.getByText(/Entreno confirmado a las 19:00/)).toBeOnTheScreen()
+    expect(screen.getByText(/Cita confirmada a las 19:00/)).toBeOnTheScreen()
   })
 
   it("no envía una hora que pisa otra cita ni una que no existe", async () => {
     const solicitudes = api()
     await ver(solicitudes, true, agenda({ citas: jest.fn().mockResolvedValue([cita]) }))
     await pulsar(/Responder a Paula López/)
-    await pulsar("Confirmar entreno")
+    await pulsar("Confirmar cita")
     expect(screen.getByText(/Indica una hora válida/)).toBeOnTheScreen()
     await fireEvent.changeText(screen.getByLabelText("Hora de inicio"), "18:30")
-    await pulsar("Confirmar entreno")
+    await pulsar("Confirmar cita")
     expect(screen.getByText("A esa hora ya tienes otra cita, a las 18:00.")).toBeOnTheScreen()
     expect(solicitudes.aceptar).not.toHaveBeenCalled()
+  })
+
+  it("distingue un masaje de un entreno", async () => {
+    const masaje = { ...conCliente, servicio: "masajeDeportivo", disponibles: 1 }
+    await ver(
+      api({ pendientes: jest.fn().mockResolvedValue({ solicitudes: [masaje], total: 1 }) }),
+      true,
+    )
+    await pulsar(/Responder a Paula López, Masaje deportivo/)
+    expect(screen.getByText("Le queda 1 masaje deportivo.")).toBeOnTheScreen()
   })
 
   it("dice que no con un mensaje", async () => {
@@ -381,7 +421,7 @@ describe("El entrenador", () => {
     expect(screen.queryByRole("radio", { name: "09:00" })).toBeNull()
     expect(screen.getByRole("radio", { name: "18:00" })).toBeOnTheScreen()
     await fireEvent.changeText(screen.getByLabelText("Hora de inicio"), "9:30")
-    await pulsar("Confirmar entreno")
+    await pulsar("Confirmar cita")
     expect(screen.getByText("Esa hora ya ha pasado. Elige otra.")).toBeOnTheScreen()
     expect(solicitudes.aceptar).not.toHaveBeenCalled()
   })
@@ -429,6 +469,12 @@ describe("Textos", () => {
 
   it("sin teléfono no ofrece WhatsApp", () => {
     expect(enlaceParaQuedar({ ...conCliente, telefono: null })).toBeNull()
+  })
+
+  it("cada bono cuenta solo sus solicitudes", () => {
+    expect(puedePedir(mis({ disponibles: 1, masajes: 1, solicitudes: [solicitud] }))).toEqual([
+      "masajeDeportivo",
+    ])
   })
 
   it("olvida las negativas de hace más de una semana y lo ya cerrado", () => {

@@ -125,7 +125,7 @@ model Usuario {
 enum ServicioReserva {
   entrenoPersonal
   seguimiento
-  quiromasaje
+  masajeDeportivo
 }
 
 enum EstadoHuecoDisponibilidad {
@@ -280,6 +280,7 @@ model SolicitudEntreno {
   id            String                 @id @default(uuid())
   clienteId     String
   operacionId   String
+  servicio      ServicioReserva        @default(entrenoPersonal)
   fecha         DateTime               @db.Date
   franja        FranjaEntreno
   nota          String?                @db.VarChar(300)
@@ -1117,6 +1118,7 @@ enum InteresLead {
   boxeo
   preparacion
   readaptacion
+  masaje
   mayores
   nutricion
 }

@@ -38,7 +38,7 @@ import {
   recortar,
   sinVacios,
 } from "./ayuda-seguimiento.js"
-import { leerSaldo, sesiones } from "./bonos.js"
+import { CON_BONO, leerSaldo, sesiones, sesionesDe } from "./bonos.js"
 import { conTilde, siguientePaso } from "./textos-seguimiento.js"
 
 /**
@@ -47,7 +47,7 @@ import { conTilde, siguientePaso } from "./textos-seguimiento.js"
  */
 
 const SOLO_ENTRENADOR = ["entrenador"] as const
-const SERVICIO = { entreno_personal: "entrenoPersonal", seguimiento: "seguimiento" } as const
+const SERVICIO = { ...CON_BONO, seguimiento: "seguimiento" } as const
 type NombreDeServicio = keyof typeof SERVICIO
 const SERVICIOS = Object.keys(SERVICIO) as [NombreDeServicio, ...NombreDeServicio[]]
 const leerServicio = (servicio: Reserva["servicio"]): NombreDeServicio =>
@@ -237,7 +237,9 @@ const cambiarHuecos = herramienta({
       .min(1)
       .max(2)
       .default(["entreno_personal"])
-      .describe("Para qué valen: entreno_personal gasta una sesión del bono; seguimiento, minutos"),
+      .describe(
+        "Para qué valen. entreno_personal y masaje_deportivo gastan una sesión de su bono; seguimiento, minutos",
+      ),
     cerrar: z
       .array(z.strictObject({ fecha: Fecha, hora: Hora }))
       .max(40)
@@ -304,7 +306,7 @@ const reservarCita = herramienta({
   nombre: "reservar_cita",
   titulo: "Reservar una cita a un cliente",
   descripcion:
-    "Asigna a un cliente un hueco libre de la agenda. Le llega un aviso y se le descuenta del bono: una sesión si es entreno personal, o los minutos si es seguimiento. El hueco tiene que existir (ver_agenda_citas, cambiar_huecos) y el cliente tener saldo (ver_bono). Por defecto solo comprueba; con el visto bueno, repite con solo_comprobar false.",
+    "Asigna a un cliente un hueco libre de la agenda. Le llega un aviso y se le descuenta del bono: una sesión si es entreno personal o masaje deportivo, o los minutos si es seguimiento. El hueco tiene que existir (ver_agenda_citas, cambiar_huecos) y el cliente tener saldo (ver_bono). Por defecto solo comprueba; con el visto bueno, repite con solo_comprobar false.",
   tipo: "delicada",
   roles: SOLO_ENTRENADOR,
   entrada: z.strictObject({
@@ -325,8 +327,8 @@ const reservarCita = herramienta({
       ),
       contexto.pedir<SaldoBonos>("GET", `/bonos/clientes/${cliente_id}`),
     ])
-    const esEntreno = servicio === "entreno_personal"
-    const creditos = saldo.saldos[0]?.creditos ?? 0
+    const conBono = servicio !== "seguimiento"
+    const creditos = sesionesDe(saldo, SERVICIO[servicio])
     const abiertos = huecos.filter((h) => h.estado !== "cerrado")
     const hueco = abiertos.find((h) => h.horaInicio === horaCompleta(hora))
     const libres = abiertos.filter((h) => h.estado === "libre").map((h) => h.horaInicio)
@@ -336,7 +338,7 @@ const reservarCita = herramienta({
           (libres.length
             ? `Ese día quedan libres: ${libres.join(", ")}.`
             : "Ese día no queda ninguno libre; se abren con cambiar_huecos.") +
-          (esEntreno && creditos < 1
+          (conBono && creditos < 1
             ? " Además, no le quedan sesiones en el bono: se añaden con cambiar_bono."
             : ""),
       )
@@ -345,11 +347,11 @@ const reservarCita = herramienta({
       ? `Ese hueco solo vale para ${hueco.servicios.map(leerServicio).join(" o ")}.`
       : cliente.estado === "desactivado"
         ? "El cliente está dado de baja."
-        : esEntreno && creditos < 1
+        : conBono && creditos < 1
           ? "No le quedan sesiones en el bono. Se añaden con cambiar_bono."
-          : !esEntreno && !saldo.seguimiento.activo
+          : !conBono && !saldo.seguimiento.activo
             ? "No tiene activo el seguimiento mensual. Se activa con cambiar_bono."
-            : !esEntreno && delMes && saldo.seguimiento.minutosDisponibles < hueco.duracionMinutos
+            : !conBono && delMes && saldo.seguimiento.minutosDisponibles < hueco.duracionMinutos
               ? "No le quedan minutos de seguimiento este mes."
               : undefined
     const resumen = {
@@ -357,7 +359,7 @@ const reservarCita = herramienta({
       cuando: cuando(hueco),
       minutos: hueco.duracionMinutos,
       servicio,
-      gasta: esEntreno ? sesiones(1) : `${hueco.duracionMinutos} min de seguimiento`,
+      gasta: conBono ? sesiones(1) : `${hueco.duracionMinutos} min de seguimiento`,
     }
     if (solo_comprobar)
       return sinVacios({
@@ -416,7 +418,7 @@ const cancelarCita = herramienta({
       cliente: cliente.nombre,
       cuando: cuando(cita),
       reservada_el: momentoDe(cita.creadaEn),
-      bono: `${devolver_sesion ? "se le devuelve" : "pierde"} ${cita.servicio === "entrenoPersonal" ? sesiones(cita.cantidadConsumida) : `${cita.cantidadConsumida} min de seguimiento`}`,
+      bono: `${devolver_sesion ? "se le devuelve" : "pierde"} ${cita.servicio === "seguimiento" ? `${cita.cantidadConsumida} min de seguimiento` : sesiones(cita.cantidadConsumida)}`,
       conviene_revisar:
         cita.asistio === true ? "Esta cita consta como hecha: el cliente vino." : null,
       siguiente_paso: solo_comprobar ? siguientePaso() : null,
@@ -501,9 +503,9 @@ async function citasQuePisa(
 
 const verSolicitudes = herramienta({
   nombre: "ver_solicitudes_entreno",
-  titulo: "Ver los entrenos personales que han pedido",
+  titulo: "Ver las citas que han pedido los clientes",
   descripcion:
-    "Los entrenos personales que han pedido los clientes y esperan respuesta: quién, qué día y en qué momento le viene bien, su nota y cuántas sesiones le quedan. Se contestan con responder_solicitud_entreno.",
+    "Los entrenos personales y masajes deportivos que han pedido los clientes y esperan respuesta: quién, qué servicio, qué día y en qué momento le viene bien, su nota y cuántas sesiones le quedan. Se contestan con responder_solicitud_entreno.",
   tipo: "lectura",
   roles: SOLO_ENTRENADOR,
   entrada: z.strictObject({}),
@@ -517,6 +519,7 @@ const verSolicitudes = herramienta({
               solicitud_id: s.id,
               cliente: s.nombre,
               cliente_id: s.clienteId,
+              servicio: leerServicio(s.servicio),
               prefiere: prefiere(s),
               nota: s.nota,
               le_quedan: sesiones(s.disponibles),
@@ -531,7 +534,7 @@ const verSolicitudes = herramienta({
 
 const responderSolicitud = herramienta({
   nombre: "responder_solicitud_entreno",
-  titulo: "Aceptar o rechazar un entreno pedido",
+  titulo: "Aceptar o rechazar una cita pedida",
   descripcion:
     "Contesta a una solicitud de ver_solicitudes_entreno. Aceptar crea la cita a la hora que se diga, sin abrir antes un hueco, gasta una sesión del bono y avisa al cliente. Rechazar no gasta nada y le enseña el mensaje. Por defecto solo comprueba; con el visto bueno, repite con solo_comprobar false.",
   tipo: "delicada",
@@ -557,7 +560,11 @@ const responderSolicitud = herramienta({
       throw new ErrorDeHerramienta(
         "Esa solicitud no está pendiente. Mira las que hay con ver_solicitudes_entreno.",
       )
-    const resumen = { cliente: solicitud.nombre, pidio: prefiere(solicitud) }
+    const resumen = {
+      cliente: solicitud.nombre,
+      servicio: leerServicio(solicitud.servicio),
+      pidio: prefiere(solicitud),
+    }
     const ruta = `/solicitudes-entreno/${solicitud.id}`
     if (datos.respuesta === "rechazar") {
       if (!datos.solo_comprobar)

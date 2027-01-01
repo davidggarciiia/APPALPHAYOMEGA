@@ -40,7 +40,7 @@ describe("Bonos y seguimiento activo", () => {
       .send({ operacionId, servicio: "entrenoPersonal", creditos, nota: "Pagado en efectivo" })
   }
 
-  it("ofrece entreno personal y seguimiento, sin ofrecer todavía quiromasaje", async () => {
+  it("ofrece entreno personal, masaje deportivo y seguimiento", async () => {
     const { app, como } = entorno
     const respuesta = await request(app.getHttpServer())
       .get("/bonos/servicios")
@@ -48,13 +48,17 @@ describe("Bonos y seguimiento activo", () => {
       .expect(200)
     expect(respuesta.body.servicios).toEqual([
       { id: "entrenoPersonal", nombre: "Entreno personal", unidad: "creditos" },
+      { id: "masajeDeportivo", nombre: "Masaje deportivo", unidad: "creditos" },
       { id: "seguimiento", nombre: "Seguimiento", unidad: "minutos" },
     ])
   })
 
   it("carga un bono con autor, fecha y nota; el saldo suma cargas, consumos, devoluciones y ajustes", async () => {
     const { app, prisma, ids, como } = entorno
-    expect((await saldo()).saldos).toEqual([{ servicio: "entrenoPersonal", creditos: 0 }])
+    expect((await saldo()).saldos).toEqual([
+      { servicio: "entrenoPersonal", creditos: 0 },
+      { servicio: "masajeDeportivo", creditos: 0 },
+    ])
     const carga = MovimientoBonoSchema.parse((await cargar(10).expect(201)).body)
     expect(carga).toMatchObject({
       clienteId: ids.cliente,

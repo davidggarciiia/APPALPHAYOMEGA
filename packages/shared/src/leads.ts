@@ -12,6 +12,7 @@ export const INTERESES_LEAD = [
   "boxeo",
   "preparacion",
   "readaptacion",
+  "masaje",
   "mayores",
   "nutricion",
 ] as const

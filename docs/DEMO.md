@@ -49,8 +49,10 @@ Todas usan la contraseña de `DEMO_CONTRASENA`. El entrenador entra con la suya.
 
 Las fotos son maniquíes dibujados, no personas.
 
-Marcos y Sara han pedido un entreno personal y esperan la respuesta del entrenador, en su Inicio y
-en la Agenda. Sus teléfonos tampoco existen: el botón de WhatsApp se abre, pero no llega a nadie.
+Marcos y Sara han pedido un entreno personal y Carmen un masaje deportivo. Esperan la respuesta del
+entrenador, en su Inicio y en la Agenda. Sus teléfonos tampoco existen: el botón de WhatsApp se
+abre, pero no llega a nadie. Lucía tiene además dos masajes, para enseñar que cada servicio lleva
+su propio saldo.
 
 ## Borrar
 

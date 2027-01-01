@@ -101,8 +101,9 @@ export async function crearCuentas(
       rol,
     })
     // Un prefijo sin asignar, como el de los leads: el botón de WhatsApp sale y no llama a nadie.
-    const telefono =
-      datos === CLIENTES.marcos || datos === CLIENTES.sara ? TELEFONO_DEMO : undefined
+    const telefono = [CLIENTES.marcos, CLIENTES.sara, CLIENTES.carmen].includes(datos)
+      ? TELEFONO_DEMO
+      : undefined
     await api.pedir(entrenador, "PATCH", `/usuarios/${id}`, { fechaNacimiento, sexo, telefono })
     if (datos !== CLIENTES.javier)
       await api.pedir(null, "POST", "/auth/activar", {

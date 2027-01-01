@@ -837,6 +837,55 @@ describe("La IA lleva nutrición, seguimiento, leads y citas", () => {
       expect(await saldo()).toBe(antes - 1)
     })
 
+    it("el masaje deportivo tiene su propio bono, también para la IA", async () => {
+      const bono = {
+        cliente_id: cliente,
+        servicio: "masaje_deportivo",
+        sesiones: 2,
+        motivo: "Bono de masajes",
+      }
+      const fecha = sumarDias(hoy, 8)
+      await usar("cambiar_huecos", {
+        abrir: [{ fecha, horas: ["12:00"] }],
+        servicios: ["entreno_personal", "masaje_deportivo"],
+      })
+      const cita = { cliente_id: cliente, fecha, hora: "12:00", servicio: "masaje_deportivo" }
+      expect(await usar("reservar_cita", cita)).toMatchObject({
+        impedimento: expect.stringContaining("No le quedan sesiones"),
+      })
+      const antes = await saldo()
+      expect(await hacer("cambiar_bono", bono)).toMatchObject({
+        servicio: "masaje_deportivo",
+        ahora: { masaje_deportivo: "2 sesiones disponibles" },
+      })
+      expect(await saldo()).toBe(antes)
+      // El mismo cargo en el otro bono no es una repetición.
+      await hacer("cambiar_bono", { ...bono, servicio: "entreno_personal" })
+      await expect(hacer("cambiar_bono", bono)).rejects.toThrow(/hace un momento/)
+      expect(await hacer("reservar_cita", cita)).toMatchObject({
+        reservada: true,
+        saldo_ahora: { masaje_deportivo: "1 sesión disponible" },
+      })
+      expect(await saldo()).toBe(antes + 2)
+      expect(texto(await usar("ver_bono", { cliente_id: cliente }))).toMatch(/-1 sesión de masaje/)
+
+      await http()
+        .post("/solicitudes-entreno")
+        .set(entorno.como("cliente"))
+        .send({ operacionId: randomUUID(), servicio: "masajeDeportivo", fecha, franja: "tarde" })
+        .expect(201)
+      const { solicitudes } = await usar("ver_solicitudes_entreno")
+      expect(solicitudes).toMatchObject([{ servicio: "masaje_deportivo" }])
+      expect(
+        await hacer("responder_solicitud_entreno", {
+          solicitud_id: (solicitudes as { solicitud_id: string }[])[0]!.solicitud_id,
+          respuesta: "aceptar",
+          hora: "17:00",
+        }),
+      ).toMatchObject({ aceptada: true, servicio: "masaje_deportivo" })
+      expect(await saldo()).toBe(antes + 2)
+    })
+
     it("el seguimiento mensual se activa antes de poder gastar sus minutos", async () => {
       const fecha = sumarDias(hoy, 4)
       await usar("cambiar_huecos", {

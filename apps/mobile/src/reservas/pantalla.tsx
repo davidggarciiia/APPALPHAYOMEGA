@@ -9,7 +9,7 @@ import {
   type ScrollViewInstance,
 } from "react-native"
 import { useFocusEffect } from "expo-router"
-import type { SolicitudConCliente } from "@alpha-omega/shared"
+import type { ServicioConBono, SolicitudConCliente } from "@alpha-omega/shared"
 import { fechaLegible, hoyAgenda, sumarDias } from "../entrenamiento/fechas"
 import { BotonAtras } from "../entrenamiento/sesion/controles"
 import { PantallaDeFormulario, AvisoDeError, BotonSecundario } from "../componentes/formulario"
@@ -21,7 +21,6 @@ import { useTema } from "../tema"
 import type { ApiReservas } from "./api"
 import {
   creditosTexto,
-  creditosDe,
   estadoCita,
   leerAgenda,
   mesTexto,
@@ -46,6 +45,7 @@ import {
   SolicitudesPendientes,
   useSolicitudes,
 } from "../solicitudes/entrenador"
+import { pedirTexto } from "../solicitudes/textos"
 
 type Props = {
   api: ApiReservas
@@ -170,9 +170,9 @@ function Horario({
             <Text style={s.detalleFuerte}>
               {entrenador
                 ? nombreServicio(entrada.dato.servicio)
-                : entrada.dato.servicio === "entrenoPersonal"
-                  ? "1 crédito"
-                  : `${entrada.dato.cantidadConsumida} min de seguimiento`}
+                : entrada.dato.servicio === "seguimiento"
+                  ? `${entrada.dato.cantidadConsumida} min de seguimiento`
+                  : "1 crédito"}
             </Text>
             <Text style={s.detalle}>{estadoCita(entrada.dato)}</Text>
           </>
@@ -192,7 +192,7 @@ type Panel =
   | Entrada
   | { tipo: "saldo" }
   | { tipo: "movimientos" }
-  | { tipo: "pedir" }
+  | { tipo: "pedir"; servicios: ServicioConBono[] }
   | { tipo: "solicitud"; dato: SolicitudConCliente }
 
 export function PantallaReservas({
@@ -351,7 +351,7 @@ export function PantallaReservas({
                   fijarSemanal(false)
                 }}
                 api={solicitudes}
-                pedir={() => setPanel({ tipo: "pedir" })}
+                pedir={(servicios) => setPanel({ tipo: "pedir", servicios })}
                 movimientos={() => setPanel({ tipo: "movimientos" })}
                 cambiado={(texto) => {
                   setMensaje(texto)
@@ -363,12 +363,13 @@ export function PantallaReservas({
             {saldo && (!misEntrenos || saldo.seguimiento.activo) && (
               <View style={s.tarjeta}>
                 <View style={s.enLinea}>
-                  {!misEntrenos && (
-                    <View style={s.bloque}>
-                      <Text style={s.detalle}>Entreno personal</Text>
-                      <Text style={s.numero}>{creditosTexto(creditosDe(saldo))}</Text>
-                    </View>
-                  )}
+                  {!misEntrenos &&
+                    saldo.saldos.map(({ servicio, creditos }) => (
+                      <View key={servicio} style={s.bloque}>
+                        <Text style={s.detalle}>{nombreServicio(servicio)}</Text>
+                        <Text style={s.numero}>{creditosTexto(creditos)}</Text>
+                      </View>
+                    ))}
                   <View style={s.bloque}>
                     <Text style={s.detalle}>Seguimiento</Text>
                     <Text style={s.numero}>
@@ -424,8 +425,8 @@ export function PantallaReservas({
                   <Text style={s.detalle}>
                     {entrenador
                       ? "No hay citas ni huecos abiertos en este periodo."
-                      : misEntrenos && misEntrenos.disponibles > 0
-                        ? "Pide un entreno y tu entrenador te confirmará la hora."
+                      : misEntrenos?.bonos.some((b) => b.disponibles > 0)
+                        ? "Pide una cita y tu entrenador te confirmará la hora."
                         : "Tu entrenador organiza las citas. Te avisaremos cuando tengas una nueva."}
                   </Text>
                 </View>
@@ -479,14 +480,19 @@ export function PantallaReservas({
       )}
       {panel?.tipo === "pedir" && solicitudes && (
         <HojaAgenda
-          titulo="Pedir entreno personal"
+          titulo={pedirTexto(panel.servicios)}
           cerrar={() => setPanel(null)}
           comprobar={recargar}
           completar={completar}
           revocar={revocar}
         >
           {(ejecutar) => (
-            <PedirEntreno api={solicitudes} ejecutar={ejecutar} cancelar={() => setPanel(null)} />
+            <PedirEntreno
+              servicios={panel.servicios}
+              api={solicitudes}
+              ejecutar={ejecutar}
+              cancelar={() => setPanel(null)}
+            />
           )}
         </HojaAgenda>
       )}
@@ -496,7 +502,7 @@ export function PantallaReservas({
             panel.tipo === "saldo"
               ? "Gestionar saldo"
               : panel.tipo === "solicitud"
-                ? "Solicitud de entreno"
+                ? "Solicitud de cita"
                 : panel.tipo === "abrir"
                   ? "Abrir hueco"
                   : panel.tipo === "hueco"

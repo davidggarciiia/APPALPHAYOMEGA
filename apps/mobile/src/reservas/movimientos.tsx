@@ -3,7 +3,7 @@ import { Text, View } from "react-native"
 import { ZONA_AGENDA, type MovimientoBono } from "@alpha-omega/shared"
 import { AvisoDeError, BotonSecundario } from "../componentes/formulario"
 import { faltaDe } from "../lib/errores"
-import { creditosTexto, mesTexto } from "./agenda"
+import { creditosTexto, mesTexto, nombreServicio } from "./agenda"
 import type { ApiReservas } from "./api"
 import { useEstilos } from "./estilos"
 
@@ -79,7 +79,9 @@ export function Movimientos({
             </Text>
           </View>
           {m.nota && <Text style={s.cuerpo}>{m.nota}</Text>}
-          {m.mes && <Text style={s.detalle}>Cupo de {mesTexto(m.mes)}</Text>}
+          <Text style={s.detalle}>
+            {m.mes ? "Cupo de " + mesTexto(m.mes) : nombreServicio(m.servicio)}
+          </Text>
           <Text style={s.detalle}>{fecha.format(new Date(m.creadoEn))}</Text>
           <View style={s.division} />
         </View>

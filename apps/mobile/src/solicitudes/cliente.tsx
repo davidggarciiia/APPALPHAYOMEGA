@@ -5,8 +5,9 @@ import { randomUUID } from "expo-crypto"
 import {
   DIAS_PARA_PEDIR_ENTRENO,
   type FranjaEntreno,
-  type MisEntrenosPersonales,
+  type MisBonos,
   type Reserva,
+  type ServicioConBono,
   type SolicitudEntreno,
 } from "@alpha-omega/shared"
 import { Aparicion } from "../componentes/aparicion"
@@ -19,15 +20,16 @@ import { fechaLegible, hoyAgenda, sumarDias } from "../entrenamiento/fechas"
 import { faltaDe } from "../lib/errores"
 import { ErrorDePeticion } from "../lib/http"
 import type { ApiReservas } from "../reservas/api"
+import { nombreServicio } from "../reservas/agenda"
 import { useEstilos as useEstilosAgenda } from "../reservas/estilos"
 import type { Ejecutar } from "../reservas/operacion"
 import { crearEstilos, espacio, radio, useTema } from "../tema"
 import type { ApiSolicitudes } from "./api"
 import { ElegirDia } from "./elegir-dia"
-import { entrenosTexto, FRANJA, preferencia, solicitudesVivas } from "./textos"
+import { FRANJA, pedirTexto, preferencia, puedePedir, solicitudesVivas, teQuedan } from "./textos"
 
 export type LecturaEntrenos =
-  { fase: "cargando" } | { fase: "listo"; datos: MisEntrenosPersonales } | { fase: "fallo" }
+  { fase: "cargando" } | { fase: "listo"; datos: MisBonos } | { fase: "fallo" }
 
 /** Lee al entrar en la pantalla y cada vez que la app vuelve a primer plano. */
 function useAlEntrar(leer: (signal: AbortSignal) => void): void {
@@ -51,7 +53,7 @@ function useAlEntrar(leer: (signal: AbortSignal) => void): void {
   )
 }
 
-/** Sin `api` no se consulta: el entrenador no tiene entrenos propios que pedir. */
+/** Sin `api` no se consulta: el entrenador no tiene citas propias que pedir. */
 export function useMisEntrenos(
   api: ApiSolicitudes | undefined,
   intento = 0,
@@ -100,7 +102,7 @@ export function useProximasCitas(
                   .filter(
                     (c) =>
                       c.estado === "confirmada" &&
-                      c.servicio === "entrenoPersonal" &&
+                      c.servicio !== "seguimiento" &&
                       Date.parse(c.finEn) > Date.now(),
                   )
                   .sort((a, b) => a.inicioEn.localeCompare(b.inicioEn)),
@@ -115,7 +117,7 @@ export function useProximasCitas(
   return citas
 }
 
-/** En el Inicio, para que nadie tenga que recordarle que le quedan entrenos. */
+/** En el Inicio, para que nadie tenga que recordarle que le quedan sesiones. */
 export function EntrenosEnInicio({
   api,
   abrir,
@@ -128,15 +130,15 @@ export function EntrenosEnInicio({
   const { lectura, recargar } = useMisEntrenos(api)
   useRefrescoDePantalla(recargar)
   if (lectura.fase !== "listo") return null
-  const { disponibles, solicitudes } = lectura.datos
-  const vivas = solicitudesVivas(solicitudes, hoyAgenda())
+  const quedan = teQuedan(lectura.datos)
+  const vivas = solicitudesVivas(lectura.datos.solicitudes, hoyAgenda())
   const pendientes = vivas.filter((x) => x.estado === "pendiente").length
-  if (disponibles === 0 && vivas.length === 0) return null
+  if (!quedan && vivas.length === 0) return null
   const detalle =
     pendientes > 0
       ? pendientes === 1
-        ? "Has pedido uno. Falta que tu entrenador lo confirme."
-        : `Has pedido ${pendientes}. Falta que tu entrenador los confirme.`
+        ? "Has pedido una cita. Falta que tu entrenador la confirme."
+        : `Has pedido ${pendientes} citas. Falta que tu entrenador las confirme.`
       : vivas.length > 0
         ? "Tu entrenador ha respondido a tu solicitud."
         : "Pide el día que te venga bien."
@@ -149,11 +151,7 @@ export function EntrenosEnInicio({
       >
         <Icono nombre="plan" color={tema.acento} tamano={22} />
         <View style={s.textos}>
-          <Text style={s.nombre}>
-            {disponibles === 0
-              ? "Entreno personal"
-              : `${disponibles === 1 ? "Te queda" : "Te quedan"} ${entrenosTexto(disponibles)}`}
-          </Text>
+          <Text style={s.nombre}>{quedan ?? "Tus citas"}</Text>
           <Text style={s.detalle}>{detalle}</Text>
         </View>
         <Icono nombre="adelante" color={tema.acento} tamano={20} />
@@ -172,11 +170,11 @@ export function MisEntrenos({
   cambiado,
   respondida,
 }: {
-  datos: MisEntrenosPersonales
+  datos: MisBonos
   proximas: Reserva[]
   verDia: (fecha: string) => void
   api: ApiSolicitudes
-  pedir: () => void
+  pedir: (servicios: ServicioConBono[]) => void
   movimientos: () => void
   cambiado: (mensaje: string) => void
   /** El entrenador se adelantó: puede haber una cita nueva, así que se lee todo otra vez. */
@@ -186,10 +184,8 @@ export function MisEntrenos({
   const propios = useEstilos()
   const [ocupada, ocupar] = useState("")
   const [error, setError] = useState("")
-  const { disponibles, esteMes } = datos
   const vivas = solicitudesVivas(datos.solicitudes, hoyAgenda())
-  const pendientes = vivas.filter((x) => x.estado === "pendiente").length
-  const puedePedir = disponibles > pendientes
+  const servicios = puedePedir(datos)
   const retirar = async ({ id }: SolicitudEntreno): Promise<void> => {
     ocupar(id)
     setError("")
@@ -205,16 +201,20 @@ export function MisEntrenos({
   }
   return (
     <View style={s.tarjeta}>
-      <Text style={s.nombre}>Entrenos personales</Text>
-      <View style={s.enLinea}>
-        <View style={s.bloque}>
-          <Text style={propios.cifra}>{disponibles}</Text>
-          <Text style={s.detalle}>{disponibles === 1 ? "te queda" : "te quedan"}</Text>
-        </View>
-        <View style={s.bloque}>
-          <Text style={propios.cifra}>{esteMes}</Text>
-          <Text style={s.detalle}>{esteMes === 1 ? "usado" : "usados"} este mes</Text>
-        </View>
+      <Text style={s.nombre}>Tus sesiones</Text>
+      <View style={propios.bonos}>
+        {datos.bonos.map(({ servicio, disponibles, esteMes }) => (
+          <View key={servicio} style={propios.bono}>
+            <Text style={s.detalleFuerte}>{nombreServicio(servicio)}</Text>
+            <View style={propios.quedan}>
+              <Text style={propios.cifra}>{disponibles}</Text>
+              <Text style={s.detalle}>{disponibles === 1 ? "te queda" : "te quedan"}</Text>
+            </View>
+            <Text style={s.detalle}>
+              {esteMes} {esteMes === 1 ? "usado" : "usados"} este mes
+            </Text>
+          </View>
+        ))}
       </View>
       {proximas.slice(0, 3).map((cita) => (
         <Pulsable key={cita.id} style={propios.solicitud} onPress={() => verDia(cita.fecha)}>
@@ -222,7 +222,8 @@ export function MisEntrenos({
             <Text style={s.nombre}>
               {fechaLegible(cita.fecha)} · {cita.horaInicio}
             </Text>
-            <Text style={propios.confirmado}>Confirmado</Text>
+            <Text style={s.detalle}>{nombreServicio(cita.servicio)}</Text>
+            <Text style={propios.confirmado}>Confirmada</Text>
           </View>
           <Text style={s.enlace}>Ver</Text>
         </Pulsable>
@@ -231,6 +232,7 @@ export function MisEntrenos({
         <View key={solicitud.id} style={propios.solicitud}>
           <View style={[s.bloque, s.relleno]}>
             <Text style={s.nombre}>{preferencia(solicitud)}</Text>
+            <Text style={s.detalle}>{nombreServicio(solicitud.servicio)}</Text>
             {solicitud.estado === "pendiente" ? (
               <Text style={s.detalle}>Pendiente de que tu entrenador la confirme</Text>
             ) : (
@@ -253,15 +255,19 @@ export function MisEntrenos({
         </View>
       ))}
       {error !== "" && <AvisoDeError mensaje={error} />}
-      {puedePedir ? (
+      {servicios.length > 0 ? (
         <View style={propios.boton}>
-          <BotonPrincipal texto="Pedir entreno personal" sinMargen onPress={pedir} />
+          <BotonPrincipal
+            texto={pedirTexto(servicios)}
+            sinMargen
+            onPress={() => pedir(servicios)}
+          />
         </View>
       ) : (
         <Text style={s.detalle}>
-          {disponibles === 0
-            ? "Cuando tu entrenador añada más a tu plan podrás pedirlos aquí."
-            : "Ya has pedido todos los que te quedan."}
+          {datos.bonos.every((b) => b.disponibles === 0)
+            ? "Cuando tu entrenador añada más a tu plan podrás pedirlas aquí."
+            : "Ya has pedido todas las que te quedan."}
         </Text>
       )}
       <Pulsable style={[s.accion, propios.movimientos]} onPress={movimientos}>
@@ -275,25 +281,40 @@ const FRANJAS = ["manana", "mediodia", "tarde", "cualquiera"] as const
 
 /** Un toque en el día y otro en enviar: el resto es opcional. */
 export function PedirEntreno({
+  servicios,
   api,
   ejecutar,
   cancelar,
 }: {
+  /** Los que tienen saldo sin pedir. Solo se pregunta si hay más de uno. */
+  servicios: ServicioConBono[]
   api: ApiSolicitudes
   ejecutar: Ejecutar
   cancelar: () => void
 }): React.JSX.Element {
   const s = useEstilosAgenda()
+  const [servicio, setServicio] = useState(servicios[0]!)
   const [fecha, setFecha] = useState<string | null>(null)
   const [franja, setFranja] = useState<FranjaEntreno>("cualquiera")
   const [nota, setNota] = useState("")
   const enviar = (): void => {
     if (!fecha) return
-    const datos = { operacionId: randomUUID(), fecha, franja, nota: nota.trim() || null }
+    const datos = { operacionId: randomUUID(), servicio, fecha, franja, nota: nota.trim() || null }
     ejecutar(() => api.pedir(datos), "Solicitud enviada. Te avisaremos cuando esté confirmada.")
   }
   return (
     <View style={s.grupo}>
+      {servicios.length > 1 && (
+        <>
+          <Text style={s.nombre}>¿Qué necesitas?</Text>
+          <Chips<ServicioConBono>
+            etiqueta="Servicio"
+            opciones={servicios.map((valor) => ({ valor, texto: nombreServicio(valor) }))}
+            elegidas={[servicio]}
+            cambiar={([valor]) => valor && setServicio(valor)}
+          />
+        </>
+      )}
       <Text style={s.nombre}>¿Qué día te viene bien?</Text>
       <ElegirDia
         desde={sumarDias(hoyAgenda(), 1)}
@@ -351,6 +372,9 @@ const useEstilos = crearEstilos(({ tipo, tema }) =>
     textos: { flex: 1, minWidth: 0, gap: 2 },
     nombre: { ...tipo.fila, color: tema.texto },
     detalle: { ...tipo.secundario, color: tema.textoSecundario },
+    bonos: { flexDirection: "row", flexWrap: "wrap", gap: espacio[16] },
+    bono: { flexGrow: 1, flexBasis: 130, minWidth: 0 },
+    quedan: { flexDirection: "row", alignItems: "baseline", gap: espacio[8] },
     cifra: {
       ...tipo.cifras,
       color: tema.texto,

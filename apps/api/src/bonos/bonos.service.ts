@@ -3,6 +3,7 @@ import type { MovimientoBono as FilaMovimiento, Prisma } from "@prisma/client"
 import {
   MovimientoBonoSchema,
   SaldoBonosSchema,
+  ServicioConBonoSchema,
   type AjustarBono,
   type CambiarSeguimientoActivo,
   type CargarBono,
@@ -11,6 +12,7 @@ import {
   type MovimientoBono,
   type SaldoBonos,
   type ServicioConBono,
+  type ServicioReserva,
 } from "@alpha-omega/shared"
 import { AlcanceClienteService } from "../identity/alcance-cliente.service.js"
 import type { IdentidadVerificada } from "../identity/peticion.js"
@@ -90,15 +92,18 @@ export class BonosService {
       by: ["servicio"],
       where: {
         clienteId,
-        OR: [{ servicio: "entrenoPersonal" }, { servicio: "seguimiento", mes }],
+        OR: [{ servicio: { not: "seguimiento" } }, { servicio: "seguimiento", mes }],
       },
       _sum: { cantidad: true },
     })
-    const suma = (servicio: "entrenoPersonal" | "seguimiento") =>
+    const suma = (servicio: ServicioReserva) =>
       sumas.find((s) => s.servicio === servicio)?._sum.cantidad ?? 0
     return SaldoBonosSchema.parse({
       clienteId,
-      saldos: [{ servicio: "entrenoPersonal", creditos: suma("entrenoPersonal") }],
+      saldos: ServicioConBonoSchema.options.map((servicio) => ({
+        servicio,
+        creditos: suma(servicio),
+      })),
       seguimiento: {
         activo: seguimiento?.activo ?? false,
         mes,
@@ -118,11 +123,12 @@ export class BonosService {
   async prepararSolicitud(
     tx: Prisma.TransactionClient,
     actor: IdentidadVerificada,
+    servicio: ServicioConBono,
   ): Promise<number> {
     if (actor.rol !== "cliente") throw new ForbiddenException()
     await this.cliente(tx, actor, actor.sub, true)
     const { _sum } = await tx.movimientoBono.aggregate({
-      where: { clienteId: actor.sub, servicio: "entrenoPersonal" },
+      where: { clienteId: actor.sub, servicio },
       _sum: { cantidad: true },
     })
     return _sum.cantidad ?? 0

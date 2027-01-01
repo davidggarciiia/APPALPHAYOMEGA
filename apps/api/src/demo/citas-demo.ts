@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto"
 
-import type { FranjaEntreno, ListadoHuecos } from "@alpha-omega/shared"
+import type { FranjaEntreno, ListadoHuecos, ServicioConBono } from "@alpha-omega/shared"
 
 import { dia, diaDeLaSemana, type ClaveActiva, type ContextoDemo } from "./contexto-demo.js"
 import { APERTURAS_DEMO } from "./seguridad-demo.js"
@@ -16,17 +16,28 @@ const HUECOS: { diaSemana: number; hora: string; cliente?: ClaveActiva }[] = [
   { diaSemana: 6, hora: "10:00", cliente: "sara" },
   { diaSemana: 6, hora: "11:00" },
 ]
-/** Quien pide un entreno y espera respuesta. La clienta principal no: así se puede enseñar. */
+/** Quien pide una cita y espera respuesta. La clienta principal no: así se puede enseñar. */
 const SOLICITUDES: {
   cliente: ClaveActiva
   enDias: number
   franja: FranjaEntreno
   nota?: string
+  servicio?: ServicioConBono
 }[] = [
   { cliente: "marcos", enDias: 3, franja: "tarde", nota: "Salgo de trabajar a las seis y media." },
   { cliente: "sara", enDias: 5, franja: "manana" },
+  {
+    cliente: "carmen",
+    enDias: 4,
+    franja: "mediodia",
+    nota: "Mejor después de comer.",
+    servicio: "masajeDeportivo",
+  },
 ]
-const BONOS: Partial<Record<ClaveActiva, number>> = { lucia: 5, marcos: 8, carmen: 10, sara: 4 }
+const BONOS: Record<ServicioConBono, Partial<Record<ClaveActiva, number>>> = {
+  entrenoPersonal: { lucia: 5, marcos: 8, carmen: 10, sara: 4 },
+  masajeDeportivo: { lucia: 2, carmen: 1 },
+}
 
 /**
  * Citas presenciales y bonos. La agenda es la del entrenador, que es real: si ya tiene huecos
@@ -40,16 +51,18 @@ export async function sembrarCitas({
   ids,
   hoy,
 }: ContextoDemo): Promise<string> {
-  for (const [cliente, creditos] of Object.entries(BONOS))
-    await api.pedir(entrenador, "POST", `/bonos/clientes/${ids[cliente as ClaveActiva]}/cargas`, {
-      operacionId: randomUUID(),
-      servicio: "entrenoPersonal",
-      creditos,
-      nota: "Bono de sesiones",
-    })
-  for (const { cliente, enDias, franja, nota } of SOLICITUDES)
+  for (const [servicio, cargas] of Object.entries(BONOS))
+    for (const [cliente, creditos] of Object.entries(cargas))
+      await api.pedir(entrenador, "POST", `/bonos/clientes/${ids[cliente as ClaveActiva]}/cargas`, {
+        operacionId: randomUUID(),
+        servicio,
+        creditos,
+        nota: "Bono de sesiones",
+      })
+  for (const { cliente, enDias, franja, nota, servicio } of SOLICITUDES)
     await api.pedir(clientes[cliente], "POST", "/solicitudes-entreno", {
       operacionId: randomUUID(),
+      servicio: servicio ?? "entrenoPersonal",
       fecha: dia({ hoy }, enDias),
       franja,
       nota: nota ?? null,
@@ -76,7 +89,7 @@ export async function sembrarCitas({
         horaInicio: hora,
         duracionMinutos: 60,
         semanas: 3,
-        servicios: ["entrenoPersonal"],
+        servicios: ["entrenoPersonal", "masajeDeportivo"],
       },
     )
     if (!cliente) continue

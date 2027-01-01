@@ -5,6 +5,7 @@ import {
   type ListadoMovimientosBono,
   type MovimientoBono,
   type SaldoBonos,
+  type ServicioConBono,
 } from "@alpha-omega/shared"
 import { z } from "zod"
 
@@ -26,13 +27,24 @@ const ruta = (clienteId: string, resto = ""): string => `/bonos/clientes/${clien
 export const sesiones = (cuantas: number): string =>
   `${cuantas} ${Math.abs(cuantas) === 1 ? "sesión" : "sesiones"}`
 
+/** Los servicios que gastan una sesión de su bono, con el nombre que usan las herramientas. */
+export const CON_BONO = {
+  entreno_personal: "entrenoPersonal",
+  masaje_deportivo: "masajeDeportivo",
+} as const satisfies Record<string, ServicioConBono>
+
+export const sesionesDe = ({ saldos }: SaldoBonos, servicio: string): number =>
+  saldos.find((s) => s.servicio === servicio)?.creditos ?? 0
+
 const disponibles = (cuantas: number): string =>
   `${sesiones(cuantas)} ${Math.abs(cuantas) === 1 ? "disponible" : "disponibles"}`
 
-export const leerSaldo = ({ saldos, seguimiento }: SaldoBonos): Record<string, unknown> => ({
-  entreno_personal: disponibles(saldos[0]?.creditos ?? 0),
-  seguimiento_mensual: seguimiento.activo
-    ? `activo: quedan ${seguimiento.minutosDisponibles} de 120 min en ${seguimiento.mes}`
+export const leerSaldo = (saldo: SaldoBonos): Record<string, unknown> => ({
+  ...Object.fromEntries(
+    Object.entries(CON_BONO).map(([nombre, id]) => [nombre, disponibles(sesionesDe(saldo, id))]),
+  ),
+  seguimiento_mensual: saldo.seguimiento.activo
+    ? `activo: quedan ${saldo.seguimiento.minutosDisponibles} de 120 min en ${saldo.seguimiento.mes}`
     : "no lo tiene activo",
 })
 
@@ -48,7 +60,7 @@ function leerMovimiento({ tipo, servicio, cantidad, nota, creadoEn }: Movimiento
   return [
     momentoDe(creadoEn),
     TIPO[tipo],
-    `${cantidad > 0 ? "+" : ""}${cuanto}`,
+    `${cantidad > 0 ? "+" : ""}${cuanto}${servicio === "masajeDeportivo" ? " de masaje" : ""}`,
     ...(nota ? [nota] : []),
   ].join(" · ")
 }
@@ -57,7 +69,7 @@ const verBono = herramienta({
   nombre: "ver_bono",
   titulo: "Ver el bono de un cliente",
   descripcion:
-    "Cuántas sesiones de entreno personal le quedan a un cliente, si tiene activo el seguimiento mensual y los últimos movimientos: cargas, citas, devoluciones y correcciones.",
+    "Cuántas sesiones de entreno personal y de masaje deportivo le quedan a un cliente, si tiene activo el seguimiento mensual y los últimos movimientos: cargas, citas, devoluciones y correcciones.",
   tipo: "lectura",
   roles: SOLO_ENTRENADOR,
   entrada: z.strictObject({
@@ -88,7 +100,7 @@ const cambiarBono = herramienta({
   nombre: "cambiar_bono",
   titulo: "Añadir sesiones o corregir un bono",
   descripcion:
-    "Añade sesiones de entreno personal al bono de un cliente, corrige el saldo restando, o activa y desactiva su seguimiento mensual de 120 minutos. No cobra nada: solo apunta las sesiones. Las que se gastan en citas se descuentan solas al reservar, no las restes aquí. Un movimiento no se borra; se compensa con otro.",
+    "Añade sesiones de entreno personal o de masaje deportivo al bono de un cliente, corrige el saldo restando, o activa y desactiva su seguimiento mensual de 120 minutos. No cobra nada: solo apunta las sesiones. Las que se gastan en citas se descuentan solas al reservar, no las restes aquí. Un movimiento no se borra; se compensa con otro.",
   tipo: "delicada",
   roles: SOLO_ENTRENADOR,
   entrada: z.strictObject({
@@ -100,6 +112,10 @@ const cambiarBono = herramienta({
       .max(1000)
       .optional()
       .describe("Positivo: se añaden. Negativo: corrección que resta, y exige motivo"),
+    servicio: z
+      .enum(Object.keys(CON_BONO) as [keyof typeof CON_BONO])
+      .default("entreno_personal")
+      .describe("De qué son las sesiones. Cada servicio tiene su saldo"),
     motivo: z
       .string()
       .optional()
@@ -113,6 +129,7 @@ const cambiarBono = herramienta({
   }),
   async hacer(contexto, { cliente_id, motivo, seguimiento_mensual, repetir, ...entrada }) {
     const cantidad = entrada.sesiones ?? 0
+    const servicio = CON_BONO[entrada.servicio]
     if (cantidad === 0 && seguimiento_mensual === undefined)
       throw new ErrorDeHerramienta("Di cuántas sesiones se añaden o si cambia el seguimiento.")
     if (cantidad < 0 && !motivo?.trim())
@@ -120,7 +137,10 @@ const cambiarBono = herramienta({
     const cliente = await leerCliente(contexto, cliente_id)
     const cambios = {
       cliente: cliente.nombre,
-      ...(cantidad !== 0 && { movimiento: `${cantidad > 0 ? "+" : ""}${sesiones(cantidad)}` }),
+      ...(cantidad !== 0 && {
+        servicio: entrada.servicio,
+        movimiento: `${cantidad > 0 ? "+" : ""}${sesiones(cantidad)}`,
+      }),
       ...(motivo && { motivo }),
       ...(seguimiento_mensual !== undefined && {
         seguimiento_mensual: seguimiento_mensual ? "se activa" : "se desactiva",
@@ -141,6 +161,7 @@ const cambiarBono = herramienta({
       const igual = movimientos.find(
         (m) =>
           m.tipo === (cantidad > 0 ? "carga" : "ajuste") &&
+          m.servicio === servicio &&
           m.cantidad === cantidad &&
           Date.now() - Date.parse(m.creadoEn) < REPETICION_MS,
       )
@@ -151,8 +172,15 @@ const cambiarBono = herramienta({
       // Dos llamadas iguales a la vez ven el mismo último movimiento: la API apunta solo una.
       const operacionId = repetir
         ? randomUUID()
-        : operacionDe("bono", cliente_id, cantidad, motivo ?? null, movimientos[0]?.id ?? null)
-      const comun = { operacionId, servicio: "entrenoPersonal", creditos: cantidad }
+        : operacionDe(
+            "bono",
+            cliente_id,
+            servicio,
+            cantidad,
+            motivo ?? null,
+            movimientos[0]?.id ?? null,
+          )
+      const comun = { operacionId, servicio, creditos: cantidad }
       if (cantidad > 0)
         await contexto.pedir(
           "POST",

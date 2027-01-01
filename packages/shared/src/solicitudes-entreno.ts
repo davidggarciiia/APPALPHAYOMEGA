@@ -1,4 +1,5 @@
 import { z } from "zod"
+import { ServicioConBonoSchema } from "./bonos"
 import { ConsultarHuecosSchema, HuecoDisponibilidadSchema } from "./disponibilidad"
 
 const Fecha = ConsultarHuecosSchema.shape.desde
@@ -13,6 +14,7 @@ export const DIAS_PARA_PEDIR_ENTRENO = 60
 
 export const PedirEntrenoSchema = z.strictObject({
   operacionId: z.uuid(),
+  servicio: ServicioConBonoSchema.default("entrenoPersonal"),
   fecha: Fecha,
   franja: FranjaEntrenoSchema,
   nota: Texto.nullable().default(null),
@@ -22,6 +24,7 @@ export type PedirEntreno = z.infer<typeof PedirEntrenoSchema>
 export const SolicitudEntrenoSchema = z.strictObject({
   id: z.uuid(),
   clienteId: z.uuid(),
+  servicio: ServicioConBonoSchema,
   fecha: Fecha,
   franja: FranjaEntrenoSchema,
   nota: z.string().nullable(),
@@ -33,13 +36,19 @@ export const SolicitudEntrenoSchema = z.strictObject({
 })
 export type SolicitudEntreno = z.infer<typeof SolicitudEntrenoSchema>
 
-/** Lo que ve el cliente: su saldo, lo que ya ha usado este mes y sus últimas solicitudes. */
-export const MisEntrenosPersonalesSchema = z.strictObject({
-  disponibles: z.number().int().nonnegative(),
-  esteMes: z.number().int().nonnegative(),
+/** Lo que ve el cliente: de cada bono, lo que le queda y lo usado este mes, y sus solicitudes. */
+export const MisBonosSchema = z.strictObject({
+  bonos: z.array(
+    z.strictObject({
+      servicio: ServicioConBonoSchema,
+      disponibles: z.number().int().nonnegative(),
+      esteMes: z.number().int().nonnegative(),
+    }),
+  ),
   solicitudes: z.array(SolicitudEntrenoSchema).max(20),
 })
-export type MisEntrenosPersonales = z.infer<typeof MisEntrenosPersonalesSchema>
+export type MisBonos = z.infer<typeof MisBonosSchema>
+export type MiBono = MisBonos["bonos"][number]
 
 export const ListadoSolicitudesEntrenoSchema = z.strictObject({
   solicitudes: z
@@ -47,6 +56,7 @@ export const ListadoSolicitudesEntrenoSchema = z.strictObject({
       SolicitudEntrenoSchema.extend({
         nombre: z.string(),
         telefono: z.string().nullable(),
+        /** Del servicio que pide. */
         disponibles: z.number().int().nonnegative(),
       }),
     )

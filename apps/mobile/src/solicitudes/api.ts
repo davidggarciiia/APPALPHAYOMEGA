@@ -1,14 +1,14 @@
 import {
   AceptarSolicitudEntrenoSchema,
   ListadoSolicitudesEntrenoSchema,
-  MisEntrenosPersonalesSchema,
+  MisBonosSchema,
   PedirEntrenoSchema,
   RechazarSolicitudEntrenoSchema,
   ReservaSchema,
   SolicitudEntrenoSchema,
   type AceptarSolicitudEntreno,
   type ListadoSolicitudesEntreno,
-  type MisEntrenosPersonales,
+  type MisBonos,
   type PedirEntreno,
   type Reserva,
   type SolicitudEntreno,
@@ -16,7 +16,7 @@ import {
 import type { PeticionAutenticada } from "../lib/peticion-autenticada"
 
 export type ApiSolicitudes = {
-  mias: (signal?: AbortSignal) => Promise<MisEntrenosPersonales>
+  mias: (signal?: AbortSignal) => Promise<MisBonos>
   pedir: (datos: PedirEntreno) => Promise<SolicitudEntreno>
   retirar: (id: string) => Promise<SolicitudEntreno>
   pendientes: (signal?: AbortSignal) => Promise<ListadoSolicitudesEntreno>
@@ -33,7 +33,7 @@ const enviar = (method: "POST" | "PATCH", datos: unknown) => ({
 
 export function crearApiSolicitudes(pedir: PeticionAutenticada): ApiSolicitudes {
   return {
-    mias: (signal) => pedir("/solicitudes-entreno/mias", MisEntrenosPersonalesSchema, { signal }),
+    mias: (signal) => pedir("/solicitudes-entreno/mias", MisBonosSchema, { signal }),
     pedir: (datos) =>
       pedir(
         "/solicitudes-entreno",

@@ -19,4 +19,5 @@ Las cargas y ajustes requieren un `operacionId` estable en los reintentos;
 reutilizarlo con otros datos devuelve 409. Cada carga representa un bono y el
 saldo se calcula sumando movimientos, sin caducidad. El cupo se concede al activar
 el seguimiento o en la primera lectura del mes en Europe/Madrid; desactivar y
-reactivar conserva los movimientos del mes. Quiromasaje solo figura en el modelo.
+reactivar conserva los movimientos del mes. El quiromasaje del modelo es
+desde el 1-1-2027 el masaje deportivo, con su propio bono.

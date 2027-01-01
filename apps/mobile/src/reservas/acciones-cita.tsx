@@ -26,9 +26,9 @@ export function AccionesCita({
   const [moviendo, mover] = useState(false)
   const [opcion, seleccionar] = useState<"devolver" | "mantener" | null>(null)
   const cantidad =
-    cita.servicio === "entrenoPersonal"
-      ? creditosTexto(cita.cantidadConsumida)
-      : cita.cantidadConsumida + " min"
+    cita.servicio === "seguimiento"
+      ? cita.cantidadConsumida + " min"
+      : creditosTexto(cita.cantidadConsumida)
   const asistencia = (asistio: boolean) =>
     ejecutar(() => api.asistencia(cita.id, asistio), "Asistencia actualizada")
   const empezada = Date.now() >= Date.parse(cita.inicioEn)

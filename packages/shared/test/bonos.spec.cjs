@@ -29,11 +29,13 @@ function esquema(nombre) {
 }
 
 test("bonos: distingue servicios del modelo y servicios ofrecidos", () => {
-  for (const servicio of ["entrenoPersonal", "seguimiento", "quiromasaje"]) {
+  for (const servicio of ["entrenoPersonal", "seguimiento", "masajeDeportivo"]) {
     assert.equal(esquema("ServicioReservaSchema").parse(servicio), servicio)
   }
   assert.equal(esquema("ServicioReservaSchema").safeParse("otro").success, false)
-  assert.equal(esquema("ServicioConBonoSchema").parse("entrenoPersonal"), "entrenoPersonal")
+  for (const servicio of ["entrenoPersonal", "masajeDeportivo"]) {
+    assert.equal(esquema("ServicioConBonoSchema").parse(servicio), servicio)
+  }
   for (const servicio of ["seguimiento", "quiromasaje"]) {
     assert.equal(esquema("ServicioConBonoSchema").safeParse(servicio).success, false)
   }
@@ -164,7 +166,8 @@ test("bonos: los movimientos conservan tipo, autor, fecha y cantidades con signo
   }
   assert.deepEqual(esquema("MovimientoBonoSchema").parse(seguimiento), seguimiento)
   assert.equal(
-    esquema("MovimientoBonoSchema").safeParse({ ...movimiento, servicio: "quiromasaje" }).success,
+    esquema("MovimientoBonoSchema").safeParse({ ...movimiento, servicio: "masajeDeportivo" })
+      .success,
     true,
   )
   for (const cambios of [
@@ -223,7 +226,7 @@ test("bonos: solo los movimientos de seguimiento exigen un mes", () => {
     }).success,
     false,
   )
-  for (const servicio of ["entrenoPersonal", "quiromasaje"]) {
+  for (const servicio of ["entrenoPersonal", "masajeDeportivo"]) {
     assert.equal(
       esquema("MovimientoBonoSchema").safeParse({ ...movimiento, servicio, mes: "2026-10" })
         .success,
