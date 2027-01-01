@@ -37,7 +37,8 @@ Límite: 08:00. Rama `mejoras/app-2026-12-27`. Se marca al comprobarlo, no al es
 - [x] Vídeos de ejercicios comprimidos para el almacenamiento gratuito.
 - [x] Organización «Alpha & Omega» en Supabase (gratis).
 - [x] David: entrar en Supabase y crear el proyecto (`alphayomega-fra`, en Irlanda).
-- [ ] David: contraseña de la base, certificado y las dos claves S3, en `.env.produccion`.
+- [x] Claves S3 puestas; figuras y vídeos subidos a Supabase y comprobados.
+- [ ] David: contraseña de la base y certificado, en `.env.produccion`.
 - [ ] David: clave de Render y cuenta del entrenador (`SEED_ENTRENADOR_*`).
 - [ ] `api.mjs comprobar` → `base` → `medios` → `servicio` → `demo`.
 - [x] Web en https://alphayomega.expo.app
