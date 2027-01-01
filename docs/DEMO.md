@@ -47,6 +47,9 @@ Todas usan la contraseña de `DEMO_CONTRASENA`. El entrenador entra con la suya.
 | `marta.lozano@demo.alphaomega.test`  | Recién llegada, sin plan                                                                                                               |
 | `javier.ruiz@demo.alphaomega.test`   | Pendiente de activar: no puede entrar                                                                                                  |
 
+En las sesiones de la demo la app pregunta el RIR después de cada serie. Las de hoy en adelante no
+llevan kilos puestos: los propone ella con lo que se hizo la vez anterior ([PROGRESION.md](PROGRESION.md)).
+
 Las fotos son maniquíes dibujados, no personas.
 
 Marcos y Sara han pedido un entreno personal y Carmen un masaje deportivo. Esperan la respuesta del

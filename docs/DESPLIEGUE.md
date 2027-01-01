@@ -221,7 +221,8 @@ node tools/publicar/api.mjs comprobar          # qué falta por rellenar
 npm run build:shared && npm run build -w apps/api
 node tools/publicar/api.mjs base               # migraciones, entrenador y catálogo
 node tools/publicar/api.mjs medios .tmp/paquete
-node tools/publicar/api.mjs servicio --rama <rama subida a GitHub> --web https://alphayomega.expo.app
+node tools/publicar/api.mjs servicio --rama main --web https://alphayomega.expo.app
+node tools/publicar/api.mjs reducir --confirmar   # opcional: solo la selección de ejercicios a la vista
 ```
 
 **Mientras falte `SUPABASE_DB_PASSWORD`**, la base es la gratuita de Render. La crea
@@ -232,8 +233,10 @@ tiene que incluir la IP desde la que se lanza `base` y los rangos de salida de F
 de pago; después se pierde. Para llevarla a Supabase: poner la contraseña, repetir `base`,
 copiar los datos con `pg_dump` y volver a lanzar `servicio`.
 
-- Para publicar un cambio: subir la rama a GitHub, `migrar` si trae migraciones y `servicio`, que
-  vuelve a construir. Después, la web y la app.
+- Render construye desde `main`. Para publicar un cambio: subirlo a `main`, `migrar` si trae
+  migraciones y `servicio`, que vuelve a construir. Después, la web y la app.
+- La app instalada se actualiza sola con `eas-cli update --channel presentacion`. Esa orden vacía
+  `apps/mobile/dist/web`: **primero se publica la web** y luego la actualización.
 - La API y las apps comparten contratos estrictos: se publican juntas y **siempre con las
   migraciones por delante**.
 - `.tmp/paquete` lleva `figuras/` (las de `MEDIOS_DIR`) y `tutoriales/`, que prepara

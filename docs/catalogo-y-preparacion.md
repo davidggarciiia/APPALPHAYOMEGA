@@ -1,6 +1,14 @@
 # Catálogo y preparación de sesiones
 
-## Elegir entre más de mil ejercicios
+## Qué se ve al buscar
+
+La biblioteca tiene 1.383 ejercicios y **346 están a la vista**. El resto está retirado, no borrado: sigue en los planes que ya lo usan y el entrenador lo repone desde Ejercicios → Retirados.
+
+- La selección está en `apps/api/src/catalogo-ejercicios/catalogo-esencial.ts`: los movimientos de un gimnasio normal, uno por material cuando cambia de verdad el ejercicio. Quedan fuera las variantes numeradas, los duplicados «hombre/mujer», las posturas de circo y casi todo lo que se hace sobre fitball o bosu.
+- `node apps/api/dist/catalogo-ejercicios/reducir-catalogo.js` cuenta lo que retiraría; con `--confirmar` lo retira y con `--detalle` lo enumera. No toca lo que esté en un plan, una rutina guardada o una sesión, ni lo que haya creado el entrenador.
+- Volver a cargar la biblioteca no repone lo retirado. Repetir `reducir`, en cambio, vuelve a retirar lo que el entrenador haya repuesto y aún no use: añádelo antes a la selección.
+
+## Elegir entre muchos ejercicios
 
 El entrenador necesita distinguir una variante de otra, incorporar varias sin perder el contexto y comprobar qué verá cada persona antes de publicar un plan. En una sesión larga también importa localizar la serie exacta, incluso si un mismo ejercicio se repite en dos bloques.
 
@@ -9,9 +17,13 @@ El entrenador necesita distinguir una variante de otra, incorporar varias sin pe
 - Abrir la técnica solicita la ficha del movimiento elegido. La lista conserva su desplazamiento y ajusta la fila si queda fuera de pantalla al crecer. Una acción manual de desplazamiento tiene prioridad.
 - Dentro del registro, el buscador de la sesión es local y admite términos sin tildes. Las series y sus marcas se vinculan a la aparición concreta en la pauta. Dos prescripciones del mismo ejercicio pueden tener objetivos y estados diferentes.
 
-## Mantener las fotos
+## Imágenes de los ejercicios
 
-El catálogo de prueba incluye 1 388 fichas. De ellas, 87 coincidieron con una foto del ejercicio y 897 con una del material. Otras 18 conservaron el pictograma y 386 utilizaron la zona muscular. Las 52 fichas del catálogo inicial tienen una foto del movimiento. Una foto puede corresponder a varios nombres equivalentes. Las portadas son ilustrativas. La ficha de técnica y la pauta del entrenador siguen siendo las referencias para la ejecución.
+Cada uno de los 1.383 lleva un fotograma de su propio vídeo 3D, con su postura, su material y su músculo. Las hace [`estampas.mjs`](../tools/animaciones-3d/README.md#imágenes-de-los-ejercicios).
+
+## Mantener las fotos del PDF
+
+Lo que sigue solo se usa en las rutinas en PDF y en los ejercicios que cree el entrenador, que no tienen vídeo. Una foto puede corresponder a varios nombres equivalentes. Las portadas son ilustrativas. La ficha de técnica y la pauta del entrenador siguen siendo las referencias para la ejecución.
 
 La app incluye 73 fotos de movimientos y 12 de material con miniaturas locales de 168 px. La lista solicita la versión pequeña. El registro abre la imagen principal y el PDF carga los JPEG que necesita una sola vez por documento. En la app no se consultan los PNG originales.
 
