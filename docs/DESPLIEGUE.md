@@ -253,7 +253,7 @@ copiar los datos con `pg_dump` y volver a lanzar `servicio`.
 - `/sw.js` guarda en el navegador la portada, el código y las fuentes: el alojamiento solo deja
   guardarlos una hora. Lo escribe `sin-red.mjs` en cada construcción. La portada se pide siempre a
   la red, así que una publicación se ve a la primera; la guardada solo sale si no hay cobertura o
-  tarda más de tres segundos. No guarda nada de la API. Para retirarlo no basta con dejar de
+  tarda más de tres segundos. Son unos 1,15 MB por versión, en segundo plano, y nada de la API. Para retirarlo no basta con dejar de
   publicarlo: hay que publicar un `/sw.js` que borre las cajas `alphaomega-*` y llame a
   `self.registration.unregister()`.
 - Las fuentes de la web son las `.woff2` de `apps/mobile/assets/fonts`, recortadas al latín europeo

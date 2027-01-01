@@ -1,22 +1,29 @@
 # La copia de Codex frente a la versión actual
 
 - **Antes:** la copia de Codex del 27 de diciembre de 2026 (`e0d93d8`).
-- **Ahora:** `main` a 1 de enero de 2027 (`ff36a96`). Incluye todo lo de Codex y lo hecho después.
+- **Ahora:** `main` a 1 de enero de 2027 (`a1b5da2`). Incluye todo lo de Codex y lo hecho después.
 
 ## Velocidad
 
 La misma web, los mismos datos y el mismo ordenador para las dos versiones. Chrome imita un móvil
 con cobertura floja (1,6 Mb/s, 150 ms de respuesta) y un procesador cuatro veces más lento. Son
-medianas de siete vueltas alternadas. Sirven para comparar las dos versiones: no predicen lo que
-tarda un teléfono concreto.
+medianas de cinco vueltas alternadas. Sirven para comparar las dos versiones: no predicen lo que
+tarda un teléfono concreto, y los segundos suben o bajan según lo ocupado que esté el ordenador.
 
 | Primera visita                   |   Antes |   Ahora |
 | -------------------------------- | ------: | ------: |
-| Algo en pantalla                 |   5,7 s |   0,5 s |
-| Formulario de entrada            |   8,1 s |   5,2 s |
-| Inicio del cliente, con datos    |   9,0 s |   6,5 s |
-| Inicio del entrenador, con datos |   9,1 s |   6,6 s |
-| Descarga del Inicio del cliente  | 1,42 MB | 0,88 MB |
+| Algo en pantalla                 |   7,3 s |   0,5 s |
+| Formulario de entrada            |  10,2 s |   7,2 s |
+| Inicio del cliente, con datos    |  11,1 s |   8,5 s |
+| Inicio del entrenador, con datos |  10,4 s |   8,4 s |
+| Descarga del Inicio del cliente  | 1,42 MB | 0,89 MB |
+
+| Al volver                        | Antes, otro día | Ahora, otro día | Antes, a los minutos | Ahora, a los minutos |
+| -------------------------------- | --------------: | --------------: | -------------------: | -------------------: |
+| Formulario de entrada            |           2,7 s |           2,0 s |                2,2 s |                1,7 s |
+| Inicio del cliente, con datos    |           3,0 s |           2,2 s |                2,8 s |                2,2 s |
+| Inicio del entrenador, con datos |           3,0 s |           2,3 s |                2,7 s |                2,3 s |
+| Sin cobertura                    |        No abría |            Abre |             No abría |                 Abre |
 
 Lo que se ve al medio segundo es la pantalla de espera con el logo, no el contenido.
 
@@ -24,23 +31,21 @@ El resumen semanal del entrenador no se carga en la versión antigua con la API 
 responde con más datos. Por eso la fila del entrenador mide hasta «Pendientes de activar», que sale
 en las dos.
 
-**En la segunda visita no hay mejora:** las dos tardan alrededor de un segundo y medio, porque el
-navegador ya tiene los archivos.
-
 | Otras medidas                                           |   Antes |   Ahora |
 | ------------------------------------------------------- | ------: | ------: |
-| Salto al cargar el Inicio del entrenador, 1.ª visita \* |   0,214 |   0,120 |
-| Lo mismo en la 2.ª visita \*                            |   0,204 |   0,025 |
-| Salto al cargar el Inicio del cliente, 1.ª visita \*    |   0,027 |   0,052 |
-| Lo mismo en la 2.ª visita \*                            |   0,034 |   0,060 |
+| Salto al cargar el Inicio del entrenador, 1.ª visita \* |   0,214 |       0 |
+| Lo mismo en la 2.ª visita \*                            |   0,010 |       0 |
+| Salto al cargar el Inicio del cliente, 1.ª visita \*    |   0,027 |   0,043 |
+| Lo mismo en la 2.ª visita \*                            |   0,034 |       0 |
 | Consultas por hora con la semana abierta                |     240 |      66 |
 | Consultas por hora con una sesión abierta               |     720 |      83 |
 | Consultas por hora con la ficha de un cliente abierta   |     360 |      71 |
 | Programa compilado para Android (ADR 0007)              | 9,74 MB | 8,94 MB |
 
 \* CLS: cuánto se mueve lo que ya se ve. Hasta 0,1 [se considera bueno](https://web.dev/articles/cls).
-El del cliente ha empeorado un poco y sigue dentro. El del entrenador mejora, pero en la primera
-visita aún se pasa.
+El del cliente ha empeorado un poco en la primera visita y sigue dentro: el Inicio tiene ahora más
+tarjetas, y la primera vez no se sabe cuánto van a ocupar. Las dos cifras antiguas del entrenador son
+orientativas, porque en esa versión su resumen no llega a cargarse.
 
 Las consultas por hora están calculadas a partir de los intervalos, no medidas en uso real. Las
 pantallas preguntan a ritmo rápido los dos primeros minutos y después cada vez menos, hasta una vez
@@ -52,6 +57,10 @@ por minuto. Al volver a la app, o mientras quede algo por enviar, recuperan el r
 - El logo de la espera pesa 15 kB en vez de 158.
 - El código de la pantalla y las fuentes se piden a la vez que el arranque, no después.
 - Una sola copia de zod, sin sus idiomas ([ADR 0007](adr/0007-compilador-de-react-y-arranque.md)).
+- La portada, el código y las fuentes se quedan en el navegador. El alojamiento solo deja guardarlos
+  una hora ([documentación](https://docs.expo.dev/eas/hosting/introduction/)). Cómo funciona y cómo
+  se retira, en [DESPLIEGUE.md](DESPLIEGUE.md).
+- Las tarjetas que llegan más tarde encuentran su sitio reservado.
 
 ## Uso
 
@@ -77,7 +86,7 @@ botones pequeños o sin nombre, contenido que se sale y errores. Después se mir
 | 35 pantallas, en dos tamaños y temas | Antes | Ahora |
 | ------------------------------------ | ----: | ----: |
 | Textos con poco contraste            |     5 |     0 |
-| Botones más pequeños de lo debido    |    95 |     7 |
+| Botones más pequeños de lo debido    |    95 |     0 |
 | Botones sin nombre para quien no ve  |     0 |     0 |
 | Contenido que se sale de la pantalla |     0 |     0 |
 | Errores en la consola                |     0 |     0 |
@@ -85,8 +94,8 @@ botones pequeños o sin nombre, contenido que se sale y errores. Después se mir
 - Cada pantalla se revisó en oscuro a 390 px y en claro a 320 px, y los defectos suman las dos.
 - La copia de Codex ya estaba bien en casi todo: sus defectos se concentran en la ficha de ejercicio
   y en la de molestias. La mejora de aspecto está sobre todo en los cambios de uso de arriba.
-- Los 7 botones que quedan son los días de la semana del cliente en móviles de 320 px. Miden 37 de
-  ancho y 72 de alto: siete columnas no dan para más.
+- Los días de la semana del cliente, que medían 37 px de ancho a 320 px, pasan de 45. Esa tira llega
+  ahora de borde a borde. También se revisó a 360 px, un ancho habitual en Android, sin defectos.
 - Hay unos 90 rótulos de 11 px en cada pasada, igual que antes. Son etiquetas cortas.
 
 Corregido en la última revisión:
@@ -102,10 +111,12 @@ Corregido en la última revisión:
 
 | Qué                                  | Resultado      |
 | ------------------------------------ | -------------- |
-| App                                  | 3.181 de 3.181 |
+| App                                  | 3.269 de 3.269 |
 | API contra una base de datos de usar | 743 de 743     |
+| La web sin cobertura y al actualizar | 17 de 17       |
 
-Pasadas sobre `7880378`, que añade la importación de expedientes desde Drive.
+Las de la app, sobre `a1b5da2`. Las de la API, sobre `7880378`: lo que se le añadió después, en otra
+sesión, no se ha vuelto a pasar aquí.
 
 ## Lo que falta por comprobar o hacer
 
