@@ -111,16 +111,18 @@ Corregido en la última revisión:
 
 | Qué                                  | Resultado      |
 | ------------------------------------ | -------------- |
-| App                                  | 3.269 de 3.269 |
+| App                                  | 3.271 de 3.271 |
 | API contra una base de datos de usar | 743 de 743     |
 | La web sin cobertura y al actualizar | 17 de 17       |
 
-Las de la app, sobre `a1b5da2`. Las de la API, sobre `7880378`: lo que se le añadió después, en otra
+Las de la app, con la corrección de la propuesta de peso que salió de ese entreno. Las de la API, sobre `7880378`: lo que se le añadió después, en otra
 sesión, no se ha vuelto a pasar aquí.
 
 ## Lo que falta por comprobar o hacer
 
-- **Nada se ha medido en un teléfono de verdad.** Los tiempos son de un navegador que lo imita.
+- **Los tiempos no se han medido en un teléfono de verdad**: son de un navegador que lo imita. Sí se ha
+  usado en uno: el 1 de enero, un entreno completo en el gimnasio, con 18 series de fuerza guardadas
+  con su peso, repeticiones y RIR. Fue antes de publicar el arranque sin cobertura.
 - El entrenador no ha revisado los 346 ejercicios ni las reglas de subida de peso.
 - Siguen pendientes, entre otras: informe de errores, uso sin conexión para el entrenador,
   superseries, plantillas de dieta y unificar los dos editores de sesión.

@@ -159,6 +159,47 @@ describe("Propuesta de carga para hoy", () => {
     })
   })
 
+  it("si fue subiendo porque le sobraba, propone el último peso desde la primera serie", () => {
+    // Remo en T y remo en polea del primer entreno real en el gimnasio.
+    expect(
+      hoy([
+        [40, 12, 3],
+        [42.5, 10, 3],
+        [42.5, 10, 1],
+      ]),
+    ).toMatchObject({
+      tipo: "igual",
+      titulo: "Hoy, 42,5 kg en todas",
+      motivo: "La última vez hiciste 10 y 10 con ese peso, y con menos te sobraba.",
+      pesoKg: 42.5,
+    })
+    expect(
+      hoy([
+        [60, 24, 5],
+        [80, 9, 2],
+      ]),
+    ).toMatchObject({ titulo: "Hoy, 80 kg en todas", pesoKg: 80 })
+  })
+
+  it("respeta los pesos distintos que no sobraban, sin contradecirse al explicarlo", () => {
+    const bajando = hoy([
+      [42.5, 10, 2],
+      [42.5, 10, 2],
+      [40, 10, 2],
+    ])
+    expect(bajando).toMatchObject({ tipo: "igual", titulo: "Mismos pesos", pesoKg: null })
+    expect(bajando!.motivo).toBe(
+      "La última vez hiciste 10 y 10. Cuando hagas 10 con 42,5 kg en todas las series, toca subir.",
+    )
+    expect(
+      hoy([
+        [40, 10, 2],
+        [42.5, 9, 2],
+        [42.5, 8, 2],
+      ]),
+    ).toMatchObject({ titulo: "Mismos pesos", pesoKg: null })
+  })
+
   it("sube más de un paso si sobró mucho, sin pasar del 10 %", () => {
     expect(
       hoy([

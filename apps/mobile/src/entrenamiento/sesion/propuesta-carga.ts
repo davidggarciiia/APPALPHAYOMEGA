@@ -136,6 +136,13 @@ export function proponerCarga({
   const uniforme = validas.length === hechas.length
   const completas = hechas.length >= ejercicio.series.length
   const pautas = ejercicio.series.flatMap((s) => (s.pesoKg === null ? [] : [s.pesoKg]))
+  // Fue subiendo porque las primeras le sobraban: repetirlas sería volver a empezar de menos.
+  const buscandoPeso =
+    peso !== null &&
+    !uniforme &&
+    pautas.length === 0 &&
+    hechas.every((s, i) => i === 0 || s.pesoKg! >= hechas[i - 1]!.pesoKg!) &&
+    hechas.every((s) => s.pesoKg === peso || sobra(s, rango(s.numero)) > 0)
   const igual = (motivo: string, sinPeso = "Mismo objetivo"): Propuesta | null => {
     // Si el entrenador ya ha puesto otros kilos, mandan los suyos.
     if (peso !== null && pautas.some((kg) => kg !== peso)) return null
@@ -177,7 +184,15 @@ export function proponerCarga({
   const alTope = validas.every((s) => s.reps >= rango(s.numero).max)
   const todas = completas && (uniforme || ejercicio.calibrar === true)
   if (!alTope || !todas) {
-    const meta = `Cuando hagas ${tope} en todas las series, toca subir.`
+    if (buscandoPeso)
+      return {
+        tipo: "igual",
+        titulo: `Hoy, ${kilos(peso)} en todas`,
+        motivo: `La última vez hiciste ${hizo} con ese peso, y con menos te sobraba.`,
+        pesoKg: peso,
+        desdeKg: peso,
+      }
+    const meta = `Cuando hagas ${tope} ${uniforme || peso === null ? "" : `con ${kilos(peso)} `}en todas las series, toca subir.`
     return igual(
       `La última vez hiciste ${hizo}. ${peso === null ? `El tope son ${tope}.` : meta}`,
       "Busca una repetición más",

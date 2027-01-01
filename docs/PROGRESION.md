@@ -11,6 +11,7 @@ Doble progresión: primero se ganan repeticiones dentro del rango y después se 
 | ------------------------------------------------------------ | ------------------------------------------ |
 | Todas las series al tope del rango y con el RIR pedido o más | **Sube** el salto de su material           |
 | Alguna serie sin llegar al tope, o faltan series             | Mismo peso, a por más repeticiones         |
+| Fue subiendo de peso porque las primeras series le sobraban  | El último peso, desde la primera serie     |
 | Tope alcanzado, pero con menos RIR del pedido                | Mismo peso, con más margen                 |
 | Tope alcanzado sin apuntar el RIR                            | Mismo peso y se pide el RIR                |
 | La mitad de las series por debajo del mínimo                 | **Baja**, según lo que faltó en la primera |
