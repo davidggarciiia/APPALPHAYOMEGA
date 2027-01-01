@@ -97,7 +97,7 @@ export const TEMAS_DE_LA_GUIA = [
   {
     titulo: "Técnica y respiración",
     texto:
-      "Antes que el peso, la técnica. Coge aire antes de bajar, mantén el abdomen firme y suéltalo al subir. Baja controlando, sin rebotes. Si pierdes la postura, para ahí: esa serie ya cuenta. Junto al nombre de cada ejercicio tienes «Ver técnica», con los pasos y la animación.",
+      "Antes que el peso, la técnica. Coge aire antes de bajar, mantén el abdomen firme y suéltalo al subir. Baja controlando, sin rebotes. Si pierdes la postura, para ahí: esa serie ya cuenta. Pulsa «Ver técnica» junto al nombre del ejercicio para leer las instrucciones. Algunas fichas también incluyen un vídeo o una animación.",
   },
   {
     titulo: "Qué contar a tu entrenador",

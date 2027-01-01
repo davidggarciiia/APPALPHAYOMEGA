@@ -25,7 +25,7 @@ import {
   type UsuarioCreado,
 } from "@alpha-omega/shared"
 
-import { ESPERA_ARRANQUE_MS, pedir } from "./http"
+import { ESPERA_ARRANQUE_MS, ESPERA_CORREO_MS, pedir } from "./http"
 import type { PeticionAutenticada } from "./peticion-autenticada"
 
 export { ErrorDeSesion, ErrorDePermiso, ErrorDeRed, ErrorDelServidor } from "./http"
@@ -111,15 +111,17 @@ export async function listarUsuarios(
   )
 }
 
-/** Da de alta a alguien. Es la unica via por la que nace una cuenta. */
+/** Alta directa con envío del correo de activación. */
 export async function crearUsuario(
   peticion: PeticionAutenticada,
   datos: CrearUsuario,
 ): Promise<UsuarioCreado> {
-  return peticion("/usuarios", UsuarioCreadoSchema, {
-    method: "POST",
-    body: JSON.stringify(datos),
-  })
+  return peticion(
+    "/usuarios",
+    UsuarioCreadoSchema,
+    { method: "POST", body: JSON.stringify(datos) },
+    ESPERA_CORREO_MS,
+  )
 }
 
 /** La ficha completa de una persona de la cartera. */
@@ -154,14 +156,36 @@ export async function corregirCorreo(
   })
 }
 
-/** Vuelve a mandar el enlace de activacion. El anterior deja de valer. */
+/** La dirección confirmada en pantalla debe seguir siendo la de este cliente. */
+export async function prepararWhatsApp(
+  peticion: PeticionAutenticada,
+  id: string,
+  email: string,
+): Promise<{ enlace: string }> {
+  return peticion(
+    `/usuarios/${id}/activacion-whatsapp`,
+    z.object({
+      enlace: z
+        .string()
+        .url()
+        .regex(/^https:\/\/[^@/?#\s]+(?:\/[^?#\s]*)?\?token=[0-9a-f-]{36}\.[a-zA-Z0-9_-]{43}$/),
+    }),
+    { method: "POST", body: JSON.stringify({ email }) },
+  )
+}
+
+/** Solo se sustituye el enlace anterior si se confirma el envío. */
 export async function reenviarActivacion(
   peticion: PeticionAutenticada,
   id: string,
+  email?: string,
 ): Promise<ResultadoDeEnvio> {
-  return peticion(`/usuarios/${id}/reenviar-activacion`, ResultadoDeEnvioSchema, {
-    method: "POST",
-  })
+  return peticion(
+    `/usuarios/${id}/reenviar-activacion`,
+    ResultadoDeEnvioSchema,
+    { method: "POST", ...(email !== undefined && { body: JSON.stringify({ email }) }) },
+    ESPERA_CORREO_MS,
+  )
 }
 
 /** Da de baja. No borra: el historico se conserva entero. */

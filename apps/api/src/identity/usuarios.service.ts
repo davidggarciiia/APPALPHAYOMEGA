@@ -1,7 +1,6 @@
 import {
   BadRequestException,
   ConflictException,
-  HttpException,
   Injectable,
   Logger,
   NotFoundException,
@@ -79,15 +78,11 @@ export class UsuariosService {
     // entrenador acaba de teclear los datos con la persona delante. Se conserva,
     // se deja constancia en el log, y se dice la verdad en la respuesta para que
     // pueda reenviar el enlace en lugar de creer que ya salio.
-    let correoEnviado = true
+    let correoEnviado = false
     try {
-      await this.activacion.enviarEnlace(creado.id)
-    } catch (error) {
-      correoEnviado = false
-      this.registro.error(
-        `Cuenta ${creado.id} creada, pero el enlace de activacion no salio: ` +
-          (error instanceof Error ? error.message : String(error)),
-      )
+      correoEnviado = await this.activacion.enviarEnlace(creado.id, creado.email)
+    } catch {
+      this.registro.error(`Cuenta ${creado.id} creada sin completar el envío de activación`)
     }
 
     return { ...aPublico(creado), correoEnviado }
@@ -239,41 +234,26 @@ export class UsuariosService {
     })
   }
 
-  /**
-   * Vuelve a mandar el enlace de activacion.
-   *
-   * El trabajo de verdad ya estaba hecho: `enviarEnlace` quema los enlaces vivos
-   * antes de crear el nuevo, asi que "el reenvio invalida el anterior" se cumple
-   * por construccion y no por una comprobacion que alguien pueda olvidar.
-   *
-   * Un fallo del proveedor de correo no es un error de la peticion: se devuelve
-   * `correoEnviado: false`. Aqui importa mas que en el alta, porque al llegar el
-   * fallo el enlace anterior YA esta quemado. Contestar con un error haria creer
-   * al entrenador que no ha pasado nada, cuando su cliente se ha quedado sin
-   * ningun enlace valido.
-   */
-  async reenviarActivacion(quienPregunta: string, id: string): Promise<ResultadoDeEnvio> {
+  async prepararWhatsApp(
+    quienPregunta: string,
+    id: string,
+    correoEsperado: string,
+  ): Promise<{ enlace: string }> {
+    this.comprobarQueNoEsUnoMismo(quienPregunta, id)
+    await this.buscar(id)
+    return this.activacion.prepararWhatsApp(id, correoEsperado)
+  }
+
+  /** El proveedor puede tardar. Devuelve la ficha tal como quedó tras la espera. */
+  async reenviarActivacion(
+    quienPregunta: string,
+    id: string,
+    correoEsperado?: string,
+  ): Promise<ResultadoDeEnvio> {
     this.comprobarQueNoEsUnoMismo(quienPregunta, id)
     const usuario = await this.buscar(id)
-
-    let correoEnviado = true
-    try {
-      await this.activacion.enviarEnlace(id)
-    } catch (error) {
-      // La negativa por estado ("este perfil no esta pendiente") es una respuesta
-      // legitima y sube tal cual. Solo se traga el fallo del proveedor.
-      if (error instanceof HttpException) {
-        throw error
-      }
-
-      correoEnviado = false
-      this.registro.error(
-        `Reenvio de activacion fallido para ${id}: ` +
-          (error instanceof Error ? error.message : String(error)),
-      )
-    }
-
-    return { usuario: aFicha(usuario), correoEnviado }
+    const correoEnviado = await this.activacion.enviarEnlace(id, correoEsperado ?? usuario.email)
+    return { usuario: await this.leer(id), correoEnviado }
   }
 
   /**

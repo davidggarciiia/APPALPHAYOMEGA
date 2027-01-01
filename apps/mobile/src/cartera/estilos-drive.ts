@@ -1,0 +1,35 @@
+import { crearEstilos } from "../tema"
+export const useEstilosDrive = crearEstilos(({ tema, tipo }) => ({
+  titulo: { ...tipo.titulo, color: tema.texto },
+  nombre: { ...tipo.fila, color: tema.texto, fontFamily: tema.fuenteSemi },
+  texto: { ...tipo.secundario, color: tema.texto },
+  tenue: { ...tipo.secundario, color: tema.textoTenue },
+  estado: { ...tipo.secundario, color: tema.acento, fontFamily: tema.fuenteSemi },
+  fila: { borderBottomWidth: 1, borderColor: tema.borde, paddingVertical: 12, gap: 6 },
+  grupo: { gap: 8 },
+  panel: {
+    padding: 16,
+    gap: 10,
+    backgroundColor: tema.superficieAlta,
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: tema.borde,
+  },
+  renglon: {
+    flexDirection: "row" as const,
+    flexWrap: "wrap" as const,
+    alignItems: "center" as const,
+    justifyContent: "space-between" as const,
+    gap: 8,
+  },
+  campo: {
+    color: tema.texto,
+    backgroundColor: tema.superficieAlta,
+    borderWidth: 1,
+    borderColor: tema.bordeFuerte,
+    minHeight: 48,
+    paddingHorizontal: 12,
+    borderRadius: 10,
+    fontSize: 16,
+  },
+}))

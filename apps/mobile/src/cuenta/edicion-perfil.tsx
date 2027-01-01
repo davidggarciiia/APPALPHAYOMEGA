@@ -50,7 +50,7 @@ type FormularioPerfil = z.infer<typeof FormularioPerfilSchema>
 const datosEditables = (p: PerfilPropio): FormularioPerfil => ({
   nombre: p.nombre,
   apellidos: p.apellidos ?? "",
-  telefono: p.telefono ?? "",
+  ...(p.rol !== "cliente" && { telefono: p.telefono ?? "" }),
   fechaNacimiento: isoAFechaEspanola(p.fechaNacimiento),
 })
 
@@ -73,6 +73,7 @@ export function EdicionPerfil({
   const s = useEstilos()
   const { fontScale } = useWindowDimensions()
   const { pedir } = useSesion()
+  const visibles = perfil.rol === "cliente" ? campos.filter((c) => c.nombre !== "telefono") : campos
   const [errorGeneral, fijarError] = useState<string | null>(null)
   const {
     control,
@@ -84,13 +85,14 @@ export function EdicionPerfil({
     defaultValues: datosEditables(perfil),
   })
   const { proteger, proteccion } = useSalidaProtegida(isDirty)
-  const enviar = handleSubmit(async ({ fechaNacimiento, ...cambios }) => {
+  const enviar = handleSubmit(async ({ fechaNacimiento, telefono, ...cambios }) => {
     fijarError(null)
     try {
       const actualizado = await guardarPerfil(pedir, {
         ...cambios,
         apellidos: cambios.apellidos === "" ? null : cambios.apellidos,
-        telefono: cambios.telefono === "" ? null : cambios.telefono,
+        // El teléfono omitido queda intacto, también si ya estaba en la ficha.
+        ...(perfil.rol !== "cliente" && { telefono: telefono === "" ? null : telefono }),
         fechaNacimiento: fechaNacimiento.trim() === "" ? null : fechaEspanolaAIso(fechaNacimiento),
       })
       if (actualizado.id !== perfil.id) return sinAcceso()
@@ -138,8 +140,8 @@ export function EdicionPerfil({
         </Text>
       </View>
       <Aparicion style={s.panel}>
-        {campos.map((campo, i) => {
-          const siguiente = campos[i + 1]?.nombre
+        {visibles.map((campo, i) => {
+          const siguiente = visibles[i + 1]?.nombre
           return (
             <Controller
               key={campo.nombre}

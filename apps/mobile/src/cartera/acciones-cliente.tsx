@@ -35,8 +35,13 @@ function acciones({ id, estado }: ResumenUsuario, nombre: string): Accion[] {
     icono: "ejercicios",
     destino: { pathname: "/entrenador/cliente/[id]/plan", params: { id } },
   }
+  const drive: Accion = {
+    texto: "Expediente de Drive",
+    icono: "leads",
+    destino: { pathname: "/entrenador/cliente/[id]/drive", params: { id } },
+  }
   // Una invitación pendiente ya permite preparar la ficha y el primer plan.
-  if (estado === "pendiente") return [acceso, valoraciones, plan]
+  if (estado === "pendiente") return [acceso, drive, valoraciones, plan]
   return [
     {
       texto: "Ver semana",
@@ -55,6 +60,7 @@ function acciones({ id, estado }: ResumenUsuario, nombre: string): Accion[] {
       destino: { pathname: "/entrenador/cliente/[id]/progreso", params: { id } },
     },
     plan,
+    drive,
     {
       texto: "Nutrición",
       icono: "nutricion",

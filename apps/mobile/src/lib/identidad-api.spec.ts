@@ -1,4 +1,5 @@
 import {
+  ErrorDeRed,
   listarUsuarios,
   leerUsuario,
   leerAsignaciones,
@@ -6,6 +7,7 @@ import {
   crearUsuario,
   guardarUsuario,
   corregirCorreo,
+  prepararWhatsApp,
   reenviarActivacion,
   desactivarUsuario,
   reactivarUsuario,
@@ -67,6 +69,7 @@ const escrituras: Array<[string, (pedir: PeticionAutenticada) => Promise<unknown
   ["contacto", (pedir) => guardarUsuario(pedir, "cliente", { nombre: "Lara" })],
   ["correo", (pedir) => corregirCorreo(pedir, "cliente", "demo@prueba.local")],
   ["activación", (pedir) => reenviarActivacion(pedir, "cliente")],
+  ["enlace manual", (pedir) => prepararWhatsApp(pedir, ficha.id, ficha.email)],
   ["baja", (pedir) => desactivarUsuario(pedir, "cliente")],
   ["reactivación", (pedir) => reactivarUsuario(pedir, "cliente")],
   ["asignar", (pedir) => asignarCliente(pedir, "nutri", "cliente")],
@@ -84,3 +87,65 @@ it.each(escrituras)(
     expect(fetchMock).toHaveBeenCalledTimes(1)
   },
 )
+
+describe("enlace manual de activación", () => {
+  const token = "10000000-0000-4000-8000-000000000001." + "a".repeat(43)
+  const enlace = `https://cuentas.example.test/activar?token=${token}`
+  const pedir = crearPeticionAutenticada(() => "sesion")
+
+  it("comprueba el correo por POST y recibe un único enlace HTTPS", async () => {
+    fetchMock.mockResolvedValueOnce(new Response(JSON.stringify({ enlace })))
+    await expect(prepararWhatsApp(pedir, ficha.id, ficha.email)).resolves.toEqual({ enlace })
+    expect(fetchMock).toHaveBeenCalledWith(
+      "http://localhost:3000/usuarios/cliente/activacion-whatsapp",
+      expect.objectContaining({ method: "POST", body: JSON.stringify({ email: ficha.email }) }),
+    )
+  })
+
+  it.each([
+    enlace.replace("https:", "http:"),
+    enlace.replace("https://", "https://usuario@"),
+    enlace + "&token=otro",
+    enlace + "#otro",
+    enlace.replace(token, ""),
+  ])("rechaza una respuesta insegura o ambigua %#", async (incorrecto) => {
+    fetchMock.mockResolvedValueOnce(new Response(JSON.stringify({ enlace: incorrecto })))
+    await expect(prepararWhatsApp(pedir, ficha.id, ficha.email)).rejects.toThrow()
+  })
+})
+
+describe("plazo de las operaciones de activación", () => {
+  afterEach(() => {
+    jest.useRealTimers()
+  })
+  const pruebas: Array<[string, number, (pid: PeticionAutenticada) => Promise<unknown>]> = [
+    [
+      "alta con correo",
+      25_000,
+      (pid) => crearUsuario(pid, { nombre: "Lara", email: ficha.email, rol: "cliente" }),
+    ],
+    ["reenvío con correo", 25_000, (pid) => reenviarActivacion(pid, ficha.id, ficha.email)],
+    ["enlace sin proveedor", 10_000, (pid) => prepararWhatsApp(pid, ficha.id, ficha.email)],
+    ["lectura normal", 10_000, (pid) => leerUsuario(pid, ficha.id)],
+  ]
+  it.each(pruebas)(
+    "%s espera hasta %i ms sin repetir la petición",
+    async (_caso, limite, ejecutar) => {
+      jest.useFakeTimers()
+      fetchMock.mockImplementationOnce(
+        (_url, opciones) =>
+          new Promise((_resolve, reject) => {
+            opciones?.signal?.addEventListener("abort", () => reject(new Error("Tiempo agotado")))
+          }),
+      )
+      const pedir = crearPeticionAutenticada(() => "sesion")
+      const resultado = expect(ejecutar(pedir)).rejects.toBeInstanceOf(ErrorDeRed)
+      await jest.advanceTimersByTimeAsync(limite - 1)
+      expect(fetchMock.mock.calls[0]?.[1]?.signal?.aborted).toBe(false)
+      await jest.advanceTimersByTimeAsync(1)
+      await resultado
+      expect(fetchMock).toHaveBeenCalledTimes(1)
+      expect(jest.getTimerCount()).toBe(0)
+    },
+  )
+})

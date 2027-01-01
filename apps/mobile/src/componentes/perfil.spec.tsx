@@ -73,10 +73,12 @@ it("muestra la identidad guardada y actualiza el resumen tras editar los datos",
     nombre: "Alex",
     apellidos: "Demo",
   })
-  expect(guardarPerfil).toHaveBeenCalledWith(
-    pedir,
-    expect.objectContaining({ nombre: "Alex", telefono: "+34 600 000 000" }),
-  )
+  expect(guardarPerfil).toHaveBeenCalledWith(pedir, {
+    nombre: "Alex",
+    apellidos: perfil.apellidos,
+    fechaNacimiento: perfil.fechaNacimiento,
+  })
+  expect(screen.getByText(perfil.telefono)).toBeOnTheScreen()
   expect(screen.queryByLabelText("Nombre")).toBeNull()
 })
 
@@ -124,13 +126,37 @@ it("presenta un esqueleto mientras espera el perfil", async () => {
   expect(screen.getByRole("progressbar", { name: "Cargando tu perfil" })).toBeOnTheScreen()
 })
 
-it("mantiene los teclados de teléfono y fecha al abrir la edición", async () => {
+it("un cliente sin teléfono puede completar el perfil sin que se le pida ni se envíe", async () => {
+  const sinTelefono = { ...perfil, telefono: null }
+  jest.mocked(leerPerfil).mockResolvedValue(sinTelefono)
+  jest.mocked(guardarPerfil).mockResolvedValue({ ...sinTelefono, apellidos: "Nuevos" })
+  await render(<Perfil />)
+  await screen.findByText("Cliente Demo")
+  expect(screen.queryByText("TELÉFONO")).toBeNull()
+  expect(screen.queryByText("Sin completar")).toBeNull()
+  await fireEvent.press(screen.getByRole("button", { name: "Editar datos personales" }))
+  expect(screen.queryByLabelText("Teléfono")).toBeNull()
+  await fireEvent.changeText(screen.getByLabelText("Apellidos"), "Nuevos")
+  await fireEvent.press(screen.getByRole("button", { name: "Guardar cambios" }))
+  expect(await screen.findByText("Cliente Nuevos")).toBeOnTheScreen()
+  expect(jest.mocked(guardarPerfil).mock.calls[0]?.[1]).not.toHaveProperty("telefono")
+})
+
+it("mantiene los teclados de teléfono y fecha en la edición de un profesional", async () => {
+  const profesional = { ...perfil, rol: "entrenador" as const }
+  jest.mocked(leerPerfil).mockResolvedValue(profesional)
+  jest.mocked(guardarPerfil).mockResolvedValue({ ...profesional, telefono: null })
   await render(<Perfil />)
   await fireEvent.press(await screen.findByRole("button", { name: "Editar datos personales" }))
   expect(screen.getByLabelText("Teléfono")).toHaveProp("keyboardType", "phone-pad")
   expect(screen.getByLabelText("Fecha de nacimiento")).toHaveProp(
     "keyboardType",
     "numbers-and-punctuation",
+  )
+  await fireEvent.changeText(screen.getByLabelText("Teléfono"), "")
+  await fireEvent.press(screen.getByRole("button", { name: "Guardar cambios" }))
+  await waitFor(() =>
+    expect(guardarPerfil).toHaveBeenCalledWith(pedir, expect.objectContaining({ telefono: null })),
   )
 })
 
@@ -173,7 +199,8 @@ it("reintenta la carga fallida y permite editar después", async () => {
   await fireEvent.press(screen.getByRole("button", { name: "Reintentar" }))
   expect(await screen.findByRole("header", { name: "Cliente Demo" })).toBeOnTheScreen()
   await fireEvent.press(screen.getByRole("button", { name: "Editar datos personales" }))
-  expect(screen.getByLabelText("Teléfono")).toHaveProp("keyboardType", "phone-pad")
+  expect(screen.queryByLabelText("Teléfono")).toBeNull()
+  expect(screen.getByLabelText("Fecha de nacimiento")).toBeOnTheScreen()
 })
 
 it("el entrenador llega a la gestión del nutricionista desde su perfil, también en móvil", async () => {

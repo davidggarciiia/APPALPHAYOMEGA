@@ -3,6 +3,8 @@ import type { z } from "zod"
 import { direccionDeLaApi } from "./direccion-api"
 
 const LIMITE_MS = 10_000
+/** El proveedor de activación dispone de 15 s, además de la petición a la API. */
+export const ESPERA_CORREO_MS = 25_000
 /** Un servidor en reposo tarda hasta un minuto en contestar a la primera petición. */
 export const ESPERA_ARRANQUE_MS = 90_000
 
@@ -101,6 +103,7 @@ export async function pedirJson<T>(
   ruta: string,
   esquema: z.ZodType<T>,
   opciones: RequestInit = {},
+  limiteMs?: number,
 ): Promise<T> {
-  return esquema.parse(await pedir(ruta, opciones))
+  return esquema.parse(await pedir(ruta, opciones, limiteMs))
 }

@@ -1,6 +1,7 @@
-import { createHash, randomBytes, timingSafeEqual } from "node:crypto"
+import { createHash, randomBytes, randomUUID, timingSafeEqual } from "node:crypto"
 
 import { BadRequestException, Injectable, Logger } from "@nestjs/common"
+import type { Prisma } from "@prisma/client"
 
 import { ServicioDeCorreo } from "../correo/correo.service.js"
 import { PrismaService } from "../prisma/prisma.service.js"
@@ -10,6 +11,15 @@ import { enlaceDeCuenta } from "./enlaces-cuenta.js"
 
 const DIAS_DE_VALIDEZ = 7
 const BYTES_DE_SECRETO = 32
+
+function prepararEnlace() {
+  const id = randomUUID()
+  const secreto = randomBytes(BYTES_DE_SECRETO).toString("base64url")
+  return {
+    enlace: enlaceDeCuenta("activacion", `${id}.${secreto}`),
+    token: { id, hash: hashDe(secreto) },
+  }
+}
 
 /**
  * Enlaces de activacion: el puente entre un perfil que existe y una persona que
@@ -32,45 +42,91 @@ export class ActivacionService {
   ) {}
 
   /**
-   * Crea un enlace y lo envia.
-   *
-   * Los enlaces anteriores del mismo usuario se invalidan: si el entrenador
-   * reenvia la invitacion, el correo viejo deja de valer. Tener dos enlaces
-   * vivos para la misma cuenta multiplica sin motivo las copias que hay sueltas
-   * por ahi.
+   * El enlace nuevo solo se puede canjear cuando el proveedor acepta el correo.
+   * Si falla o agota el plazo, no hay que resucitar ningún enlace anterior.
+   * La espera de red tampoco retiene una conexión ni bloquea la cuenta.
    */
-  async enviarEnlace(usuarioId: string): Promise<void> {
-    const secreto = randomBytes(BYTES_DE_SECRETO).toString("base64url")
-    const { usuario, fila } = await this.prisma.$transaction(async (tx) => {
+  async enviarEnlace(usuarioId: string, correoEsperado?: string): Promise<boolean> {
+    const { enlace, token } = prepararEnlace()
+    // xmin identifica la versión de la fila en PostgreSQL. Dos escrituras en el
+    // mismo milisegundo pueden compartir actualizadoEn, incluso una baja y un alta.
+    const [usuario] = await this.prisma.$queryRaw<
+      { nombre: string; email: string; version: string }[]
+    >`
+      SELECT nombre, email, xmin::text AS version FROM usuarios
+      WHERE id = ${usuarioId} AND estado = 'pendiente' AND "passwordHash" IS NULL
+    `
+    if (!usuario || (correoEsperado !== undefined && usuario.email !== correoEsperado)) {
+      throw new BadRequestException("Comprueba el estado y el correo de la ficha")
+    }
+
+    try {
+      await this.correo.enviar(mensajeDeActivacion(usuario.email, usuario.nombre, enlace))
+    } catch {
+      this.registro.error(`No se pudo enviar la activación del usuario ${usuarioId}`)
+      return false
+    }
+
+    const publicado = await this.prisma.$transaction(async (tx) => {
+      // Si mientras tanto cambió la ficha, se consumió el enlace o se emitió
+      // otro, este correo tardío no puede sustituir la decisión más reciente.
+      const pendientes = await tx.$executeRaw`
+        UPDATE usuarios SET "actualizadoEn" = ${new Date()}
+        WHERE id = ${usuarioId} AND estado = 'pendiente' AND "passwordHash" IS NULL
+          AND email = ${usuario.email} AND xmin::text = ${usuario.version}
+      `
+      if (pendientes !== 1) return false
+      await this.sustituirEnlace(tx, usuarioId, token)
+      return true
+    })
+    if (publicado) this.registro.log(`Enlace de activación enviado para el usuario ${usuarioId}`)
+    else this.registro.warn(`Activación descartada por cambio en la cuenta ${usuarioId}`)
+    return publicado
+  }
+
+  async prepararWhatsApp(usuarioId: string, correoEsperado?: string): Promise<{ enlace: string }> {
+    const { enlace, token } = prepararEnlace()
+    if (!enlace.startsWith("https://")) {
+      throw new BadRequestException("La activación por WhatsApp requiere un enlace HTTPS")
+    }
+    await this.prisma.$transaction(async (tx) => {
       // Mismo orden de bloqueo que activar, corregir correo y dar de baja:
       // primero el usuario, despues sus enlaces. Ningun reenvio puede dejar un
       // enlace vivo emitido entre la comprobacion de estado y la baja.
       const pendiente = await tx.usuario.updateMany({
-        where: { id: usuarioId, estado: "pendiente" },
+        where: {
+          id: usuarioId,
+          estado: "pendiente",
+          rol: "cliente",
+          passwordHash: null,
+          ...(correoEsperado !== undefined && { email: correoEsperado }),
+        },
         data: { actualizadoEn: new Date() },
       })
       if (pendiente.count !== 1) {
-        throw new BadRequestException("Este perfil no esta pendiente de activacion")
+        throw new BadRequestException("Comprueba el estado y el correo del cliente")
       }
-      const usuario = await tx.usuario.findUniqueOrThrow({ where: { id: usuarioId } })
-      await tx.tokenActivacion.updateMany({
-        where: { usuarioId, usadoEn: null },
-        data: { usadoEn: new Date() },
-      })
-      const fila = await tx.tokenActivacion.create({
-        data: {
-          usuarioId,
-          hash: hashDe(secreto),
-          expiraEn: new Date(Date.now() + DIAS_DE_VALIDEZ * 24 * 60 * 60 * 1000),
-        },
-      })
-      return { usuario, fila }
+      await this.sustituirEnlace(tx, usuarioId, token)
     })
+    return { enlace }
+  }
 
-    const enlace = enlaceDeCuenta("activacion", `${fila.id}.${secreto}`)
-    await this.correo.enviar(mensajeDeActivacion(usuario.email, usuario.nombre, enlace))
-
-    this.registro.log(`Enlace de activacion enviado para el usuario ${usuarioId}`)
+  private async sustituirEnlace(
+    tx: Prisma.TransactionClient,
+    usuarioId: string,
+    token: { id: string; hash: string },
+  ): Promise<void> {
+    await tx.tokenActivacion.updateMany({
+      where: { usuarioId, usadoEn: null },
+      data: { usadoEn: new Date() },
+    })
+    await tx.tokenActivacion.create({
+      data: {
+        ...token,
+        usuarioId,
+        expiraEn: new Date(Date.now() + DIAS_DE_VALIDEZ * 24 * 60 * 60 * 1000),
+      },
+    })
   }
 
   /**
@@ -89,7 +145,7 @@ export class ActivacionService {
       // El usuario va primero para serializar el canje con baja y correccion
       // de correo. Si el enlace falla despues, la transaccion deshace el cambio.
       const activado = await tx.usuario.updateMany({
-        where: { id: fila.usuarioId, estado: "pendiente" },
+        where: { id: fila.usuarioId, estado: "pendiente", passwordHash: null },
         data: { passwordHash, estado: "activo" },
       })
       if (activado.count !== 1) {

@@ -16,7 +16,7 @@ import { Buscador } from "../../componentes/buscador"
 import { Empuje } from "../../componentes/entradas"
 import { ListaDeSesion } from "../lista-de-sesion"
 import { ordenarPauta, filtrarPauta, type FilaDePauta } from "./filas-de-pauta"
-import { NOMBRES_DE_DIA, fechaCorta } from "./modelo"
+import { NOMBRES_DE_DIA, duracionDeParte, fechaCorta } from "./modelo"
 import { Titulo } from "./piezas"
 
 export type DiaDelPlan = { resumen: ResumenSesion; prescripcion: Prescripcion | null }
@@ -259,8 +259,10 @@ export function PautaDelDia({
   const ejercicioSeleccionado = consultando
     ? filas.find((f) => f.ejercicio.id === consultando)
     : null
-  const partes = prescripcion?.partes
-  const minutos = (clave: (typeof PARTES)[number]["clave"]): string | undefined => partes?.[clave]
+  const partes = PARTES.flatMap((parte) => {
+    const tiempo = prescripcion?.partes?.[parte.clave]
+    return tiempo ? [{ ...parte, tiempo }] : []
+  })
   const texto = lista?.texto.trim() ?? ""
   const visibles = useMemo(() => filtrarPauta(filas, texto), [filas, texto])
   const dibujar = ({ item, index }: { item: FilaDePauta; index: number }) => {
@@ -287,20 +289,17 @@ export function PautaDelDia({
   const encabezado = (
     <>
       {lista?.cabecera}
-      {partes && PARTES.some((p) => minutos(p.clave)) && (
+      {partes.length > 0 && (
         <View style={s.partes}>
-          {PARTES.filter((p) => minutos(p.clave)).map((p) => (
+          {partes.map(({ clave, texto, tiempo }) => (
             <View
-              key={p.clave}
+              key={clave}
               style={s.parte}
               accessible
-              accessibilityLabel={`${p.texto}: ${minutos(p.clave)} minutos`}
+              accessibilityLabel={`${texto}: ${duracionDeParte(tiempo, "lectura")}`}
             >
-              <Text style={s.minutos}>
-                {minutos(p.clave)}
-                <Text style={s.min}> min</Text>
-              </Text>
-              <Text style={s.etiquetaParte}>{p.texto}</Text>
+              <Text style={s.minutos}>{duracionDeParte(tiempo)}</Text>
+              <Text style={s.etiquetaParte}>{texto}</Text>
             </View>
           ))}
         </View>
@@ -421,15 +420,19 @@ const useEstilos = crearEstilos(({ tema }) =>
       fontSize: 14,
       lineHeight: 20,
     },
-    partes: { flexDirection: "row", gap: 8 },
+    partes: { flexDirection: "row", flexWrap: "wrap", justifyContent: "space-evenly", gap: 8 },
     parte: {
-      flex: 1,
+      maxWidth: "100%",
       paddingVertical: 10,
       alignItems: "center",
       gap: 2,
     },
-    minutos: { color: tema.acento, fontFamily: tema.fuenteBoton, fontSize: 17 },
-    min: { fontSize: 12 },
+    minutos: {
+      color: tema.acento,
+      fontFamily: tema.fuenteBoton,
+      fontSize: 17,
+      textAlign: "center",
+    },
     etiquetaParte: { color: tema.textoTenue, fontFamily: tema.fuenteTexto, fontSize: 12 },
     nota: { color: tema.textoTenue, fontFamily: tema.fuenteTexto, fontSize: 13, lineHeight: 18 },
     seccion: { marginBottom: 12 },

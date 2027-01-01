@@ -5,6 +5,7 @@ export type PeticionAutenticada = <T>(
   ruta: string,
   esquema: z.ZodType<T>,
   opciones?: RequestInit,
+  limiteMs?: number,
 ) => Promise<T>
 
 type Renovacion = {
@@ -60,7 +61,12 @@ export function crearPeticionAutenticada(
     })
     return esperarRespuesta(enVuelo, signal)
   }
-  return async <T>(ruta: string, esquema: z.ZodType<T>, opciones: RequestInit = {}): Promise<T> => {
+  return async <T>(
+    ruta: string,
+    esquema: z.ZodType<T>,
+    opciones: RequestInit = {},
+    limiteMs?: number,
+  ): Promise<T> => {
     const epoca = renovacion?.epoca()
     const comprobar = (causa?: unknown): void => {
       if (epoca !== renovacion?.epoca()) throw new ErrorDeSesion("La sesión ha cambiado")
@@ -75,7 +81,7 @@ export function crearPeticionAutenticada(
     const intentar = async (actual: string): Promise<T> => {
       const headers = new Headers(opciones.headers)
       headers.set("Authorization", `Bearer ${actual}`)
-      const resultado = await pedirJson(ruta, esquema, { ...opciones, headers })
+      const resultado = await pedirJson(ruta, esquema, { ...opciones, headers }, limiteMs)
       comprobar()
       return resultado
     }

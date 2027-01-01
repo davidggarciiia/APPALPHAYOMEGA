@@ -298,10 +298,7 @@ export type AsignacionesDeNutricionista = z.infer<typeof AsignacionesDeNutricion
 /**
  * Lo que devuelve reenviar el enlace de activación.
  *
- * Lleva `correoEnviado` por el mismo motivo que el alta, y aquí importa más: al
- * reenviar, el enlace anterior **ya está quemado**. Contestar con un error
- * genérico le diría al entrenador que no ha pasado nada, cuando en realidad su
- * cliente se ha quedado sin ningún enlace válido.
+ * Un fallo de envío no debe anular el último enlace que siga vigente.
  */
 export const ResultadoDeEnvioSchema = z.object({
   usuario: FichaDeUsuarioSchema,
@@ -416,7 +413,22 @@ export const ContenidoDriveSchema = z.strictObject({
       "Diferencias entre fuentes, condiciones de publicación o material que falta. Sin información clínica.",
     ),
 })
-export const ImportarDriveSchema = ContenidoDriveSchema.extend({
+const ReferenciaDriveSchema = z.strictObject({
+  rutina_id: z.uuid().describe("ID de la plantilla del entrenador en ver_rutinas."),
+  revision: z.int().min(0).describe("Revisión leída con ver_rutinas antes de vincular."),
+})
+const VinculacionDrive = {
+  cliente_id: z
+    .uuid()
+    .optional()
+    .describe("Cuenta ya identificada. No la elijas solo por similitud de nombre."),
+  plantillas: z
+    .array(ReferenciaDriveSchema)
+    .min(1)
+    .max(28)
+    .refine((p) => new Set(p.map((v) => v.rutina_id)).size === p.length, "Plantilla repetida.")
+    .optional()
+    .describe("Añade plantillas privadas o confirma revisiones. Nunca publica planes."),
   correo: CrearUsuarioSchema.shape.email
     .optional()
     .describe(
@@ -426,11 +438,46 @@ export const ImportarDriveSchema = ContenidoDriveSchema.extend({
     .boolean()
     .default(false)
     .describe("true para simular. Al importar se guarda en privado sin avisar al cliente."),
+}
+export const ImportarDriveSchema = ContenidoDriveSchema.extend({
+  ...VinculacionDrive,
+  expediente_id: z
+    .uuid()
+    .optional()
+    .describe("ID verificado para añadir fuentes al mismo expediente."),
+  revision: z
+    .int()
+    .min(0)
+    .optional()
+    .describe("Revisión actual para no pisar cambios simultáneos."),
 }).refine(
   (v) => new Set(v.documentos.map((d) => d.id)).size === v.documentos.length,
   "Cada documento solo puede figurar una vez.",
 )
 export type ImportarDrive = z.infer<typeof ImportarDriveSchema>
+export const VincularDriveSchema = z
+  .strictObject({
+    ...VinculacionDrive,
+    revision: z
+      .int()
+      .min(0)
+      .describe("Revisión del expediente leída con ver_migraciones y detalle activo."),
+    quitar: z
+      .array(z.uuid())
+      .min(1)
+      .max(28)
+      .optional()
+      .describe("Desvincula solo estas plantillas sin borrarlas."),
+  })
+  .refine(
+    (v) => !!(v.cliente_id || v.correo || v.plantillas || v.quitar),
+    "Indica qué quieres vincular.",
+  )
+  .refine(
+    (v) => !v.plantillas?.some((p) => v.quitar?.includes(p.rutina_id)),
+    "No se puede añadir y quitar la misma plantilla.",
+  )
+export type VincularDrive = z.infer<typeof VincularDriveSchema>
 export const ExpedienteDriveSchema = ContenidoDriveSchema.extend({
   id: z.uuid(),
   cliente_id: z.uuid().nullable(),
@@ -438,6 +485,51 @@ export const ExpedienteDriveSchema = ContenidoDriveSchema.extend({
 })
 export const ListaDriveSchema = z.array(ExpedienteDriveSchema)
 export type ExpedienteDrive = z.infer<typeof ExpedienteDriveSchema>
+export const ResumenDriveSchema = ExpedienteDriveSchema.pick({
+  id: true,
+  cliente_id: true,
+  nombre: true,
+  apellidos: true,
+  estado: true,
+}).extend({
+  documentos: z.int().min(0),
+  sesiones: z.int().min(0),
+  plantillas: z.int().min(0),
+  pendientes: z.int().min(0),
+})
+export type ResumenDrive = z.infer<typeof ResumenDriveSchema>
+export const ResumenesDriveSchema = z.array(ResumenDriveSchema)
+/** Solo para comparar nombres completos. Nunca identifica una cuenta por sí solo. */
+export function nombreDrive(persona: { nombre: string; apellidos?: string | null }): string {
+  return [persona.nombre, persona.apellidos]
+    .filter(Boolean)
+    .join(" ")
+    .trim()
+    .replace(/\s+/g, " ")
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/(?!\u0303)\p{M}/gu, "")
+    .normalize("NFC")
+}
+export const VinculosDriveSchema = z.object({
+  expediente_id: z.uuid(),
+  revision: z.int().min(0),
+  cliente_id: z.uuid().nullable(),
+  estado: ExpedienteDriveSchema.shape.estado,
+  plantillas: z.array(
+    ReferenciaDriveSchema.extend({
+      nombre: z.string(),
+      revision_actual: z.int().min(0),
+    }),
+  ),
+})
+export type VinculosDrive = z.infer<typeof VinculosDriveSchema>
+export const DetalleDriveSchema = z.object({
+  expediente: ExpedienteDriveSchema,
+  vinculos: VinculosDriveSchema,
+})
+export type DetalleDrive = z.infer<typeof DetalleDriveSchema>
+export const ExpedienteDelClienteSchema = z.object({ detalle: DetalleDriveSchema.nullable() })
 export const ResultadoDriveSchema = z.object({
   id: z.uuid().nullable(),
   cliente_id: z.uuid().nullable(),
@@ -446,6 +538,9 @@ export const ResultadoDriveSchema = z.object({
   sesiones: z.int(),
   simulacion: z.boolean(),
   cuenta_creada: z.boolean(),
+  revision: z.int().min(0).optional(),
+  plantillas: z.int().min(0).optional(),
+  cambios: z.boolean().optional(),
 })
 
 /**

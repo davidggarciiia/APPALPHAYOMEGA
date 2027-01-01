@@ -55,8 +55,71 @@ function plegar(nombre: string): string {
     .replace(/[áéíóúü]/g, (c) => "aeiouu"["áéíóúü".indexOf(c)]!)
 }
 
-// Solo nombres del conjunto MIT ya integrado. Esta tabla nunca se entrega al móvil.
+// También se pueden encontrar las fichas creadas por el entrenador sin dar de alta
+// otra por cada nombre. No se asignan ejercicios ni medios mediante esta tabla.
+const nombresDeUso: [string, ...string[]][] = [
+  [
+    "Elevación de piernas rectas colgado",
+    "elevación de piernas colgado",
+    "hanging straight leg raise",
+  ],
+  ["Gato-vaca", "gato vaca", "cat cow", "cat-cow"],
+  [
+    "Sentadilla con peso corporal",
+    "sentadilla sin peso",
+    "sentadilla libre",
+    "bodyweight squat",
+    "air squat",
+    "sentadilla en cuclillas (potty squat)",
+    "potty squat",
+  ],
+  ["Sentadilla con goma y talones elevados", "sentadilla con banda y talones elevados"],
+  ["Peso muerto con goma", "peso muerto con banda elástica", "band deadlift"],
+  [
+    "Flexiones con rodillas apoyadas",
+    "flexiones de rodillas",
+    "flexiones sobre rodillas",
+    "knee push-up",
+    "kneeling push-up",
+  ],
+  [
+    "Puente de glúteos con minibanda",
+    "elevación de cadera con banda elástica",
+    "puente de glúteos con banda",
+    "puente de glúteos con mini banda",
+    "banded glute bridge",
+    "band hip lift",
+  ],
+  ["Plancha frontal sobre antebrazos", "plancha baja", "plancha de antebrazos", "forearm plank"],
+  ["Mountain climbers", "escaladores frontales", "escaladores", "mountain climber"],
+  ["Plancha alta", "plancha de manos", "high plank"],
+  ["Zancada estática con paso atrás", "zancada estática atrás"],
+  ["Hip thrust con minibanda en sofá", "hip thrust en sofá con banda"],
+  [
+    "Abducción de cadera en cuadrupedia con banda",
+    "abducción de cadera en cuadrupedia con goma",
+    "banded fire hydrant",
+  ],
+  ["Plancha dinámica", "plancha de manos a antebrazos", "plancha comando", "up down plank"],
+  [
+    "Elevaciones de puntas para tibial anterior",
+    "elevaciones de puntas en pared",
+    "tibialis raise",
+  ],
+  ["Eversión de tobillo con banda", "eversión de tobillo con goma", "banded ankle eversion"],
+  ["Equilibrio monopodal asistido", "equilibrio a una pierna con apoyo"],
+  ["Sentadilla asistida a cajón alto", "sentadilla a cajón alto con ayuda"],
+  [
+    "Extensión de cuádriceps unilateral en máquina",
+    "extensión de cuádriceps a una pierna en máquina",
+    "extensión unilateral de rodilla en máquina",
+    "single leg extension",
+  ],
+]
+
+// Solo se cotejan nombres de fichas que han pasado antes el filtro de visibilidad.
 const nombresOriginales = [
+  ...nombresDeUso.flatMap(([nombre, ...otros]) => otros.map((alias) => ({ nombre, alias }))),
   ...CATALOGO_DATASET.map(({ nombre, origen }) => ({ nombre, alias: origen.nombre })),
   ...[...CATALOGO_INICIAL, ...CATALOGO_AMPLIADO].flatMap(({ nombre, equivalentes }) =>
     (equivalentes ?? []).map((alias) => ({ nombre, alias })),
@@ -76,14 +139,19 @@ export function prepararBusqueda(buscar: string): {
   ]
   const terminos = (palabras.length ? palabras : [texto]).map((t) => variantes.get(t) ?? [t])
   const equivalentes = new Set<string>()
-  const exactos: string[] = []
+  const exactos = new Set<string>()
   if (palabras.some((p) => p.length >= 3)) {
     for (const { nombre, alias } of nombresOriginales) {
-      if (alias === compuesto) exactos.push(nombre)
+      if (alias === compuesto) exactos.add(nombre)
       if (palabras.every((p) => alias.includes(p))) equivalentes.add(nombre)
     }
   }
-  return { texto, terminos: [...new Set(terminos)], equivalentes: [...equivalentes], exactos }
+  return {
+    texto,
+    terminos: [...new Set(terminos)],
+    equivalentes: [...equivalentes],
+    exactos: [...exactos],
+  }
 }
 
 /** Los términos son parámetros. strpos trata % y _ literalmente. */

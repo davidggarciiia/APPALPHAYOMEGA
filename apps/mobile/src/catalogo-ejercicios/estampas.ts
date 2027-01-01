@@ -19,9 +19,19 @@ export function claveDeEstampa(nombre: string): string {
 
 const conocidas = new Set(ESTAMPAS.split(" "))
 
+// Nombres completos de la misma variante, comprobados en los dos tamaños.
+// La ficha y el vídeo se resuelven por separado.
+const equivalencias = new Map([
+  ["sentadilla con peso corporal", "Sentadilla en cuclillas (potty squat)"],
+  ["puente de glúteos con minibanda", "Elevación de cadera con banda elástica"],
+  ["flexiones con rodillas apoyadas", "Flexiones de rodillas (hombre)"],
+])
+
 /** De la más cercana a la más lejana. El APK lleva las pequeñas dentro; las grandes se bajan. */
 export function estampasDe(nombre: string, mini: boolean): ImageSourcePropType[] {
-  const clave = claveDeEstampa(nombre)
+  const propia = claveDeEstampa(nombre)
+  const equivalente = equivalencias.get(nombre.trim().toLowerCase())
+  const clave = equivalente && !conocidas.has(propia) ? claveDeEstampa(equivalente) : propia
   if (!conocidas.has(clave)) return []
   const ruta = (tamano: "mini" | "grande"): string => `/ejercicios/${tamano}/${clave}.webp`
   if (Platform.OS === "web") return [{ uri: ruta(mini ? "mini" : "grande") }]

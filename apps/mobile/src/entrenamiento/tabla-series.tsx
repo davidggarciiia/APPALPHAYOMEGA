@@ -56,19 +56,22 @@ function cabecera(series: SerieConDistancia[]): string {
     .join(" / ")
 }
 
-function pautaDeTabla(ejercicio: EjercicioConDistancia): string {
+function pautaDeTabla(ejercicio: EjercicioConDistancia): {
+  texto: string
+  nota: string | undefined
+} {
   const { series } = ejercicio
   const primera = objetivoDeSerie(series[0]!)
   const uniforme = series.every((s) => objetivoDeSerie(s) === primera)
+  const resumen = ejercicio.nota || !uniforme ? resumenDePauta(ejercicio) : null
   const dosis = uniforme
     ? `${series.length} × ${primera}`
-    : [`${series.length} series`, !ejercicio.dosis && resumenDePauta(ejercicio).dosis]
-        .filter(Boolean)
-        .join(" · ")
+    : [`${series.length} series`, !ejercicio.dosis && resumen?.dosis].filter(Boolean).join(" · ")
   const rir = textoRir(ejercicio.rir)
-  return [dosis, rir && "Objetivo " + rir.replace(/5$/, "5+"), ejercicio.descanso]
+  const texto = [dosis, rir && "Objetivo " + rir.replace(/5$/, "5+"), ejercicio.descanso]
     .filter(Boolean)
     .join(" · ")
+  return { texto, nota: resumen?.nota }
 }
 
 function anteriorLegible(valores: ValoresEjecutados): string {
@@ -153,6 +156,7 @@ export function TablaSeries({
     return () => cancelAnimation(sacudida)
   }, [error, intentoError, reducido, sacudida])
   const modoRir = modoDeRir(ejercicio)
+  const pauta = pautaDeTabla(ejercicio)
   const mostrarPeso = llevaPeso(ejercicio)
   const sugerenciaCarga = ejercicio.series.every(
     (s) => s.tipoMedicion === anterior?.valores.tipoMedicion,
@@ -208,7 +212,7 @@ export function TablaSeries({
             <Text accessibilityRole="header" style={[s.nombre, individual && s.nombreGrande]}>
               {ejercicio.nombre.toUpperCase()}
             </Text>
-            <Text style={s.resumen}>{pautaDeTabla(ejercicio)}</Text>
+            <Text style={s.resumen}>{pauta.texto}</Text>
             {ejercicio.dosis && <Text style={s.resumen}>{`Dosis · ${ejercicio.dosis}`}</Text>}
             {ejercicio.calibrar === true && !anterior && (
               <Text style={[s.resumen, s.progresion]}>
@@ -216,9 +220,9 @@ export function TablaSeries({
               </Text>
             )}
             {ejercicio.indicaciones && <Text style={s.resumen}>{ejercicio.indicaciones}</Text>}
-            {ejercicio.nota && (
-              <Text accessibilityLabel={`Nota del entrenador: ${ejercicio.nota}`} style={s.nota}>
-                {ejercicio.nota}
+            {pauta.nota && (
+              <Text accessibilityLabel={`Nota del entrenador: ${pauta.nota}`} style={s.nota}>
+                {pauta.nota}
               </Text>
             )}
             {ejercicio.alternativas !== undefined && ejercicio.alternativas.length > 0 && (
@@ -263,7 +267,7 @@ export function TablaSeries({
               onPress={verTecnica}
               style={[s.icono, individual && s.enlaceFoco]}
             >
-              <Icono nombre="reproducir" color={tema.acento} tamano={22} />
+              <Icono nombre="ejercicios" color={tema.acento} tamano={22} />
               {individual && <Text style={s.accionTexto}>Ver técnica</Text>}
             </Pressable>
           )}

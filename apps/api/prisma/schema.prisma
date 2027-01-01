@@ -135,12 +135,29 @@ model ExpedienteDrive {
   clave String
   archivos String[]
   contenido Json
+  revision Int @default(0)
+  plantillas PlantillaDrive[]
   actualizadoEn DateTime @updatedAt
 
   @@unique([autorId, clave])
+  @@unique([autorId, clienteId])
   @@index([clienteId])
   @@index([archivos], type: Gin)
   @@map("expedientes_drive")
+}
+
+/// Referencia privada a una plantilla. No crea una asignación ni una sesión en la agenda.
+model PlantillaDrive {
+  expedienteId String
+  expediente ExpedienteDrive @relation(fields: [expedienteId], references: [id], onDelete: Cascade)
+  rutinaId String
+  rutina RutinaGuardada @relation(fields: [rutinaId], references: [id], onDelete: Cascade)
+  revision Int
+  vinculadaEn DateTime @default(now())
+
+  @@id([expedienteId, rutinaId])
+  @@index([rutinaId])
+  @@map("plantillas_drive")
 }
 
 enum ServicioReserva {
@@ -602,6 +619,7 @@ model CambioDeFecha {
 
 model RutinaGuardada {
   id            String   @id @default(uuid())
+  expedientes   PlantillaDrive[]
   nombre        String   @db.VarChar(120)
   creadorId     String
   creador       Usuario  @relation(fields: [creadorId], references: [id], onDelete: Restrict)

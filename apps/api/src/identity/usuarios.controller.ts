@@ -2,6 +2,7 @@ import {
   Body,
   Controller,
   Get,
+  Header,
   HttpCode,
   HttpStatus,
   Param,
@@ -9,6 +10,7 @@ import {
   Post,
   Query,
   Req,
+  UnauthorizedException,
 } from "@nestjs/common"
 import {
   CambiosDeUsuarioSchema,
@@ -118,15 +120,29 @@ export class UsuariosController {
     return this.usuarios.corregirCorreo(peticion.usuario?.sub ?? "", id, datos.email)
   }
 
-  /** Vuelve a mandar el enlace. El anterior deja de valer en el mismo acto. */
+  @Roles("entrenador")
+  @Post(":id/activacion-whatsapp")
+  @Header("Cache-Control", "no-store")
+  @HttpCode(HttpStatus.OK)
+  prepararWhatsApp(
+    @Req() peticion: PeticionAutenticada,
+    @Param("id", new ZodPipe(IdUsuarioSchema)) id: string,
+    @Body(new ZodPipe(CorreoDeUsuarioSchema)) datos: CorreoDeUsuario,
+  ): Promise<{ enlace: string }> {
+    if (!peticion.usuario) throw new UnauthorizedException()
+    return this.usuarios.prepararWhatsApp(peticion.usuario.sub, id, datos.email)
+  }
+
+  /** Las versiones anteriores de la app reenvían sin indicar el correo de la ficha. */
   @Roles("entrenador")
   @Post(":id/reenviar-activacion")
   @HttpCode(HttpStatus.OK)
   async reenviarActivacion(
     @Req() peticion: PeticionAutenticada,
     @Param("id", new ZodPipe(IdUsuarioSchema)) id: string,
+    @Body(new ZodPipe(CorreoDeUsuarioSchema.partial().optional())) datos?: Partial<CorreoDeUsuario>,
   ): Promise<ResultadoDeEnvio> {
-    return this.usuarios.reenviarActivacion(peticion.usuario?.sub ?? "", id)
+    return this.usuarios.reenviarActivacion(peticion.usuario?.sub ?? "", id, datos?.email)
   }
 
   /**

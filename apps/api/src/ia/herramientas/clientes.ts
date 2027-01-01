@@ -547,7 +547,7 @@ const cambiarAcceso = herramienta({
         cliente: cliente.nombre,
         hecho: correoEnviado
           ? `Enlace nuevo enviado a ${usuario.email}. El anterior ya no vale.`
-          : "El correo NO ha salido y el enlace anterior ya no vale. Vuelve a intentarlo en unos minutos.",
+          : "No se pudo confirmar el envío. El fallo no anula el enlace anterior si seguía vigente. Puedes preparar una invitación por WhatsApp en la ficha.",
       }
     }
     if (solo_comprobar)

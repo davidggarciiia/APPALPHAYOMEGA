@@ -4,6 +4,7 @@ import type { ListadoUsuarios, ResumenUsuario } from "@alpha-omega/shared"
 import { RefreshControl, type RefreshControlProps } from "react-native"
 
 import Cartera from "../../app/(secciones)/cartera"
+import { ExpedientePrivado } from "./expediente-drive"
 import { listarUsuarios, ErrorDePermiso } from "../lib/api"
 import { useSesion } from "../sesion"
 
@@ -66,32 +67,205 @@ beforeEach(() => {
 })
 afterEach(() => jest.useRealTimers())
 
-it("abre los borradores de Drive y completa una cuenta sin enviar correo", async () => {
-  const ficha = {
-    id: "aaa",
+const expedienteId = "07c0c88f-63c5-4577-abac-8560c1558785"
+const clienteId = "15fba871-56ab-464d-8b5e-a7f5aa5e2a4e"
+const rutinaId = "90040e75-2557-4134-a2c7-8aaf32a05567"
+const ficha = {
+  id: expedienteId,
+  cliente_id: null,
+  nombre: "Eva",
+  estado: "falta_correo",
+  documentos: [{ id: "abcdefghijk", tipo: "rutina", titulo: "Rutina A" }],
+  sesiones: [{ nombre: "Lunes", pautas: ["Remo 3x10"] }],
+}
+const resumen = { ...ficha, documentos: 1, sesiones: 1, plantillas: 0, pendientes: 0 }
+const sinCuenta = {
+  expediente: ficha,
+  vinculos: {
+    expediente_id: expedienteId,
     cliente_id: null,
-    nombre: "Eva",
-    estado: "falta_correo",
-    documentos: [{ id: "abcdefghijk", tipo: "rutina", titulo: "Rutina A" }],
-    sesiones: [{ nombre: "Lunes", pautas: ["Remo 3x10"] }],
+    revision: 0,
+    estado: ficha.estado,
+    plantillas: [],
+  },
+}
+const cuenta = { estado: "pendiente", cliente_id: clienteId }
+const vinculado = {
+  expediente: { ...ficha, ...cuenta },
+  vinculos: { ...sinCuenta.vinculos, ...cuenta, revision: 1 },
+}
+const enCasa = { rutina_id: rutinaId, nombre: "Semana en casa", revision: 2, revision_actual: 2 }
+function conPlantilla(actual = 2) {
+  return {
+    ...vinculado,
+    vinculos: { ...vinculado.vinculos, plantillas: [{ ...enCasa, revision_actual: actual }] },
   }
-  pedir.mockResolvedValueOnce([ficha]).mockResolvedValueOnce({
-    id: ficha.id,
-    estado: "pendiente",
-    cliente_id: "bbb",
-    cuenta_creada: true,
-  })
+}
+async function entrarEnDrive(detalle: unknown) {
+  pedir.mockResolvedValueOnce([resumen]).mockResolvedValueOnce(detalle)
   await render(<Cartera />)
   await fireEvent.press(await screen.findByText("Importaciones de Drive"))
   await fireEvent.press(await screen.findByText("Eva"))
+  await screen.findByText("Sesiones originales · 1")
+}
+it("vincula y relee por ID sin reenviar documentos ni mandar correos", async () => {
+  await entrarEnDrive(sinCuenta)
+  await fireEvent.press(screen.getByText("Sesiones originales · 1"))
   expect(await screen.findByText("Remo 3x10")).toBeOnTheScreen()
+  pedir
+    .mockResolvedValueOnce({
+      id: ficha.id,
+      ...cuenta,
+      cuenta_creada: true,
+      revision: 1,
+      plantillas: 0,
+      simulacion: false,
+    })
+    .mockResolvedValueOnce(vinculado)
   await fireEvent.changeText(screen.getByLabelText("Correo confirmado"), "eva@example.org")
-  await fireEvent.press(screen.getByText("Crear cuenta sin enviar correo"))
+  await fireEvent.press(screen.getByText("Vincular o crear cuenta"))
   expect(await screen.findByText("Pendiente de activación")).toBeOnTheScreen()
-  expect(JSON.parse(pedir.mock.calls.at(-1)?.[2].body)).toMatchObject({
+  expect(pedir.mock.calls.at(-2)?.[0]).toBe("/migraciones-drive/" + ficha.id + "/vinculos")
+  expect(pedir.mock.calls.at(-2)?.[2].method).toBe("PATCH")
+  expect(JSON.parse(pedir.mock.calls.at(-2)?.[2].body)).toEqual({
     correo: "eva@example.org",
-    nombre: "Eva",
+    revision: 0,
+    solo_comprobar: false,
   })
+  expect(pedir.mock.calls.at(-1)?.[0]).toBe("/migraciones-drive/" + ficha.id + "/detalle")
+  await fireEvent.press(screen.getByText("Datos y activación"))
+  expect(mockPush).toHaveBeenLastCalledWith({
+    pathname: "/entrenador/cliente/[id]",
+    params: { id: clienteId, datos: "1" },
+  })
+})
+it("abre una copia de la semana con expediente, cuenta y revisión sin escribir", async () => {
+  await entrarEnDrive(conPlantilla())
+  await fireEvent.press(screen.getByText("Preparar semana"))
+  expect(mockPush).toHaveBeenLastCalledWith({
+    pathname: "/entrenador/cliente/[id]/plan",
+    params: { id: clienteId, expedienteId, plantillaId: rutinaId, revision: "2" },
+  })
+  expect(pedir).toHaveBeenCalledTimes(2)
+})
+it("no prepara una semana tras una edición hasta revisar la nueva versión", async () => {
+  await entrarEnDrive(conPlantilla(3))
+  expect(screen.queryByText("Preparar semana")).toBeNull()
+  await fireEvent.press(screen.getByText("He revisado la nueva versión"))
+  expect(pedir).toHaveBeenCalledTimes(2)
+  await fireEvent.press(screen.getByText("Cancelar"))
+  expect(pedir).toHaveBeenCalledTimes(2)
+})
+it("desvincula solo la referencia tras confirmación", async () => {
+  await entrarEnDrive(conPlantilla())
+  await fireEvent.press(screen.getByText("Desvincular"))
+  expect(pedir).toHaveBeenCalledTimes(2)
+  pedir
+    .mockResolvedValueOnce({
+      id: ficha.id,
+      ...cuenta,
+      revision: 2,
+      plantillas: 0,
+      simulacion: false,
+    })
+    .mockResolvedValueOnce({ ...vinculado, vinculos: { ...vinculado.vinculos, revision: 2 } })
+  await fireEvent.press(screen.getByText("Desvincular del expediente"))
+  await screen.findByText("Plantilla desvinculada. Se conserva en Mis rutinas.")
+  expect(JSON.parse(pedir.mock.calls.at(-2)?.[2].body)).toEqual({
+    quitar: [rutinaId],
+    revision: 1,
+    solo_comprobar: false,
+  })
+  expect(screen.queryByText(enCasa.nombre)).toBeNull()
+})
+it("rechaza datos de una cuenta distinta y no ofrece preparar su plan", async () => {
+  pedir
+    .mockResolvedValueOnce([resumen])
+    .mockResolvedValueOnce({ ...conPlantilla(), expediente: { ...ficha, id: clienteId } })
+  await render(<Cartera />)
+  await fireEvent.press(await screen.findByText("Importaciones de Drive"))
+  await fireEvent.press(await screen.findByText("Eva"))
+  await screen.findByText("No se pudo leer el expediente.")
+  expect(screen.queryByText("Preparar semana")).toBeNull()
+})
+it("contrasta los homónimos con el correo y pide identificar al titular", async () => {
+  await entrarEnDrive(sinCuenta)
+  jest
+    .mocked(listarUsuarios)
+    .mockResolvedValue(
+      listado([
+        { ...cliente, nombre: "Eva", apellidos: null, id: clienteId, email: "eva@example.org" },
+        cliente,
+      ]),
+    )
+  await fireEvent.press(screen.getByText("Buscar en la cartera"))
+  await fireEvent.press(await screen.findByText("eva@example.org"))
+  expect(pedir).toHaveBeenCalledTimes(2)
+  pedir
+    .mockResolvedValueOnce({
+      id: ficha.id,
+      ...cuenta,
+      revision: 1,
+      plantillas: 0,
+      simulacion: false,
+    })
+    .mockResolvedValueOnce(vinculado)
+  await fireEvent.press(screen.getByText("Confirmar titular"))
+  await screen.findByText("Pendiente de activación")
+  expect(JSON.parse(pedir.mock.calls.at(-2)?.[2].body)).toMatchObject({
+    correo: "eva@example.org",
+    cliente_id: clienteId,
+    revision: 0,
+  })
+})
+it("vincula desde la cuenta solo al confirmar correo y documentos de un expediente sin titular", async () => {
+  const titular = {
+    ...cliente,
+    id: clienteId,
+    nombre: "Eva",
+    apellidos: null,
+    email: "eva@example.org",
+    estado: "pendiente",
+  }
+  pedir
+    .mockResolvedValueOnce({ detalle: null })
+    .mockResolvedValueOnce(titular)
+    .mockResolvedValueOnce([resumen])
+    .mockResolvedValueOnce(sinCuenta)
+  await render(<ExpedientePrivado pedir={pedir} origen={{ cliente: clienteId }} />)
+  await fireEvent.press(await screen.findByText("Buscar expediente por nombre"))
+  await screen.findByText("eva@example.org")
+  expect(screen.getByText("· Rutina A")).toBeOnTheScreen()
+  expect(pedir).toHaveBeenCalledTimes(4)
+  pedir
+    .mockResolvedValueOnce({
+      id: ficha.id,
+      ...cuenta,
+      revision: 1,
+      plantillas: 0,
+      simulacion: false,
+    })
+    .mockResolvedValueOnce(vinculado)
+  await fireEvent.press(screen.getByText("Confirmar titular y vincular"))
+  await screen.findByText("Cuenta vinculada sin enviar mensajes.")
+  expect(JSON.parse(pedir.mock.calls.at(-2)?.[2].body)).toEqual({
+    correo: titular.email,
+    cliente_id: clienteId,
+    revision: 0,
+    solo_comprobar: false,
+  })
+})
+it("evita proponer una coincidencia ambigua o de otra persona", async () => {
+  const titular = { ...cliente, id: clienteId, nombre: "Eva", apellidos: null }
+  pedir
+    .mockResolvedValueOnce({ detalle: null })
+    .mockResolvedValueOnce(titular)
+    .mockResolvedValueOnce([resumen, { ...resumen, id: rutinaId }])
+  await render(<ExpedientePrivado pedir={pedir} origen={{ cliente: clienteId }} />)
+  await fireEvent.press(await screen.findByText("Buscar expediente por nombre"))
+  await screen.findByText(/No hay una coincidencia única/)
+  expect(pedir).toHaveBeenCalledTimes(3)
+  expect(screen.queryByText("Confirmar titular y vincular")).toBeNull()
 })
 it("presenta búsqueda y filtros sin repetir el título de la pestaña", async () => {
   await render(<Cartera />)
@@ -411,6 +585,7 @@ describe("organizar y atender clientes", () => {
 
   it.each([
     ["Valoraciones", "/entrenador/cliente/[id]/valoraciones", { id: "lia" }],
+    ["Expediente de Drive", "/entrenador/cliente/[id]/drive", { id: "lia" }],
     ["Progreso", "/entrenador/cliente/[id]/progreso", { id: "lia" }],
     ["Ver semana", "/entrenador/cliente/[id]/entrenos", { id: "lia" }],
     ["Plan de entrenamiento", "/entrenador/cliente/[id]/plan", { id: "lia" }],

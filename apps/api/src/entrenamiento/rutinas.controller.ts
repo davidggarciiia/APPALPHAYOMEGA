@@ -29,6 +29,11 @@ import { Roles } from "../identity/roles.decorator.js"
 import type { PeticionAutenticada } from "../identity/peticion.js"
 import { RutinasService } from "./rutinas.service.js"
 
+function creador(peticion: PeticionAutenticada): string {
+  if (!peticion.usuario) throw new UnauthorizedException()
+  return peticion.usuario.sub
+}
+
 @Controller("entrenamiento/rutinas")
 @Roles("entrenador")
 export class RutinasController {
@@ -36,29 +41,35 @@ export class RutinasController {
   @Get()
   @Header("Cache-Control", "private, no-store")
   listar(
+    @Req() peticion: PeticionAutenticada,
     @Query(new EntradaApiPipe(ConsultarRutinasSchema)) consulta: ConsultarRutinas,
     @Headers("prefer") preferencia?: string,
   ): Promise<ListadoRutinas | ResumenRutinas> {
-    if (preferencia === PREFERENCIA_RUTINAS) return this.rutinas.resumir(consulta)
-    return this.rutinas.listar(consulta)
+    const autor = creador(peticion)
+    if (preferencia === PREFERENCIA_RUTINAS) return this.rutinas.resumir(autor, consulta)
+    return this.rutinas.listar(autor, consulta)
   }
   @Get(":id")
-  leer(@Param("id", new EntradaApiPipe(z.uuid())) id: string): Promise<RutinaGuardada> {
-    return this.rutinas.leer(id)
+  @Header("Cache-Control", "private, no-store")
+  leer(
+    @Req() peticion: PeticionAutenticada,
+    @Param("id", new EntradaApiPipe(z.uuid())) id: string,
+  ): Promise<RutinaGuardada> {
+    return this.rutinas.leer(creador(peticion), id)
   }
   @Post()
   guardar(
     @Req() peticion: PeticionAutenticada,
     @Body(new EntradaApiPipe(GuardarRutinaSchema)) datos: GuardarRutina,
   ): Promise<RutinaGuardada> {
-    if (!peticion.usuario) throw new UnauthorizedException()
-    return this.rutinas.guardar(peticion.usuario.sub, datos)
+    return this.rutinas.guardar(creador(peticion), datos)
   }
   @Patch(":id")
   editar(
+    @Req() peticion: PeticionAutenticada,
     @Param("id", new EntradaApiPipe(z.uuid())) id: string,
     @Body(new EntradaApiPipe(EditarRutinaSchema)) datos: EditarRutina,
   ): Promise<RutinaGuardada> {
-    return this.rutinas.editar(id, datos)
+    return this.rutinas.editar(creador(peticion), id, datos)
   }
 }

@@ -1,7 +1,7 @@
 import { zodResolver } from "@hookform/resolvers/zod"
 import { useEffect, useRef, useState } from "react"
 import { Controller, useForm } from "react-hook-form"
-import { Pressable, StyleSheet, Text, View } from "react-native"
+import { Clipboard, Linking, Platform, Pressable, StyleSheet, Text, View } from "react-native"
 import { z } from "zod"
 import {
   CambiosDeUsuarioSchema,
@@ -28,6 +28,7 @@ import {
   guardarUsuario,
   leerUsuario,
   reactivarUsuario,
+  prepararWhatsApp,
   reenviarActivacion,
 } from "../lib/api"
 import { faltaDe, type Falta } from "../lib/errores"
@@ -78,17 +79,8 @@ const FormularioSchema = z
       contexto.addIssue({ code: "custom", path: ["email"], message: "Escribe un correo válido" })
   })
 type Formulario = z.infer<typeof FormularioSchema>
-type Confirmacion = "salir" | "correo" | "baja" | "reactivar" | null
-
-export function DatosDelCliente({
-  clienteId,
-  visible = true,
-  alCerrar,
-  alActualizar,
-  correoFallido,
-  consentimiento = null,
-  fichaInicial,
-}: {
+type Confirmacion = "whatsapp" | "enviar" | "salir" | "correo" | "baja" | "reactivar" | null
+type Propiedades = {
   clienteId: string
   visible?: boolean
   alCerrar: () => void
@@ -96,17 +88,53 @@ export function DatosDelCliente({
   correoFallido?: boolean
   consentimiento?: EstadoConsentimiento | null
   fichaInicial?: FichaDeUsuario
-}): React.JSX.Element {
+}
+
+export function DatosDelCliente(props: Propiedades): React.JSX.Element | null {
+  const sesion = useSesion()
+  const { estado } = sesion
+  if (props.visible === false || estado.fase !== "dentro" || estado.usuario.rol !== "entrenador")
+    return null
+
+  // La invitación y sus diálogos pertenecen a una única apertura de esta ficha.
+  // Una respuesta tardía queda en el editor desmontado, incluso si se vuelve al mismo cliente.
+  return (
+    <EditorCliente key={`${estado.usuario.id}:${props.clienteId}`} {...props} sesion={sesion} />
+  )
+}
+
+function EditorCliente({
+  clienteId,
+  alCerrar,
+  alActualizar,
+  correoFallido,
+  consentimiento = null,
+  fichaInicial,
+  sesion,
+}: Propiedades & { sesion: ReturnType<typeof useSesion> }): React.JSX.Element {
   const s = useEstilos()
-  const { estado, pedir, salir } = useSesion()
-  const cuentaId = estado.fase === "dentro" ? estado.usuario.id : null
+  const { pedir, salir } = sesion
   const [ficha, fijarFicha] = useState<FichaDeUsuario | null>(null)
   const [cargando, fijarCargando] = useState(true)
   const [falta, fijarFalta] = useState<Falta | null>(null)
   const [aviso, fijarAviso] = useState<string | null>(null)
-  const [activacionReenviada, fijarActivacionReenviada] = useState(false)
+  const [mensajeAcceso, fijarMensajeAcceso] = useState<{ texto: string; error?: boolean } | null>(
+    correoFallido ? { texto: "No se pudo enviar el correo de activación.", error: true } : null,
+  )
+  const [invitacion, fijarInvitacion] = useState<{
+    enlace: string
+    copiadaOAbierta: boolean
+  } | null>(null)
   const [ocupado, fijarOcupado] = useState(false)
   const enCurso = useRef(false)
+  const actualizar = useRef(alActualizar)
+  useEffect(() => {
+    actualizar.current = alActualizar
+    return () => {
+      // Un envío anterior no debe actualizar la pantalla del cliente siguiente.
+      actualizar.current = undefined
+    }
+  }, [alActualizar])
   const [confirmacion, fijarConfirmacion] = useState<Confirmacion>(null)
   const [intento, fijarIntento] = useState(0)
   const {
@@ -114,7 +142,7 @@ export function DatosDelCliente({
     reset,
     handleSubmit,
     getValues,
-    formState: { errors, isDirty, isValid },
+    formState: { errors, isDirty, isValid, dirtyFields },
   } = useForm<Formulario>({
     mode: "onChange",
     resolver: zodResolver(FormularioSchema),
@@ -141,15 +169,14 @@ export function DatosDelCliente({
   }
 
   useEffect(() => {
-    if (cuentaId === null) return
     let vigente = true
     fijarCargando(true)
     fijarFalta(null)
-    fijarActivacionReenviada(false)
     const lectura =
       fichaInicial?.id === clienteId ? Promise.resolve(fichaInicial) : leerUsuario(pedir, clienteId)
     void lectura
       .then((nueva) => {
+        if (nueva.id !== clienteId) throw new Error("La ficha no corresponde a este cliente")
         if (vigente) asentar(nueva)
       })
       .catch((error: unknown) => {
@@ -167,23 +194,43 @@ export function DatosDelCliente({
       vigente = false
     }
     // Renovar el token o refrescar la ficha no debe pisar una edición abierta.
-  }, [cuentaId, pedir, clienteId, intento])
+  }, [pedir, clienteId, intento])
+
+  function salirDeFicha(): void {
+    fijarInvitacion(null)
+    fijarMensajeAcceso(null)
+    fijarConfirmacion(null)
+    alCerrar()
+  }
 
   function cerrar(): void {
     if (enCurso.current) return
-    if (isDirty) fijarConfirmacion("salir")
-    else alCerrar()
+    if (isDirty || invitacion?.copiadaOAbierta === false) fijarConfirmacion("salir")
+    else salirDeFicha()
   }
 
-  async function ejecutar(accion: () => Promise<void>): Promise<void> {
+  async function ejecutar(accion: () => Promise<void>, errorAcceso?: string): Promise<void> {
     if (enCurso.current) return
     enCurso.current = true
     fijarOcupado(true)
     fijarFalta(null)
     fijarAviso(null)
+    if (errorAcceso) fijarMensajeAcceso(null)
     try {
       await accion()
     } catch (error) {
+      if (errorAcceso) {
+        const fallo = faltaDe(error, errorAcceso)
+        if (error instanceof ErrorDelServidor && [400, 404, 409].includes(error.codigo)) {
+          fijarInvitacion(null)
+          fijarMensajeAcceso({
+            texto: "Vuelve a abrir la ficha y comprueba el correo y el estado de la cuenta.",
+            error: true,
+          })
+        } else if (fallo.sesionCaducada) fijarFalta(fallo)
+        else fijarMensajeAcceso({ texto: fallo.texto, error: true })
+        return
+      }
       fijarFalta(
         error instanceof ErrorDelServidor && error.codigo === 409
           ? {
@@ -207,8 +254,10 @@ export function DatosDelCliente({
       const email = CorreoDeUsuarioSchema.parse({ email: valores.email }).email
       if (email !== ficha.email) {
         nueva = await corregirCorreo(pedir, clienteId, email)
+        fijarInvitacion(null)
+        fijarMensajeAcceso(null)
         fijarFicha(nueva)
-        alActualizar?.(nueva)
+        actualizar.current?.(nueva)
       }
       nueva = await guardarUsuario(
         pedir,
@@ -216,13 +265,17 @@ export function DatosDelCliente({
         CambiosDeUsuarioSchema.parse({
           nombre: valores.nombre,
           apellidos: valores.apellidos === "" ? null : valores.apellidos,
-          telefono: valores.telefono === "" ? null : valores.telefono,
+          ...(ficha.telefono &&
+            dirtyFields.telefono && {
+              telefono: valores.telefono === "" ? null : valores.telefono,
+            }),
           fechaNacimiento: fechaIso(valores.nacimiento),
           sexo: valores.sexo,
         }),
       )
+      if (nueva.email !== ficha.email || nueva.estado !== "pendiente") fijarInvitacion(null)
       asentar(nueva)
-      alActualizar?.(nueva)
+      actualizar.current?.(nueva)
       fijarAviso("Guardado")
     })
   }
@@ -238,10 +291,60 @@ export function DatosDelCliente({
     await ejecutar(async () => {
       const nueva = await (baja ? desactivarUsuario : reactivarUsuario)(pedir, clienteId)
       fijarFicha(nueva)
-      alActualizar?.(nueva)
+      actualizar.current?.(nueva)
       fijarAviso(baja ? "Dado de baja" : "Reactivado")
       if (baja) vibrar("aviso")
     })
+  }
+
+  function crearEnlace(): void {
+    if (!ficha || isDirty) return
+    void ejecutar(async () => {
+      const { enlace } = await prepararWhatsApp(pedir, clienteId, ficha.email)
+      fijarInvitacion({ enlace, copiadaOAbierta: false })
+    }, "No se pudo crear el enlace. Comprueba la ficha e inténtalo de nuevo.")
+  }
+
+  function compartirEnlace(canal: "copiar" | "whatsapp"): void {
+    if (!ficha || !invitacion || isDirty) return
+    const { enlace } = invitacion
+    void ejecutar(
+      async () => {
+        if (canal === "copiar") {
+          if (Platform.OS === "web") await navigator.clipboard.writeText(enlace)
+          else Clipboard.setString(enlace)
+          fijarMensajeAcceso({ texto: "Enlace copiado. Pégalo solo en su chat privado." })
+        } else {
+          const mensaje = `Hola, ${ficha.nombre}. Activa tu cuenta de Alpha & Omega Training y elige tu contraseña.\n\n${enlace}\n\nEste enlace es personal. Caduca en 7 días y solo sirve una vez. No lo compartas.`
+          const destino = Platform.OS === "web" ? "https://wa.me/?text=" : "whatsapp://send?text="
+          await Linking.openURL(destino + encodeURIComponent(mensaje))
+        }
+        fijarInvitacion({ enlace, copiadaOAbierta: true })
+      },
+      canal === "copiar"
+        ? "No se pudo copiar. Revisa el permiso del portapapeles o abre WhatsApp."
+        : "No se pudo abrir WhatsApp. Copia el enlace y pégalo en su chat privado.",
+    )
+  }
+
+  function enviarPorCorreo(): void {
+    if (!ficha || dirtyFields.email) return
+    void ejecutar(async () => {
+      const { usuario, correoEnviado } = await reenviarActivacion(pedir, clienteId, ficha.email)
+      if (correoEnviado || usuario.email !== ficha.email || usuario.estado !== "pendiente")
+        fijarInvitacion(null)
+      fijarFicha(usuario)
+      actualizar.current?.(usuario)
+      fijarMensajeAcceso(
+        correoEnviado
+          ? { texto: "Enlace enviado. El anterior ya no vale." }
+          : {
+              texto:
+                "No se pudo confirmar el envío por correo. Este intento no ha sustituido el enlace anterior.",
+              error: true,
+            },
+      )
+    }, "No se pudo comprobar el envío. Revisa la ficha antes de volver a intentarlo.")
   }
 
   function campo(
@@ -278,9 +381,51 @@ export function DatosDelCliente({
     )
   }
 
+  const titular = [ficha?.nombre, ficha?.apellidos].filter(Boolean).join(" ")
+  const dialogos = {
+    whatsapp: {
+      titulo: "¿Crear enlace de activación?",
+      texto: `Confirma que es para ${titular} (${ficha?.email}). Quien lo abra podrá elegir su contraseña. El enlace anterior dejará de funcionar. No se enviará ningún mensaje.`,
+      confirmar: "Crear enlace",
+    },
+    enviar: {
+      titulo: "¿Enviar el enlace por correo?",
+      texto: `Se enviará a ${titular} (${ficha?.email}). Si se confirma el envío, el enlace anterior dejará de funcionar.`,
+      confirmar: "Confirmar envío",
+    },
+    salir: {
+      titulo: isDirty ? "¿Salir sin guardar?" : "¿Cerrar sin copiar el enlace?",
+      texto: [
+        isDirty && "Se perderán los cambios de esta ficha.",
+        invitacion?.copiadaOAbierta === false &&
+          "Si cierras la ficha, tendrás que crear otro enlace para compartirlo.",
+      ]
+        .filter(Boolean)
+        .join(" "),
+      confirmar: isDirty ? "Salir sin guardar" : "Cerrar sin copiar",
+    },
+    correo: {
+      titulo: "¿Cambiar correo?",
+      texto: `Usará ${getValues("email")}. El enlace anterior dejará de funcionar.`,
+      confirmar: "Confirmar correo",
+    },
+    baja: {
+      titulo: "¿Dar de baja?",
+      texto: "No podrá entrar. Conservarás todo su historial.",
+      confirmar: "Confirmar baja",
+    },
+    reactivar: {
+      titulo: "¿Reactivar?",
+      texto: ficha?.tieneContrasena
+        ? "Volverá a estar activo y podrá entrar con su contraseña."
+        : "Volverá a estar pendiente de activar. Tendrás que reenviarle el enlace.",
+      confirmar: "Confirmar reactivación",
+    },
+  }
+
   return (
     <>
-      <Hoja visible={visible} alCerrar={cerrar} titulo="Datos del cliente">
+      <Hoja visible alCerrar={cerrar} titulo="Datos del cliente">
         {cargando ? (
           <View
             accessibilityLabel="Cargando datos del cliente"
@@ -305,7 +450,56 @@ export function DatosDelCliente({
                 El correo solo se puede cambiar mientras está pendiente de activar.
               </Text>
             )}
-            {campo("telefono", "Teléfono")}
+            {ficha.estado === "pendiente" && !ficha.tieneContrasena && (
+              <View style={s.acceso}>
+                <Text accessibilityRole="header" style={s.tituloAcceso}>
+                  Acceso pendiente
+                </Text>
+                {ficha.rol === "cliente" && (
+                  <Text style={s.detalle}>
+                    {isDirty
+                      ? "Guarda los cambios antes de compartir el enlace."
+                      : invitacion
+                        ? `Enlace listo para ${titular}. Caduca en 7 días y solo sirve una vez. En WhatsApp, elige su chat privado y pulsa Enviar.`
+                        : "Puedes crear un enlace para copiarlo o abrir WhatsApp y elegir su chat privado."}
+                  </Text>
+                )}
+                {mensajeAcceso?.error ? (
+                  <AvisoDeError mensaje={mensajeAcceso.texto} />
+                ) : mensajeAcceso ? (
+                  <Text style={s.confirmado} accessibilityLiveRegion="polite">
+                    {mensajeAcceso.texto}
+                  </Text>
+                ) : null}
+                {ficha.rol === "cliente" &&
+                  (invitacion ? (
+                    <>
+                      <BotonSecundario
+                        texto="Copiar enlace"
+                        deshabilitado={ocupado || isDirty}
+                        onPress={() => compartirEnlace("copiar")}
+                      />
+                      <BotonSecundario
+                        texto="Abrir WhatsApp"
+                        deshabilitado={ocupado || isDirty}
+                        onPress={() => compartirEnlace("whatsapp")}
+                      />
+                    </>
+                  ) : (
+                    <BotonSecundario
+                      texto="Activar por WhatsApp"
+                      deshabilitado={ocupado || isDirty}
+                      onPress={() => fijarConfirmacion("whatsapp")}
+                    />
+                  ))}
+                <BotonSecundario
+                  texto="Enviar por correo"
+                  deshabilitado={ocupado || !!dirtyFields.email}
+                  onPress={() => fijarConfirmacion("enviar")}
+                />
+              </View>
+            )}
+            {ficha.telefono ? campo("telefono", "Teléfono") : null}
             {campo("nacimiento", "Nacimiento")}
             <Text style={s.etiqueta}>Sexo</Text>
             <Controller
@@ -361,34 +555,6 @@ export function DatosDelCliente({
                 onPress={() => fijarConfirmacion("baja")}
               />
             )}
-            {ficha.estado === "pendiente" && (
-              <>
-                {correoFallido && !activacionReenviada && (
-                  <AvisoDeError mensaje="No se pudo enviar el correo de activación. Vuelve a intentarlo." />
-                )}
-                <BotonSecundario
-                  texto="Reenviar activación"
-                  deshabilitado={ocupado}
-                  onPress={() =>
-                    void ejecutar(async () => {
-                      const resultado = await reenviarActivacion(pedir, clienteId)
-                      fijarFicha(resultado.usuario)
-                      alActualizar?.(resultado.usuario)
-                      if (resultado.correoEnviado) {
-                        fijarActivacionReenviada(true)
-                        fijarAviso("Enlace enviado. El anterior ya no vale.")
-                      } else
-                        fijarFalta({
-                          texto:
-                            "El enlace anterior ya no vale y el nuevo no ha salido. Vuelve a intentarlo.",
-                          reintentable: false,
-                          sesionCaducada: false,
-                        })
-                    })
-                  }
-                />
-              </>
-            )}
             {ficha.estado === "desactivado" && (
               <BotonSecundario
                 texto="Reactivar"
@@ -411,45 +577,19 @@ export function DatosDelCliente({
       </Hoja>
       <Dialogo
         visible={confirmacion !== null}
-        titulo={
-          confirmacion === "salir"
-            ? "¿Salir sin guardar?"
-            : confirmacion === "correo"
-              ? "¿Cambiar correo?"
-              : confirmacion === "baja"
-                ? "¿Dar de baja?"
-                : "¿Reactivar?"
+        {...dialogos[confirmacion ?? "salir"]}
+        cancelar={
+          confirmacion === "salir" ? (isDirty ? "Seguir editando" : "Volver al enlace") : "Cancelar"
         }
-        texto={
-          confirmacion === "salir"
-            ? "Se perderán los cambios de esta ficha."
-            : confirmacion === "correo"
-              ? `Usará ${getValues("email")}. El enlace anterior dejará de funcionar.`
-              : confirmacion === "baja"
-                ? "No podrá entrar. Conservarás todo su historial."
-                : ficha?.tieneContrasena
-                  ? "Volverá a estar activo y podrá entrar con su contraseña."
-                  : "Volverá a estar pendiente de activar. Tendrás que reenviarle el enlace."
-        }
-        confirmar={
-          confirmacion === "salir"
-            ? "Salir sin guardar"
-            : confirmacion === "correo"
-              ? "Confirmar correo"
-              : confirmacion === "baja"
-                ? "Confirmar baja"
-                : "Confirmar reactivación"
-        }
-        cancelar={confirmacion === "salir" ? "Seguir editando" : "Cancelar"}
         peligro={confirmacion === "salir" || confirmacion === "baja"}
         ocupado={ocupado}
         alCancelar={() => fijarConfirmacion(null)}
         alConfirmar={() => {
-          if (confirmacion === "salir") {
-            fijarConfirmacion(null)
-            alCerrar()
-          } else if (confirmacion === "correo") void handleSubmit(guardar)()
-          else void cambiarAcceso()
+          if (confirmacion === "whatsapp") crearEnlace()
+          else if (confirmacion === "enviar") enviarPorCorreo()
+          else if (confirmacion === "salir") salirDeFicha()
+          else if (confirmacion === "correo") void handleSubmit(guardar)()
+          else if (confirmacion === "baja" || confirmacion === "reactivar") void cambiarAcceso()
         }}
       />
     </>
@@ -459,6 +599,13 @@ export function DatosDelCliente({
 const useEstilos = crearEstilos(({ tipo, tema }) =>
   StyleSheet.create({
     contenido: { paddingBottom: espacio[4] },
+    acceso: {
+      marginTop: espacio[16],
+      padding: espacio[16],
+      borderRadius: radio.tarjeta,
+      backgroundColor: tema.acentoSuave,
+    },
+    tituloAcceso: { ...tipo.cuerpo, fontFamily: tema.fuenteSemi, color: tema.texto },
     carga: { gap: espacio[16], paddingVertical: espacio[16] },
     columnas: { flexDirection: "row", gap: espacio[12] },
     columna: { flex: 1, minWidth: 0 },

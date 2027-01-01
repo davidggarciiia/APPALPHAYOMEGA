@@ -89,14 +89,31 @@ export function textoDeDeporte(deporte: DeporteDelPlan): string {
   return `${deporte.nombre}: ${dias}${deporte.minutos === null ? "" : `, ${deporte.minutos} min`}`
 }
 
+/** El editor acepta minutos sin unidad y las importaciones pueden traerla escrita. */
+function cantidadDeMinutos(valor: string): string | undefined {
+  return /^(\d+(?:[.,]\d+)?(?:\s*(?:[-–—]|a)\s*\d+(?:[.,]\d+)?)?)(?:\s*min(?:s|utos?)?\.?)*$/i.exec(
+    valor.trim(),
+  )?.[1]
+}
+
+export function duracionDeParte(valor: string, formato: "breve" | "lectura" = "breve"): string {
+  const cantidad = cantidadDeMinutos(valor)
+  // Otras unidades, tiempos compuestos y texto libre conservan la pauta del entrenador.
+  if (!cantidad) return valor.trim()
+  const unidad = formato === "breve" ? "min" : cantidad === "1" ? "minuto" : "minutos"
+  return `${cantidad} ${unidad}`
+}
+
 /**
  * Minutos del final: cardio y calma juntos cuando ambos son minutos exactos
  * («15» y «5» → «20»); si no, lo que diga la calma.
  */
 export function minutosDeFinal(partes: Prescripcion["partes"]): string | null {
   if (!partes) return null
-  const exacto = (texto: string | undefined): number | null =>
-    texto !== undefined && /^\d+$/.test(texto.trim()) ? Number(texto) : null
+  const exacto = (texto: string | undefined): number | null => {
+    const cantidad = texto && cantidadDeMinutos(texto)
+    return cantidad && /^\d+$/.test(cantidad) ? Number(cantidad) : null
+  }
   const cardio = exacto(partes.cardio)
   const calma = exacto(partes.calma)
   if (cardio !== null && calma !== null) return String(cardio + calma)

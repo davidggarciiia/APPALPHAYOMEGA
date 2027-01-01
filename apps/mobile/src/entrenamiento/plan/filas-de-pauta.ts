@@ -1,7 +1,7 @@
 import type { EjercicioPrescrito, Prescripcion } from "@alpha-omega/shared"
 import { normalizar } from "../../lib/busqueda"
 import { porSecciones, tituloDeSeccion, type Seccion } from "../sesion/modelo"
-import { minutosDeFinal } from "./modelo"
+import { duracionDeParte, minutosDeFinal } from "./modelo"
 
 export type FilaDePauta = {
   grupo: Seccion["seccion"]
@@ -37,9 +37,11 @@ export function ordenarPauta(prescripcion: Prescripcion): FilaDePauta[] {
             : null
     const dato =
       seccion === "circuito" && circuito
-        ? `${circuito.vueltas} vueltas`
+        ? circuito.vueltas === 1
+          ? "1 vuelta"
+          : `${circuito.vueltas} vueltas`
         : minutos
-          ? `${minutos} min`
+          ? duracionDeParte(minutos)
           : null
     for (const ejercicio of ejercicios) {
       const nombre = normalizar(ejercicio.nombre).trim()

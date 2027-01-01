@@ -1,4 +1,5 @@
 import { prepararBusqueda } from "./busqueda.js"
+import { idsPorPagina } from "./pagina-indice.js"
 
 describe("Vocabulario del catálogo", () => {
   it("reúne sinónimos de material y siglas sin perder lo escrito", () => {
@@ -36,4 +37,52 @@ it("interpreta flexiones y dominadas con espacio o guion y evita repetir consult
   expect(prepararBusqueda("PUSH UP").terminos[0]).toContain("flexiones")
   expect(prepararBusqueda("pull-ups").terminos[0]).toContain("dominada")
   expect(prepararBusqueda("db dumbbell mancuernas").terminos).toHaveLength(1)
+})
+
+describe("nombres alternativos de ejercicios de casa", () => {
+  it.each([
+    [" GATO   VACA ", "gato-vaca"],
+    ["sentadilla sin peso", "sentadilla con peso corporal"],
+    ["elevacion de cadera con banda elastica", "puente de glúteos con minibanda"],
+    ["knee push up", "flexiones con rodillas apoyadas"],
+    ["plancha baja", "plancha frontal sobre antebrazos"],
+    ["escaladores frontales", "mountain climbers"],
+    ["single leg extension", "extensión de cuádriceps unilateral en máquina"],
+  ])("localiza %s sin repetir la ficha", (buscar, nombre) => {
+    const { exactos, equivalentes } = prepararBusqueda(buscar)
+    expect(exactos).toContain(nombre)
+    expect(equivalentes.filter((n) => n === nombre)).toHaveLength(1)
+  })
+
+  it("distingue el material, la posición y la lateralidad de cada variante", () => {
+    expect(prepararBusqueda("plancha baja").equivalentes).not.toContain("plancha RKC".toLowerCase())
+    expect(prepararBusqueda("escaladores frontales").equivalentes).not.toContain(
+      "mountain climber cruzado",
+    )
+    expect(prepararBusqueda("single leg extension").equivalentes).not.toContain(
+      "extensión de cuádriceps en máquina",
+    )
+    expect(prepararBusqueda("sentadilla con banda").equivalentes).not.toContain(
+      "sentadilla con peso corporal",
+    )
+  })
+
+  it("busca los alias en las filas ya filtradas por estado y sin duplicar la página", async () => {
+    expect(prepararBusqueda("Elevación de piernas colgado").equivalentes).toContain(
+      "elevación de piernas rectas colgado",
+    )
+    const consulta = await idsPorPagina({
+      buscar: "potty squat",
+      estado: "publicado",
+      limite: 10,
+      desplazamiento: 0,
+    })
+    expect(consulta.values).toContain("sentadilla con peso corporal")
+    expect(consulta.values).toContain("publicado")
+    expect(consulta.values).not.toContain("retirado")
+    expect(consulta.sql).toMatch(
+      /FROM ejercicios e WHERE TRUE AND e\.estado = \?::"EstadoEjercicio"/,
+    )
+    expect(consulta.sql).toMatch(/FROM nombres WHERE .*OR nombre IN/)
+  })
 })

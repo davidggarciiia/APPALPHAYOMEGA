@@ -21,7 +21,7 @@ import {
   ejercicioDePrueba,
 } from "../../catalogo-ejercicios/pruebas/catalogo-en-memoria"
 import type { SesionConDistancia } from "../editor-modelo"
-import { ConstructorPlan } from "./constructor"
+import { ConstructorPlan, type PlantillaDeExpediente } from "./constructor"
 import { exportarRutina } from "../pdf/exportar"
 import { seccionesDeSesion, filaDeEjercicio } from "../pdf/modelo"
 
@@ -105,7 +105,12 @@ async function prepararConstructor(
   {
     publicado = null,
     planes = [],
-  }: { publicado?: PlanVigente | null; planes?: CoincidenciasDePlan["planes"] } = {},
+    origen,
+  }: {
+    publicado?: PlanVigente | null
+    planes?: CoincidenciasDePlan["planes"]
+    origen?: PlantillaDeExpediente
+  } = {},
 ) {
   const api = crearApiEntrenamiento(crearPeticionAutenticada(() => "token"))
   const asignar = jest.spyOn(api, "asignar").mockRejectedValue(Error("Respuesta perdida"))
@@ -120,6 +125,7 @@ async function prepararConstructor(
       clienteId="20000000-0000-4000-8000-000000000000"
       cuentaId="30000000-0000-4000-8000-000000000000"
       nombreCliente={nombreCliente}
+      origen={origen}
       almacen={almacen}
       api={api}
       catalogo={catalogoEnMemoria([
@@ -817,6 +823,205 @@ function borradorConDuracion(duracion: string): ReturnType<typeof almacenEnMemor
   return almacen
 }
 
+describe("semana desde una plantilla del expediente", () => {
+  const origen: PlantillaDeExpediente = {
+    expedienteId: "10000000-0000-4000-8000-000000000003",
+    plantilla: {
+      id: "10000000-0000-4000-8000-000000000004",
+      revision: 3,
+      nombre: "Semana privada",
+      patron: PATRON,
+    },
+  }
+  const clave = `borrador-plan-${CLIENTE}`
+  const claveCopia = `borrador-expediente-${CLIENTE}-${origen.expedienteId}-${origen.plantilla.id}-3`
+  const abrir = (almacen = almacenEnMemoria()) =>
+    prepararConstructor(almacen, undefined, "Cliente", { origen })
+
+  it("precarga una sola semana editable sin publicar ni elegir una plantilla de la lista", async () => {
+    const { asignar } = await abrir()
+    expect(await screen.findByDisplayValue("Semana privada")).toBeOnTheScreen()
+    expect(screen.getByDisplayValue("Torso")).toBeOnTheScreen()
+    expect(screen.getByText("Remo")).toBeOnTheScreen()
+    expect(screen.getByText(/· 1 semana$/)).toBeOnTheScreen()
+    await fireEvent.changeText(screen.getByLabelText("Nombre del día"), "Día editado")
+    expect(screen.getByDisplayValue("Día editado")).toBeOnTheScreen()
+    await fireEvent.press(screen.getByRole("button", { name: "Volver a la ficha" }))
+    await fireEvent.press(await screen.findByRole("button", { name: "Seguir editando" }))
+    await fireEvent.press(screen.getByRole("button", { name: "Publicar" }))
+    expect(await screen.findByText(/1 sesión en 1 semana/)).toBeOnTheScreen()
+    await fireEvent.press(screen.getByRole("button", { name: "Cancelar" }))
+    expect(asignar).not.toHaveBeenCalled()
+    expect(origen.plantilla.patron.sesiones[0]?.nombre).toBe("Torso")
+  })
+
+  it("antes de editar pregunta y conserva el borrador general al autoguardar y descartar la copia", async () => {
+    const almacen = borradorConDuracion("60 min")
+    const anterior = almacen.datos.get(clave)
+    const { asignar } = await abrir(almacen)
+    expect(await screen.findByText(/Tu otro borrador seguirá guardado/)).toBeOnTheScreen()
+    expect(screen.queryByLabelText("Nombre del día")).toBeNull()
+    expect(almacen.datos.size).toBe(1)
+    await fireEvent.press(screen.getByRole("button", { name: "Preparar una semana aparte" }))
+    await fireEvent.changeText(screen.getByLabelText("Nombre del día"), "Día aparte")
+    await waitFor(
+      () =>
+        expect(almacen.datos.get(claveCopia)).toMatchObject({
+          semanas: "1",
+          dias: [{ nombre: "Día aparte" }],
+        }),
+      { timeout: 3500 },
+    )
+    expect(almacen.datos.get(clave)).toBe(anterior)
+    await fireEvent.press(screen.getByRole("button", { name: "Volver a la ficha" }))
+    await fireEvent.press(await screen.findByRole("button", { name: "Salir sin guardar" }))
+    await waitFor(() => expect(almacen.datos.has(claveCopia)).toBe(false))
+    expect(almacen.datos.get(clave)).toBe(anterior)
+    expect(asignar).not.toHaveBeenCalled()
+  })
+
+  it("al reabrir una copia con cambios los conserva al cancelar y no la sustituye por la plantilla", async () => {
+    const almacen = almacenEnMemoria()
+    const anterior = {
+      v: 1,
+      nombre: "Semana ya editada",
+      semanas: "2",
+      semanaInicial: "2027-01-04",
+      dias: [{ ...nuevoDia(randomUUID), nombre: "Día previo" }],
+      bloque: { fases: [], deportes: [], objetivos: [], notas: [] },
+    }
+    almacen.datos.set(claveCopia, anterior)
+    await abrir(almacen)
+    expect(await screen.findByText(/Ya tienes una copia privada/)).toBeOnTheScreen()
+    expect(screen.queryByDisplayValue("Torso")).toBeNull()
+    await fireEvent.press(screen.getByRole("button", { name: "Retomar copia privada" }))
+    expect(screen.getByDisplayValue("Día previo")).toBeOnTheScreen()
+    await fireEvent.changeText(screen.getByLabelText("Nombre del día"), "Corrección")
+    await waitFor(
+      () =>
+        expect(almacen.datos.get(claveCopia)).toMatchObject({
+          dias: [{ nombre: "Corrección" }],
+        }),
+      { timeout: 3500 },
+    )
+    await fireEvent.press(screen.getByRole("button", { name: "Volver a la ficha" }))
+    await fireEvent.press(await screen.findByRole("button", { name: "Salir sin guardar" }))
+    await waitFor(() => expect(almacen.datos.get(claveCopia)).toEqual(anterior))
+    expect(almacen.datos.has(clave)).toBe(false)
+  })
+
+  it("ni el autoguardado ni la salida pisan una copia posterior de otra pantalla", async () => {
+    const almacen = almacenEnMemoria()
+    await abrir(almacen)
+    await screen.findByDisplayValue("Torso")
+    const otra = {
+      v: 1,
+      nombre: "Otra edición",
+      semanas: "1",
+      semanaInicial: "2027-01-04",
+      dias: [nuevoDia(randomUUID)],
+      bloque: { fases: [], deportes: [], objetivos: [], notas: [] },
+    }
+    almacen.datos.set(claveCopia, otra)
+    await fireEvent.changeText(screen.getByLabelText("Nombre del día"), "Edición local")
+    expect(
+      await screen.findByText(/Otra pantalla ha cambiado/, {}, { timeout: 3500 }),
+    ).toBeOnTheScreen()
+    expect(screen.getByDisplayValue("Edición local")).toBeOnTheScreen()
+    expect(almacen.datos.get(claveCopia)).toBe(otra)
+    await fireEvent.press(screen.getByRole("button", { name: "Volver a la ficha" }))
+    await fireEvent.press(await screen.findByRole("button", { name: "Salir sin guardar" }))
+    expect(almacen.datos.get(claveCopia)).toBe(otra)
+  })
+
+  it("con un plan vigente exige decidir tanto al abrir la copia como ante sesiones coincidentes", async () => {
+    const publicado = {
+      id: randomUUID(),
+      nombre: "Plan anterior",
+      semanaInicial: lunesDeSemana(),
+      semanas: 6,
+      version: 1,
+      bloque: null,
+    }
+    const planes = [
+      { id: publicado.id, nombre: publicado.nombre, sesiones: 1, hasta: "2027-01-31" },
+    ]
+    const { asignar, api } = await prepararConstructor(undefined, undefined, "Cliente", {
+      origen,
+      publicado,
+      planes,
+    })
+    expect(
+      await screen.findByText(/El plan publicado «Plan anterior» se conserva/),
+    ).toBeOnTheScreen()
+    expect(screen.queryByLabelText("Nombre del día")).toBeNull()
+    expect(screen.getByRole("button", { name: "Volver sin cambios" })).toBeOnTheScreen()
+    await fireEvent.press(screen.getByRole("button", { name: "Preparar una semana aparte" }))
+    expect(screen.getByDisplayValue("Torso")).toBeOnTheScreen()
+    expect(api.leerPlan).not.toHaveBeenCalled()
+    await fireEvent.press(screen.getByRole("button", { name: "Publicar" }))
+    expect(await screen.findByText("Ya tiene sesiones sin empezar")).toBeOnTheScreen()
+    expect(screen.getByRole("button", { name: "Publicar plan" })).toBeDisabled()
+    expect(screen.getByRole("radio", { name: /Sustituir lo que falta/ })).not.toBeChecked()
+    await fireEvent.press(screen.getByRole("button", { name: "Cancelar" }))
+    expect(asignar).not.toHaveBeenCalled()
+  })
+
+  it("respeta una publicación pendiente y no sustituye su operación", async () => {
+    const almacen = almacenEnMemoria()
+    const anterior = {
+      solicitud: AsignarPlanSchema.parse({
+        nombre: "Pendiente",
+        operacionId: randomUUID(),
+        semanaInicial: lunesDeSemana(),
+        semanas: 1,
+        patron: PATRON,
+      }),
+      nombres: {},
+    }
+    almacen.datos.set(`plan-${CLIENTE}`, anterior)
+    const { asignar } = await abrir(almacen)
+    expect(await screen.findByText(/Hay una publicación sin confirmar/)).toBeOnTheScreen()
+    expect(screen.queryByLabelText("Nombre del día")).toBeNull()
+    expect(almacen.datos.get(`plan-${CLIENTE}`)).toBe(anterior)
+    expect(asignar).not.toHaveBeenCalled()
+  })
+
+  it("reintentar desde la ficha una operación de otra edición conserva el borrador general", async () => {
+    const almacen = borradorConDuracion("60 min")
+    const anterior = almacen.datos.get(clave)
+    const solicitud = AsignarPlanSchema.parse({
+      nombre: "Otra edición",
+      operacionId: randomUUID(),
+      semanaInicial: lunesDeSemana(),
+      semanas: 1,
+      patron: PATRON,
+    })
+    almacen.datos.set(`plan-${CLIENTE}`, { solicitud, nombres: {} })
+    const { asignar } = await prepararConstructor(almacen)
+    asignar.mockResolvedValue({
+      id: randomUUID(),
+      operacionId: solicitud.operacionId,
+      sesiones: [],
+    })
+    await fireEvent.press(await screen.findByRole("button", { name: "Reintentar publicación" }))
+    await fireEvent.press(await screen.findByRole("button", { name: "Publicar plan" }))
+    await waitFor(() => expect(almacen.datos.has(`plan-${CLIENTE}`)).toBe(false))
+    expect(asignar).toHaveBeenCalledWith(CLIENTE, solicitud)
+    expect(almacen.datos.get(clave)).toBe(anterior)
+  })
+
+  it("no abre un editor vacío si no puede comprobar el borrador", async () => {
+    const almacen = almacenEnMemoria()
+    almacen.datos.set(clave, { v: 2 })
+    const { asignar } = await abrir(almacen)
+    expect(await screen.findByText(/No se pudo abrir la plantilla/)).toBeOnTheScreen()
+    expect(screen.queryByLabelText("Nombre del día")).toBeNull()
+    expect(almacen.datos.get(clave)).toEqual({ v: 2 })
+    expect(asignar).not.toHaveBeenCalled()
+  })
+})
+
 it("reenvía exactamente el plan pendiente tras perder la respuesta, con los mismos ids de series", async () => {
   const api = crearApiEntrenamiento(crearPeticionAutenticada(() => "token"))
   const asignar = jest
@@ -1087,7 +1292,7 @@ it("exporta en móvil las cuatro partes con sus dosis, duraciones y vueltas sin 
   await fireEvent.changeText(screen.getByLabelText("Nombre del día"), "Día de prueba")
   await abrirDatosDia()
   for (const [parte, minutos] of [
-    ["calentamiento", "8–10"],
+    ["calentamiento", "8–10 min"],
     ["fuerza", "30"],
     ["cardio", "6"],
     ["calma", "5"],
@@ -1120,6 +1325,8 @@ it("exporta en móvil las cuatro partes con sus dosis, duraciones y vueltas sin 
   await abrirDetalles("Estirar")
   await fireEvent.changeText(screen.getByLabelText("Cómo se hace Estirar"), "30 s por lado")
   await cerrarDetalles()
+  expect(screen.getByText("8–10 min")).toBeOnTheScreen()
+  expect(screen.getByText("5 min")).toBeOnTheScreen()
   await fireEvent.press(screen.getByRole("button", { name: "Exportar rutina" }))
   await waitFor(() => expect(exportarRutina).toHaveBeenCalledTimes(1))
   const [datos] = jest.mocked(exportarRutina).mock.calls[0]!

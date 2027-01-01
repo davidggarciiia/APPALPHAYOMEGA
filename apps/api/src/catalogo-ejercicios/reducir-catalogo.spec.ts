@@ -27,6 +27,17 @@ describe("selección del catálogo", () => {
     expect(necesarios.filter((nombre) => !seleccion.has(normalizarNombre(nombre)))).toEqual([])
   })
 
+  it("mantiene la elevación precisa y aparta la duplicada y el curl que requiere revisión", () => {
+    const filas = [
+      fila("1", "Elevación de piernas colgado"),
+      fila("2", "Elevación de piernas rectas colgado"),
+      fila("3", "Curl femoral tumbado con mancuerna"),
+      fila("4", "Curl femoral tumbado en máquina"),
+    ]
+    expect(sobrantes(filas, new Set()).map((f) => f.id)).toEqual(["1", "3"])
+    expect(sobrantes(filas, new Set(["1", "3"]))).toEqual([])
+  })
+
   it("retira las variantes y respeta la selección, lo que está en uso y lo creado a mano", () => {
     const publicados = [
       fila("1", "Press de banca con barra"),

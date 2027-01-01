@@ -5,6 +5,9 @@
  * Criterio: los movimientos de un gimnasio normal, uno por material cuando cambia de verdad
  * el ejercicio. Fuera variantes numeradas, duplicados «hombre/mujer», posturas de circo y
  * versiones sobre fitball o bosu.
+ * La elevación de piernas colgado se conserva con el nombre que especifica
+ * piernas rectas. El curl tumbado con mancuerna queda fuera hasta que se
+ * corrijan las instrucciones sobre la posición de la carga.
  */
 const POR_GRUPO = {
   pecho: `
@@ -254,7 +257,6 @@ const POR_GRUPO = {
     Curl femoral tumbado en máquina
     Curl femoral sentado en máquina
     Curl femoral de rodillas en máquina
-    Curl femoral tumbado con mancuerna
     Curl femoral inverso autoasistido en el suelo
     Glute-ham raise
     Cargada de potencia con barra`,
@@ -329,7 +331,6 @@ const POR_GRUPO = {
     Sentada en V en el suelo
     L-sit en el suelo
     Elevación de piernas desde el suelo
-    Elevación de piernas colgado
     Elevación de piernas rectas colgado
     Elevación de rodillas colgado asistida
     Elevación vertical de piernas en paralelas

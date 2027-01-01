@@ -25,8 +25,8 @@ export class RutinasService {
       patron: leerDocumento(fila.patron, PatronRutinaSchema, fila.version),
     })
   }
-  async listar(consulta: ConsultarRutinas): Promise<ListadoRutinas> {
-    const where = { nombre: { contains: consulta.buscar, mode: "insensitive" as const } }
+  async listar(creadorId: string, consulta: ConsultarRutinas): Promise<ListadoRutinas> {
+    const where = { creadorId, nombre: { contains: consulta.buscar, mode: "insensitive" as const } }
     const [filas, total] = await this.prisma.$transaction([
       this.prisma.rutinaGuardada.findMany({
         where,
@@ -39,7 +39,7 @@ export class RutinasService {
     return { rutinas: filas.map((fila) => this.publica(fila)), total }
   }
   /** Solo se abre el JSON de las filas de esta página. El total se conserva incluso tras la última. */
-  async resumir(consulta: ConsultarRutinas): Promise<ResumenRutinas> {
+  async resumir(creadorId: string, consulta: ConsultarRutinas): Promise<ResumenRutinas> {
     const { buscar, limite, desplazamiento } = consulta
     const filas = await this.prisma.$queryRaw<
       {
@@ -52,7 +52,8 @@ export class RutinasService {
       }[]
     >`
       WITH candidatas AS MATERIALIZED (
-        SELECT id, nombre FROM "rutinas_guardadas" WHERE nombre ILIKE ${"%" + buscar + "%"}
+        SELECT id, nombre FROM "rutinas_guardadas"
+        WHERE "creadorId" = ${creadorId} AND nombre ILIKE ${"%" + buscar + "%"}
       ), pagina AS (
         SELECT id, nombre FROM candidatas ORDER BY nombre, id LIMIT ${limite} OFFSET ${desplazamiento}
       )
@@ -78,8 +79,8 @@ export class RutinasService {
       ),
     }
   }
-  async leer(id: string): Promise<RutinaGuardada> {
-    const fila = await this.prisma.rutinaGuardada.findUnique({ where: { id } })
+  async leer(creadorId: string, id: string): Promise<RutinaGuardada> {
+    const fila = await this.prisma.rutinaGuardada.findUnique({ where: { id, creadorId } })
     if (!fila) throw new NotFoundException("Rutina no disponible")
     return this.publica(fila)
   }
@@ -96,10 +97,10 @@ export class RutinasService {
       )
     })
   }
-  async editar(id: string, datos: EditarRutina): Promise<RutinaGuardada> {
+  async editar(creadorId: string, id: string, datos: EditarRutina): Promise<RutinaGuardada> {
     return this.prisma.$transaction(async (tx) => {
-      await tx.$queryRaw`SELECT "id" FROM "rutinas_guardadas" WHERE "id" = ${id} FOR UPDATE`
-      const fila = await tx.rutinaGuardada.findUnique({ where: { id } })
+      await tx.$queryRaw`SELECT "id" FROM "rutinas_guardadas" WHERE "id" = ${id} AND "creadorId"=${creadorId} FOR UPDATE`
+      const fila = await tx.rutinaGuardada.findUnique({ where: { id, creadorId } })
       if (!fila) throw new NotFoundException("Rutina no disponible")
       this.publica(fila)
       if (fila.revision !== datos.revision)
@@ -110,7 +111,7 @@ export class RutinasService {
       )
       return this.publica(
         await tx.rutinaGuardada.update({
-          where: { id },
+          where: { id, creadorId },
           data: { nombre: datos.nombre, patron: datos.patron, revision: { increment: 1 } },
         }),
       )

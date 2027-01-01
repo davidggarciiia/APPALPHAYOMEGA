@@ -1212,6 +1212,19 @@ describe("Lo que escribió el entrenador y la carga de partida", () => {
     ).toMatchObject({ unidad: "kg", valor: 60 })
   })
 
+  it("no repite como nota el nombre y la dosis ya visibles en la tabla", async () => {
+    await render(
+      <TablaSeries
+        ejercicio={{ ...ejercicio, nota: "Plancha 1×30 s" }}
+        series={[{ serieId, hecha: false, peso: "", valor: "" }]}
+        bloqueado={false}
+        cambiar={jest.fn()}
+      />,
+    )
+    expect(screen.getByText("1 × 30 s")).toBeOnTheScreen()
+    expect(screen.queryByText("Plancha 1×30 s")).toBeNull()
+  })
+
   it("enseña nota, alternativas, dosis y calibrado del ejercicio", async () => {
     await render(
       <TablaSeries

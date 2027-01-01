@@ -277,6 +277,13 @@ function FichaActual(props: Propiedades): React.JSX.Element {
         ]
       : []),
     {
+      titulo: "Expediente de Drive",
+      detalle: "Documentos, sesiones y plantillas privadas",
+      icono: "leads",
+      onPress: () =>
+        abrirDetalle({ pathname: "/entrenador/cliente/[id]/drive", params: { id: clienteId } }),
+    },
+    {
       titulo: "Fotos de progreso",
       detalle: "Solicitudes y comparación por fechas",
       icono: "fotos",

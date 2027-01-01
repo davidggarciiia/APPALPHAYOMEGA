@@ -29,8 +29,8 @@ export const EjercicioDePauta = memo(function EjercicioDePauta({
   const { tema } = useTema()
   const { ejercicio, numero, repetido } = fila
   const distintivo = repetido ? `, ejercicio ${numero}` : ""
-  const { dosis, carga, variable } = resumenDePauta(ejercicio)
-  const { series, nombre, nota } = ejercicio
+  const { dosis, carga, variable, nota } = resumenDePauta(ejercicio)
+  const { series, nombre } = ejercicio
   const detalle = detalleDeEjercicio(ejercicio)
   const variantes = ejercicio.alternativas?.length
     ? `Alternativas: ${ejercicio.alternativas.join(", ")}`
@@ -48,11 +48,6 @@ export const EjercicioDePauta = memo(function EjercicioDePauta({
           <View style={s.foto} aria-hidden>
             <MiniaturaEjercicio nombre={nombre} compacta />
             <Text style={s.orden}>{numero}</Text>
-            {desglosar && (
-              <View style={s.ver}>
-                <Icono nombre="reproducir" tamano={12} color={tema.texto} />
-              </View>
-            )}
           </View>
           <View style={s.textos}>
             <Text style={s.nombre}>{nombre}</Text>
@@ -66,6 +61,9 @@ export const EjercicioDePauta = memo(function EjercicioDePauta({
             {!!detalle && <Text style={s.nota}>{detalle}</Text>}
             {Platform.OS === "web" && <Text style={s.soloLectura}>{accion}</Text>}
           </View>
+          {desglosar && !variable && (
+            <Icono nombre="adelante" tamano={18} color={tema.textoTenue} />
+          )}
         </Pulsable>
         {desglosar && variable && (
           <Pulsable
@@ -159,19 +157,6 @@ const useEstilos = crearEstilos(({ tema }) =>
       fontSize: 12,
     },
     soloLectura: { position: "absolute", width: 1, height: 1, overflow: "hidden", opacity: 0 },
-    ver: {
-      position: "absolute",
-      bottom: -3,
-      right: -4,
-      width: 19,
-      height: 19,
-      borderRadius: 10,
-      borderWidth: 1,
-      borderColor: tema.borde,
-      backgroundColor: tema.superficie,
-      alignItems: "center",
-      justifyContent: "center",
-    },
     textos: { flex: 1, gap: 3 },
     nombre: { fontFamily: tema.fuenteBoton, fontSize: 16, lineHeight: 21, color: tema.texto },
     dosis: { flexDirection: "row", gap: 8, rowGap: 0, flexWrap: "wrap", alignItems: "center" },

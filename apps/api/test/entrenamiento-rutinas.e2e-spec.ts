@@ -63,6 +63,46 @@ describe("Rutinas reutilizables y ajustes seguros", () => {
         .set(como(rol))
         .expect(403)
   })
+  it("identifica al autor al listar, resumir, abrir y editar plantillas con el mismo nombre", async () => {
+    const { app, como, prisma, plan, ids } = entorno
+    const http = app.getHttpServer()
+    const nombre = "Semana " + randomUUID()
+    const patron = plan().patron
+    const otro = await prisma.usuario.create({
+      data: {
+        nombre: "Otro entrenador",
+        rol: "entrenador",
+        estado: "activo",
+        email: randomUUID() + "@e2e-entrenamiento-rutinas.test",
+      },
+    })
+    const propia = await prisma.rutinaGuardada.create({
+      data: { nombre, patron, creadorId: ids.entrenador! },
+    })
+    const ajena = await prisma.rutinaGuardada.create({
+      data: { nombre, patron, creadorId: otro.id },
+    })
+    for (const prefer of ["sin-resumen", PREFERENCIA_RUTINAS]) {
+      const lista = await request(http)
+        .get("/entrenamiento/rutinas")
+        .set(como("entrenador"))
+        .set("Prefer", prefer)
+        .query({ buscar: nombre })
+        .expect(200)
+      expect(lista.body).toMatchObject({ total: 1, rutinas: [{ id: propia.id }] })
+    }
+    const ruta = "/entrenamiento/rutinas/" + ajena.id
+    await request(http).get(ruta).set(como("entrenador")).expect(404)
+    await request(http)
+      .patch(ruta)
+      .set(como("entrenador"))
+      .send({ nombre: "Cambio", patron, revision: 0 })
+      .expect(404)
+    expect(await prisma.rutinaGuardada.findUnique({ where: { id: ajena.id } })).toMatchObject({
+      revision: 0,
+      nombre,
+    })
+  })
   it("resume solo el calendario y las cantidades, con paginación y permisos de entrenador", async () => {
     const { app, como, plan } = entorno
     const base = plan().patron.sesiones[0]!

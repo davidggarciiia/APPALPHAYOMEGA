@@ -5,6 +5,7 @@ import { Platform, Text } from "react-native"
 import { imagenDeEjercicio } from "../entrenamiento/sesion/imagenes-ejercicio"
 import { claveDeEstampa, estampasDe } from "./estampas"
 import { ImagenDeEjercicio } from "./imagen-ejercicio"
+import { MiniaturaEjercicio } from "./miniatura-ejercicio"
 import { ESTAMPAS } from "./indice-estampas"
 
 const carpeta = join(__dirname, "../../public/ejercicios")
@@ -57,6 +58,22 @@ it("un ejercicio del entrenador no toma prestada la imagen de otro", () => {
   expect(imagenDeEjercicio("Extensión en polea rara", true)).toBeUndefined()
 })
 
+it.each([
+  ["Sentadilla con peso corporal", "Sentadilla en cuclillas (potty squat)"],
+  ["Puente de glúteos con minibanda", "Elevación de cadera con banda elástica"],
+  ["Flexiones con rodillas apoyadas", "Flexiones de rodillas (hombre)"],
+])(
+  "«%s» admite el nombre equivalente completo, sin extenderlo a otras variantes",
+  (nombre, equivalente) => {
+    for (const mini of [true, false]) {
+      const imagen = estampasDe(equivalente, mini)
+      expect(imagen.length).toBeGreaterThan(0)
+      expect(estampasDe(nombre, mini)).toEqual(imagen)
+      expect(estampasDe(nombre + " con otra postura", mini)).toEqual([])
+    }
+  },
+)
+
 it("si una imagen falla prueba la siguiente y acaba en el respaldo", async () => {
   const imagenes = [{ uri: "a" }, { uri: "b" }]
   await render(<ImagenDeEjercicio imagenes={imagenes} respaldo={<Text>respaldo</Text>} />)
@@ -65,4 +82,24 @@ it("si una imagen falla prueba la siguiente y acaba en el respaldo", async () =>
     await fireEvent(screen.getByTestId("imagen-ejercicio"), "error")
   }
   expect(screen.getByText("respaldo")).toBeOnTheScreen()
+})
+
+it("sin imagen, material ni zona ofrece una ficha local decorativa", async () => {
+  await render(<MiniaturaEjercicio nombre="Movimiento de prueba" compacta />)
+  expect(screen.queryByTestId("imagen-ejercicio", { includeHiddenElements: true })).toBeNull()
+  expect(screen.queryByTestId("miniatura-instrucciones")).toBeNull()
+  expect(
+    screen.getByTestId("miniatura-instrucciones", { includeHiddenElements: true }),
+  ).toBeOnTheScreen()
+})
+
+it("la miniatura muestra la ficha si se agotan las fuentes de la imagen", async () => {
+  await render(<MiniaturaEjercicio nombre="Tijeras" />)
+  const ocultas = { includeHiddenElements: true }
+  expect(screen.queryByTestId("miniatura-instrucciones", ocultas)).toBeNull()
+  for (const fuente of imagenDeEjercicio("Tijeras", true)!) {
+    expect(screen.getByTestId("imagen-ejercicio", ocultas)).toHaveProp("source", fuente)
+    await fireEvent(screen.getByTestId("imagen-ejercicio", ocultas), "error")
+  }
+  expect(screen.getByTestId("miniatura-instrucciones", ocultas)).toBeOnTheScreen()
 })

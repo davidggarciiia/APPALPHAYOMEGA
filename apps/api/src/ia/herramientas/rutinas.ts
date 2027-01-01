@@ -54,6 +54,7 @@ const verRutinas = herramienta({
       rutinas: visibles.map((r) => ({
         rutina: r.nombre,
         rutina_id: r.id,
+        revision: r.revision,
         sesiones: r.patron.sesiones.map(
           (s) =>
             `${DIAS[s.diaSemana - 1]}: ${s.nombre} (${contar(s.ejercicios.length, "ejercicio")})`,

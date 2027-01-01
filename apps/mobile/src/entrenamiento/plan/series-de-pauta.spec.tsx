@@ -36,6 +36,75 @@ const distancia: EjercicioPrescrito = {
     { id: id(9), tipoMedicion: "distancia", pesoKg: 12, metros: 25 },
   ],
 }
+it("la cabecera y los bloques comparten la duración sin duplicar la unidad", async () => {
+  const prescripcion = PrescripcionSchema.parse({
+    nombre: "Entrenamiento",
+    partes: { calentamiento: "5 min", fuerza: "9–10 min", cardio: "8", calma: "1 min" },
+    ejercicios: [
+      { ...tiempo, id: id(15), seccion: "calentamiento" },
+      variable,
+      { ...distancia, id: id(16), seccion: "final" },
+    ],
+  })
+  await render(
+    <PautaDelDia prescripcion={prescripcion} elegir={jest.fn()} accion="Ver técnica" desglose />,
+  )
+  expect(screen.getAllByText("5 min")).toHaveLength(2)
+  expect(screen.getAllByText("9–10 min")).toHaveLength(2)
+  expect(screen.getByText("9 min")).toBeOnTheScreen()
+  expect(screen.getByLabelText("Calentar: 5 minutos")).toBeOnTheScreen()
+  expect(screen.getByLabelText("Fuerza: 9–10 minutos")).toBeOnTheScreen()
+  expect(screen.getByLabelText("Calma: 1 minuto")).toBeOnTheScreen()
+})
+
+it("presenta la pauta importada una vez y conserva el original al abrir la técnica", async () => {
+  const ejercicio = {
+    ...variable,
+    nombre: "Movimiento de prueba",
+    nota: "Movimiento de prueba 1×8",
+    series: [variable.series[0]!],
+  }
+  const elegir = jest.fn()
+  const prescripcion = { nombre: "Prueba", ejercicios: [ejercicio] }
+  await render(
+    <PautaDelDia prescripcion={prescripcion} elegir={elegir} accion="Ver técnica" desglose />,
+  )
+  expect(screen.queryByText(ejercicio.nota)).toBeNull()
+  expect(screen.getByText("1×8")).toBeOnTheScreen()
+  await fireEvent.press(
+    screen.getByRole("button", {
+      name: "Movimiento de prueba, 1×8, RIR 1–2 · 90 s, 42,5 kg. Ver técnica",
+    }),
+  )
+  expect(elegir).toHaveBeenCalledWith(expect.objectContaining({ nota: "Movimiento de prueba 1×8" }))
+})
+
+it("conserva notas con indicaciones adicionales o cantidades diferentes", async () => {
+  const prescripcion = {
+    nombre: "Prueba",
+    ejercicios: [
+      { ...variable, series: [variable.series[0]!], nota: "Remo con barra 1×8 por lado" },
+      { ...tiempo, id: id(14), series: [tiempo.series[0]!], nota: "Remo con barra 1×30 s" },
+    ],
+  }
+  await render(
+    <PautaDelDia prescripcion={prescripcion} elegir={jest.fn()} accion="Ver técnica" desglose />,
+  )
+  expect(screen.getByText("Remo con barra 1×8 por lado")).toBeOnTheScreen()
+  expect(screen.getByText("Remo con barra 1×30 s")).toBeOnTheScreen()
+})
+
+it("reconoce series iguales aunque el original separe la x con espacios", () => {
+  const serie = variable.series[0]!
+  const resumen = resumenDePauta({
+    ...variable,
+    series: [serie, { ...serie, id: id(15) }],
+    nota: "Remo con barra 2 x 8",
+  })
+  expect(resumen.dosis).toBe("2×8")
+  expect(resumen.nota).toBeUndefined()
+})
+
 it("resume sin confundir repeticiones, rangos, kilos, metros, tiempos ni series mixtas", () => {
   expect(resumenDePauta(variable)).toEqual({
     variable: true,

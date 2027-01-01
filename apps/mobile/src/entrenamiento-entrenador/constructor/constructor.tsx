@@ -40,7 +40,7 @@ import type { AlmacenLocal } from "../../entrenamiento/almacen-local"
 import { almacenDispositivo } from "../../entrenamiento/almacen-dispositivo"
 import type { ApiEntrenamiento } from "../../entrenamiento/api"
 import { lunesDeSemana, sumarDias } from "../../entrenamiento/fechas"
-import { fechaCorta, NOMBRES_DE_DIA } from "../../entrenamiento/plan/modelo"
+import { duracionDeParte, fechaCorta, NOMBRES_DE_DIA } from "../../entrenamiento/plan/modelo"
 import { Pestanas, Titulo } from "../../entrenamiento/plan/piezas"
 import { cierreAlDesplazar } from "../../componentes/cierre-teclado"
 import { VistaClientePlan } from "./vista-cliente"
@@ -105,6 +105,25 @@ const BorradorSchema = z.object({
 })
 type Borrador = z.infer<typeof BorradorSchema>
 
+export type PlantillaDeExpediente = { expedienteId: string; plantilla: RutinaGuardada }
+type InicioPrivado = {
+  copia: Borrador
+  recuperada: boolean
+  otroBorrador: boolean
+  plan: PlanVigente | null
+}
+
+async function planDePartida(
+  api: ApiEntrenamiento,
+  clienteId: string,
+  signal: AbortSignal,
+): Promise<PlanVigente | null> {
+  const lunes = lunesDeSemana()
+  const { plan } = await api.plan(clienteId, sumarDias(lunes, 7), signal)
+  if (plan || signal.aborted) return plan
+  return (await api.plan(clienteId, lunes, signal)).plan
+}
+
 const SECCIONES: Array<{ seccion: SeccionDeSesion; titulo: string }> = [
   { seccion: "calentamiento", titulo: "Calentamiento" },
   { seccion: "principal", titulo: "Parte principal" },
@@ -130,6 +149,11 @@ function tieneBloque(bloque: Bloque): boolean {
   )
 }
 
+function sesionesDelBloque(plan: AsignarPlan): string {
+  const total = plan.semanas * plan.patron.sesiones.length
+  return total === 1 ? "1 sesión" : `${total} sesiones`
+}
+
 function nombresDeEjercicios(dias: DiaDelConstructor[]): Record<string, string> {
   return Object.fromEntries(dias.flatMap((d) => d.ejercicios.map((e) => [e.ejercicioId, e.nombre])))
 }
@@ -143,6 +167,7 @@ export function ConstructorPlan({
   clienteId,
   cuentaId,
   nombreCliente,
+  origen,
   almacen,
   api,
   catalogo,
@@ -154,6 +179,7 @@ export function ConstructorPlan({
   clienteId: string
   cuentaId: string
   nombreCliente: string
+  origen?: PlantillaDeExpediente
   almacen: AlmacenLocal
   api: ApiEntrenamiento
   catalogo: ApiDeCatalogo
@@ -232,7 +258,16 @@ export function ConstructorPlan({
     bloque === versionInicial.current.bloque
   const enCurso = useRef(false)
   const clave = `plan-${clienteId}`
-  const claveBorrador = `borrador-plan-${clienteId}`
+  const claveGeneral = `borrador-plan-${clienteId}`
+  // El acceso desde un expediente tiene su propio autoguardado. Cerrar esta copia
+  // o descartar sus cambios nunca debe borrar el borrador general de la ficha.
+  const claveBorrador = origen
+    ? `borrador-expediente-${clienteId}-${origen.expedienteId}-${origen.plantilla.id}-${origen.plantilla.revision}`
+    : claveGeneral
+  const [inicioPrivado, elegirInicio] = useState<InicioPrivado | null>(null)
+  const copiaAlAbrir = useRef<Borrador | null>(null)
+  const ultimaCopia = useRef<Borrador | null>(null)
+  const publicacionRecuperada = useRef(false)
   /** Copia de una sesión anterior pendiente de decidir: recuperarla o empezar de cero. */
   const [borrador, setBorrador] = useState<Borrador | null>(null)
   const sinGuardar = pendiente === null && !sinCambios && !salidaAutorizada
@@ -272,25 +307,67 @@ export function ConstructorPlan({
 
   // Una asignación que no llegó a confirmarse se recupera con su misma operación.
   useEffect(() => {
-    let vigente = true
+    const control = new AbortController()
+    const { signal } = control
     setRecuperado(false)
     setErrorRecuperacion("")
     void almacen
       .leer(cuentaId, clave, PendienteSchema)
-      .then((guardado) => {
-        if (!vigente) return
+      .then(async (guardado) => {
+        if (signal.aborted) return
+        if (origen) {
+          if (guardado) {
+            setErrorRecuperacion(
+              "Hay una publicación sin confirmar. Revisa el plan pendiente desde la ficha antes de preparar otra semana.",
+            )
+            return
+          }
+          const [anterior, general, plan] = await Promise.all([
+            almacen.leer(cuentaId, claveBorrador, BorradorSchema),
+            almacen.leer(cuentaId, claveGeneral, BorradorSchema),
+            planDePartida(api, clienteId, signal),
+          ])
+          if (signal.aborted) return
+          let copia = anterior
+          if (!copia) {
+            const { nombre, patron } = origen.plantilla
+            const datos = await fichasDelPatron(patron, catalogo, {}, signal)
+            if (signal.aborted) return
+            fichas.current = datos.fichas
+            copia = {
+              v: 1,
+              nombre,
+              semanaInicial: sumarDias(lunesDeSemana(), 7),
+              semanas: "1",
+              dias: patron.sesiones.map((s) => desdeSesionEnRutina(s, datos.nombres, datos.fichas)),
+              bloque: BLOQUE_VACIO,
+            }
+            if (datos.retirados.length)
+              setError(
+                `Sustituye los ejercicios retirados antes de publicar: ${datos.retirados.join(", ")}`,
+              )
+          }
+          copiaAlAbrir.current = anterior
+          ultimaCopia.current = anterior
+          if (anterior || general || plan)
+            elegirInicio({ copia, recuperada: !!anterior, otroBorrador: !!general, plan })
+          else recuperarBorrador(copia)
+          setRecuperado(true)
+          return
+        }
         setRecuperado(true)
         if (!guardado) {
           // Sin publicación pendiente: puede haber un plan a medias de antes de que se cerrase la app.
           void almacen
             .leer(cuentaId, claveBorrador, BorradorSchema)
             .then((copia) => {
-              if (vigente && copia) setBorrador(copia)
+              if (!signal.aborted && copia) setBorrador(copia)
             })
             .catch(() => undefined)
           return
         }
         const { solicitud, nombres } = guardado
+        publicacionRecuperada.current = true
         const recuperados = solicitud.patron.sesiones.map((s) => desdeSesionEnRutina(s, nombres))
         setNombre(solicitud.nombre)
         setSemanaInicial(solicitud.semanaInicial)
@@ -302,27 +379,60 @@ export function ConstructorPlan({
         setAviso("Hay una publicación sin confirmar: reintenta y no se duplicará.")
       })
       .catch(() => {
-        if (vigente)
+        if (!signal.aborted)
           setErrorRecuperacion(
-            "No se pudo recuperar la publicación pendiente. Reintenta antes de crear otro plan.",
+            origen
+              ? "No se pudo abrir la plantilla o comprobar los planes y borradores. Reintenta sin perder tus cambios."
+              : "No se pudo recuperar la publicación pendiente. Reintenta antes de crear otro plan.",
           )
       })
-    return () => {
-      vigente = false
-    }
-  }, [almacen, cuentaId, clave, claveBorrador, intentoRecuperacion])
+    return () => control.abort()
+  }, [
+    almacen,
+    cuentaId,
+    clave,
+    claveBorrador,
+    claveGeneral,
+    intentoRecuperacion,
+    origen,
+    api,
+    catalogo,
+    clienteId,
+  ])
 
   // El plan que cubra el lunes siguiente o, si acaba antes, el de esta semana.
   useEffect(() => {
+    if (origen) return
     const control = new AbortController()
-    void (async () => {
-      const lunes = lunesDeSemana()
-      const { plan } = await api.plan(clienteId, sumarDias(lunes, 7), control.signal)
-      const base = plan ?? (await api.plan(clienteId, lunes, control.signal)).plan
-      if (!control.signal.aborted) setPublicado(base)
-    })().catch(() => undefined) // Es un atajo: sin él se sigue pudiendo crear el plan.
+    void planDePartida(api, clienteId, control.signal)
+      .then((base) => {
+        if (!control.signal.aborted) setPublicado(base)
+      })
+      .catch(() => undefined) // Es un atajo: sin él se sigue pudiendo crear el plan.
     return () => control.abort()
-  }, [api, clienteId])
+  }, [api, clienteId, origen])
+
+  const actualizarCopia = async (siguiente: Borrador | null): Promise<boolean> => {
+    const escribir = () =>
+      siguiente
+        ? almacen.guardar(cuentaId, claveBorrador, siguiente)
+        : almacen.borrar(cuentaId, claveBorrador)
+    // Al reintentar desde la ficha, la publicación puede proceder de otro
+    // editor. El borrador general no pertenece necesariamente a esa operación.
+    if (!origen && !publicacionRecuperada.current) {
+      await escribir()
+      return true
+    }
+    // Dos pestañas pueden abrir el mismo enlace. Comprobar y escribir bajo el
+    // mismo candado también al salir, para no retirar una versión ajena.
+    return conRecursoLocalExclusivo(`ao-${cuentaId}-${claveBorrador}`, async () => {
+      const actual = await almacen.leer(cuentaId, claveBorrador, BorradorSchema)
+      if (JSON.stringify(actual) !== JSON.stringify(ultimaCopia.current)) return false
+      await escribir()
+      ultimaCopia.current = siguiente
+      return true
+    })
+  }
 
   // Autoguardado: sin esperar a «Publicar». Mientras haya una copia anterior sin decidir
   // no se pisa, para que no se pierda si el entrenador cierra sin recuperarla.
@@ -330,9 +440,19 @@ export function ConstructorPlan({
     if (!recuperado || pendiente !== null || salidaAutorizada || borrador !== null || sinCambios)
       return
     const id = setTimeout(() => {
-      void almacen
-        .guardar(cuentaId, claveBorrador, { v: 1, nombre, semanaInicial, semanas, dias, bloque })
-        .catch(() => undefined)
+      void actualizarCopia({ v: 1, nombre, semanaInicial, semanas, dias, bloque })
+        .then((guardada) => {
+          if (!guardada)
+            setError(
+              "Otra pantalla ha cambiado esta copia. Para conservar tu edición, guárdala como plantilla antes de salir.",
+            )
+        })
+        .catch(() => {
+          if (origen)
+            setError(
+              "No se pudo guardar la copia en el dispositivo. Guarda la edición como plantilla antes de salir.",
+            )
+        })
     }, 800)
     return () => clearTimeout(id)
   }, [
@@ -347,9 +467,10 @@ export function ConstructorPlan({
     salidaAutorizada,
     borrador,
   ])
-  // Se publique o se descarte, el borrador ya no tiene objeto.
+  // Al descartar una edición de la copia privada se recupera la versión que se abrió.
   useEffect(() => {
-    if (salidaAutorizada) void almacen.borrar(cuentaId, claveBorrador).catch(() => undefined)
+    if (!salidaAutorizada) return
+    void actualizarCopia(copiaAlAbrir.current).catch(() => undefined)
   }, [salidaAutorizada])
   const recuperarBorrador = (copia: Borrador): void => {
     setRetirada(null)
@@ -650,7 +771,10 @@ export function ConstructorPlan({
       await conRecursoLocalExclusivo(`ao-publicacion-${cuentaId}-${clienteId}`, async () => {
         const guardado = await almacen.leer(cuentaId, clave, PendienteSchema)
         if (guardado && guardado.solicitud.operacionId !== solicitud.operacionId) {
-          setPendiente(guardado.solicitud)
+          if (!origen) {
+            publicacionRecuperada.current = true
+            setPendiente(guardado.solicitud)
+          }
           setConfirmando(null)
           setError("Hay otra publicación pendiente. Confirma el plan guardado antes de crear otro.")
           return
@@ -663,6 +787,7 @@ export function ConstructorPlan({
         await api.asignar(clienteId, solicitud)
         await almacen.borrar(cuentaId, clave)
         setConfirmando(null)
+        copiaAlAbrir.current = null
         salida.current = terminado
         setSalidaAutorizada(true)
       })
@@ -849,6 +974,34 @@ export function ConstructorPlan({
       </View>
     )
 
+  if (inicioPrivado && origen)
+    return (
+      <ScrollView contentContainerStyle={s.contenido}>
+        <BotonAtras etiqueta="Volver a la ficha" onPress={volver} />
+        <Text style={s.cliente}>{nombreCliente}</Text>
+        <Titulo>{origen.plantilla.nombre}</Titulo>
+        {inicioPrivado.plan && (
+          <Text style={s.tenue}>El plan publicado «{inicioPrivado.plan.nombre}» se conserva.</Text>
+        )}
+        {inicioPrivado.otroBorrador && (
+          <Text style={s.tenue}>Tu otro borrador seguirá guardado en este dispositivo.</Text>
+        )}
+        <Text style={s.aviso}>
+          {inicioPrivado.recuperada
+            ? "Ya tienes una copia privada de esta plantilla con cambios sin publicar."
+            : "Puedes preparar una semana en una copia privada. El cliente no verá los cambios hasta que publiques."}
+        </Text>
+        <BotonPrincipal
+          texto={inicioPrivado.recuperada ? "Retomar copia privada" : "Preparar una semana aparte"}
+          onPress={() => {
+            recuperarBorrador(inicioPrivado.copia)
+            elegirInicio(null)
+          }}
+        />
+        <BotonSecundario texto="Volver sin cambios" onPress={volver} />
+      </ScrollView>
+    )
+
   if (pendiente !== null) {
     return (
       <View style={s.contenido}>
@@ -867,7 +1020,7 @@ export function ConstructorPlan({
         <Dialogo
           visible={confirmando !== null}
           titulo="¿Publicar el plan?"
-          texto={`${pendiente.patron.sesiones.length * pendiente.semanas} sesiones de ${pendiente.nombre}.${pendiente.sustituir ? " Sustituye lo que falte del plan anterior." : ""}`}
+          texto={`${sesionesDelBloque(pendiente)} de ${pendiente.nombre}.${pendiente.sustituir ? " Sustituye lo que falte del plan anterior." : ""}`}
           confirmar={ocupado ? "Publicando…" : "Publicar plan"}
           cancelar="Cancelar"
           ocupado={ocupado}
@@ -1213,7 +1366,7 @@ export function ConstructorPlan({
                 seccion === "principal"
                   ? `${ejercicios.reduce((total, e) => total + (Number(e.series) || 0), 0)} series`
                   : minutos
-                    ? `${minutos} min`
+                    ? duracionDeParte(minutos)
                     : resumenDeSeccion(dia, seccion)
               return (
                 <View key={seccion} style={s.seccion}>
@@ -1469,7 +1622,7 @@ export function ConstructorPlan({
         titulo="¿Publicar el plan?"
         texto={
           confirmando
-            ? `${nombreCliente} verá el plan en su app desde el ${fechaCorta(confirmando.semanaInicial)}: ${confirmando.semanas * confirmando.patron.sesiones.length} sesiones en ${confirmando.semanas} ${confirmando.semanas === 1 ? "semana" : "semanas"}.${coinciden === null ? " No se ha podido comprobar si ya tiene sesiones en esas fechas; las que tenga se conservan." : ""}`
+            ? `${nombreCliente} verá el plan en su app desde el ${fechaCorta(confirmando.semanaInicial)}. Incluye ${sesionesDelBloque(confirmando)} en ${confirmando.semanas} ${confirmando.semanas === 1 ? "semana" : "semanas"}.${coinciden === null ? " No se ha podido comprobar si ya tiene sesiones en esas fechas. Las que tenga se conservan." : ""}`
             : ""
         }
         confirmar={ocupado ? "Publicando…" : "Publicar plan"}

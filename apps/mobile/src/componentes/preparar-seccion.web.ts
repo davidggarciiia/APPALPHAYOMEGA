@@ -18,6 +18,7 @@ const cargas: Record<string, () => Promise<unknown>> = {
   "/entrenador/cliente/[id]/entrenos": () => import("../../app/entrenador/cliente/[id]/entrenos"),
   "/entrenador/cliente/[id]/valoraciones": () =>
     import("../../app/entrenador/cliente/[id]/valoraciones"),
+  "/entrenador/cliente/[id]/drive": () => import("../../app/entrenador/cliente/[id]/drive"),
   "/entrenador/cliente/[id]/plan": () => import("../../app/entrenador/cliente/[id]/plan"),
   "/entrenador/cliente/[id]/fotos": () => import("../../app/entrenador/cliente/[id]/fotos"),
   "/entrenador/cliente/[id]/molestias": () => import("../../app/entrenador/cliente/[id]/molestias"),

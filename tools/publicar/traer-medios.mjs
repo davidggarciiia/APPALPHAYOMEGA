@@ -3,7 +3,8 @@
  * demostraciones de los ejercicios, que no pueden estar en el repositorio, y las deja en
  * MEDIOS_DIR. El disco del plan gratuito no se conserva, pero lo construido sí.
  */
-import { GetObjectCommand, ListObjectsV2Command, S3Client } from "@aws-sdk/client-s3"
+import { GetObjectCommand, S3Client } from "@aws-sdk/client-s3"
+import { instalarMovimientos, manifiesto, partesDelArchivo } from "./movimientos.mjs"
 import { spawn } from "node:child_process"
 import { mkdirSync } from "node:fs"
 import { pipeline } from "node:stream/promises"
@@ -23,11 +24,9 @@ const cliente = new S3Client({
   },
   responseChecksumValidation: "WHEN_REQUIRED",
 })
-const { Contents = [] } = await cliente.send(new ListObjectsV2Command({ Bucket }))
-const partes = Contents.map((objeto) => objeto.Key).sort()
+const partes = await partesDelArchivo(cliente, Bucket)
 if (partes.length === 0) {
-  console.log("El almacén de medios está vacío: la API se publica sin vídeos de ejercicios")
-  process.exit(0)
+  throw Error("Falta el paquete original de medios en el almacén configurado.")
 }
 mkdirSync(MEDIOS_DIR, { recursive: true })
 const tar = spawn("tar", ["xf", "-", "-C", MEDIOS_DIR], { stdio: ["pipe", "inherit", "inherit"] })
@@ -35,11 +34,15 @@ const fin = new Promise((resolver, rechazar) => {
   tar.on("error", rechazar)
   tar.on("exit", (codigo) => (codigo === 0 ? resolver() : rechazar(new Error(`tar: ${codigo}`))))
 })
-await pipeline(async function* () {
+const copiar = pipeline(async function* () {
   for (const Key of partes) {
     const { Body } = await cliente.send(new GetObjectCommand({ Bucket, Key }))
     yield* Body
   }
 }, tar.stdin)
-await fin
-console.log(`Medios listos: ${partes.length} partes`)
+await Promise.all([copiar, fin])
+const archivos = await manifiesto()
+await instalarMovimientos(cliente, Bucket, MEDIOS_DIR, archivos)
+console.log(
+  `Medios listos: ${partes.length} partes y ${archivos.length / 2} movimientos adicionales`,
+)

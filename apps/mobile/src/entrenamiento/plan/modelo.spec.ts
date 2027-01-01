@@ -5,6 +5,7 @@ import {
   cargaDeEjercicio,
   detalleDeEjercicio,
   dosisDeEjercicio,
+  duracionDeParte,
   faseActual,
   fechasDelBloque,
   minutosDeFinal,
@@ -121,8 +122,28 @@ describe("bloque", () => {
 
   it("el final suma cardio y calma cuando son minutos exactos", () => {
     expect(minutosDeFinal({ cardio: "15", calma: "5" })).toBe("20")
+    expect(minutosDeFinal({ cardio: "15 min", calma: "5 minutos" })).toBe("20")
+    expect(minutosDeFinal({ cardio: "15", calma: "5min" })).toBe("20")
     expect(minutosDeFinal({ cardio: "15", calma: "5–8" })).toBe("5–8")
+    expect(minutosDeFinal({ cardio: "15 min", calma: "90 s" })).toBe("90 s")
     expect(minutosDeFinal({ calma: "5" })).toBe("5")
     expect(minutosDeFinal(undefined)).toBeNull()
+  })
+
+  it.each([
+    ["5", "5 min", "5 minutos"],
+    ["5 min", "5 min", "5 minutos"],
+    ["5 min min", "5 min", "5 minutos"],
+    ["9–10 min", "9–10 min", "9–10 minutos"],
+    ["9-10", "9-10 min", "9-10 minutos"],
+    [" 1 MIN. ", "1 min", "1 minuto"],
+    ["1,5min", "1,5 min", "1,5 minutos"],
+    ["5 minutos", "5 min", "5 minutos"],
+    ["90 s", "90 s", "90 s"],
+    ["1 h 15 min", "1 h 15 min", "1 h 15 min"],
+    ["A ritmo libre", "A ritmo libre", "A ritmo libre"],
+  ])("muestra y lee una sola unidad en «%s»", (valor, visible, lectura) => {
+    expect(duracionDeParte(valor)).toBe(visible)
+    expect(duracionDeParte(valor, "lectura")).toBe(lectura)
   })
 })

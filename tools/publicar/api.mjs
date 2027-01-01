@@ -7,6 +7,7 @@
  *   node tools/publicar/api.mjs base                 migraciones, entrenador y catálogo
  *   node tools/publicar/api.mjs migrar               solo las migraciones, al publicar un cambio
  *   node tools/publicar/api.mjs medios <paquete>     sube figuras y demostraciones de los ejercicios
+ *   node tools/publicar/api.mjs movimientos <carpeta> [--comprobar]   añade solo las parejas revisadas
  *   node tools/publicar/api.mjs servicio --rama R --web https://…   crea o actualiza Render
  *   node tools/publicar/api.mjs reducir --confirmar  deja a la vista solo la selección de ejercicios
  *   node tools/publicar/api.mjs demo                 siembra las personas inventadas
@@ -176,7 +177,8 @@ async function crearBuckets() {
 
 /** Partes de menos de 50 MB, el máximo por archivo del plan gratuito. */
 async function subirMedios(paquete) {
-  const { cliente, PutObjectCommand, ListObjectsV2Command, DeleteObjectCommand } = await s3()
+  const { partesDelArchivo } = await import("./movimientos.mjs")
+  const { cliente, PutObjectCommand, DeleteObjectCommand } = await s3()
   const temporal = join(RAIZ, ".tmp", "partes")
   rmSync(temporal, { recursive: true, force: true })
   mkdirSync(temporal, { recursive: true })
@@ -202,8 +204,7 @@ async function subirMedios(paquete) {
     )
     console.log(`Subida ${parte} (${partes.indexOf(parte) + 1} de ${partes.length})`)
   }
-  const { Contents = [] } = await cliente.send(new ListObjectsV2Command({ Bucket: BUCKET_MEDIOS }))
-  for (const { Key } of Contents)
+  for (const Key of await partesDelArchivo(cliente, BUCKET_MEDIOS))
     if (!partes.includes(Key))
       await cliente.send(new DeleteObjectCommand({ Bucket: BUCKET_MEDIOS, Key }))
   rmSync(temporal, { recursive: true, force: true })
@@ -380,6 +381,24 @@ const ORDENES = {
     if (!resto[0]) throw new Error("Indica la carpeta del paquete (con figuras/ y tutoriales/)")
     await crearBuckets()
     await subirMedios(resolve(resto[0]))
+  },
+  async movimientos() {
+    if (
+      !resto[0] ||
+      resto[0].startsWith("--") ||
+      resto.length > 2 ||
+      (resto.length === 2 && resto[1] !== "--comprobar")
+    )
+      throw Error("Indica la carpeta con los MP4 y JPG revisados y, para simular, --comprobar")
+    const { publicarMovimientos, manifiesto } = await import("./movimientos.mjs")
+    const { cliente } = await s3()
+    const archivos = await manifiesto()
+    const simular = resto.includes("--comprobar")
+    await publicarMovimientos(cliente, BUCKET_MEDIOS, resolve(resto[0]), archivos, { simular })
+    console.log(
+      archivos.length / 2,
+      simular ? "parejas verificadas en local" : "parejas verificadas en el almacén privado",
+    )
   },
   demo() {
     if (!datos.DEMO_CONTRASENA) {

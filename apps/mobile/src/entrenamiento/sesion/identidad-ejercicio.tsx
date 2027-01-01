@@ -81,7 +81,7 @@ type PropsExtra = {
 
 type Props = DatosDeEjercicios & { tabla: () => void }
 
-/** Tocando el nombre se cambia de ejercicio. El botón de reproducción abre la técnica. */
+/** Tocando el nombre se cambia de ejercicio. El botón de la ficha abre la técnica. */
 export function PortadaEjercicio(props: Props & PropsExtra): React.JSX.Element {
   const { orden, indice, tabla, elegir, zonas, verTecnica, circuito } = props
   const actual = orden[indice]!
@@ -213,7 +213,7 @@ export function PortadaEjercicio(props: Props & PropsExtra): React.JSX.Element {
           accessibilityLabel={"Ver técnica — " + actual.nombre}
           style={[s.tecnica, (ilustrada || minima) && s.tecnicaSobreMapa]}
         >
-          <Icono nombre="reproducir" tamano={24} color="#FFFFFF" />
+          <Icono nombre="ejercicios" tamano={24} color="#FFFFFF" />
         </Pulsable>
       </Animated.View>
       {props.conexion && (

@@ -1,4 +1,5 @@
 import type { INestApplication } from "@nestjs/common"
+import { jest } from "@jest/globals"
 import { Test } from "@nestjs/testing"
 import type { Rol } from "@alpha-omega/shared"
 import { ROLES } from "@alpha-omega/shared"
@@ -371,6 +372,67 @@ describe("Gestion de clientes", () => {
   })
 
   describe("reenvio del enlace", () => {
+    const baseAnterior = process.env.ACTIVACION_URL_BASE
+    beforeAll(() => {
+      process.env.ACTIVACION_URL_BASE = "https://cuentas.example.test/activar"
+    })
+    afterAll(() => {
+      if (baseAnterior === undefined) delete process.env.ACTIVACION_URL_BASE
+      else process.env.ACTIVACION_URL_BASE = baseAnterior
+    })
+
+    const activar = (token: string) =>
+      request(app.getHttpServer())
+        .post("/auth/activar")
+        .send({ token, contrasena: CONTRASENA_NUEVA })
+
+    function whatsapp(cliente: { id: string; email: string }) {
+      return request(app.getHttpServer())
+        .post(`/usuarios/${cliente.id}/activacion-whatsapp`)
+        .set("Authorization", como("entrenador"))
+        .send({ email: cliente.email })
+    }
+
+    /** Detiene el proveedor hasta que se complete la otra operación, sin temporizadores. */
+    async function duranteReenvio(
+      id: string,
+      proveedorAcepta: boolean,
+      mientrasTanto: () => Promise<void>,
+    ) {
+      let recibir!: (token: string) => void
+      let responder!: () => void
+      const entrada = new Promise<string>((resolve) => (recibir = resolve))
+      const espera = new Promise<void>((resolve) => (responder = resolve))
+      const envio = jest.spyOn(correo, "enviar").mockImplementationOnce(async (mensaje) => {
+        recibir(tokenDelCorreo(mensaje.texto))
+        await espera
+        if (!proveedorAcepta) throw new Error("Proveedor no disponible")
+      })
+      const respuesta = request(app.getHttpServer())
+        .post(`/usuarios/${id}/reenviar-activacion`)
+        .set("Authorization", como("entrenador"))
+        .expect(200)
+        .then((r) => r)
+      let candidato: string
+      try {
+        candidato = await Promise.race([
+          entrada,
+          respuesta.then(() => {
+            throw new Error("El reenvío no llegó al proveedor")
+          }),
+        ])
+        expect(candidato).not.toBe("")
+        await activar(candidato).expect(400)
+        await mientrasTanto()
+      } finally {
+        responder()
+        envio.mockRestore()
+        await respuesta
+      }
+      expect((await respuesta).body.correoEnviado).toBe(false)
+      await activar(candidato).expect(400)
+    }
+
     it("dos reenvios simultaneos dejan un solo enlace utilizable", async () => {
       const cliente = await crearCliente("Doble", "reenvio-simultaneo")
       await Promise.all(
@@ -423,6 +485,121 @@ describe("Gestion de clientes", () => {
         [200, 400],
         [400, 204],
       ]).toContainEqual([correccion.status, activacion.status])
+    })
+
+    it("WhatsApp requiere entrenador y genera un enlace personal de un solo uso sin correo", async () => {
+      const cliente = await crearCliente("Ana", "whatsapp")
+      const anterior = correo.ultimoPara(cliente.email)?.texto ?? ""
+      const ruta = `/usuarios/${cliente.id}/activacion-whatsapp`
+      await request(app.getHttpServer())
+        .post(ruta)
+        .set("Authorization", como("cliente"))
+        .expect(403)
+      const r = await whatsapp(cliente).expect(200)
+      expect(r.headers["cache-control"]).toContain("no-store")
+      expect(r.body.enlace).toMatch(/^https:\/\/cuentas\.example\.test\/activar\?token=/)
+      expect(correo.ultimoPara(cliente.email)?.texto).toBe(anterior)
+      await activar(tokenDelCorreo(anterior)).expect(400)
+      const token = tokenDelCorreo(r.body.enlace)
+      await activar(token).expect(204)
+      await activar(token).expect(400)
+      await whatsapp(cliente).expect(400)
+    })
+
+    it("WhatsApp exige una ficha de cliente pendiente, sin contraseña y con el correo confirmado", async () => {
+      const cliente = await crearCliente("Ana", "whatsapp-comprobar")
+      const anterior = tokenDelCorreo(correo.ultimoPara(cliente.email)?.texto ?? "")
+      const ruta = `/usuarios/${cliente.id}/activacion-whatsapp`
+      await request(app.getHttpServer())
+        .post(ruta)
+        .set("Authorization", como("entrenador"))
+        .expect(400)
+      await whatsapp({ ...cliente, email: `otro${SUFIJO}` }).expect(400)
+      await request(app.getHttpServer())
+        .post(`/usuarios/${cliente.id}/reenviar-activacion`)
+        .set("Authorization", como("entrenador"))
+        .send({ email: `otro${SUFIJO}` })
+        .expect(400)
+      await activar(anterior).expect(204)
+      for (const rol of ["nutricionista", "empleado", "entrenador"] as const) {
+        const otro = await prisma.usuario.create({
+          data: { rol, estado: "pendiente", nombre: rol, email: `pendiente-${rol}${SUFIJO}` },
+        })
+        await whatsapp(otro).expect(400)
+      }
+      const baja = await crearCliente("Baja", "whatsapp-baja")
+      await request(app.getHttpServer())
+        .post(`/usuarios/${baja.id}/desactivar`)
+        .set("Authorization", como("entrenador"))
+        .expect(200)
+      await whatsapp(baja).expect(400)
+      const conClave = await prisma.usuario.create({
+        data: {
+          nombre: "Con clave",
+          email: `con-clave${SUFIJO}`,
+          rol: "cliente",
+          estado: "pendiente",
+          passwordHash: "ya-existe",
+        },
+      })
+      await whatsapp(conClave).expect(400)
+    })
+
+    it.each([true, false])(
+      "una respuesta tardía del proveedor (%s) conserva un WhatsApp emitido durante el reenvío",
+      async (acepta) => {
+        const cliente = await crearCliente("Ana", "whatsapp-carrera")
+        const anterior = tokenDelCorreo(correo.ultimoPara(cliente.email)?.texto ?? "")
+        let manual = ""
+        await duranteReenvio(cliente.id, acepta, async () => {
+          manual = tokenDelCorreo((await whatsapp(cliente).expect(200)).body.enlace)
+        })
+        await activar(anterior).expect(400)
+        await activar(manual).expect(204)
+      },
+    )
+
+    it("un fallo tardío del proveedor no resucita un enlace consumido durante el envío", async () => {
+      const cliente = await crearCliente("Activada", "reenvio-consumido")
+      const anterior = tokenDelCorreo(correo.ultimoPara(cliente.email)?.texto ?? "")
+      await duranteReenvio(cliente.id, false, async () => {
+        await activar(anterior).expect(204)
+      })
+      await activar(anterior).expect(400)
+      expect(
+        await prisma.tokenActivacion.count({ where: { usuarioId: cliente.id, usadoEn: null } }),
+      ).toBe(0)
+    })
+
+    it("una baja y reactivación durante el envío impiden habilitar el correo tardío", async () => {
+      const cliente = await crearCliente("Baja", "reenvio-reactivada")
+      const anterior = tokenDelCorreo(correo.ultimoPara(cliente.email)?.texto ?? "")
+      await duranteReenvio(cliente.id, true, async () => {
+        for (const cambio of ["desactivar", "reactivar"]) {
+          await request(app.getHttpServer())
+            .post(`/usuarios/${cliente.id}/${cambio}`)
+            .set("Authorization", como("entrenador"))
+            .expect(200)
+        }
+      })
+      await activar(anterior).expect(400)
+      expect(
+        await prisma.tokenActivacion.count({ where: { usuarioId: cliente.id, usadoEn: null } }),
+      ).toBe(0)
+    })
+
+    it("un correo corregido mientras se enviaba nunca habilita la dirección anterior", async () => {
+      const cliente = await crearCliente("Correo", "reenvio-corregido")
+      const anterior = tokenDelCorreo(correo.ultimoPara(cliente.email)?.texto ?? "")
+      await duranteReenvio(cliente.id, true, async () => {
+        await request(app.getHttpServer())
+          .patch(`/usuarios/${cliente.id}/correo`)
+          .set("Authorization", como("entrenador"))
+          .send({ email: `correo-nuevo${SUFIJO}` })
+          .expect(200)
+      })
+      await activar(anterior).expect(400)
+      await whatsapp(cliente).expect(400)
     })
 
     it("el reenvio invalida el enlace anterior", async () => {
@@ -497,19 +674,37 @@ describe("Gestion de clientes", () => {
       expect(await prisma.tokenActivacion.count({ where: cuentas })).toBe(antes)
     })
 
-    it("si el proveedor de correo falla, se dice la verdad y no se finge un error", async () => {
-      const cliente = await crearCliente("Iris", "reenvio-sin-correo")
+    it.each(["correo", "WhatsApp"])(
+      "si falla el reenvío conserva exactamente el último enlace válido de %s",
+      async (canal) => {
+        const cliente = await crearCliente("Iris", "reenvio-sin-correo")
+        const anterior = tokenDelCorreo(
+          canal === "correo"
+            ? (correo.ultimoPara(cliente.email)?.texto ?? "")
+            : (await whatsapp(cliente).expect(200)).body.enlace,
+        )
+        const antes = await prisma.tokenActivacion.findMany({ where: { usuarioId: cliente.id } })
+        correo.hacerFallarElProximoEnvio()
+
+        const respuesta = await request(app.getHttpServer())
+          .post(`/usuarios/${cliente.id}/reenviar-activacion`)
+          .set("Authorization", como("entrenador"))
+          .expect(200)
+
+        expect(respuesta.body.correoEnviado).toBe(false)
+        expect(await prisma.tokenActivacion.findMany({ where: { usuarioId: cliente.id } })).toEqual(
+          antes,
+        )
+        await activar(anterior).expect(204)
+      },
+    )
+
+    it("un primer envío fallido conserva la ficha pendiente sin dejar enlaces canjeables", async () => {
       correo.hacerFallarElProximoEnvio()
-
-      const respuesta = await request(app.getHttpServer())
-        .post(`/usuarios/${cliente.id}/reenviar-activacion`)
-        .set("Authorization", como("entrenador"))
-        .expect(200)
-
-      // El enlace anterior ya esta quemado cuando falla el envio. Contestar con
-      // un error diria que no ha pasado nada, cuando en realidad esa persona se
-      // ha quedado sin ningun enlace valido.
-      expect(respuesta.body.correoEnviado).toBe(false)
+      const cliente = await crearCliente("Primero", "primer-envio-fallido")
+      expect(await prisma.tokenActivacion.count({ where: { usuarioId: cliente.id } })).toBe(0)
+      const manual = tokenDelCorreo((await whatsapp(cliente).expect(200)).body.enlace)
+      await activar(manual).expect(204)
     })
   })
 
@@ -830,6 +1025,7 @@ describe("Gestion de clientes", () => {
       { metodo: "get", ruta: `/usuarios/${id}` },
       { metodo: "patch", ruta: `/usuarios/${id}` },
       { metodo: "patch", ruta: `/usuarios/${id}/correo` },
+      { metodo: "post", ruta: `/usuarios/${id}/activacion-whatsapp` },
       { metodo: "post", ruta: `/usuarios/${id}/reenviar-activacion` },
       { metodo: "post", ruta: `/usuarios/${id}/desactivar` },
       { metodo: "post", ruta: `/usuarios/${id}/reactivar` },

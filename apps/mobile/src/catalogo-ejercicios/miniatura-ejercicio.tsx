@@ -2,6 +2,7 @@ import type { GrupoMuscular } from "@alpha-omega/shared"
 import { memo } from "react"
 import { StyleSheet, View } from "react-native"
 import Svg, { Path } from "react-native-svg"
+import { Icono } from "../componentes/iconos"
 import { imagenDeEjercicio } from "../entrenamiento/sesion/imagenes-ejercicio"
 import { crearEstilos, useTema } from "../tema"
 import { materialDelEjercicio, type Material } from "./material-ejercicio"
@@ -61,17 +62,20 @@ export const MiniaturaEjercicio = memo(function MiniaturaEjercicio({
   nombre: string
   grupo?: GrupoMuscular
   compacta?: boolean
-}): React.JSX.Element | null {
+}): React.JSX.Element {
   const s = useEstilos()
   const { tema } = useTema()
   const imagenes = imagenDeEjercicio(nombre, true)
   const material = materialDelEjercicio(nombre)
-  if (!imagenes && !material && !grupo) return null
   const pictograma = material ? (
     <IconoMaterial material={material} color={tema.acento} tamano={compacta ? 28 : 34} />
   ) : grupo ? (
     <MiniZona grupo={grupo} alto={compacta ? 39 : 48} />
-  ) : null
+  ) : (
+    <View style={s.ficha} testID="miniatura-instrucciones">
+      <Icono nombre="ejercicios" color={tema.acento} tamano={compacta ? 25 : 31} />
+    </View>
+  )
   return (
     <View aria-hidden pointerEvents="none" style={[s.fondo, compacta && s.compacta]}>
       {imagenes ? <ImagenDeEjercicio imagenes={imagenes} respaldo={pictograma} /> : pictograma}
@@ -91,5 +95,11 @@ const useEstilos = crearEstilos(({ tema }) =>
       borderRadius: 12,
     },
     compacta: { width: 44, height: 44, borderRadius: 10 },
+    ficha: {
+      ...StyleSheet.absoluteFill,
+      backgroundColor: tema.acentoSuave,
+      alignItems: "center",
+      justifyContent: "center",
+    },
   }),
 )

@@ -218,12 +218,14 @@ function PerfilDeCuenta({ cuenta }: { cuenta: string | null }): React.JSX.Elemen
           </View>
           <View style={s.separador} />
           <View style={[s.pareja, compacto && s.vertical]}>
-            <View style={[s.dato, s.columna]}>
-              <Text style={s.etiqueta}>TELÉFONO</Text>
-              <Text selectable style={s.valor}>
-                {perfil.telefono || "Sin completar"}
-              </Text>
-            </View>
+            {(perfil.rol !== "cliente" || !!perfil.telefono) && (
+              <View style={[s.dato, s.columna]}>
+                <Text style={s.etiqueta}>TELÉFONO</Text>
+                <Text selectable style={s.valor}>
+                  {perfil.telefono || "Sin completar"}
+                </Text>
+              </View>
+            )}
             <View style={[s.dato, s.columna]}>
               <Text style={s.etiqueta}>FECHA DE NACIMIENTO</Text>
               <Text style={s.valor}>{nacimiento}</Text>

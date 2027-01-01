@@ -20,6 +20,15 @@ function buscarCarpeta(): string | null {
 
 const predeterminada = buscarCarpeta()
 const huella = (texto: string) => createHash("sha256").update(texto).digest("hex").slice(0, 24)
+const normalizar = (nombre: string) => nombre.normalize("NFC").trim().toLowerCase()
+
+// Solo parejas de vídeo y póster revisadas por postura, material y rótulos.
+// No se importan guías, fichas ni permisos del ejercicio que prestó el movimiento.
+// Los sinónimos de búsqueda nunca intervienen en la selección de medios.
+const movimientosRevisados = new Map([
+  ["sentadilla con peso corporal", "sentadilla en cuclillas (potty squat)"],
+  ["puente de glúteos con minibanda", "elevación de cadera con banda elástica"],
+])
 
 type Tutorial = { descriptor: VideoEjercicio; video: string; poster: string }
 
@@ -45,13 +54,24 @@ export async function tutorialDe(nombre: string, version?: string): Promise<Tuto
   const configurada = leerVariableOpcional("TUTORIALES_DIR", "")
   const carpeta = configurada ? resolve(configurada) : predeterminada
   if (!carpeta) return null
-  const clave = huella(nombre.normalize("NFC").trim().toLowerCase())
-  const [movimiento, guia] = await Promise.all([
+  const normalizado = normalizar(nombre)
+  const clave = huella(normalizado)
+  const [propio, guia] = await Promise.all([
     pareja(carpeta, clave, "movimiento"),
     pareja(carpeta, clave, "guia"),
   ])
-  if (version !== undefined)
-    return [movimiento, guia].find((t) => t?.descriptor.version === version) ?? null
+  // Respeta también los enlaces anteriores si ya se incorporó el vídeo propio.
+  if (version !== undefined) {
+    if (propio?.descriptor.version === version) return propio
+    if (guia?.descriptor.version === version) return guia
+  }
+  const origen = movimientosRevisados.get(normalizado)
+  const compartido =
+    origen && (!propio || version !== undefined)
+      ? await pareja(carpeta, huella(origen), "movimiento")
+      : null
+  if (version !== undefined) return compartido?.descriptor.version === version ? compartido : null
+  const movimiento = propio ?? compartido
   if (movimiento && guia) movimiento.descriptor.versionGuia = guia.descriptor.version
   return movimiento ?? guia
 }

@@ -60,6 +60,7 @@ const titulos: Record<string, string> = {
 }
 /** Título de cada apartado de la ficha del cliente del entrenador (`/entrenador/cliente/:id/<apartado>`). */
 const titulosDeFicha: Record<string, string> = {
+  drive: "Expediente de Drive",
   plan: "Plan de entrenamiento",
   sesiones: "Sesiones",
   entrenos: "Entrenos",
