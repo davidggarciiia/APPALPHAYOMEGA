@@ -1,6 +1,8 @@
-import type { Anterior, GrupoMuscular, SesionCliente } from "@alpha-omega/shared"
+import type { Anterior, Checkin, GrupoMuscular, SesionCliente } from "@alpha-omega/shared"
 import { ErrorDelServidor } from "../lib/http"
 import type { ApiEntrenamiento } from "./api"
+import { ejerciciosUnicos, historialPorEjercicio, type Historial } from "./historial-ejercicio"
+import { proponerPersonal, type PropuestaPersonal } from "./sesion/progreso-personal"
 import { propuestaDeHoy, type Propuesta } from "./sesion/propuesta-carga"
 
 type Apoyo = {
@@ -10,6 +12,49 @@ type Apoyo = {
   zonas: ReadonlyMap<string, GrupoMuscular>
 }
 export const SIN_APOYO: Apoyo = { anteriores: new Map(), propuestas: new Map(), zonas: new Map() }
+export const SIN_HISTORIAL: Historial = new Map()
+
+// Seis semanas a cuatro días por semana, en una sola página.
+const LIMITE_HISTORIAL = 24
+
+export async function leerHistorial(
+  api: Pick<ApiEntrenamiento, "resultados">,
+  clienteId: string,
+  sesionId: string,
+  signal: AbortSignal,
+): Promise<Historial> {
+  if (signal.aborted) return SIN_HISTORIAL
+  const datos = await api.resultados(clienteId, LIMITE_HISTORIAL, signal)
+  return signal.aborted ? SIN_HISTORIAL : historialPorEjercicio(datos, clienteId, sesionId)
+}
+
+export type PropuestaDeRegistro = Propuesta | PropuestaPersonal
+
+export function propuestasDeHoy(
+  { agenda, prescripcion }: SesionCliente,
+  apoyo: Apoyo,
+  historial: Historial,
+  checkin?: Checkin | null,
+): ReadonlyMap<string, PropuestaDeRegistro> {
+  const propuestas = new Map<string, PropuestaDeRegistro>(apoyo.propuestas)
+  for (const ejercicio of ejerciciosUnicos(prescripcion.ejercicios)) {
+    const sesiones = historial.get(ejercicio.ejercicioId)
+    if (!sesiones?.length) continue
+    const propuesta = proponerPersonal({
+      ejercicio,
+      historial: sesiones,
+      hoy: agenda.fechaActual,
+      ajustes: prescripcion.fase?.ajustes,
+      checkin,
+    })
+    if (propuesta) propuestas.set(ejercicio.id, propuesta)
+    else propuestas.delete(ejercicio.id)
+  }
+  // La regla antigua no conoce la respuesta de hoy.
+  if (checkin?.molestia === "dolor")
+    for (const [id, propuesta] of propuestas) if (propuesta.tipo === "sube") propuestas.delete(id)
+  return propuestas
+}
 
 function propuestasDe(
   { agenda, prescripcion }: SesionCliente,

@@ -588,6 +588,7 @@ model SesionEntrenamiento {
 
   @@unique([id, clienteId])
   @@index([planId])
+  @@index([clienteId, enviadoEn(sort: Desc)])
   @@map("sesiones_entrenamiento")
 }
 

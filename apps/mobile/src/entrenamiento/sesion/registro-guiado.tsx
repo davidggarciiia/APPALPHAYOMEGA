@@ -30,14 +30,15 @@ import { ControlDeValor, ReferenciasDeSerie } from "./controles-serie"
 import { CronometroDeSerie } from "./cronometro-serie"
 import { marcaDeSerie, proximoEjercicio, registroEnDosColumnas, serieGuiada } from "./guia-series"
 import { PortadaEjercicio } from "./identidad-ejercicio"
-import {
-  ajusteEntreSeries,
-  pistaDeCalibracion,
-  propuestaParaLaProxima,
-  type Propuesta,
-} from "./propuesta-carga"
+import type { PropuestaDeRegistro } from "../apoyo-registro"
+import { pistaDeCalibracion } from "./propuesta-carga"
 import { TarjetaPropuesta } from "./tarjeta-propuesta"
-import { detalleDeCircuito, type Seccion } from "./modelo"
+import {
+  detalleDeCircuito,
+  propuestaSiguiente,
+  type ContextoDeProgreso,
+  type Seccion,
+} from "./modelo"
 
 type Props = {
   ultimaPulsacion: RefObject<number>
@@ -48,8 +49,10 @@ type Props = {
   series: SerieReal[]
   indiceSeries?: ReadonlyMap<string, SerieReal>
   anterior?: Anterior
-  /** El peso que toca hoy según la última vez. */
-  propuesta?: Propuesta
+  propuesta?: PropuestaDeRegistro
+  progreso?: ContextoDeProgreso
+  descartada?: boolean
+  alternarPesos?: (aceptar: boolean) => void
   bloqueado: boolean
   noTerminar: boolean
   porCorregir: readonly FocoSerie[]
@@ -128,6 +131,9 @@ export function RegistroGuiado({
   indiceSeries,
   anterior,
   propuesta,
+  progreso,
+  descartada,
+  alternarPesos,
   bloqueado,
   noTerminar,
   porCorregir,
@@ -182,7 +188,8 @@ export function RegistroGuiado({
     foco?.serieId ?? elegida,
     anterior,
     factor,
-    propuesta?.pesoKg,
+    propuesta,
+    descartada,
   )
   const alternar = (id: string | null): void => {
     enfocar(null)
@@ -268,14 +275,38 @@ export function RegistroGuiado({
     alternar(proxima < 0 ? real.serieId : null)
   }
   const empezado = ejercicio.series.some((p) => registros.get(p.id)?.hecha)
+  const conPesoPropio =
+    propuesta &&
+    "series" in propuesta &&
+    propuesta.pesoKg === null &&
+    ejercicio.series.some((p, i) => {
+      const real = registros.get(p.id)
+      return (
+        real?.peso &&
+        !real.omitida &&
+        Number(real.peso.replace(",", ".")) !== propuesta.series[i]?.pesoKg
+      )
+    })
+  const sinSubida =
+    progreso?.checkin?.molestia === "dolor" || (prescripcion.fase?.ajustes.factorSeries ?? 1) < 1
+  const ajuste =
+    (factor ?? 1) !== 1 || (sinSubida && serie.ajuste?.tipo === "sube") ? null : serie.ajuste
+  // Con otro peso, esas repeticiones ya no son las que tocan.
+  const objetivoKg = serie.objetivoDeHoy?.pesoKg ?? null
+  const conObjetivo =
+    !!serie.objetivoDeHoy &&
+    !real.hecha &&
+    !real.omitida &&
+    !ajuste &&
+    (objetivoKg === null || valores.peso === decimal(objetivoKg))
   // Antes de empezar, lo que toca hoy; entre series, si hay que corregir; al acabar, lo siguiente.
   const consejo =
     real.hecha || real.omitida
       ? pendiente < 0
-        ? propuestaParaLaProxima(ejercicio, registros, prescripcion.fase?.ajustes)
+        ? propuestaSiguiente(ejercicio, registros, prescripcion.fase?.ajustes, progreso)
         : null
       : empezado
-        ? ajusteEntreSeries(ejercicio, registros, numero)
+        ? ajuste
         : (propuesta ?? null)
   const ponerPeso = (kg: number): void => {
     // Las series con kilos pautados no heredan el peso de la anterior: se cambian todas.
@@ -363,7 +394,7 @@ export function RegistroGuiado({
         ejercicio={ejercicio}
         fase={fase}
         pista={
-          conPeso && prescrita.pesoKg === null && !anterior && !empezado
+          conPeso && prescrita.pesoKg === null && !anterior && !propuesta && !empezado
             ? (pistaDeCalibracion(ejercicio) ?? "Elige el peso de partida en esta sesión.")
             : null
         }
@@ -378,6 +409,7 @@ export function RegistroGuiado({
       {/* El objetivo conserva la altura de los controles al cruzar el peso previsto. */}
       <View style={s.meta}>
         <Text style={s.etiqueta}>Objetivo · {serie.objetivo}</Text>
+        {conObjetivo && <Text style={s.acento}>Objetivo de hoy: {serie.objetivoDeHoy!.reps}</Text>}
         {ejercicio.descanso && <Text style={s.etiqueta}>Descanso · {ejercicio.descanso}</Text>}
       </View>
     </>
@@ -390,6 +422,8 @@ export function RegistroGuiado({
           pesoActual={valores.peso}
           bloqueado={bloqueado || !!foco}
           poner={resuelta ? undefined : ponerPeso}
+          descartada={descartada || conPesoPropio}
+          alternarPesos={resuelta || empezado ? undefined : alternarPesos}
         />
       )}
       {real.omitida ? (

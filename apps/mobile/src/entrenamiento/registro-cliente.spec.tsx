@@ -3,9 +3,11 @@ import { AppState, Dimensions, Keyboard, type KeyboardEvent } from "react-native
 import { SafeAreaInsetsContext } from "react-native-safe-area-context"
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react-native"
 import type {
+  ApoyoRegistro,
   Borrador,
   EnviarEntrenamiento,
   GuardarBorrador,
+  ListadoResultados,
   ResultadoEntrenamiento,
   SesionCliente,
 } from "@alpha-omega/shared"
@@ -14,6 +16,11 @@ import type { ApiEntrenamiento } from "./api"
 import { almacenDispositivo } from "./almacen-dispositivo"
 import { claveSesion, nuevoDocumento } from "./documento-local"
 import { RegistroCliente } from "./registro-cliente"
+import {
+  proponerPersonal,
+  personalParaLaProxima,
+  type PropuestaPersonal,
+} from "./sesion/progreso-personal"
 import { desdePrescripcion, registroParaEnviar } from "./registro-modelo"
 import * as tablaSeries from "./tabla-series"
 import * as molestiaSesion from "./sesion/molestia"
@@ -70,6 +77,11 @@ const mockSesion = {
 jest.mock("../sesion", () => ({ useSesion: () => mockSesion }))
 jest.mock("../lib/direccion-api", () => ({ direccionDeLaApi: () => "http://localhost:3000" }))
 jest.mock("../componentes/iconos", () => ({ Icono: () => null }))
+jest.mock("./sesion/progreso-personal", () => ({
+  MAX_SESIONES: 6,
+  proponerPersonal: jest.fn(),
+  personalParaLaProxima: jest.fn(),
+}))
 
 const CUENTA = "10000000-0000-4000-8000-000000000001"
 const ID = "20000000-0000-4000-8000-000000000001"
@@ -2044,6 +2056,330 @@ describe("RegistroCliente · sesión y envío en un toque", () => {
 
     const boton = (name: string | RegExp) => screen.findByRole("button", { name })
     const pulsar = async (nombre: string | RegExp) => fireEvent.press(await boton(nombre))
+    function prepararProgreso() {
+      const { api, comoApi } = crearApi()
+      const pauta = crearPauta()
+      const ejercicio = pauta.prescripcion.ejercicios[0]!
+      ejercicio.series = [SERIE, segunda, tercera].map((id) => ({
+        id,
+        tipoMedicion: "repeticiones",
+        pesoKg: null,
+        repeticiones: 8,
+        repeticionesMax: 12,
+      }))
+      pauta.prescripcion.ejercicios = [ejercicio]
+      api.leerCliente.mockResolvedValue(pauta)
+      const previa: ListadoResultados = {
+        resultados: [1, 7].map((dia) => ({
+          agenda: { ...pauta.agenda, id: "anterior-" + dia, fechaActual: "2026-09-0" + dia },
+          resultado: {
+            sesionId: "anterior-" + dia,
+            prescripcion: pauta.prescripcion,
+            revisionPrescripcion: 0,
+            enviadoEn: "2026-09-0" + dia + "T12:00:00.000Z",
+            notas: null,
+            series: ejercicio.series.map((s) => ({
+              serieId: s.id,
+              hecha: true,
+              valores: { tipoMedicion: "repeticiones", pesoKg: 20, repeticiones: 10, rir: 2 },
+            })),
+          },
+        })),
+      }
+      api.resultados.mockResolvedValue(previa)
+      api.guardar.mockImplementation(borradorGuardado)
+      const propuesta: PropuestaPersonal = {
+        tipo: "baja",
+        titulo: "Hoy, 20 kg y la última con 17,5 kg",
+        motivo: "Deja margen en la última.",
+        base: "personal",
+        pesoKg: null,
+        desdeKg: 20,
+        series: [20, 20, 17.5].map((pesoKg, i) => ({ numero: i + 1, pesoKg, reps: 11 - i })),
+      }
+      jest
+        .mocked(proponerPersonal)
+        .mockImplementation(({ checkin }) =>
+          checkin?.sensacion === 1 ? { ...propuesta, titulo: "Hoy, con calma" } : propuesta,
+        )
+      jest
+        .mocked(personalParaLaProxima)
+        .mockReturnValue({ ...propuesta, titulo: "La próxima vez, prueba estos pesos" })
+      const mostrar = () =>
+        render(<RegistroCliente cuenta={CUENTA} id={ID} api={comoApi} vistaInicial="guiada" />)
+      return { api, previa, mostrar, propuesta, pauta }
+    }
+
+    it("presenta un conjunto accesible y reversible sin rellenar las repeticiones personales", async () => {
+      Dimensions.set({ window: { ...ventanaOriginal, width: 320, fontScale: 1.8 } })
+      const { api, mostrar, propuesta } = prepararProgreso()
+      await mostrar()
+      const pesos = "1.ª y 2.ª: 20 kg · 3.ª: 17,5 kg"
+      expect(await screen.findByText(pesos)).toBeOnTheScreen()
+      expect(
+        screen.getAllByLabelText([propuesta.titulo, pesos, propuesta.motivo].join(". ")),
+      ).toHaveLength(1)
+      expect(screen.getByText("Objetivo de hoy: 11")).toBeOnTheScreen()
+      expect(await boton(/^Registrar serie 1 — Press banca, 20 kg × 8/)).toBeOnTheScreen()
+      await pulsar(/^Serie 3, pendiente/)
+      expect(await boton(/^Registrar serie 3 — Press banca, 17,5 kg/)).toBeOnTheScreen()
+      expect(screen.getByText("Objetivo de hoy: 9")).toBeOnTheScreen()
+      await pulsar("Deshacer pesos")
+      expect(await boton(/^Registrar serie 3 — Press banca, 20 kg/)).toBeOnTheScreen()
+      // Las 9 eran con 17,5 kg.
+      expect(screen.queryByText(/^Objetivo de hoy/)).toBeNull()
+      await pulsar("Poner estos pesos")
+      expect(await boton(/^Registrar serie 3 — Press banca, 17,5 kg/)).toBeOnTheScreen()
+      await pulsar(/^Serie 1, pendiente/)
+      await pulsar(/^Registrar serie 1/)
+      await waitFor(() =>
+        expect(copiaGuardada().edicion.series[0]).toMatchObject({
+          peso: "20",
+          valor: "8",
+          hecha: true,
+        }),
+      )
+      expect(copiaGuardada().edicion.series[2]).toMatchObject({ peso: "", valor: "", hecha: false })
+      expect(JSON.stringify(copiaGuardada())).not.toContain("2026-09-07")
+      expect(JSON.stringify(copiaGuardada())).not.toContain(propuesta.motivo)
+      expect(api.resultados).toHaveBeenCalledTimes(1)
+    })
+
+    it("mantiene los kilos en la tabla, en el editor y al volver a la guía", async () => {
+      const { mostrar, propuesta } = prepararProgreso()
+      await mostrar()
+      await screen.findByText(propuesta.titulo)
+      await pulsar(/^Serie 3, pendiente/)
+      await pulsar(/^Peso \(kg\) 17,5/)
+      expect(screen.getByLabelText("Valor manual KG")).toHaveProp("value", "17,5")
+      await pulsar("Listo")
+      await pulsar("Más opciones")
+      await pulsar("Ver tabla del bloque")
+      expect(await boton(/^Peso — Press banca, serie 3: 17,5/)).toBeEnabled()
+      await pulsar(/^Peso — Press banca, serie 1:/)
+      await pulsar("Aumentar")
+      await pulsar("Listo")
+      expect(await boton(/^Peso — Press banca, serie 3: 21,25/)).toBeEnabled()
+      await pulsar(/^Volver al ejercicio 1,/)
+      await pulsar(/^Serie 3, pendiente/)
+      expect(await boton(/^Registrar serie 3 — Press banca, 21,25 kg/)).toBeOnTheScreen()
+      await pulsar("Poner estos pesos")
+      expect(await boton(/^Registrar serie 3 — Press banca, 17,5 kg/)).toBeOnTheScreen()
+      await pulsar("Deshacer pesos")
+      expect(await boton(/^Registrar serie 3 — Press banca, 21,25 kg/)).toBeOnTheScreen()
+    })
+
+    it("recalcula al contestar sin pedir de nuevo el historial ni el apoyo", async () => {
+      const { api, mostrar, propuesta } = prepararProgreso()
+      await mostrar()
+      await screen.findByText(propuesta.titulo)
+      await pulsar("Más opciones")
+      await pulsar("Contar cómo llegas hoy")
+      await fireEvent.press(await screen.findByRole("radio", { name: "1" }))
+      await fireEvent.press(screen.getByRole("radio", { name: "Nada" }))
+      await pulsar("Empezar")
+      expect(await screen.findByText("Hoy, con calma")).toBeOnTheScreen()
+      expect(api.resultados).toHaveBeenCalledTimes(1)
+      expect(api.anteriores).toHaveBeenCalledTimes(1)
+    })
+
+    describe("Plazo de la propuesta del primer ejercicio", () => {
+      beforeEach(() => {
+        jest.useFakeTimers()
+      })
+      afterEach(() => {
+        jest.useRealTimers()
+      })
+
+      const general = "Hoy, 31,25 kg"
+      const avanzar = (ms: number) =>
+        act(async () => {
+          jest.advanceTimersByTime(ms)
+        })
+      const peso = (kg: string) =>
+        screen.getByRole("button", {
+          name: new RegExp("^Registrar serie 1 — Press banca, " + kg + " kg"),
+        })
+
+      async function abrirConLecturasPendientes() {
+        const { api, mostrar, pauta, previa, propuesta } = prepararProgreso()
+        const valores = {
+          tipoMedicion: "repeticiones" as const,
+          pesoKg: 30,
+          repeticiones: 12,
+          rir: 2,
+        }
+        const datos: ApoyoRegistro = {
+          sesionId: ID,
+          revisionPrescripcion: pauta.revisionPrescripcion,
+          fechaActual: pauta.agenda.fechaActual,
+          ejercicios: [
+            {
+              ejercicioPrescritoId: original.id,
+              ejercicioId: original.ejercicioId,
+              anterior: {
+                ejercicioId: original.ejercicioId,
+                fecha: "2026-09-07T12:00:00.000Z",
+                valores,
+                series: [1, 2, 3].map((numero) => ({ numero, valores })),
+              },
+            },
+          ],
+        }
+        let resolverApoyo!: (datos: ApoyoRegistro) => void
+        let resolverHistorial!: (datos: ListadoResultados) => void
+        let rechazarHistorial!: (error: Error) => void
+        const apoyo = jest.fn<NonNullable<ApiEntrenamiento["apoyo"]>>()
+        apoyo.mockReturnValue(
+          new Promise((resolver) => {
+            resolverApoyo = resolver
+          }),
+        )
+        Object.assign(api, { apoyo })
+        api.resultados.mockReturnValue(
+          new Promise((resolver, rechazar) => {
+            resolverHistorial = resolver
+            rechazarHistorial = rechazar
+          }),
+        )
+        const vista = await mostrar()
+        expect(apoyo).toHaveBeenCalledTimes(1)
+        expect(api.resultados).toHaveBeenCalledTimes(1)
+        expect(api.resultados).toHaveBeenCalledWith(CUENTA, 24, expect.anything())
+        return {
+          vista,
+          personal: propuesta.titulo,
+          llegaApoyo: () => act(() => resolverApoyo(datos)),
+          llegaHistorial: () => act(() => resolverHistorial(previa)),
+          fallaHistorial: () => act(() => rechazarHistorial(new ErrorDeRed("Sin red"))),
+        }
+      }
+
+      it("muestra la personal si el historial llega antes del apoyo", async () => {
+        const { llegaApoyo, llegaHistorial, personal } = await abrirConLecturasPendientes()
+        await llegaHistorial()
+        expect(screen.getByText(personal)).toBeOnTheScreen()
+        await llegaApoyo()
+        await avanzar(1500)
+        expect(peso("20")).toBeEnabled()
+        expect(screen.queryByText(general)).toBeNull()
+      })
+
+      it("cuenta desde el apoyo y aprovecha el historial hasta el último milisegundo", async () => {
+        const { llegaApoyo, llegaHistorial, personal } = await abrirConLecturasPendientes()
+        await avanzar(2000)
+        await llegaApoyo()
+        await avanzar(1499)
+        expect(peso("30")).toBeEnabled()
+        expect(screen.queryByText(general)).toBeNull()
+        await llegaHistorial()
+        await avanzar(1)
+        expect(screen.getByText(personal)).toBeOnTheScreen()
+        expect(peso("20")).toBeEnabled()
+      })
+
+      it("fija la general a los 1500 ms aunque después llegue el historial", async () => {
+        const { llegaApoyo, llegaHistorial, personal } = await abrirConLecturasPendientes()
+        await llegaApoyo()
+        await avanzar(1500)
+        expect(screen.getByText(general)).toBeOnTheScreen()
+        expect(peso("31,25")).toBeEnabled()
+        await llegaHistorial()
+        expect(screen.queryByText(personal)).toBeNull()
+        expect(peso("31,25")).toBeEnabled()
+      })
+
+      it("si falla el historial muestra la general sin consumir el plazo", async () => {
+        const { llegaApoyo, fallaHistorial } = await abrirConLecturasPendientes()
+        await llegaApoyo()
+        expect(screen.queryByText(general)).toBeNull()
+        await fallaHistorial()
+        expect(screen.getByText(general)).toBeOnTheScreen()
+        expect(peso("31,25")).toBeEnabled()
+      })
+
+      it("cancela el plazo si se sale mientras espera el historial", async () => {
+        const { vista, llegaApoyo } = await abrirConLecturasPendientes()
+        const programar = jest.spyOn(global, "setTimeout")
+        const cancelar = jest.spyOn(global, "clearTimeout")
+        try {
+          await llegaApoyo()
+          // La pantalla también tiene relojes de descanso y animaciones.
+          const indice = programar.mock.calls.findIndex(([, ms]) => ms === 1500)
+          expect(indice).toBeGreaterThanOrEqual(0)
+          const plazo = programar.mock.results[indice]!.value
+          await vista.unmount()
+          expect(cancelar).toHaveBeenCalledWith(plazo)
+        } finally {
+          programar.mockRestore()
+          cancelar.mockRestore()
+        }
+      })
+
+      it("conserva los kilos visibles si se empieza antes de recibir el historial", async () => {
+        const { llegaApoyo, llegaHistorial, personal } = await abrirConLecturasPendientes()
+        await llegaApoyo()
+        expect(peso("30")).toBeEnabled()
+        await fireEvent.press(screen.getByRole("radio", { name: "RIR 2" }))
+        await llegaHistorial()
+        await avanzar(1500)
+        expect(peso("30")).toBeEnabled()
+        expect(screen.queryByText(personal)).toBeNull()
+        expect(screen.queryByText(general)).toBeNull()
+      })
+    })
+
+    it("respeta una edición aunque aún estén pendientes las dos lecturas", async () => {
+      const { api, mostrar, previa, propuesta } = prepararProgreso()
+      let resolver!: (datos: ListadoResultados) => void
+      api.resultados.mockReturnValue(
+        new Promise((listo) => {
+          resolver = listo
+        }),
+      )
+      api.anteriores.mockReturnValue(new Promise(() => undefined))
+      const vista = await mostrar()
+      await pulsar(/^Subir peso/)
+      await act(() => resolver(previa))
+      expect(screen.queryByText(propuesta.titulo)).toBeNull()
+      await pulsar(/^Serie 3, pendiente/)
+      expect(await boton(/^Registrar serie 3 — Press banca, 1,25 kg/)).toBeOnTheScreen()
+      const signal = api.resultados.mock.calls[0]![2]!
+      await vista.unmount()
+      expect(signal.aborted).toBe(true)
+    })
+
+    it("usa las series realizadas para la próxima vez en la guía y en el resumen enviado", async () => {
+      const { api, mostrar, propuesta, pauta } = prepararProgreso()
+      api.enviar.mockImplementation(async (_, envio) => ({
+        ...resultado(envio),
+        prescripcion: pauta.prescripcion,
+        series: envio.registro.series.map(({ serieId, pesoKg, rir }) => ({
+          serieId,
+          hecha: true,
+          valores: { tipoMedicion: "repeticiones", pesoKg, repeticiones: 8, rir },
+        })),
+      }))
+      await mostrar()
+      await screen.findByText(propuesta.titulo)
+      for (const n of [1, 2, 3]) {
+        await fireEvent.press(screen.getByRole("radio", { name: "RIR 2" }))
+        await pulsar(new RegExp("^Registrar serie " + n))
+      }
+      expect(await screen.findByText("La próxima vez, prueba estos pesos")).toBeOnTheScreen()
+      await act(() => new Promise<void>((listo) => setTimeout(listo, 400)))
+      await pulsar("Terminar y enviar")
+      expect(
+        await screen.findByText("Press banca · 1.ª y 2.ª: 20 kg · 3.ª: 17,5 kg"),
+      ).toBeOnTheScreen()
+      const historial = jest.mocked(personalParaLaProxima).mock.calls.at(-1)![0].historial
+      expect(historial).toHaveLength(3)
+      expect(historial.at(-1)).toMatchObject({
+        fecha: "2026-09-14",
+        series: [20, 20, 17.5].map((pesoKg, i) => ({ numero: i + 1, pesoKg, reps: 8, rir: 2 })),
+      })
+      expect(api.resultados).toHaveBeenCalledTimes(1)
+    })
     async function abrir(pauta = crearPauta()) {
       const { api, comoApi } = crearApi()
       api.leerCliente.mockResolvedValue(pauta)

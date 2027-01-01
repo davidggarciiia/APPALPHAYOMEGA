@@ -1,5 +1,16 @@
-import type { EjercicioPrescrito, Prescripcion, SeccionDeSesion } from "@alpha-omega/shared"
-import { serieDeRirFinal } from "../registro-modelo"
+import type {
+  AjustesDeFase,
+  Checkin,
+  EjercicioPrescrito,
+  Prescripcion,
+  ResultadoEntrenamiento,
+  SeccionDeSesion,
+} from "@alpha-omega/shared"
+import { desdePrescripcion, serieDeRirFinal } from "../registro-modelo"
+import { faseEspecial, type Historial } from "../historial-ejercicio"
+import type { PropuestaDeRegistro } from "../apoyo-registro"
+import { personalParaLaProxima, type SerieDeHistorial } from "./progreso-personal"
+import { decimal, type SerieReal } from "./campos-serie"
 import { propuestaParaLaProxima } from "./propuesta-carga"
 import type {
   EdicionRegistro,
@@ -208,6 +219,63 @@ export function estadoDeEjercicio(
   return hechas + omitidas > 0 ? "enCurso" : "pendiente"
 }
 
+/** Agrupa solo tramos consecutivos para que se lean en el orden de la sesión. */
+export function pesosLegibles(propuesta: PropuestaDeRegistro): string | null {
+  if (!("series" in propuesta) || propuesta.pesoKg !== null) return null
+  const tramos: { inicio: number; fin: number; peso: number }[] = []
+  for (const { numero, pesoKg } of propuesta.series) {
+    if (pesoKg === null) return null
+    const previo = tramos.at(-1)
+    if (previo && previo.peso === pesoKg) previo.fin = numero
+    else tramos.push({ inicio: numero, fin: numero, peso: pesoKg })
+  }
+  if (tramos.length < 2) return null
+  return tramos
+    .map(({ inicio, fin, peso }) => {
+      const series =
+        inicio === fin
+          ? inicio + ".ª"
+          : inicio + ".ª" + (fin === inicio + 1 ? " y " : " a ") + fin + ".ª"
+      return series + ": " + decimal(peso) + " kg"
+    })
+    .join(" · ")
+}
+
+export type ContextoDeProgreso = {
+  hoy: string
+  historial: Historial
+  checkin?: Checkin | null
+}
+
+export function propuestaSiguiente(
+  ejercicio: EjercicioPrescrito,
+  registros: ReadonlyMap<string, SerieReal>,
+  ajustes?: AjustesDeFase,
+  contexto?: ContextoDeProgreso,
+): PropuestaDeRegistro | null {
+  const historial = contexto?.historial.get(ejercicio.ejercicioId)
+  if (!contexto || !historial?.length) return propuestaParaLaProxima(ejercicio, registros, ajustes)
+  const series: SerieDeHistorial[] = []
+  for (const [i, pauta] of ejercicio.series.entries()) {
+    const real = registros.get(pauta.id)
+    if (pauta.tipoMedicion !== "repeticiones" || !real?.hecha || real.omitida || !real.valor.trim())
+      continue
+    const pesoKg = real.peso.trim() ? Number(real.peso.replace(",", ".")) : pauta.pesoKg
+    series.push({ numero: i + 1, pesoKg, reps: Number(real.valor), rir: real.rir ?? null })
+  }
+  if (!series.length) return null
+  const { hoy, checkin } = contexto
+  return personalParaLaProxima({
+    ejercicio,
+    hoy,
+    ajustes,
+    historial: [
+      ...historial,
+      { fecha: hoy, prescrito: ejercicio, series, checkin, especial: faseEspecial(ajustes) },
+    ],
+  })
+}
+
 export type ProximaVez = {
   ejercicioId: string
   nombre: string
@@ -223,9 +291,20 @@ export type ProximaVez = {
  */
 export function proximaVez(
   prescripcion: PrescripcionConDistancia,
-  edicion: EdicionRegistro,
+  registro: EdicionRegistro | ResultadoEntrenamiento,
   conMolestia: ReadonlySet<string>,
+  contexto?: ContextoDeProgreso,
 ): ProximaVez[] {
+  // Tras el envío solo cuentan las marcas confirmadas. La conversión de unidades es la del registro.
+  const edicion =
+    "sesionId" in registro
+      ? desdePrescripcion(prescripcion, {
+          notas: registro.notas,
+          series: registro.series.flatMap((s) =>
+            s.hecha ? [{ serieId: s.serieId, hecha: true, ...s.valores }] : [],
+          ),
+        })
+      : registro
   const reales = new Map(edicion.series.map((s) => [s.serieId, s]))
   const lectura = (texto: string): number | null =>
     texto.trim() === "" ? null : Number(texto.replace(",", "."))
@@ -241,10 +320,24 @@ export function proximaVez(
       })
       if (hechas.length === 0) return []
       // La misma regla que ve el cliente; lo de abajo cubre tiempo, distancia y sin carga.
+      if (contexto) {
+        const propuesta = propuestaSiguiente(
+          ejercicio,
+          reales,
+          prescripcion.fase?.ajustes,
+          contexto,
+        )
+        if (!propuesta) return []
+        return [
+          {
+            ...base,
+            texto: pesosLegibles(propuesta) ?? propuesta.titulo.replace(/^La próxima vez, /, ""),
+            tipo: propuesta.tipo,
+          },
+        ]
+      }
       const propuesta =
-        ejercicio.tipoCarga === "sinCarga"
-          ? null
-          : propuestaParaLaProxima(ejercicio as EjercicioPrescrito, reales)
+        ejercicio.tipoCarga === "sinCarga" ? null : propuestaParaLaProxima(ejercicio, reales)
       if (propuesta?.pesoKg != null && propuesta.tipo !== "igual")
         return [
           {

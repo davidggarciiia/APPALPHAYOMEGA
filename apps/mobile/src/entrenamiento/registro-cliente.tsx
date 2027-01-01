@@ -2,6 +2,7 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -23,7 +24,12 @@ import {
   View,
 } from "react-native"
 import { ZodError } from "zod"
-import type { EjercicioPrescrito, SesionCliente } from "@alpha-omega/shared"
+import type {
+  Anterior,
+  EjercicioPrescrito,
+  ResultadoEntrenamiento,
+  SesionCliente,
+} from "@alpha-omega/shared"
 import { cierreAlDesplazar } from "../componentes/cierre-teclado"
 import { repetirEspaciando } from "../lib/repetir-espaciando"
 import type { ApiEntrenamiento } from "./api"
@@ -38,7 +44,6 @@ import {
 } from "./registro-modelo"
 import {
   ajusteDeSerie,
-  cargaDePartida,
   TablaSeries,
   type DeshacerSerie,
   type FocoSerie,
@@ -51,6 +56,8 @@ import {
   detalleDeCircuito,
   ejercicioParaRirFinal,
   porSecciones,
+  proximaVez,
+  type ContextoDeProgreso,
   segundosDeDescanso,
   tituloDeSeccion,
 } from "./sesion/modelo"
@@ -83,18 +90,145 @@ import { BarraAjuste, type BorradorManual } from "../componentes/barra-ajuste"
 import { Esqueleto, GrupoEsqueletos } from "../componentes/esqueleto"
 import { Cascada } from "../componentes/entradas"
 import { useMovimientoReducido } from "../componentes/movimiento"
-import { cargaSugeridaDeFase, textoDeAjustes } from "./plan/ajustes-fase"
-import { serieParaReanudar } from "./sesion/guia-series"
+import { textoDeAjustes } from "./plan/ajustes-fase"
+import { pesosPorSerie, serieGuiada, serieParaReanudar } from "./sesion/guia-series"
+import { CheckIn } from "./sesion/check-in"
 import { modoDeRir } from "./sesion/campos-serie"
 import { PreguntaRir } from "./sesion/pregunta-rir"
 import { RegistroGuiado } from "./sesion/registro-guiado"
 import { TablaDelBloque } from "./tabla-del-bloque"
 import { Pulsable } from "../componentes/pulsable"
 import { Icono } from "../componentes/iconos"
-import { leerApoyo, SIN_APOYO } from "./apoyo-registro"
+import {
+  leerApoyo,
+  leerHistorial,
+  propuestasDeHoy,
+  SIN_APOYO,
+  SIN_HISTORIAL,
+  type PropuestaDeRegistro,
+} from "./apoyo-registro"
+import { ejerciciosUnicos, type Historial } from "./historial-ejercicio"
 
 type Serie = EdicionRegistro["series"][number]
-type Fase = "sesion" | "molestia"
+type Fase = "sesion" | "molestia" | "checkin"
+
+function ResumenDeProgreso({
+  resultado,
+  progreso,
+}: {
+  resultado: ResultadoEntrenamiento
+  progreso: ContextoDeProgreso
+}): React.JSX.Element | null {
+  const e = useEstilos()
+  const proximas = proximaVez(resultado.prescripcion, resultado, new Set(), {
+    ...progreso,
+    checkin: resultado.checkin,
+  })
+  if (!proximas.length) return null
+  return (
+    <View style={e.tituloBloque}>
+      <Text accessibilityRole="header" style={e.nombreBloque}>
+        La próxima vez
+      </Text>
+      {proximas.map((p) => (
+        <Text style={e.texto} key={p.ejercicioId}>
+          {p.nombre} · {p.texto}
+        </Text>
+      ))}
+    </View>
+  )
+}
+
+const ESPERA_HISTORIAL_MS = 1500
+
+/** Volver del segundo plano o recibir otra revisión no abre otra sesión. */
+function useHistorial(
+  api: ApiEntrenamiento,
+  cuenta: string,
+  id: string,
+  abierta: boolean,
+  enviada: boolean,
+): Historial | undefined {
+  const [historial, guardar] = useState<{ cuenta: string; id: string; datos: Historial }>()
+  const peticion = useRef<AbortController | null>(null)
+  useEffect(() => {
+    return () => {
+      peticion.current?.abort()
+      peticion.current = null
+    }
+  }, [cuenta, id, enviada])
+  useEffect(() => {
+    if (!abierta || peticion.current) return
+    const control = new AbortController()
+    peticion.current = control
+    void leerHistorial(api, cuenta, id, control.signal)
+      .catch(() => SIN_HISTORIAL)
+      .then((datos) => {
+        if (!control.signal.aborted) guardar({ cuenta, id, datos })
+      })
+  }, [api, cuenta, id, abierta])
+  // Solo mientras está pendiente se espera para mostrar la propuesta general.
+  return historial?.cuenta === cuenta && historial.id === id ? historial.datos : undefined
+}
+
+type Referencia = { anterior?: Anterior; propuesta?: PropuestaDeRegistro }
+
+/** Una lectura tardía puede servir al ejercicio siguiente sin mover el que ya se ve. */
+function useReferencias(
+  clave: string | null,
+  sesion: SesionCliente | undefined,
+  apoyo: typeof SIN_APOYO | undefined,
+  esperandoHistorial: boolean,
+  progreso: ContextoDeProgreso,
+  visibles: readonly EjercicioPrescrito[],
+  registros: ReadonlyMap<string, Serie>,
+  foco?: string,
+): ReadonlyMap<string, Referencia> {
+  const { historial, checkin } = progreso
+  const turno = [clave, checkin?.sensacion, checkin?.molestia].join("/")
+  const [fijas, fijar] = useState<{ turno: string; datos: Map<string, Referencia> }>()
+  const referencias = useMemo(() => {
+    const datos = new Map<string, Referencia>()
+    if (!sesion || !clave) return datos
+    const propuestas = esperandoHistorial
+      ? undefined
+      : propuestasDeHoy(sesion, apoyo ?? SIN_APOYO, historial, checkin)
+    for (const { id } of sesion.prescripcion.ejercicios)
+      datos.set(id, { anterior: apoyo?.anteriores.get(id), propuesta: propuestas?.get(id) })
+    return datos
+  }, [clave, sesion, apoyo, esperandoHistorial, historial, checkin])
+  const actuales = fijas?.turno === turno ? fijas.datos : undefined
+  useLayoutEffect(() => {
+    if (!clave || !sesion || actuales?.size === referencias.size) return
+    const nuevas = new Map(actuales)
+    const enPantalla = new Set(visibles.map((e) => e.id))
+    for (const ejercicio of sesion.prescripcion.ejercicios) {
+      if (nuevas.has(ejercicio.id)) continue
+      const referencia = referencias.get(ejercicio.id)!
+      const iniciado =
+        ejercicio.id === foco ||
+        ejercicio.series.some((s) => {
+          const real = registros.get(s.id)
+          return real && (real.hecha || real.omitida || real.peso || real.valor || real.rir != null)
+        })
+      if (iniciado || (enPantalla.has(ejercicio.id) && apoyo && !esperandoHistorial))
+        nuevas.set(ejercicio.id, referencia)
+    }
+    if (nuevas.size !== (actuales?.size ?? 0)) fijar({ turno, datos: nuevas })
+  }, [
+    clave,
+    sesion,
+    actuales,
+    referencias,
+    visibles,
+    registros,
+    foco,
+    apoyo,
+    esperandoHistorial,
+    turno,
+  ])
+  return actuales ? new Map([...referencias, ...actuales]) : referencias
+}
 
 /** «Lunes, 21 nov»: la fecha de la sesión para el resumen final. */
 function fechaDeSesion(fecha: string): string {
@@ -295,11 +429,21 @@ export function RegistroCliente({
   const [dialogo, setDialogo] = useState<"terminar" | null>(null)
   const [salidaPendiente, setSalidaPendiente] = useState<(() => void) | null>(null)
   const [tecnica, setTecnica] = useState<EjercicioPrescrito | null>(null)
-  const [apoyo, setApoyo] = useState<{ clave: string; datos: typeof SIN_APOYO } | null>(null)
+  const [apoyo, setApoyo] = useState<{
+    clave: string
+    datos: typeof SIN_APOYO
+    limite: number
+  } | null>(null)
+  const [plazoCumplido, cumplirPlazo] = useState<string>()
+  // Al aceptar un conjunto se pueden recuperar los kilos escritos antes del toque.
+  const [elecciones, setElecciones] = useState(
+    new Map<string, { descartada: boolean; propios: Map<string, string> }>(),
+  )
   const [recordPersonal, setRecordPersonal] = useState<RecordPersonal | null>(null)
   const recordsCelebrados = useRef(new Set<string>())
   useEffect(() => {
     recordsCelebrados.current.clear()
+    setElecciones(new Map())
     setRecordPersonal(null)
     setEnviadaAqui(false)
   }, [cuenta, id])
@@ -353,15 +497,26 @@ export function RegistroCliente({
       ? [cuenta, id, disponible.agenda.fechaActual, disponible.revisionPrescripcion].join("/")
       : null
   const [pideRir, setPideRir] = useState<string | null>()
-  const { anteriores, propuestas, zonas } =
-    apoyo && apoyo.clave === claveDeApoyo ? apoyo.datos : SIN_APOYO
+  const referenciasDeApoyo = apoyo?.clave === claveDeApoyo ? apoyo.datos : undefined
+  const { anteriores, zonas } = referenciasDeApoyo ?? SIN_APOYO
+  const historial = useHistorial(api, cuenta, id, claveDeApoyo !== null, !!disponible?.enviadoEn)
+  const esperandoHistorial = historial === undefined && plazoCumplido !== claveDeApoyo
+  useEffect(() => {
+    if (!enfocada || !esperandoHistorial || apoyo?.clave !== claveDeApoyo) return
+    const plazo = setTimeout(
+      () => cumplirPlazo(apoyo.clave),
+      Math.max(0, apoyo.limite - Date.now()),
+    )
+    return () => clearTimeout(plazo)
+  }, [enfocada, esperandoHistorial, apoyo, claveDeApoyo])
   useEffect(() => {
     const sesion = control?.documento?.sesion
     if (!claveDeApoyo || !sesion) return
     const peticion = new AbortController()
     void leerApoyo(api, sesion, peticion.signal)
       .then((datos) => {
-        if (!peticion.signal.aborted) setApoyo({ clave: claveDeApoyo, datos })
+        if (!peticion.signal.aborted)
+          setApoyo({ clave: claveDeApoyo, datos, limite: Date.now() + ESPERA_HISTORIAL_MS })
       })
       .catch(() => undefined)
     return () => peticion.abort()
@@ -538,6 +693,36 @@ export function RegistroCliente({
     () => (prescripcionActual ? porSecciones(prescripcionActual) : []),
     [prescripcionActual],
   )
+  const indiceBloque = Math.min(bloque ?? 0, Math.max(0, grupos.length - 1))
+  const grupo = grupos[indiceBloque]
+  const ejercicios = grupo?.ejercicios ?? []
+  const indiceAislado = aislado === null ? -1 : ejercicios.findIndex((e) => e.id === aislado)
+  const individual = ejercicios[indiceAislado]
+  const pauta = documento?.resultado?.prescripcion ?? prescripcionActual
+  const porEjercicio = useMemo(() => {
+    if (!pauta || !historial?.size) return SIN_HISTORIAL
+    return new Map(
+      ejerciciosUnicos(pauta.ejercicios).flatMap(({ ejercicioId }) => {
+        const sesiones = historial.get(ejercicioId)
+        return sesiones ? [[ejercicioId, sesiones] as const] : []
+      }),
+    )
+  }, [historial, pauta])
+  const progreso = {
+    hoy: disponible?.agenda.fechaActual ?? "",
+    historial: porEjercicio,
+    checkin: documento?.edicion.checkin,
+  }
+  const referencias = useReferencias(
+    claveDeApoyo,
+    disponible,
+    referenciasDeApoyo,
+    esperandoHistorial,
+    progreso,
+    individual ? [individual] : ejercicios,
+    porId,
+    foco?.ejercicioId,
+  )
   const accion = async (operacion: () => Promise<void>): Promise<void> => {
     setOcupado(true)
     setError("")
@@ -611,6 +796,9 @@ export function RegistroCliente({
               prescripcion={documento.resultado.prescripcion}
               resultado={documento.resultado}
             />
+            {enviadaAqui && (
+              <ResumenDeProgreso resultado={documento.resultado} progreso={progreso} />
+            )}
           </Cascada>
           <RespuestasDelEntrenador cuenta={cuenta} sesionId={id} api={api} />
           {documento.respaldo && (
@@ -814,6 +1002,22 @@ export function RegistroCliente({
       setPideRir(serieId)
     return true
   }
+  if (fase === "checkin") {
+    return (
+      <SafeAreaView edges={["bottom"]} style={[e.pantalla, e.contenido]}>
+        {pausaDeNavegacion}
+        <CheckIn
+          nombre={prescripcion.nombre}
+          volver={() => setFase("sesion")}
+          empezar={(checkin) => {
+            setElecciones(new Map())
+            cambiar({ ...control.documento!.edicion, checkin })
+            setFase("sesion")
+          }}
+        />
+      </SafeAreaView>
+    )
+  }
   if (fase === "molestia") {
     return (
       <SafeAreaView edges={["bottom"]} style={e.pantalla}>
@@ -1007,11 +1211,6 @@ export function RegistroCliente({
     )
   const ejercicioEnFoco = foco && prescripcion.ejercicios.find((e) => e.id === foco.ejercicioId)
   const realEnFoco = foco && edicion.series.find((s) => s.serieId === foco.serieId)
-  const indiceBloque = Math.min(bloque ?? 0, Math.max(0, grupos.length - 1))
-  const grupo = grupos[indiceBloque]
-  const ejercicios = grupo?.ejercicios ?? []
-  const indiceAislado = aislado === null ? -1 : ejercicios.findIndex((e) => e.id === aislado)
-  const individual = ejercicios[indiceAislado]
   const guiada = conGuia && !!individual
   const actualTabla =
     conGuia && !guiada
@@ -1074,19 +1273,15 @@ export function RegistroCliente({
           ejercicioEnFoco,
           realEnFoco,
           foco.celda,
-          cargaDePartida(
+          serieGuiada(
             ejercicioEnFoco,
-            edicion.series,
+            porId,
             foco.serieId,
-            cargaSugeridaDeFase(
-              ejercicioEnFoco,
-              prescripcion.fase?.ajustes.factorCarga,
-              anteriores.get(ejercicioEnFoco.id)?.valores,
-              ejercicioEnFoco.series.find((s) => s.id === foco.serieId)?.tipoMedicion,
-            ),
-            anteriores.get(ejercicioEnFoco.id),
-            propuestas.get(ejercicioEnFoco.id)?.pesoKg,
-          ),
+            referencias.get(ejercicioEnFoco.id)?.anterior,
+            prescripcion.fase?.ajustes.factorCarga,
+            referencias.get(ejercicioEnFoco.id)?.propuesta,
+            elecciones.get(ejercicioEnFoco.id)?.descartada,
+          )?.sugerencia,
         )
       : null
   const sinRir = pideRir ? porId.get(pideRir) : undefined
@@ -1203,6 +1398,11 @@ export function RegistroCliente({
   )
   const pieLista = (
     <View style={e.bloques}>
+      {!bloqueado &&
+        !edicion.checkin &&
+        !edicion.series.some((s) => s.hecha || s.omitida || s.peso || s.valor || s.rir != null) && (
+          <Enlace texto="Contar cómo llegas hoy" onPress={() => setFase("checkin")} />
+        )}
       {!notaArriba && notaDeSesion}
       <Enlace texto="Añadir nota" onPress={() => setNota(!nota)} />
       {(nota || edicion.notas !== "") && (
@@ -1226,41 +1426,79 @@ export function RegistroCliente({
     setAislado(null)
     AccessibilityInfo.announceForAccessibility("Tabla del bloque. " + ejercicio.nombre)
   }
-  const tabla = (ejercicio: EjercicioPrescrito, etiqueta?: string): React.JSX.Element => (
-    <TablaSeries
-      individual={!!individual}
-      ejercicio={ejercicio}
-      etiquetaEjercicio={etiqueta}
-      enCurso={vistaTabla?.ejercicioId === ejercicio.id ? vistaTabla.serieId : null}
-      series={edicion.series}
-      indiceSeries={porId}
-      bloqueado={bloqueadoPorEnvio || !ajusteValido}
-      pausado={enPausaVisible}
-      reanudar={reanudar}
-      cambiar={(id, cambio) => {
-        if (actualTabla && (actualTabla.id !== ejercicio.id || vistaTabla?.serieId !== id))
-          activarEnTabla(ejercicio, id)
-        return serie(id, cambio)
-      }}
-      anterior={anteriores.get(ejercicio.id)}
-      propuesta={propuestas.get(ejercicio.id)}
-      factorCarga={prescripcion.fase?.ajustes.factorCarga}
-      recordPersonal={recordPersonal}
-      recordsCelebrados={recordsCelebrados.current}
-      verTecnica={() => setTecnica(ejercicio)}
-      verMolestia={() => abrirMolestia(ejercicio)}
-      enfocada={foco?.ejercicioId === ejercicio.id ? foco : null}
-      enfocar={(serieId, celda) => {
-        interaccionBloques.current = true
-        if (actualTabla && (actualTabla.id !== ejercicio.id || vistaTabla?.serieId !== serieId))
-          activarEnTabla(ejercicio, serieId)
-        setFoco({ ejercicioId: ejercicio.id, serieId, celda })
-      }}
-      avisarDeshacer={avisarSerie}
-      error={errorSerie?.ejercicioId === ejercicio.id ? errorSerie.mensaje : undefined}
-      intentoError={errorSerie?.intento}
-    />
-  )
+  const tabla = (ejercicio: EjercicioPrescrito, etiqueta?: string): React.JSX.Element => {
+    const referencia = referencias.get(ejercicio.id)
+    const pesos = pesosPorSerie(
+      ejercicio,
+      porId,
+      referencia?.propuesta,
+      elecciones.get(ejercicio.id)?.descartada,
+    )
+    // Solo la vista de la tabla recibe las sugerencias. El registro conserva la pauta original.
+    const visible = pesos.size
+      ? {
+          ...ejercicio,
+          series: ejercicio.series.map((s) => ({ ...s, pesoKg: pesos.get(s.id) ?? s.pesoKg })),
+        }
+      : ejercicio
+    return (
+      <TablaSeries
+        individual={!!individual}
+        ejercicio={visible}
+        etiquetaEjercicio={etiqueta}
+        enCurso={vistaTabla?.ejercicioId === ejercicio.id ? vistaTabla.serieId : null}
+        series={edicion.series}
+        indiceSeries={porId}
+        bloqueado={bloqueadoPorEnvio || !ajusteValido}
+        pausado={enPausaVisible}
+        reanudar={reanudar}
+        cambiar={(id, cambio) => {
+          if (actualTabla && (actualTabla.id !== ejercicio.id || vistaTabla?.serieId !== id))
+            activarEnTabla(ejercicio, id)
+          return serie(id, cambio)
+        }}
+        anterior={referencia?.anterior}
+        propuesta={referencia?.propuesta}
+        factorCarga={prescripcion.fase?.ajustes.factorCarga}
+        recordPersonal={recordPersonal}
+        recordsCelebrados={recordsCelebrados.current}
+        verTecnica={() => setTecnica(ejercicio)}
+        verMolestia={() => abrirMolestia(ejercicio)}
+        enfocada={foco?.ejercicioId === ejercicio.id ? foco : null}
+        enfocar={(serieId, celda) => {
+          interaccionBloques.current = true
+          if (actualTabla && (actualTabla.id !== ejercicio.id || vistaTabla?.serieId !== serieId))
+            activarEnTabla(ejercicio, serieId)
+          setFoco({ ejercicioId: ejercicio.id, serieId, celda })
+        }}
+        avisarDeshacer={avisarSerie}
+        error={errorSerie?.ejercicioId === ejercicio.id ? errorSerie.mensaje : undefined}
+        intentoError={errorSerie?.intento}
+      />
+    )
+  }
+  const alternarPesos = (ejercicio: EjercicioPrescrito, aceptar: boolean): void => {
+    const propios = aceptar
+      ? new Map<string, string>()
+      : (elecciones.get(ejercicio.id)?.propios ?? new Map<string, string>())
+    if (aceptar) {
+      for (const { id } of ejercicio.series) {
+        const real = porId.get(id)
+        if (real?.peso && !real.hecha && !real.omitida) propios.set(id, real.peso)
+      }
+    }
+    setElecciones(new Map(elecciones).set(ejercicio.id, { descartada: !aceptar, propios }))
+    if (!propios.size) return
+    // Las sugerencias siguen siendo virtuales hasta registrar cada serie.
+    cambiar({
+      ...edicion,
+      series: edicion.series.map((s) =>
+        propios.has(s.serieId) && !s.hecha && !s.omitida
+          ? { ...s, peso: aceptar ? "" : propios.get(s.serieId)! }
+          : s,
+      ),
+    })
+  }
   const seleccionar = (ejercicio: EjercicioPrescrito): void => {
     const destino = grupos.findIndex((g) => g.ejercicios.some((e) => e.id === ejercicio.id))
     if (destino < 0) return
@@ -1369,8 +1607,11 @@ export function RegistroCliente({
           series={edicion.series}
           indiceSeries={porId}
           zonas={zonas}
-          anterior={anteriores.get(individual.id)}
-          propuesta={propuestas.get(individual.id)}
+          anterior={referencias.get(individual.id)?.anterior}
+          propuesta={referencias.get(individual.id)?.propuesta}
+          progreso={progreso}
+          descartada={elecciones.get(individual.id)?.descartada}
+          alternarPesos={(aceptar) => alternarPesos(individual, aceptar)}
           recordPersonal={recordPersonal}
           bloqueado={seriesBloqueadas}
           noTerminar={hayBorradoresInvalidos}

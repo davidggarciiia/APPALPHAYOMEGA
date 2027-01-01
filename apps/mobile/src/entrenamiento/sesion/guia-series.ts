@@ -14,6 +14,9 @@ import {
   type SerieReal,
 } from "./campos-serie"
 import { objetivoDeSerie } from "./modelo"
+import type { PropuestaDeRegistro } from "../apoyo-registro"
+import type { ObjetivoDeSerie } from "./progreso-personal"
+import { ajusteEntreSeries, type Propuesta } from "./propuesta-carga"
 
 export const ETIQUETAS = {
   repeticiones: { nombre: "Repeticiones", unidad: "rep" },
@@ -29,6 +32,8 @@ export type SerieGuiada = {
   real: SerieReal
   paraRirFinal: SerieReal | undefined
   objetivo: string
+  objetivoDeHoy?: ObjetivoDeSerie
+  ajuste: Propuesta | null
   conPeso: boolean
   valores: ValoresDeSerie
   sugerencia: number | null
@@ -90,6 +95,32 @@ export function serieParaReanudar(
   return distinta ?? (cantidad === 1 ? conDatos : undefined)
 }
 
+/** Solo se hereda un cambio de la persona. Cumplir una serie deja intacta la siguiente. */
+export function pesosPorSerie(
+  ejercicio: EjercicioPrescrito,
+  registros: ReadonlyMap<string, SerieReal>,
+  propuesta?: PropuestaDeRegistro,
+  descartada = false,
+): Map<string, number> {
+  const pesos = new Map<string, number>()
+  if (!propuesta || !("series" in propuesta) || propuesta.pesoKg !== null) return pesos
+  let propio: number | null = null
+  for (const [i, pauta] of ejercicio.series.entries()) {
+    const real = registros.get(pauta.id)
+    if (!real || real.omitida) continue
+    const objetivo = propuesta.series[i]?.pesoKg
+    if (objetivo == null || pauta.pesoKg !== null) continue
+    const peso = descartada ? propuesta.desdeKg : objetivo
+    if (peso === null) continue
+    pesos.set(pauta.id, propio ?? peso)
+    if (real.peso.trim()) {
+      const escrito = Number(real.peso.replace(",", "."))
+      if (Number.isFinite(escrito)) propio = escrito === peso ? null : escrito
+    }
+  }
+  return pesos
+}
+
 /** La selección se resuelve en la instancia prescrita, nunca por nombre ni por posición global. */
 export function serieGuiada(
   ejercicio: EjercicioPrescrito,
@@ -97,7 +128,8 @@ export function serieGuiada(
   elegida: string | null,
   anterior?: Anterior,
   factorCarga?: number,
-  propuestaKg: number | null = null,
+  propuesta?: PropuestaDeRegistro,
+  descartada = false,
 ): SerieGuiada | null {
   const registros = "get" in series ? series : new Map(series.map((s) => [s.serieId, s]))
   const primero = ejercicio.series.find((s) => {
@@ -118,8 +150,14 @@ export function serieGuiada(
     (tipo === "repeticiones" && (!conPeso || prescrita.pesoKg == null) ? " rep" : "")
   const ultima = anterior?.ejercicioId === ejercicio.ejercicioId ? anterior : undefined
   const cargaDeFase = cargaSugeridaDeFase(ejercicio, factorCarga, ultima?.valores, tipo)
+  const objetivoDeHoy =
+    propuesta && "series" in propuesta ? propuesta.series[numero - 1] : undefined
+  const ajuste =
+    !real.hecha && !real.omitida ? ajusteEntreSeries(ejercicio, registros, numero) : null
+  const porSerie = pesosPorSerie(ejercicio, registros, propuesta, descartada)
   const sugerencia = conPeso
-    ? cargaDePartida(ejercicio, registros, prescrita.id, cargaDeFase, ultima, propuestaKg)
+    ? (porSerie.get(prescrita.id) ??
+      cargaDePartida(ejercicio, registros, prescrita.id, cargaDeFase, ultima, propuesta?.pesoKg))
     : null
   const valores = {
     peso: conPeso ? real.peso || (sugerencia == null ? "" : decimal(sugerencia)) : "",
@@ -156,6 +194,8 @@ export function serieGuiada(
     real,
     paraRirFinal: serieDeRirFinal(ejercicio, registros),
     objetivo,
+    objetivoDeHoy,
+    ajuste,
     conPeso,
     valores,
     sugerencia,

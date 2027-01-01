@@ -24,18 +24,18 @@ export type Propuesta = {
 }
 
 type SerieHecha = { numero: number; pesoKg: number | null; reps: number; rir: number | null }
-type Rango = { min: number; max: number; rirMin: number; rirMax: number }
+export type Rango = { min: number; max: number; rirMin: number; rirMax: number }
 
 /** Por el nombre, para que cliente y entrenador vean la misma cifra sin leer el catálogo. */
 const PIERNA =
   /\b(sentadillas?|hack|prensa|zancadas?|bulgaras?|subidas?|peso muerto|rack pull|pull through|buenos dias|hip thrust|puentes?|gluteos?|cuadriceps|femoral(es)?|isquios?|isquiotibial(es)?|aductor(es)?|abductor(es)?|gemelos?|soleo|talon(es)?|puntas|pantorrillas?|hiperextension inversa|(empujes?|extension|elevacion|abduccion|aduccion) de caderas?|(extension|flexion|curl) de (piernas?|rodillas?))\b/
 /** Una subida no pasa del 10 % de la carga; por cada repetición de más, un 4 %. */
-const TOPE = 0.1
-const POR_REPETICION = 0.04
-const SEMANAS_PARADO = 4
+export const TOPE = 0.1
+export const POR_REPETICION = 0.04
+export const SEMANAS_PARADO = 4
 
-const limpio = (kg: number): number => Number(kg.toFixed(3))
-const kilos = (kg: number): string => `${decimal(limpio(kg))} kg`
+export const limpio = (kg: number): number => Number(kg.toFixed(3))
+export const kilos = (kg: number): string => `${decimal(limpio(kg))} kg`
 
 /** El salto más pequeño que existe de verdad en ese material. `null`: no se carga con kilos. */
 export function saltoDeCarga(
@@ -57,7 +57,7 @@ export function saltoDeCarga(
   }
 }
 
-function rangoDe(ejercicio: EjercicioPrescrito, serie: SeriePrescrita): Rango | null {
+export function rangoDe(ejercicio: EjercicioPrescrito, serie: SeriePrescrita): Rango | null {
   if (serie.tipoMedicion !== "repeticiones") return null
   return {
     min: serie.repeticiones,
@@ -71,7 +71,8 @@ function rangoDe(ejercicio: EjercicioPrescrito, serie: SeriePrescrita): Rango | 
 /** Repeticiones que sobraron por encima del tope del rango y del RIR más holgado. */
 const sobra = (s: SerieHecha, r: Rango): number => s.reps + (s.rir ?? 0) - (r.max + r.rirMax)
 /** Repeticiones que faltaron para el mínimo con su reserva. */
-const falta = (s: SerieHecha, r: Rango): number => r.min + r.rirMin - (s.reps + (s.rir ?? r.rirMin))
+export const falta = (s: SerieHecha, r: Rango): number =>
+  r.min + r.rirMin - (s.reps + (s.rir ?? r.rirMin))
 
 function subir(peso: number, salto: number, margen: number, fijado: boolean): number {
   const pasos = fijado
@@ -86,7 +87,7 @@ function bajar(peso: number, salto: number, deficit: number): number | null {
   return nuevo > 0 ? nuevo : null
 }
 
-const lista = (numeros: number[]): string =>
+export const lista = (numeros: number[]): string =>
   numeros.length < 2
     ? String(numeros[0] ?? "")
     : numeros.slice(0, -1).join(", ") + " y " + numeros.at(-1)

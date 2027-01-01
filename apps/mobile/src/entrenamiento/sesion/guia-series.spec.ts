@@ -2,6 +2,7 @@ import type { Anterior, EjercicioPrescrito } from "@alpha-omega/shared"
 import { describe, it, expect } from "@jest/globals"
 import { desdePrescripcion } from "../registro-modelo"
 import { cargaDePartida } from "./campos-serie"
+import type { PropuestaPersonal } from "./progreso-personal"
 import {
   serieParaReanudar,
   proximoEjercicio,
@@ -36,6 +37,50 @@ function preparar(ejercicios = [remo]) {
 }
 
 describe("Registro por series", () => {
+  const libre: EjercicioPrescrito = {
+    ...remo,
+    series: ["a", "b", "c"].map((id) => ({
+      id,
+      tipoMedicion: "repeticiones",
+      pesoKg: null,
+      repeticiones: 8,
+      repeticionesMax: 12,
+    })),
+  }
+  const propuesta: PropuestaPersonal = {
+    base: "personal",
+    tipo: "baja",
+    desdeKg: 20,
+    pesoKg: null,
+    titulo: "Hoy, 20 kg y la última con 17,5 kg",
+    motivo: "Deja margen en la última.",
+    series: [20, 20, 17.5].map((pesoKg, i) => ({ numero: i + 1, pesoKg, reps: 12 - i })),
+  }
+
+  it("cumplir los dos primeros pesos no oculta el tercero ni anota el objetivo", () => {
+    const registros = preparar([libre])
+    for (const real of registros.slice(0, 2))
+      Object.assign(real, { hecha: true, peso: "20", valor: "10", rir: 2 })
+    expect(serieGuiada(libre, registros, null, previa, 1, propuesta)).toMatchObject({
+      numero: 3,
+      valores: { peso: "17,5", valor: "8" },
+      objetivoDeHoy: { reps: 10 },
+      ajuste: null,
+    })
+    expect(registros[2]).toMatchObject({ peso: "", valor: "" })
+  })
+
+  it("propaga la carga propia, respeta las omitidas y mantiene el consejo entre series", () => {
+    const registros = preparar([libre])
+    Object.assign(registros[0]!, { hecha: true, peso: "22,5", valor: "5", rir: 0 })
+    Object.assign(registros[1]!, { omitida: true, peso: "30" })
+    expect(serieGuiada(libre, registros, null, previa, 1, propuesta)).toMatchObject({
+      numero: 3,
+      sugerencia: 22.5,
+      ajuste: { tipo: "baja", desdeKg: 22.5 },
+    })
+  })
+
   it.each([
     "RÉMO CON BARRA",
     "  press de banca (con barra) ",

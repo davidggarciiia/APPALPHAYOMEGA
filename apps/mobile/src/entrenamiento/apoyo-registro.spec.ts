@@ -7,7 +7,13 @@ import type {
 import { describe, expect, it, jest } from "@jest/globals"
 import { ErrorDelServidor, ErrorDePermiso } from "../lib/http"
 import type { ApiEntrenamiento } from "./api"
-import { leerApoyo, SIN_APOYO } from "./apoyo-registro"
+import {
+  leerApoyo,
+  leerHistorial,
+  propuestasDeHoy,
+  SIN_APOYO,
+  SIN_HISTORIAL,
+} from "./apoyo-registro"
 
 const banca: EjercicioPrescrito = {
   id: "prescrito-1",
@@ -69,6 +75,48 @@ function preparar() {
 }
 
 describe("Apoyo durante la sesión", () => {
+  it("pide una sola ventana para toda la sesión y descarta la respuesta al cerrar", async () => {
+    const { api, abortar } = preparar()
+    const leer = () => leerHistorial(api, "cliente", "sesion", abortar.signal)
+    const pendiente = leer()
+    expect(api.resultados).toHaveBeenCalledWith("cliente", 24, abortar.signal)
+    abortar.abort()
+    expect(await pendiente).toBe(SIN_HISTORIAL)
+    expect(await leer()).toBe(SIN_HISTORIAL)
+    expect(api.resultados).toHaveBeenCalledTimes(1)
+  })
+
+  it("sin historial mantiene la propuesta general salvo una subida con dolor", async () => {
+    const { leer } = preparar()
+    const apoyo = await leer()
+    const propuestas = propuestasDeHoy(sesion, apoyo, SIN_HISTORIAL, {
+      sensacion: 3,
+      molestia: "dolor",
+    })
+    expect(propuestas.has(banca.id)).toBe(false)
+    expect(propuestasDeHoy(sesion, apoyo, SIN_HISTORIAL).get(banca.id)?.pesoKg).toBe(52.5)
+  })
+
+  it("entrega a la regla el historial del movimiento y devuelve la propuesta por instancia", () => {
+    const ejercicio = { ...banca, series: banca.series.map((s) => ({ ...s, pesoKg: null })) }
+    const pauta = { ...sesion, prescripcion: { ...sesion.prescripcion, ejercicios: [ejercicio] } }
+    const historial = new Map([
+      [
+        banca.ejercicioId,
+        ["2026-10-15", "2026-10-22"].map((fecha) => ({
+          prescrito: ejercicio,
+          fecha,
+          series: [{ numero: 1, pesoKg: 50, reps: 8, rir: 2 }],
+        })),
+      ],
+    ])
+    expect(propuestasDeHoy(pauta, SIN_APOYO, historial).get(banca.id)).toMatchObject({
+      base: "personal",
+      pesoKg: 52.5,
+      series: [{ numero: 1, pesoKg: 52.5, reps: 8 }],
+    })
+  })
+
   it("una única lectura devuelve las marcas por instancia y las zonas por movimiento", async () => {
     const { api, leer, abortar } = preparar()
     expect(await leer()).toEqual({
