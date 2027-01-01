@@ -156,7 +156,9 @@ for (const ruta of ["unete/index.html", "descargar/index.html"]) {
 // html.spec.ts fija el contenido exacto de esta etiqueta en public/index.html, así que el
 // ajuste que aprovecha toda la pantalla del iPhone se añade aquí.
 const VENTANA = 'initial-scale=1, shrink-to-fit=no"'
-if (!inicio.includes(VENTANA)) abortar("index.html ya no tiene la etiqueta viewport esperada")
+const CODIFICACION = '<meta charset="utf-8" />'
+if (!inicio.includes(VENTANA) || !inicio.includes(CODIFICACION))
+  abortar("index.html ya no tiene las etiquetas esperadas")
 // Y la tarjeta que sale al compartir el enlace, que necesita la dirección pública.
 const TARJETA = {
   "og:type": "website",
@@ -172,9 +174,11 @@ const TARJETA = {
 const tarjeta = Object.entries(TARJETA)
   .map(([propiedad, valor]) => `<meta property="${propiedad}" content="${valor}" />`)
   .join("")
+const reintento = readFileSync(new URL("./reintento.js", import.meta.url), "utf8")
 writeFileSync(
   join(SALIDA, "index.html"),
   inicio
+    .replace(CODIFICACION, () => `${CODIFICACION}<script>${reintento}</script>`)
     .replace(VENTANA, 'initial-scale=1, shrink-to-fit=no, viewport-fit=cover"')
     .replace(
       "</head>",
