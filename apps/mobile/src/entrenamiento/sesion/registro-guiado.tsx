@@ -30,6 +30,13 @@ import { ControlDeValor, ReferenciasDeSerie } from "./controles-serie"
 import { CronometroDeSerie } from "./cronometro-serie"
 import { marcaDeSerie, proximoEjercicio, registroEnDosColumnas, serieGuiada } from "./guia-series"
 import { PortadaEjercicio } from "./identidad-ejercicio"
+import {
+  ajusteEntreSeries,
+  pistaDeCalibracion,
+  propuestaParaLaProxima,
+  type Propuesta,
+} from "./propuesta-carga"
+import { TarjetaPropuesta } from "./tarjeta-propuesta"
 import { detalleDeCircuito, type Seccion } from "./modelo"
 
 type Props = {
@@ -41,7 +48,8 @@ type Props = {
   series: SerieReal[]
   indiceSeries?: ReadonlyMap<string, SerieReal>
   anterior?: Anterior
-  incremento?: number
+  /** El peso que toca hoy según la última vez. */
+  propuesta?: Propuesta
   bloqueado: boolean
   noTerminar: boolean
   porCorregir: readonly FocoSerie[]
@@ -69,12 +77,13 @@ type Props = {
 
 function Indicaciones({
   ejercicio,
-  incremento,
+  pista,
   fase,
   notaCircuito,
 }: {
   ejercicio: EjercicioPrescrito
-  incremento?: number
+  /** Cómo elegir el primer peso; desaparece en cuanto hay una marca. */
+  pista: string | null
   fase: string | null
   notaCircuito: string | null
 }): React.JSX.Element | null {
@@ -84,8 +93,7 @@ function Indicaciones({
     !ejercicio.dosis &&
     !ejercicio.indicaciones &&
     !ejercicio.alternativas?.length &&
-    !ejercicio.calibrar &&
-    incremento === undefined &&
+    !pista &&
     !fase &&
     !notaCircuito
   )
@@ -94,7 +102,7 @@ function Indicaciones({
     <View style={s.indicaciones}>
       {notaCircuito && <Text style={s.indicacion}>{notaCircuito}</Text>}
       {ejercicio.dosis && <Text style={s.indicacion}>Dosis · {ejercicio.dosis}</Text>}
-      {ejercicio.calibrar && <Text style={s.acento}>Elige el peso de partida en esta sesión.</Text>}
+      {pista && <Text style={s.acento}>{pista}</Text>}
       {ejercicio.indicaciones && <Text style={s.indicacion}>{ejercicio.indicaciones}</Text>}
       {ejercicio.nota && (
         <Text accessibilityLabel={"Nota del entrenador: " + ejercicio.nota} style={s.indicacion}>
@@ -103,9 +111,6 @@ function Indicaciones({
       )}
       {!!ejercicio.alternativas?.length && (
         <Text style={s.indicacion}>Alternativas · {ejercicio.alternativas.join(", ")}</Text>
-      )}
-      {incremento !== undefined && (
-        <Text style={s.acento}>Próxima sesión · +{decimal(incremento)} kg</Text>
       )}
       {fase && <Text style={s.acento}>{fase}</Text>}
     </View>
@@ -122,7 +127,7 @@ export function RegistroGuiado({
   series,
   indiceSeries,
   anterior,
-  incremento,
+  propuesta,
   bloqueado,
   noTerminar,
   porCorregir,
@@ -171,7 +176,14 @@ export function RegistroGuiado({
   const indice = orden.findIndex((e) => e.id === ejercicio.id)
   const bloque = ejercicio.seccion ?? "principal"
   const factor = prescripcion.fase?.ajustes.factorCarga
-  const serie = serieGuiada(ejercicio, registros, foco?.serieId ?? elegida, anterior, factor)
+  const serie = serieGuiada(
+    ejercicio,
+    registros,
+    foco?.serieId ?? elegida,
+    anterior,
+    factor,
+    propuesta?.pesoKg,
+  )
   const alternar = (id: string | null): void => {
     enfocar(null)
     confirmar("")
@@ -255,6 +267,23 @@ export function RegistroGuiado({
     )
     alternar(proxima < 0 ? real.serieId : null)
   }
+  const empezado = ejercicio.series.some((p) => registros.get(p.id)?.hecha)
+  // Antes de empezar, lo que toca hoy; entre series, si hay que corregir; al acabar, lo siguiente.
+  const consejo =
+    real.hecha || real.omitida
+      ? pendiente < 0
+        ? propuestaParaLaProxima(ejercicio, registros, prescripcion.fase?.ajustes)
+        : null
+      : empezado
+        ? ajusteEntreSeries(ejercicio, registros, numero)
+        : (propuesta ?? null)
+  const ponerPeso = (kg: number): void => {
+    // Las series con kilos pautados no heredan el peso de la anterior: se cambian todas.
+    for (const p of ejercicio.series)
+      if (p.id === real.serieId || (p.pesoKg !== null && queda(p.id)))
+        ajustar({ peso: decimal(kg) }, p.id)
+    vibrar("suave")
+  }
   const corregir = porCorregir.find((p) => p.serieId === real.serieId)
   const resuelta = real.hecha || real.omitida
   const finalizar = resuelta && pendiente < 0 && !siguiente
@@ -333,7 +362,11 @@ export function RegistroGuiado({
       <Indicaciones
         ejercicio={ejercicio}
         fase={fase}
-        incremento={incremento}
+        pista={
+          conPeso && prescrita.pesoKg === null && !anterior && !empezado
+            ? (pistaDeCalibracion(ejercicio) ?? "Elige el peso de partida en esta sesión.")
+            : null
+        }
         notaCircuito={bloque === "circuito" ? detalleDeCircuito(prescripcion.circuito) : null}
       />
       <SelectorDeSerie
@@ -351,6 +384,14 @@ export function RegistroGuiado({
   )
   const anotacion = (
     <>
+      {consejo && (
+        <TarjetaPropuesta
+          propuesta={consejo}
+          pesoActual={valores.peso}
+          bloqueado={bloqueado || !!foco}
+          poner={resuelta ? undefined : ponerPeso}
+        />
+      )}
       {real.omitida ? (
         <Pulsable
           style={s.enlace}

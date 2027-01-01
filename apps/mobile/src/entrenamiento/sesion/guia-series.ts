@@ -97,6 +97,7 @@ export function serieGuiada(
   elegida: string | null,
   anterior?: Anterior,
   factorCarga?: number,
+  propuestaKg: number | null = null,
 ): SerieGuiada | null {
   const registros = "get" in series ? series : new Map(series.map((s) => [s.serieId, s]))
   const primero = ejercicio.series.find((s) => {
@@ -118,7 +119,7 @@ export function serieGuiada(
   const ultima = anterior?.ejercicioId === ejercicio.ejercicioId ? anterior : undefined
   const cargaDeFase = cargaSugeridaDeFase(ejercicio, factorCarga, ultima?.valores, tipo)
   const sugerencia = conPeso
-    ? cargaDePartida(ejercicio, registros, prescrita.id, cargaDeFase, ultima)
+    ? cargaDePartida(ejercicio, registros, prescrita.id, cargaDeFase, ultima, propuestaKg)
     : null
   const valores = {
     peso: conPeso ? real.peso || (sugerencia == null ? "" : decimal(sugerencia)) : "",

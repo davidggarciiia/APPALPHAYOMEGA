@@ -33,8 +33,8 @@ export function cantidadObjetivo(serie: SerieConDistancia): number {
 
 /**
  * Carga con la que arranca una celda de peso vacía: la pauta del entrenador; si no
- * hay, la última serie del ejercicio ya escrita en esta sesión; después, la de la fase
- * y, por último, lo que se levantó la última vez («Anterior»). Es solo una sugerencia:
+ * hay, la última serie del ejercicio ya escrita en esta sesión; después, la de la fase,
+ * la que toca hoy por progresión y, por último, lo que se levantó la última vez («Anterior»). Es solo una sugerencia:
  * no se registra hasta que el cliente la ajusta o marca la serie.
  */
 export function cargaDePartida(
@@ -43,6 +43,7 @@ export function cargaDePartida(
   serieId: string,
   sugerenciaDeFase: number | null = null,
   anterior?: Pick<Anterior, "valores" | "series">,
+  propuestaKg: number | null = null,
 ): number | null {
   const indice = ejercicio.series.findIndex((serie) => serie.id === serieId)
   if (indice < 0) return null
@@ -60,6 +61,7 @@ export function cargaDePartida(
     if (Number.isFinite(valor) && valor >= 0) return valor
   }
   if (sugerenciaDeFase !== null) return sugerenciaDeFase
+  if (propuestaKg !== null) return propuestaKg
   const tipo = ejercicio.series[indice]!.tipoMedicion
   const previa = anterior?.series?.find((serie) => serie.numero === indice + 1)?.valores
   if (previa?.tipoMedicion === tipo && previa.pesoKg !== null) return previa.pesoKg

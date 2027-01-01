@@ -84,6 +84,8 @@ import { Cascada } from "../componentes/entradas"
 import { useMovimientoReducido } from "../componentes/movimiento"
 import { cargaSugeridaDeFase, textoDeAjustes } from "./plan/ajustes-fase"
 import { serieParaReanudar } from "./sesion/guia-series"
+import { modoDeRir } from "./sesion/campos-serie"
+import { PreguntaRir } from "./sesion/pregunta-rir"
 import { RegistroGuiado } from "./sesion/registro-guiado"
 import { TablaDelBloque } from "./tabla-del-bloque"
 import { Pulsable } from "../componentes/pulsable"
@@ -349,19 +351,20 @@ export function RegistroCliente({
     !disponible.enviadoEn
       ? [cuenta, id, disponible.agenda.fechaActual, disponible.revisionPrescripcion].join("/")
       : null
-  const { anteriores, sugerencias, zonas } =
+  const [pideRir, setPideRir] = useState<string | null>()
+  const { anteriores, propuestas, zonas } =
     apoyo && apoyo.clave === claveDeApoyo ? apoyo.datos : SIN_APOYO
   useEffect(() => {
     const sesion = control?.documento?.sesion
     if (!claveDeApoyo || !sesion) return
     const peticion = new AbortController()
-    void leerApoyo(api, catalogo, sesion, peticion.signal)
+    void leerApoyo(api, sesion, peticion.signal)
       .then((datos) => {
         if (!peticion.signal.aborted) setApoyo({ clave: claveDeApoyo, datos })
       })
       .catch(() => undefined)
     return () => peticion.abort()
-  }, [api, catalogo, control, claveDeApoyo])
+  }, [api, control, claveDeApoyo])
 
   useFocusEffect(
     useCallback(() => {
@@ -792,6 +795,16 @@ export function RegistroCliente({
       Keyboard.dismiss()
       setFoco(null)
     }
+    // La serie ya está guardada: el RIR se pide después, con el descanso en marcha.
+    if (
+      cambio.hecha &&
+      !anterior?.hecha &&
+      ejercicio &&
+      modoDeRir(ejercicio) === "cadaSerie" &&
+      ejercicio.series.find((s) => s.id === serieId)?.tipoMedicion === "repeticiones" &&
+      nueva.series.find((s) => s.serieId === serieId)?.rir == null
+    )
+      setPideRir(serieId)
     return true
   }
   if (fase === "molestia") {
@@ -1065,9 +1078,15 @@ export function RegistroCliente({
               ejercicioEnFoco.series.find((s) => s.id === foco.serieId)?.tipoMedicion,
             ),
             anteriores.get(ejercicioEnFoco.id),
+            propuestas.get(ejercicioEnFoco.id)?.pesoKg,
           ),
         )
       : null
+  const sinRir = pideRir ? porId.get(pideRir) : undefined
+  const ejercicioSinRir =
+    sinRir?.hecha && sinRir.rir == null
+      ? prescripcion.ejercicios.find((e) => e.series.some((s) => s.id === sinRir.serieId))
+      : undefined
   const avisoDeshacer = deshacer && mostrarDeshacer && (
     <AvisoDeshacer
       key={deshacer.id}
@@ -1122,6 +1141,18 @@ export function RegistroCliente({
         setError("Revisa los valores de la serie antes de sincronizar.")
     })
   }
+  const notaDeSesion = prescripcion.nota ? (
+    <View
+      accessible
+      accessibilityLabel={`Nota del entrenador: ${prescripcion.nota}`}
+      style={e.notaEntrenador}
+    >
+      <Text style={e.etiquetaNota}>NOTA DEL ENTRENADOR</Text>
+      <Text style={e.textoNota}>{prescripcion.nota}</Text>
+    </View>
+  ) : null
+  // En la guía se lee al empezar; después queda en «Más opciones» y deja sitio al peso.
+  const notaArriba = !guiada || individual?.id === grupos[0]?.ejercicios[0]?.id
   const cabeceraLista = (
     <View
       style={[
@@ -1152,16 +1183,7 @@ export function RegistroCliente({
         />
       )}
       {avisos}
-      {prescripcion.nota && (
-        <View
-          accessible
-          accessibilityLabel={`Nota del entrenador: ${prescripcion.nota}`}
-          style={e.notaEntrenador}
-        >
-          <Text style={e.etiquetaNota}>NOTA DEL ENTRENADOR</Text>
-          <Text style={e.textoNota}>{prescripcion.nota}</Text>
-        </View>
-      )}
+      {notaArriba && notaDeSesion}
       {!individual && pendientes > 0 && !edicion.series.some((serie) => serie.omitida) && (
         <Text style={e.pista}>Para omitir una serie, mantén pulsada su casilla.</Text>
       )}
@@ -1174,6 +1196,7 @@ export function RegistroCliente({
   )
   const pieLista = (
     <View style={e.bloques}>
+      {!notaArriba && notaDeSesion}
       <Enlace texto="Añadir nota" onPress={() => setNota(!nota)} />
       {(nota || edicion.notas !== "") && (
         <Campo
@@ -1213,7 +1236,7 @@ export function RegistroCliente({
         return serie(id, cambio)
       }}
       anterior={anteriores.get(ejercicio.id)}
-      incrementoSugerido={sugerencias.get(ejercicio.id)}
+      propuesta={propuestas.get(ejercicio.id)}
       factorCarga={prescripcion.fase?.ajustes.factorCarga}
       recordPersonal={recordPersonal}
       recordsCelebrados={recordsCelebrados.current}
@@ -1340,7 +1363,7 @@ export function RegistroCliente({
           indiceSeries={porId}
           zonas={zonas}
           anterior={anteriores.get(individual.id)}
-          incremento={sugerencias.get(individual.id)}
+          propuesta={propuestas.get(individual.id)}
           recordPersonal={recordPersonal}
           bloqueado={seriesBloqueadas}
           noTerminar={hayBorradoresInvalidos}
@@ -1575,6 +1598,19 @@ export function RegistroCliente({
           almacen={almacenDispositivo}
           acceso={acceso}
           cerrar={() => setTecnica(null)}
+        />
+      )}
+      {pideRir !== undefined && (
+        <PreguntaRir
+          numero={
+            ejercicioSinRir ? ejercicioSinRir.series.findIndex((s) => s.id === pideRir) + 1 : null
+          }
+          ejercicio={ejercicioSinRir}
+          elegir={(rir) => {
+            setPideRir(null)
+            if (sinRir) serie(sinRir.serieId, { rir })
+          }}
+          cerrar={() => setPideRir(null)}
         />
       )}
       <Dialogo

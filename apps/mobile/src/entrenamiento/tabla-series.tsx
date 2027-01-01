@@ -36,6 +36,7 @@ import {
   modoDeRir,
   type SerieReal,
 } from "./sesion/campos-serie"
+import type { Propuesta } from "./sesion/propuesta-carga"
 export { ajusteDeSerie, cargaDePartida, cantidadObjetivo } from "./sesion/campos-serie"
 export type FocoSerie = { serieId: string; celda: CeldaSerie }
 export type DeshacerSerie = {
@@ -96,7 +97,7 @@ export function TablaSeries({
   verMolestia,
   enCurso = null,
   anterior,
-  incrementoSugerido,
+  propuesta,
   factorCarga,
   recordPersonal,
   recordsCelebrados,
@@ -122,7 +123,8 @@ export function TablaSeries({
   enCurso?: string | null
   /** La mejor marca sirve para la carga; el detalle numerado, para cada fila. */
   anterior?: Pick<Anterior, "valores" | "series">
-  incrementoSugerido?: number
+  /** El peso que toca hoy según la última vez. */
+  propuesta?: Propuesta
   factorCarga?: number
   recordPersonal?: RecordPersonal | null
   recordsCelebrados?: ReadonlySet<string>
@@ -208,7 +210,7 @@ export function TablaSeries({
             </Text>
             <Text style={s.resumen}>{pautaDeTabla(ejercicio)}</Text>
             {ejercicio.dosis && <Text style={s.resumen}>{`Dosis · ${ejercicio.dosis}`}</Text>}
-            {ejercicio.calibrar === true && (
+            {ejercicio.calibrar === true && !anterior && (
               <Text style={[s.resumen, s.progresion]}>
                 Carga por calibrar: encuentra tu peso en las primeras sesiones.
               </Text>
@@ -222,10 +224,13 @@ export function TablaSeries({
             {ejercicio.alternativas !== undefined && ejercicio.alternativas.length > 0 && (
               <Text style={s.resumen}>{`Alternativas · ${ejercicio.alternativas.join(", ")}`}</Text>
             )}
-            {mostrarPeso && incrementoSugerido !== undefined && (
-              <Text style={[s.resumen, s.progresion]}>
-                {`Sube carga la próxima vez · +${decimal(incrementoSugerido)} kg`}
-              </Text>
+            {propuesta && (
+              <>
+                <Text style={[s.resumen, propuesta.tipo !== "igual" && s.progresion]}>
+                  {propuesta.titulo}
+                </Text>
+                <Text style={s.resumen}>{propuesta.motivo}</Text>
+              </>
             )}
             {mostrarSugerencia && (
               <Text style={[s.resumen, s.aviso]}>
@@ -324,6 +329,7 @@ export function TablaSeries({
             prescrita.id,
             cargaSugeridaDeFase(ejercicio, factorCarga, anterior?.valores, prescrita.tipoMedicion),
             anterior,
+            propuesta?.pesoKg,
           )
           if (!real)
             return (

@@ -230,7 +230,8 @@ describe("Lógica de la sesión en curso", () => {
     expect(resultado.map((r) => [r.nombre, r.texto, r.tipo])).toEqual([
       ["Press banca con barra", "Sube a 70 kg", "sube"],
       ["Press inclinado con mancuernas", "En revisión", "revision"],
-      ["Press de hombro en máquina", "Referencia 45 kg", "referencia"],
+      // Por calibrar, pero ya hay marca: la misma propuesta que verá el cliente.
+      ["Press de hombro en máquina", "Sube a 47,5 kg", "sube"],
     ])
   })
 
@@ -303,7 +304,7 @@ describe("Lógica de la sesión en curso", () => {
       expect(
         proximaVez(
           conCarga,
-          { ...registro, series: [{ ...registro.series[0]!, peso: "20" }] },
+          { ...registro, series: [{ ...registro.series[0]!, peso: "20", rir: 2 }] },
           new Set(),
         )[0],
       ).toMatchObject({ texto: "Sube a 22,5 kg", tipo: "sube" })

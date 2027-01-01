@@ -89,7 +89,7 @@ function conIds(ctx: ContextoDemo, demo: SesionDemo, diaSemana: number): SesionC
         tipoCarga: e.carga ? "conCargaExterna" : "sinCarga",
         ...(e.rir && {
           rir: { min: e.rir[0], max: e.rir[1] },
-          modoRir: "alFinalizarEjercicio" as const,
+          modoRir: "cadaSerie" as const,
         }),
         ...(e.carga && { subidaKg: e.carga.paso }),
         ...(e.descanso && { descanso: e.descanso }),
@@ -176,7 +176,10 @@ function alcanzado(
   }
 }
 
-/** La pauta de cada semana lleva la carga que toca, como si el entrenador la fuera subiendo. */
+/**
+ * La pauta de las semanas pasadas lleva la carga que tocó. De hoy en adelante va sin kilos:
+ * los propone la app a partir de la última vez (docs/PROGRESION.md).
+ */
 async function subirCargas(
   ctx: ContextoDemo,
   plan: PlanDemo,
@@ -189,7 +192,8 @@ async function subirCargas(
       // El bajón de un cliente está en lo que hace, no en lo que se le pide.
       const pautado = { ...agendada.sesion.ejercicios[orden]!, descenso: undefined }
       const { kilos } = alcanzado(plan, pautado, orden, semana)
-      for (const serie of prescrito.series) serie.pesoKg = kilos
+      const pautados = agendada.fecha < ctx.hoy ? kilos : null
+      for (const serie of prescrito.series) serie.pesoKg = pautados
     })
     await ctx.prisma.sesionEntrenamiento.update({
       where: { id: agendada.id },

@@ -20,6 +20,10 @@ import * as molestiaSesion from "./sesion/molestia"
 import { ErrorDeRed } from "../lib/http"
 import { activateKeepAwakeAsync, deactivateKeepAwake } from "expo-keep-awake"
 
+jest.mock("react-native-safe-area-context", () => ({
+  ...jest.requireActual<object>("react-native-safe-area-context"),
+  useSafeAreaInsets: () => ({ top: 0, right: 0, bottom: 0, left: 0 }),
+}))
 jest.mock("expo-router", () => ({
   useFocusEffect: (efecto: () => void) =>
     jest.requireActual<typeof import("react")>("react").useEffect(efecto, [efecto]),
@@ -517,32 +521,14 @@ describe("RegistroCliente · sesión y envío en un toque", () => {
           },
         ],
       }))
-      api.resultados.mockResolvedValue({
-        resultados: [
+      const previa = { tipoMedicion: "repeticiones" as const, pesoKg: 40, repeticiones: 8, rir: 2 }
+      api.anteriores.mockResolvedValue({
+        anteriores: [
           {
-            agenda: { ...sesion.agenda, id: "anterior", fechaActual: "2026-09-07" },
-            resultado: {
-              revisionPrescripcion: 0,
-              notas: null,
-              sesionId: "anterior",
-              enviadoEn: "2026-09-07T10:00:00.000Z",
-              prescripcion: {
-                ...sesion.prescripcion,
-                ejercicios: [{ ...ejercicio, subidaKg: 2.5, rir: { min: 2, max: 3 } }],
-              },
-              series: [
-                {
-                  serieId: SERIE,
-                  hecha: true,
-                  valores: {
-                    tipoMedicion: "repeticiones",
-                    pesoKg: 40,
-                    repeticiones: 8,
-                    rir: 2,
-                  },
-                },
-              ],
-            },
+            ejercicioId: ejercicio.ejercicioId,
+            fecha: "2026-09-07T10:00:00.000Z",
+            valores: previa,
+            series: [{ numero: 1, valores: previa }],
           },
         ],
       })
@@ -552,7 +538,8 @@ describe("RegistroCliente · sesión y envío en un toque", () => {
         prescripcion: { ...sesion.prescripcion, ejercicios: [{ ...ejercicio, subidaKg: 2.5 }] },
       })
       await render(<RegistroCliente cuenta={CUENTA} id={ID} api={comoApi} />)
-      expect(await screen.findByText("Sube carga la próxima vez · +2,5 kg")).toBeTruthy()
+      // Propone la subida, pero no toca los kilos que ya había fijado el entrenador.
+      expect(await screen.findByText("Hoy, 42,5 kg")).toBeTruthy()
       expect(screen.getByRole("button", { name: "Peso — Press banca, serie 1: 40" })).toBeTruthy()
       if (editar) {
         await fireEvent.press(screen.getByRole("button", { name: /^Peso — Press banca/ }))
@@ -568,11 +555,11 @@ describe("RegistroCliente · sesión y envío en un toque", () => {
 
   it("E1: un fallo del historial no impide entrenar ni muestra una sugerencia", async () => {
     const { api, comoApi } = crearApi()
-    api.resultados.mockRejectedValue(new ErrorDeRed("Sin red"))
+    api.anteriores.mockRejectedValue(new ErrorDeRed("Sin red"))
     await render(<RegistroCliente cuenta={CUENTA} id={ID} api={comoApi} />)
     expect((await screen.findAllByRole("button", { name: "Terminar" }))[0]!).toBeTruthy()
-    await waitFor(() => expect(api.resultados).toHaveBeenCalled())
-    expect(screen.queryByText(/Sube carga la próxima vez/)).toBeNull()
+    await waitFor(() => expect(api.anteriores).toHaveBeenCalled())
+    expect(screen.queryByText(/^Hoy, /)).toBeNull()
     expect(screen.getByRole("button", { name: /^Peso — Press banca/ })).toBeTruthy()
   })
 
@@ -2084,6 +2071,62 @@ describe("RegistroCliente · sesión y envío en un toque", () => {
       return api
     }
 
+    /** Sin kilos del entrenador: los propone la app desde la serie de 42,5 kg × 9 con RIR 2. */
+    function sinKilos(): SesionCliente {
+      const pauta = crearPauta()
+      const primero = pauta.prescripcion.ejercicios[0]!
+      primero.series = [{ ...original.series[0]!, pesoKg: null } as (typeof primero.series)[0]]
+      return pauta
+    }
+
+    it("trae puesto el peso que toca y deja seguir con el de siempre en un toque", async () => {
+      await abrir(sinKilos())
+      expect(await screen.findByText("Hoy, 43,75 kg")).toBeOnTheScreen()
+      expect(await boton(/^Registrar serie 1 — Press banca, 43,75 kg/)).toBeOnTheScreen()
+      await pulsar("Seguir con 42,5 kg")
+      expect(await boton(/^Registrar serie 1 — Press banca, 42,5 kg/)).toBeOnTheScreen()
+      await pulsar("Poner 43,75 kg")
+      expect(await boton(/^Registrar serie 1 — Press banca, 43,75 kg/)).toBeOnTheScreen()
+    })
+
+    it("al apuntar una serie sin RIR lo pregunta con la serie ya guardada", async () => {
+      await abrir(sinKilos())
+      await screen.findByText("Hoy, 43,75 kg")
+      await pulsar(/^Registrar serie 1/)
+      expect(await screen.findByText("¿Cuántas repeticiones más podías hacer?")).toBeOnTheScreen()
+      expect(copiaGuardada().edicion.series[0]).toMatchObject({ hecha: true, peso: "43,75" })
+      await fireEvent.press(screen.getAllByRole("radio", { name: /^RIR 2/ }).at(-1)!)
+      await waitFor(() =>
+        expect(copiaGuardada().edicion.series[0]).toMatchObject({ hecha: true, rir: 2 }),
+      )
+      expect(await screen.findByText("La próxima vez, 45 kg")).toBeOnTheScreen()
+    })
+
+    it("no vuelve a preguntar si el RIR ya estaba puesto", async () => {
+      await abrir(sinKilos())
+      await screen.findByText("Hoy, 43,75 kg")
+      await fireEvent.press(screen.getByRole("radio", { name: "RIR 1" }))
+      await pulsar(/^Registrar serie 1/)
+      await boton("Siguiente · Sentadilla")
+      expect(screen.queryByText("¿Cuántas repeticiones más podías hacer?")).toBeNull()
+    })
+
+    it("la nota de la sesión se lee en el primer ejercicio y luego en Más opciones", async () => {
+      const pauta = sinKilos()
+      pauta.prescripcion.nota = "Calienta bien el hombro"
+      await abrir(pauta)
+      expect(screen.getByText("Calienta bien el hombro")).toBeOnTheScreen()
+      await fireEvent.press(screen.getByRole("radio", { name: "RIR 1" }))
+      await pulsar(/^Registrar serie 1/)
+      // La guía ignora un segundo toque inmediato sobre el mismo botón.
+      await act(() => new Promise<void>((listo) => setTimeout(listo, 400)))
+      await pulsar("Siguiente · Sentadilla")
+      await boton(/Ejercicio 2 \/ 2/)
+      expect(screen.queryByText("Calienta bien el hombro")).toBeNull()
+      await pulsar("Más opciones")
+      expect(await screen.findByText("Calienta bien el hombro")).toBeOnTheScreen()
+    })
+
     it("el reintento de la guía guarda kilos y RIR sin bloquear los ajustes ni repetir un envío", async () => {
       jest.useFakeTimers()
       try {
@@ -2527,6 +2570,8 @@ describe("RegistroCliente · sesión y envío en un toque", () => {
         const tocar = (name: string | RegExp) =>
           fireEvent.press(screen.getByRole("button", { name }))
         await tocar(/^Registrar serie 1/)
+        await act(() => jest.advanceTimersByTime(450))
+        await tocar("Ahora no")
         await act(() => jest.advanceTimersByTime(450))
         await tocar("Siguiente · Sentadilla")
         await act(() => jest.advanceTimersByTime(95))

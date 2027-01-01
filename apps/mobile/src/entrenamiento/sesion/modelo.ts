@@ -1,5 +1,6 @@
 import type { EjercicioPrescrito, Prescripcion, SeccionDeSesion } from "@alpha-omega/shared"
 import { serieDeRirFinal } from "../registro-modelo"
+import { propuestaParaLaProxima } from "./propuesta-carga"
 import type {
   EdicionRegistro,
   EjercicioConDistancia,
@@ -211,7 +212,7 @@ export type ProximaVez = {
   ejercicioId: string
   nombre: string
   texto: string
-  tipo: "sube" | "igual" | "revision" | "referencia"
+  tipo: "sube" | "baja" | "igual" | "revision" | "referencia"
 }
 
 /**
@@ -239,6 +240,19 @@ export function proximaVez(
         return real?.hecha ? [{ serie, real }] : []
       })
       if (hechas.length === 0) return []
+      // La misma regla que ve el cliente; lo de abajo cubre tiempo, distancia y sin carga.
+      const propuesta =
+        ejercicio.tipoCarga === "sinCarga"
+          ? null
+          : propuestaParaLaProxima(ejercicio as EjercicioPrescrito, reales)
+      if (propuesta?.pesoKg != null && propuesta.tipo !== "igual")
+        return [
+          {
+            ...base,
+            texto: `${propuesta.tipo === "sube" ? "Sube" : "Baja"} a ${kg(propuesta.pesoKg)}`,
+            tipo: propuesta.tipo,
+          },
+        ]
       const cargas = hechas
         .map(({ serie, real }) => lectura(real.peso) ?? serie.pesoKg)
         .filter((c): c is number => c !== null && Number.isFinite(c))
@@ -261,7 +275,13 @@ export function proximaVez(
           const valor = rir(real)
           return valor === null || valor >= rirMin
         })
-      if (hechas.length === ejercicio.series.length && alTope && dentroDelRir && !duro) {
+      if (
+        propuesta?.tipo !== "igual" &&
+        hechas.length === ejercicio.series.length &&
+        alTope &&
+        dentroDelRir &&
+        !duro
+      ) {
         if (ejercicio.tipoCarga === "sinCarga")
           return [{ ...base, texto: "Revisar pauta", tipo: "revision" }]
         if (carga !== null && ejercicio.subidaKg !== undefined)

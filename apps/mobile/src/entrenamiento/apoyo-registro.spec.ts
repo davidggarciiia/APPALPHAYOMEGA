@@ -5,7 +5,6 @@ import type {
   SesionCliente,
 } from "@alpha-omega/shared"
 import { describe, expect, it, jest } from "@jest/globals"
-import type { ApiDeCatalogo } from "../catalogo-ejercicios/api"
 import { ErrorDelServidor, ErrorDePermiso } from "../lib/http"
 import type { ApiEntrenamiento } from "./api"
 import { leerApoyo, SIN_APOYO } from "./apoyo-registro"
@@ -36,7 +35,10 @@ const sesion: SesionCliente = {
 const anterior: Anterior = {
   ejercicioId: "banca",
   fecha: "2026-10-21T12:00:00.000Z",
-  valores: { tipoMedicion: "repeticiones", pesoKg: 47.5, repeticiones: 8 },
+  valores: { tipoMedicion: "repeticiones", pesoKg: 50, repeticiones: 8 },
+  series: [
+    { numero: 1, valores: { tipoMedicion: "repeticiones", pesoKg: 50, repeticiones: 8, rir: 2 } },
+  ],
 }
 const respuesta: ApoyoRegistro = {
   sesionId: "sesion",
@@ -61,25 +63,25 @@ function preparar() {
       .fn<ApiEntrenamiento["anteriores"]>()
       .mockResolvedValue({ anteriores: [anterior] }),
   }
-  const catalogo = { leer: jest.fn<ApiDeCatalogo["leer"]>() }
   const abortar = new AbortController()
-  const leer = (pauta = sesion) => leerApoyo(api, catalogo, pauta, abortar.signal)
-  return { api, catalogo, leer, abortar }
+  const leer = (pauta = sesion) => leerApoyo(api, pauta, abortar.signal)
+  return { api, leer, abortar }
 }
 
 describe("Apoyo durante la sesión", () => {
   it("una única lectura devuelve las marcas por instancia y las zonas por movimiento", async () => {
-    const { api, catalogo, leer, abortar } = preparar()
+    const { api, leer, abortar } = preparar()
     expect(await leer()).toEqual({
       anteriores: new Map([[banca.id, anterior]]),
-      sugerencias: new Map([[banca.id, 1.25]]),
+      propuestas: new Map([
+        [banca.id, expect.objectContaining({ tipo: "sube", pesoKg: 52.5, desdeKg: 50 })],
+      ]),
       zonas: new Map([[banca.ejercicioId, "pecho"]]),
     })
     expect(api.apoyo).toHaveBeenCalledWith("sesion", abortar.signal)
     expect(api.apoyo).toHaveBeenCalledTimes(1)
     expect(api.anteriores).not.toHaveBeenCalled()
     expect(api.resultados).not.toHaveBeenCalled()
-    expect(catalogo.leer).not.toHaveBeenCalled()
   })
 
   it.each([{ revisionPrescripcion: 2 }, { sesionId: "otra" }, { fechaActual: "2026-10-31" }])(
@@ -128,13 +130,14 @@ describe("Apoyo durante la sesión", () => {
     },
   )
 
-  it("en el contrato anterior mantiene marcas aunque falle la progresión", async () => {
+  it("en el contrato anterior mantiene las marcas y la propuesta", async () => {
     const { api, leer } = preparar()
     api.apoyo.mockRejectedValue(new ErrorDelServidor(404))
-    api.resultados.mockRejectedValue(new ErrorDePermiso())
-    expect((await leer()).anteriores.get(banca.id)).toEqual(anterior)
+    const apoyo = await leer()
+    expect(apoyo.anteriores.get(banca.id)).toEqual(anterior)
+    expect(apoyo.propuestas.get(banca.id)?.pesoKg).toBe(52.5)
     expect(api.anteriores).toHaveBeenCalledWith("sesion")
-    expect(api.resultados).toHaveBeenCalledWith("cliente", 60)
+    expect(api.resultados).not.toHaveBeenCalled()
   })
 
   it("con el contrato anterior no asigna la misma marca a dos apariciones", async () => {

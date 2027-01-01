@@ -149,17 +149,22 @@ function Opciones({
             onPress={() => seleccionar(id)}
           >
             <CheckTrazado hecho={!!real?.hecha} color={activa ? tema.acento : tema.exito} />
-            <Text
-              style={[
-                s.serieTexto,
-                real?.hecha && s.textoHecha,
-                real?.omitida && s.omitida,
-                activa && s.textoActiva,
-              ]}
-            >
-              {breve ? "" : "Serie "}
-              {i + 1}
-            </Text>
+            <View>
+              <Text
+                style={[
+                  s.serieTexto,
+                  real?.hecha && s.textoHecha,
+                  real?.omitida && s.omitida,
+                  activa && s.textoActiva,
+                ]}
+              >
+                {breve ? "" : "Serie "}
+                {i + 1}
+              </Text>
+              {real?.hecha && real.rir != null && (
+                <Text style={s.rir}>RIR {real.rir === 5 ? "5+" : real.rir}</Text>
+              )}
+            </View>
           </Pressable>
         )
       })}
@@ -210,6 +215,7 @@ const useEstilos = crearEstilos(({ tema, tipo }) =>
       color: tema.textoSecundario,
       flexShrink: 1,
     },
+    rir: { fontFamily: tema.fuenteSemi, fontSize: 12, color: tema.textoTenue },
     hecha: { borderColor: tema.exitoBorde },
     textoHecha: { color: tema.exito },
     omitida: { textDecorationLine: "line-through" },
