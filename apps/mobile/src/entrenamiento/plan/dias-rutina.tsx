@@ -24,7 +24,7 @@ export function detalleDeSesion(dia: DiaDelPlan): string {
 }
 
 /** Dos días pueden empezar por el mismo ejercicio. Solo se eligen movimientos
- * que figuran en la pauta. Si no hay foto, MiniaturaEjercicio resuelve el material. */
+ * que figuran en la pauta. Si no hay imagen, MiniaturaEjercicio resuelve el material. */
 export function portadasDeSemana(dias: DiaDelPlan[]): Map<string, string> {
   const usadas = new Set<string>()
   const portadas = new Map<string, string>()

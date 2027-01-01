@@ -1,14 +1,13 @@
 import { memo } from "react"
-import { Image, type ImageSourcePropType, StyleSheet, Text, View } from "react-native"
-import { fotoDeMaterial } from "../catalogo-ejercicios/fotos-material"
-import { imagenDeEjercicio } from "./sesion/imagenes-ejercicio"
+import { StyleSheet, Text, View } from "react-native"
+import { ImagenDeEjercicio } from "../catalogo-ejercicios/imagen-ejercicio"
+import { imagenDeEjercicio, type ImagenEjercicio } from "./sesion/imagenes-ejercicio"
 import { crearEstilos, useTema } from "../tema"
 import Svg, { Polyline, Circle } from "react-native-svg"
 import { Icono } from "../componentes/iconos"
 
-export function fotoDeProgresion(nombre: string): ImageSourcePropType | undefined {
-  return imagenDeEjercicio(nombre, true) ?? fotoDeMaterial(nombre, true)
-}
+export const fotoDeProgresion = (nombre: string): ImagenEjercicio | undefined =>
+  imagenDeEjercicio(nombre, true)
 
 /** Sparkline de las semanas registradas. El último punto siempre queda a la derecha. */
 export function trazoSemanal(
@@ -50,25 +49,18 @@ export const MiniaturaProgresion = memo(function MiniaturaProgresion({
   tendencia,
 }: {
   nombre: string
-  foto?: ImageSourcePropType
+  foto?: ImagenEjercicio
   tendencia?: readonly number[]
 }) {
   const s = useEstilos()
+  const respaldo = tendencia ? (
+    <Tendencia datos={tendencia} />
+  ) : (
+    <Text style={s.inicial}>{nombre.trim().slice(0, 1).toLocaleUpperCase("es")}</Text>
+  )
   return (
     <View style={s.miniatura} aria-hidden>
-      {foto ? (
-        <Image
-          source={foto}
-          style={s.imagen}
-          accessible={false}
-          resizeMode="cover"
-          fadeDuration={0}
-        />
-      ) : tendencia ? (
-        <Tendencia datos={tendencia} />
-      ) : (
-        <Text style={s.inicial}>{nombre.trim().slice(0, 1).toLocaleUpperCase("es")}</Text>
-      )}
+      {foto ? <ImagenDeEjercicio imagenes={foto} respaldo={respaldo} /> : respaldo}
     </View>
   )
 })
@@ -85,7 +77,6 @@ const useEstilos = crearEstilos(({ tema }) =>
       justifyContent: "center",
       marginRight: 3,
     },
-    imagen: { width: "100%", height: "100%" },
     inicial: { color: tema.textoTenue, fontFamily: tema.fuenteBoton, fontSize: 18 },
   }),
 )

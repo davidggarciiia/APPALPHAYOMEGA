@@ -1,0 +1,8 @@
+export * from "/src/posturas.js"
+export * from "/src/gestos.js"
+export { cola, banco, base, carga, press, curl, mezclaAg, pronoBancoPos } from "/src/familias.js"
+export * from "/src/tirones.js"
+export * from "/src/piernas.js"
+export * from "/src/tronco.js"
+export * from "/src/especiales.js"
+export * from "/src/piezas.js"

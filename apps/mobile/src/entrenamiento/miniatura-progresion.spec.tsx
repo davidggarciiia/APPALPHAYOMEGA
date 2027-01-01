@@ -22,7 +22,7 @@ it("solo usa las seis últimas semanas y respeta la foto si está disponible", a
     <MiniaturaProgresion
       nombre="Zancada"
       tendencia={datos}
-      foto={{ uri: "file:///ejemplo.webp" }}
+      foto={[{ uri: "file:///ejemplo.webp" }]}
     />,
   )
   expect(screen.queryByTestId("tendencia-semanal", { includeHiddenElements: true })).toBeNull()

@@ -244,6 +244,12 @@ copiar los datos con `pg_dump` y volver a lanzar `servicio`.
   volver a compilarlos.
 - La web y el APK: `npm run publicar:web` y, en `apps/mobile`,
   `npx eas-cli build --profile presentacion --platform android`.
+- Los iconos salen de `node tools/publicar/iconos.mjs`. El alojamiento guarda copia de cada
+  dirección durante una hora o más: si cambia un icono, hay que cambiarle también el nombre.
+- La imagen de cada ejercicio es un fotograma de su vídeo 3D, en
+  `apps/mobile/public/ejercicios`. Las hace
+  [`estampas.mjs`](../tools/animaciones-3d/README.md#imágenes-de-los-ejercicios); las pequeñas van
+  dentro del APK.
 - Datos de demostración: [DEMO.md](DEMO.md).
 
 ## Mientras no hay servidor: la API en este ordenador

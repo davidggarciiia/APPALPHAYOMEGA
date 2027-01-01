@@ -1,3 +1,4 @@
+import { estampasDe } from "../../catalogo-ejercicios/estampas"
 import { fotoDeEjercicio, fotosDeActividad } from "./foto-de-ejercicio"
 import { imagenDeEjercicio } from "./imagenes-ejercicio"
 
@@ -104,5 +105,6 @@ it.each([
   "",
 ])("no asigna a %s la imagen de otra variante", (nombre) => {
   expect(fotoDeEjercicio(nombre)).toBeUndefined()
-  expect(imagenDeEjercicio(nombre, true)).toBeUndefined()
+  const propias = estampasDe(nombre, true)
+  expect(imagenDeEjercicio(nombre, true)).toEqual(propias.length ? propias : undefined)
 })

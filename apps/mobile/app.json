@@ -34,7 +34,8 @@
       ],
       "expo-font",
       "expo-sqlite",
-      "expo-status-bar"
+      "expo-status-bar",
+      "./plugins/estampas.js"
     ],
     "ios": {
       "bundleIdentifier": "com.alphaomegatraining.app",
@@ -46,7 +47,7 @@
       "blockedPermissions": ["android.permission.SYSTEM_ALERT_WINDOW"],
       "adaptiveIcon": {
         "foregroundImage": "./assets/icono-android.png",
-        "backgroundColor": "#F0D27D"
+        "backgroundColor": "#08090A"
       },
       "intentFilters": [
         {
@@ -67,7 +68,7 @@
           ]
         }
       ],
-      "versionCode": 2
+      "versionCode": 4
     },
     "experiments": {
       "typedRoutes": true,

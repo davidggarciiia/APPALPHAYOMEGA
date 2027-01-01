@@ -1,11 +1,11 @@
-import { memo, useId, useState, type ReactNode } from "react"
+import { memo, useEffect, useId, useState, type ReactNode } from "react"
 import { Platform, Image, StyleSheet, Text, View, useWindowDimensions } from "react-native"
 import Animated, { useAnimatedStyle } from "react-native-reanimated"
 import Svg, { Defs, LinearGradient, Path, Rect, Stop } from "react-native-svg"
 import type { EjercicioPrescrito, GrupoMuscular } from "@alpha-omega/shared"
 import { ETIQUETA_DE_GRUPO } from "../../catalogo-ejercicios/grupos"
 import { IconoMaterial } from "../../catalogo-ejercicios/miniatura-ejercicio"
-import { fotoDeMaterial } from "../../catalogo-ejercicios/fotos-material"
+import { ImagenDeEjercicio } from "../../catalogo-ejercicios/imagen-ejercicio"
 import { materialDelEjercicio } from "../../catalogo-ejercicios/material-ejercicio"
 import { ZonaDestacada } from "../../catalogo-ejercicios/zona-destacada"
 import { useEntrada } from "../../componentes/transiciones"
@@ -40,40 +40,24 @@ const Foto = memo(function Foto({
 }): React.JSX.Element {
   const s = useEstilos()
   const fondo = useId()
-  const ejercicioReal = imagenDeEjercicio(ejercicio.nombre)
-  const fuente = ejercicioReal ?? fotoDeMaterial(ejercicio.nombre)
-  const limitarAncho = !!fuente && apaisada
+  const imagenes = imagenDeEjercicio(ejercicio.nombre)
+  const limitarAncho = !!imagenes && apaisada
+  const sinFoto = (
+    <View style={s.sinFoto}>
+      {grupo ? <ZonaDestacada grupo={grupo} /> : <Numero numero={numero} />}
+    </View>
+  )
   return (
     <View style={limitarAncho ? s.apaisada : s.foto} aria-hidden pointerEvents="none">
-      {fuente ? (
-        <Image
-          source={fuente}
-          style={s.imagen}
-          accessible={false}
-          resizeMode="cover"
-          fadeDuration={0}
-        />
-      ) : (
-        <View style={s.sinFoto}>
-          {grupo ? <ZonaDestacada grupo={grupo} /> : <Numero numero={numero} />}
-        </View>
-      )}
-      {!!fuente && (
+      {imagenes ? <ImagenDeEjercicio imagenes={imagenes} respaldo={sinFoto} /> : sinFoto}
+      {!!imagenes && (
         <Svg style={StyleSheet.absoluteFill} width="100%" height="100%">
           <Defs>
-            {ejercicioReal ? (
-              <LinearGradient id={fondo} x1="18%" y1="100%" x2="46%" y2="4%">
-                <Stop offset="0%" stopColor="#070809" stopOpacity={0.96} />
-                <Stop offset="37%" stopColor="#070809" stopOpacity={0.68} />
-                <Stop offset="84%" stopColor="#070809" stopOpacity={0.02} />
-              </LinearGradient>
-            ) : (
-              <LinearGradient id={fondo} x1="0%" y1="60%" x2="100%" y2="38%">
-                <Stop offset="0%" stopColor="#070809" stopOpacity={0.96} />
-                <Stop offset="52%" stopColor="#070809" stopOpacity={0.79} />
-                <Stop offset="86%" stopColor="#070809" stopOpacity={0.08} />
-              </LinearGradient>
-            )}
+            <LinearGradient id={fondo} x1="18%" y1="100%" x2="46%" y2="4%">
+              <Stop offset="0%" stopColor="#070809" stopOpacity={0.96} />
+              <Stop offset="37%" stopColor="#070809" stopOpacity={0.68} />
+              <Stop offset="84%" stopColor="#070809" stopOpacity={0.02} />
+            </LinearGradient>
             {limitarAncho && (
               <LinearGradient id={fondo + "-lateral"} x1="0%" y1="0%" x2="30%" y2="0%">
                 <Stop offset="0%" stopColor="#101113" />
@@ -131,6 +115,13 @@ export function PortadaEjercicio(props: Props & PropsExtra): React.JSX.Element {
             290,
             Math.max(145, Math.min(Math.round(width * 0.58), Math.round(height * 0.275))),
           )
+  // La del siguiente se baja mientras se hace este: al cambiar ya está, aunque falle la red.
+  const siguiente = orden[indice + 1]?.nombre
+  useEffect(() => {
+    const fuente = siguiente ? imagenDeEjercicio(siguiente)?.[0] : undefined
+    if (fuente && typeof fuente === "object" && "uri" in fuente && fuente.uri)
+      void Image.prefetch(fuente.uri).catch(() => undefined)
+  }, [siguiente])
   const grupo = zonas.get(actual.ejercicioId)
   const ilustrada = !imagenDeEjercicio(actual.nombre)
   const material = ilustrada ? materialDelEjercicio(actual.nombre) : null

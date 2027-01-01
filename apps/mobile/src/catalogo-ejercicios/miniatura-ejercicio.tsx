@@ -1,11 +1,11 @@
 import type { GrupoMuscular } from "@alpha-omega/shared"
 import { memo } from "react"
-import { Image, StyleSheet, View } from "react-native"
+import { StyleSheet, View } from "react-native"
 import Svg, { Path } from "react-native-svg"
 import { imagenDeEjercicio } from "../entrenamiento/sesion/imagenes-ejercicio"
 import { crearEstilos, useTema } from "../tema"
 import { materialDelEjercicio, type Material } from "./material-ejercicio"
-import { fotoDeMaterial } from "./fotos-material"
+import { ImagenDeEjercicio } from "./imagen-ejercicio"
 import { MiniZona } from "./mini-zona"
 
 /** Trazos propios. Un pictograma no representa la ejecución de una variante parecida. */
@@ -52,7 +52,7 @@ export function IconoMaterial({
   )
 }
 
-/** Reutilizable en catálogo, constructor, progreso y selector de sesión. Sin peticiones por fila. */
+/** Reutilizable en catálogo, constructor, progreso y selector de sesión. Sin peticiones a la API. */
 export const MiniaturaEjercicio = memo(function MiniaturaEjercicio({
   nombre,
   grupo,
@@ -64,24 +64,17 @@ export const MiniaturaEjercicio = memo(function MiniaturaEjercicio({
 }): React.JSX.Element | null {
   const s = useEstilos()
   const { tema } = useTema()
-  const foto = imagenDeEjercicio(nombre, true) ?? fotoDeMaterial(nombre, true)
-  const material = foto ? null : materialDelEjercicio(nombre)
-  if (!foto && !material && !grupo) return null
+  const imagenes = imagenDeEjercicio(nombre, true)
+  const material = materialDelEjercicio(nombre)
+  if (!imagenes && !material && !grupo) return null
+  const pictograma = material ? (
+    <IconoMaterial material={material} color={tema.acento} tamano={compacta ? 28 : 34} />
+  ) : grupo ? (
+    <MiniZona grupo={grupo} alto={compacta ? 39 : 48} />
+  ) : null
   return (
     <View aria-hidden pointerEvents="none" style={[s.fondo, compacta && s.compacta]}>
-      {foto ? (
-        <Image
-          source={foto}
-          fadeDuration={0}
-          style={s.foto}
-          resizeMode="cover"
-          accessible={false}
-        />
-      ) : material ? (
-        <IconoMaterial material={material} color={tema.acento} tamano={compacta ? 28 : 34} />
-      ) : (
-        <MiniZona grupo={grupo!} alto={compacta ? 39 : 48} />
-      )}
+      {imagenes ? <ImagenDeEjercicio imagenes={imagenes} respaldo={pictograma} /> : pictograma}
     </View>
   )
 })
@@ -98,6 +91,5 @@ const useEstilos = crearEstilos(({ tema }) =>
       borderRadius: 12,
     },
     compacta: { width: 44, height: 44, borderRadius: 10 },
-    foto: { height: "100%", width: "100%" },
   }),
 )
