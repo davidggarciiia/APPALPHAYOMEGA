@@ -12,12 +12,14 @@ import {
 import { z } from "zod"
 import {
   AsignarReservaSchema,
+  CambiarHorarioReservaSchema,
   CancelarReservaSchema,
   ConsultarAvisosReservaSchema,
   ConsultarReservasSchema,
   MarcarAsistenciaReservaSchema,
   type AsignarReserva,
   type AvisoReserva,
+  type CambiarHorarioReserva,
   type CancelarReserva,
   type ConsultarAvisosReserva,
   type ConsultarReservas,
@@ -71,6 +73,15 @@ export class ReservasController {
     @Body(new EntradaApiPipe(CancelarReservaSchema)) datos: CancelarReserva,
   ): Promise<Reserva> {
     return this.reservas.cancelar(this.actor(peticion), id, datos)
+  }
+  @Patch(":id/horario")
+  @Roles("entrenador")
+  cambiarHorario(
+    @Req() peticion: PeticionAutenticada,
+    @Param("id", new EntradaApiPipe(z.uuid())) id: string,
+    @Body(new EntradaApiPipe(CambiarHorarioReservaSchema)) datos: CambiarHorarioReserva,
+  ): Promise<Reserva> {
+    return this.reservas.cambiarHorario(this.actor(peticion), id, datos)
   }
   @Patch(":id/asistencia")
   @Roles("entrenador")

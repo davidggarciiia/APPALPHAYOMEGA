@@ -116,6 +116,8 @@ model Usuario {
   huecosDisponibilidad HuecoDisponibilidad[]
   reservasCliente Reserva[] @relation("ReservasCliente")
   reservasAsignadas Reserva[] @relation("ReservasEntrenador")
+  solicitudesEntreno SolicitudEntreno[] @relation("SolicitudesEntrenoCliente")
+  solicitudesResueltas SolicitudEntreno[] @relation("SolicitudesEntrenoResueltas")
 
   @@map("usuarios")
 }
@@ -237,6 +239,7 @@ model Reserva {
   consumo MovimientoBono @relation("ConsumoReserva", fields: [consumoId], references: [id], onDelete: Restrict)
   devolucion MovimientoBono? @relation("DevolucionReserva", fields: [devolucionId], references: [id], onDelete: Restrict)
   avisos AvisoReserva[]
+  solicitud SolicitudEntreno?
 
   @@unique([entrenadorId, operacionId])
   @@index([clienteId, creadaEn, id])
@@ -256,6 +259,44 @@ model AvisoReserva {
   @@unique([reservaId, tipo])
   @@index([creadaEn, id])
   @@map("avisos_reserva")
+}
+
+enum FranjaEntreno {
+  manana
+  mediodia
+  tarde
+  cualquiera
+}
+
+enum EstadoSolicitudEntreno {
+  pendiente
+  aceptada
+  rechazada
+  retirada
+}
+
+/// El cliente pide un entreno personal; la cita solo existe si el entrenador la acepta.
+model SolicitudEntreno {
+  id            String                 @id @default(uuid())
+  clienteId     String
+  operacionId   String
+  fecha         DateTime               @db.Date
+  franja        FranjaEntreno
+  nota          String?                @db.VarChar(300)
+  estado        EstadoSolicitudEntreno @default(pendiente)
+  respuesta     String?                @db.VarChar(300)
+  resueltaPorId String?
+  reservaId     String?                @unique
+  creadaEn      DateTime               @default(now())
+  resueltaEn    DateTime?
+  cliente       Usuario                @relation("SolicitudesEntrenoCliente", fields: [clienteId], references: [id], onDelete: Restrict)
+  resueltaPor   Usuario?               @relation("SolicitudesEntrenoResueltas", fields: [resueltaPorId], references: [id], onDelete: Restrict)
+  reserva       Reserva?               @relation(fields: [reservaId], references: [id], onDelete: Restrict)
+
+  @@unique([clienteId, operacionId])
+  @@index([estado, creadaEn, id])
+  @@index([clienteId, creadaEn, id])
+  @@map("solicitudes_entreno")
 }
 
 /// Token de refresco: la pieza que permite que el cliente no vuelva a escribir

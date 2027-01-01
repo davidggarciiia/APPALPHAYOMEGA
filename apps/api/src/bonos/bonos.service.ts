@@ -114,6 +114,20 @@ export class BonosService {
     })
   }
 
+  /** Quien pide es el propio cliente, con el mismo candado que protege su saldo. */
+  async prepararSolicitud(
+    tx: Prisma.TransactionClient,
+    actor: IdentidadVerificada,
+  ): Promise<number> {
+    if (actor.rol !== "cliente") throw new ForbiddenException()
+    await this.cliente(tx, actor, actor.sub, true)
+    const { _sum } = await tx.movimientoBono.aggregate({
+      where: { clienteId: actor.sub, servicio: "entrenoPersonal" },
+      _sum: { cantidad: true },
+    })
+    return _sum.cantidad ?? 0
+  }
+
   /** La reserva ya tiene bloqueado su hueco; saldo y concesión usan el candado del cliente. */
   async prepararReserva(
     tx: Prisma.TransactionClient,

@@ -54,7 +54,7 @@ export const AvisoReservaSchema = z.strictObject({
   id: z.uuid(),
   reservaId: z.uuid(),
   clienteId: z.uuid(),
-  tipo: z.enum(["asignada", "cancelada"]),
+  tipo: z.enum(["asignada", "cancelada", "cambiada"]),
   servicio: ServicioOfrecidoSchema,
   fecha: FechaAgendaSchema,
   horaInicio: z.string(),

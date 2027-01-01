@@ -123,6 +123,7 @@ export async function limpiarDemo(
   // las asignaciones de nutricionista se van con ellas (CASCADE).
   const sesion = { clienteId }
   await prisma.$transaction([
+    prisma.solicitudEntreno.deleteMany({ where: { clienteId } }),
     prisma.avisoReserva.deleteMany({ where: { reserva } }),
     prisma.reserva.deleteMany({ where: reserva }),
     prisma.huecoDisponibilidad.updateMany({

@@ -1,10 +1,12 @@
+import { randomUUID } from "node:crypto"
 import { ForbiddenException, Injectable, NotFoundException } from "@nestjs/common"
-import type { Prisma } from "@prisma/client"
+import type { HuecoDisponibilidad as FilaHueco, Prisma } from "@prisma/client"
 import {
   AvisoReservaSchema,
   ReservaSchema,
   type AsignarReserva,
   type AvisoReserva,
+  type CambiarHorarioReserva,
   type CancelarReserva,
   type ConsultarAvisosReserva,
   type ConsultarReservas,
@@ -13,9 +15,10 @@ import {
   type MarcarAsistenciaReserva,
   type Reserva,
 } from "@alpha-omega/shared"
-import { fechaSql } from "../agenda/fechas.js"
+import { fechaSql, hoyEnMadrid } from "../agenda/fechas.js"
 import { BonosService } from "../bonos/bonos.service.js"
-import { conflicto, esCodigoPrisma } from "../entrenamiento/documentos.js"
+import { inicioEnMadrid } from "../disponibilidad/horario.js"
+import { conflicto, esCodigoPrisma, invalida } from "../entrenamiento/documentos.js"
 import { AlcanceClienteService } from "../identity/alcance-cliente.service.js"
 import type { IdentidadVerificada } from "../identity/peticion.js"
 import { PrismaService } from "../prisma/prisma.service.js"
@@ -109,53 +112,7 @@ export class ReservasService {
           where: { id: datos.huecoId, entrenadorId: actor.sub },
         })
         if (!hueco) throw new NotFoundException("Hueco no encontrado")
-        if (hueco.estado !== "libre")
-          throw conflicto("estado_incompatible", "El hueco ya no está libre")
-        if (!hueco.servicios.includes(datos.servicio))
-          throw conflicto("estado_incompatible", "El hueco no admite este servicio")
-        const mes = hueco.fecha.toISOString().slice(0, 7)
-        const saldo = await this.bonos.prepararReserva(tx, actor, datos.clienteId, mes)
-        const cantidad = datos.servicio === "entrenoPersonal" ? 1 : hueco.duracionMinutos
-        if (datos.servicio === "entrenoPersonal" && saldo.saldos[0]!.creditos < cantidad)
-          throw conflicto(
-            "estado_incompatible",
-            "El cliente no tiene créditos suficientes de entreno personal",
-          )
-        if (datos.servicio === "seguimiento" && !saldo.seguimiento.activo)
-          throw conflicto("estado_incompatible", "El cliente no tiene seguimiento activo")
-        if (datos.servicio === "seguimiento" && saldo.seguimiento.minutosDisponibles < cantidad)
-          throw conflicto(
-            "estado_incompatible",
-            "El cliente no tiene minutos suficientes en el cupo del mes de la cita",
-          )
-        const mesCupo = datos.servicio === "seguimiento" ? mes : null
-        const consumo = await tx.movimientoBono.create({
-          data: {
-            clienteId: datos.clienteId,
-            autorId: actor.sub,
-            servicio: datos.servicio,
-            tipo: "consumo",
-            cantidad: -cantidad,
-            mes: mesCupo,
-            nota: `Reserva del ${hueco.fecha.toISOString().slice(0, 10)} a las ${hueco.horaInicio}`,
-          },
-        })
-        const reserva = await tx.reserva.create({
-          data: {
-            ...datos,
-            entrenadorId: actor.sub,
-            cantidadConsumida: cantidad,
-            mesCupo,
-            consumoId: consumo.id,
-            avisos: { create: { tipo: "asignada" } },
-          },
-          include: { hueco: true },
-        })
-        await tx.huecoDisponibilidad.update({
-          where: { id: hueco.id },
-          data: { estado: "reservado" },
-        })
-        return publica(reserva)
+        return this.ocupar(tx, actor, hueco, datos)
       })
     } catch (error) {
       // Una clave puede competir entre huecos diferentes; el índice revierte todo el perdedor.
@@ -169,6 +126,202 @@ export class ReservasService {
       }
       throw error
     }
+  }
+
+  /** El hueco ya está bloqueado; aquí se comprueba el saldo, se descuenta y nace la cita. */
+  private async ocupar(
+    tx: Prisma.TransactionClient,
+    actor: IdentidadVerificada,
+    hueco: FilaHueco,
+    datos: Omit<AsignarReserva, "huecoId">,
+  ): Promise<Reserva> {
+    if (hueco.estado !== "libre")
+      throw conflicto("estado_incompatible", "El hueco ya no está libre")
+    if (!hueco.servicios.includes(datos.servicio))
+      throw conflicto("estado_incompatible", "El hueco no admite este servicio")
+    const mes = hueco.fecha.toISOString().slice(0, 7)
+    const saldo = await this.bonos.prepararReserva(tx, actor, datos.clienteId, mes)
+    const cantidad = datos.servicio === "entrenoPersonal" ? 1 : hueco.duracionMinutos
+    if (datos.servicio === "entrenoPersonal" && saldo.saldos[0]!.creditos < cantidad)
+      throw conflicto(
+        "estado_incompatible",
+        "El cliente no tiene créditos suficientes de entreno personal",
+      )
+    if (datos.servicio === "seguimiento" && !saldo.seguimiento.activo)
+      throw conflicto("estado_incompatible", "El cliente no tiene seguimiento activo")
+    if (datos.servicio === "seguimiento" && saldo.seguimiento.minutosDisponibles < cantidad)
+      throw conflicto(
+        "estado_incompatible",
+        "El cliente no tiene minutos suficientes en el cupo del mes de la cita",
+      )
+    const mesCupo = datos.servicio === "seguimiento" ? mes : null
+    const consumo = await tx.movimientoBono.create({
+      data: {
+        clienteId: datos.clienteId,
+        autorId: actor.sub,
+        servicio: datos.servicio,
+        tipo: "consumo",
+        cantidad: -cantidad,
+        mes: mesCupo,
+        nota: `Reserva del ${hueco.fecha.toISOString().slice(0, 10)} a las ${hueco.horaInicio}`,
+      },
+    })
+    const reserva = await tx.reserva.create({
+      data: {
+        ...datos,
+        huecoId: hueco.id,
+        entrenadorId: actor.sub,
+        cantidadConsumida: cantidad,
+        mesCupo,
+        consumoId: consumo.id,
+        avisos: { create: { tipo: "asignada" } },
+      },
+      include: { hueco: true },
+    })
+    await tx.huecoDisponibilidad.update({ where: { id: hueco.id }, data: { estado: "reservado" } })
+    return publica(reserva)
+  }
+
+  async leer(tx: Prisma.TransactionClient, id: string): Promise<Reserva> {
+    return publica(await tx.reserva.findUniqueOrThrow({ where: { id }, include: { hueco: true } }))
+  }
+
+  /**
+   * Un hueco a la medida de una cita. Otra cita a esa hora lo impide; un hueco libre que se pise
+   * deja de ofrecerse, porque esa hora ya no lo está.
+   */
+  private async hacerSitio(
+    tx: Prisma.TransactionClient,
+    actor: IdentidadVerificada,
+    horario: {
+      fecha: string
+      horaInicio: string
+      duracionMinutos: number
+      servicio: Reserva["servicio"]
+    },
+    salvo?: string,
+  ): Promise<FilaHueco> {
+    const { fecha, horaInicio, duracionMinutos, servicio } = horario
+    if (fecha < hoyEnMadrid()) throw invalida("Ese día ya ha pasado. Elige otro.")
+    const inicioEn = inicioEnMadrid(fecha, horaInicio)
+    const finEn = new Date(inicioEn.getTime() + duracionMinutos * 60_000)
+    await this.bloquearAgenda(tx, actor)
+    const pisados = await tx.$queryRaw<
+      { id: string; estado: string }[]
+    >`SELECT "id", "estado"::text AS "estado" FROM "huecos_disponibilidad"
+      WHERE "entrenadorId" = ${actor.sub} AND "estado" <> 'cerrado'
+        AND "inicioEn" < ${finEn} AND "finEn" > ${inicioEn}
+      ORDER BY "id" FOR UPDATE`
+    if (pisados.some((h) => h.estado === "reservado" && h.id !== salvo))
+      throw conflicto("estado_incompatible", "Ya tienes otra cita a esa hora")
+    await tx.huecoDisponibilidad.updateMany({
+      where: { id: { in: pisados.map((h) => h.id) }, estado: "libre" },
+      data: { estado: "cerrado", cerradoEn: new Date() },
+    })
+    const apertura = await tx.aperturaDisponibilidad.create({
+      data: {
+        entrenadorId: actor.sub,
+        operacionId: randomUUID(),
+        peticion: { fecha, horaInicio, duracionMinutos, semanas: 1, servicios: [servicio] },
+        huecos: {
+          create: {
+            entrenadorId: actor.sub,
+            fecha: fechaSql(fecha),
+            horaInicio,
+            inicioEn,
+            finEn,
+            duracionMinutos,
+            servicios: [servicio],
+          },
+        },
+      },
+      include: { huecos: true },
+    })
+    return apertura.huecos[0]!
+  }
+
+  /**
+   * Espera a quien esté abriendo huecos o moviendo otra cita. Va siempre antes que los huecos, y
+   * sin FOR UPDATE: asignar y cancelar apuntan al entrenador con el hueco ya en la mano.
+   */
+  private async bloquearAgenda(
+    tx: Prisma.TransactionClient,
+    actor: IdentidadVerificada,
+  ): Promise<void> {
+    await tx.$queryRaw`SELECT "id" FROM "usuarios" WHERE "id" = ${actor.sub} FOR NO KEY UPDATE`
+  }
+
+  /** Una cita a la hora que se diga, sin haber abierto antes el hueco. */
+  async crearEn(
+    tx: Prisma.TransactionClient,
+    actor: IdentidadVerificada,
+    horario: { fecha: string; horaInicio: string; duracionMinutos: number },
+    datos: Omit<AsignarReserva, "huecoId">,
+  ): Promise<Reserva> {
+    this.entrenador(actor)
+    const hueco = await this.hacerSitio(tx, actor, { ...horario, servicio: datos.servicio })
+    return this.ocupar(tx, actor, hueco, datos)
+  }
+
+  /** Mueve la cita sin tocar el saldo: ni devuelve ni vuelve a cobrar. */
+  async cambiarHorario(
+    actor: IdentidadVerificada,
+    id: string,
+    { fecha, horaInicio }: CambiarHorarioReserva,
+  ): Promise<Reserva> {
+    this.entrenador(actor)
+    return this.prisma.$transaction(async (tx) => {
+      await this.bloquearAgenda(tx, actor)
+      const reserva = await this.bloquearReserva(tx, actor, id)
+      const actual = publica(reserva)
+      if (actual.estado === "cancelada")
+        throw conflicto("estado_incompatible", "La reserva está cancelada")
+      if (actual.fecha === fecha && actual.horaInicio === horaInicio) return actual
+      if (actual.asistio !== null)
+        throw conflicto("estado_incompatible", "La asistencia ya está marcada")
+      if (actual.mesCupo !== null && actual.mesCupo !== fecha.slice(0, 7))
+        throw conflicto(
+          "estado_incompatible",
+          "El seguimiento se descuenta del mes de la cita. Para pasarla a otro mes, cancélala y crea otra.",
+        )
+      const anterior = reserva.hueco
+      const nuevo = await this.hacerSitio(
+        tx,
+        actor,
+        {
+          fecha,
+          horaInicio,
+          duracionMinutos: anterior.duracionMinutos,
+          servicio: reserva.servicio as Reserva["servicio"],
+        },
+        anterior.id,
+      )
+      const seVuelvenAPisar = anterior.inicioEn < nuevo.finEn && anterior.finEn > nuevo.inicioEn
+      await tx.huecoDisponibilidad.update({
+        where: { id: nuevo.id },
+        data: { estado: "reservado" },
+      })
+      const cambiada = await tx.reserva.update({
+        where: { id },
+        data: {
+          huecoId: nuevo.id,
+          avisos: {
+            upsert: {
+              where: { reservaId_tipo: { reservaId: id, tipo: "cambiada" } },
+              create: { tipo: "cambiada" },
+              update: { creadaEn: new Date(), leidaEn: null },
+            },
+          },
+        },
+        include: { hueco: true },
+      })
+      // Como al cancelar, la hora que deja vuelve a quedar libre.
+      await tx.huecoDisponibilidad.update({
+        where: { id: anterior.id },
+        data: seVuelvenAPisar ? { estado: "cerrado", cerradoEn: new Date() } : { estado: "libre" },
+      })
+      return publica(cambiada)
+    })
   }
 
   private async bloquearReserva(
