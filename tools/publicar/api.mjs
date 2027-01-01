@@ -3,6 +3,7 @@
  * Publica la API: base y fotos en Supabase, proceso en Render.
  *
  *   node tools/publicar/api.mjs comprobar            revisa .env.produccion sin escribir nada
+ *   node tools/publicar/api.mjs base-render          crea una base gratuita en Render (caduca a los 30 días)
  *   node tools/publicar/api.mjs base                 migraciones, entrenador y catálogo
  *   node tools/publicar/api.mjs medios <paquete>     sube figuras y demostraciones de los ejercicios
  *   node tools/publicar/api.mjs servicio --rama R --web https://…   crea o actualiza Render
@@ -57,7 +58,21 @@ function certificado() {
   return hallado && join(descargas, hallado)
 }
 
+/** Mientras falta la contraseña de Supabase se usa la base de Render, si se ha creado. */
+const enRender = () => !datos.SUPABASE_DB_PASSWORD && Boolean(datos.RENDER_POSTGRES_URL)
+
 function conexion() {
+  if (enRender()) {
+    const url = new URL(datos.RENDER_POSTGRES_URL)
+    return {
+      POSTGRES_HOST: url.hostname,
+      POSTGRES_PORT: url.port || "5432",
+      POSTGRES_USER: decodeURIComponent(url.username),
+      POSTGRES_PASSWORD: decodeURIComponent(url.password),
+      POSTGRES_DB: url.pathname.slice(1),
+      PGSSLMODE: "verify-full",
+    }
+  }
   const url = new URL((datos.SUPABASE_SESSION_POOLER ?? "").replace("[YOUR-PASSWORD]", "x"))
   if (!url.hostname.endsWith(".pooler.supabase.com") || url.port !== "5432")
     throw new Error("SUPABASE_SESSION_POOLER debe ser la del «Session pooler» (puerto 5432)")
@@ -74,7 +89,8 @@ function conexion() {
 const entornoLocal = () => ({
   ...process.env,
   ...conexion(),
-  PGSSLROOTCERT: certificado(),
+  // El certificado de Render lo firma una autoridad pública; el de Supabase, la suya.
+  ...(enRender() ? {} : { PGSSLROOTCERT: certificado() }),
   NODE_ENV: "production",
   JWT_SECRET: datos.JWT_SECRET,
   SEED_ENTRENADOR_EMAIL: datos.SEED_ENTRENADOR_EMAIL,
@@ -210,6 +226,35 @@ async function render(ruta, metodo = "GET", cuerpo) {
   return texto ? JSON.parse(texto) : null
 }
 
+async function crearBaseEnRender() {
+  if (datos.RENDER_POSTGRES_URL) throw new Error("Ya hay una RENDER_POSTGRES_URL")
+  const [{ owner }] = await render("/owners?limit=1")
+  const { id } = await render("/postgres", "POST", {
+    name: "alphayomega-db",
+    ownerId: owner.id,
+    plan: "free",
+    region: "frankfurt",
+    version: "17",
+    databaseName: "alphayomega",
+    databaseUser: "alphayomega",
+  })
+  for (;;) {
+    const { status, expiresAt } = await render(`/postgres/${id}`)
+    console.log(`${new Date().toISOString().slice(11, 19)} ${status}`)
+    if (status === "available") {
+      console.log(`Caduca: ${expiresAt}`)
+      break
+    }
+    await new Promise((seguir) => setTimeout(seguir, 10_000))
+  }
+  const { externalConnectionString } = await render(`/postgres/${id}/connection-info`)
+  appendFileSync(
+    ARCHIVO,
+    `\n# Base gratuita de Render, mientras falta la de Supabase.\nRENDER_POSTGRES_URL=${externalConnectionString}\n`,
+  )
+  console.log("Base creada y guardada en .env.produccion")
+}
+
 /**
  * Render recibe las peticiones de Cloudflare: con ambos como proxies se ve la IP de la persona.
  * Falta a propósito 2a06:98c0::/29, de donde salen los programas que cualquiera aloja en
@@ -230,7 +275,7 @@ async function publicarServicio() {
   const variables = {
     ...base,
     PGSSLMODE,
-    PGSSLROOTCERT: "/etc/secrets/supabase-ca.crt",
+    ...(enRender() ? {} : { PGSSLROOTCERT: "/etc/secrets/supabase-ca.crt" }),
     NODE_ENV: "production",
     NODE_VERSION: "22.22.3",
     // La base gratuita admite pocas conexiones simultáneas.
@@ -250,7 +295,9 @@ async function publicarServicio() {
     TUTORIALES_DIR: "/opt/render/project/src/.medios/tutoriales",
   }
   const envVars = Object.entries(variables).map(([key, value]) => ({ key, value }))
-  const secretos = [{ name: "supabase-ca.crt", content: readFileSync(certificado(), "utf8") }]
+  const secretos = enRender()
+    ? []
+    : [{ name: "supabase-ca.crt", content: readFileSync(certificado(), "utf8") }]
   const detalles = {
     envSpecificDetails: {
       buildCommand:
@@ -300,8 +347,11 @@ async function publicarServicio() {
 
 const ORDENES = {
   comprobar() {
-    const faltan = OBLIGATORIAS.filter((nombre) => !datos[nombre])
-    if (!certificado()) faltan.push("certificado de Supabase (prod-ca-….crt en Descargas)")
+    const faltan = OBLIGATORIAS.filter(
+      (nombre) => !datos[nombre] && !(enRender() && nombre.startsWith("SUPABASE_")),
+    )
+    if (!enRender() && !certificado())
+      faltan.push("certificado de Supabase (prod-ca-….crt en Descargas)")
     if (faltan.length > 0) throw new Error("Falta: " + faltan.join(", "))
     const { POSTGRES_HOST, POSTGRES_DB } = conexion()
     console.log(`Completo. Base: ${POSTGRES_HOST}/${POSTGRES_DB}`)
@@ -332,6 +382,7 @@ const ORDENES = {
     ejecutar("node", ["apps/api/dist/demo/limpiar-demo.js", "--confirmar"], entornoDemo())
   },
   servicio: publicarServicio,
+  "base-render": crearBaseEnRender,
 }
 if (!Object.hasOwn(ORDENES, orden ?? ""))
   throw new Error("Órdenes: " + Object.keys(ORDENES).join(", "))
