@@ -32,6 +32,8 @@ import { dirname, join, relative, resolve } from "node:path"
 import { fileURLToPath, URL } from "node:url"
 import { parseArgs } from "node:util"
 
+import { agrupar } from "./agrupar.mjs"
+
 const MOVIL = join(dirname(fileURLToPath(import.meta.url)), "../../apps/mobile")
 const SALIDA = join(MOVIL, "dist/web")
 const requerir = createRequire(join(MOVIL, "package.json"))
@@ -88,6 +90,13 @@ const exportacion = spawnSync(
   },
 )
 if (exportacion.status !== 0) abortar("La exportación de Expo ha fallado")
+
+let trozos
+try {
+  trozos = agrupar(SALIDA)
+} catch (error) {
+  abortar(`No se ha podido agrupar el código: ${error.message}`)
+}
 
 if (rutaApk) {
   mkdirSync(join(SALIDA, "app"), { recursive: true })
@@ -200,4 +209,5 @@ console.log(`
   /unete      ${kilos("unete/index.html")} kB
   /descargar  ${kilos("descargar/index.html")} kB
   API ${api}
-  APK ${apk}`)
+  APK ${apk}
+  Código en ${trozos.despues} archivos (antes ${trozos.antes})`)
